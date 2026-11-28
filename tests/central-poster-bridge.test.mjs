@@ -18,6 +18,26 @@ test('bridge requires configured exact origin, path and nonce', () => {
   assert.equal(parsePosterBridge(bridge, origin, policy.paths), null);
 });
 
+test('all eight program roots can be allowlisted without accepting free paths', () => {
+  const paths = new Set([
+    '/app/spacetech/', '/app/premium/', '/app/portzot-derech/', '/app/rokhim-olam/',
+    '/app/biomimicry-elementary/', '/app/biomimicry-middle/',
+    '/app/artificial-intelligence/', '/app/applied-ai/',
+  ]);
+  for (const returnPath of paths) {
+    const url = new URL(bridge);
+    url.searchParams.set('state', state);
+    url.searchParams.set('return', returnPath);
+    url.searchParams.set('origin', origin);
+    assert.deepEqual(parsePosterBridge(url, origin, paths), { origin, path: returnPath, state });
+  }
+  const evil = new URL(bridge);
+  evil.searchParams.set('state', state);
+  evil.searchParams.set('return', 'https://evil.example/steal');
+  evil.searchParams.set('origin', origin);
+  assert.equal(parsePosterBridge(evil, origin, paths), null);
+});
+
 test('continuation waits for dashboard identity, consumes state once and rejects expiry', async () => {
   const values = new Map();
   const storage = { getItem: k => values.get(k), setItem: (k,v) => values.set(k,v), removeItem: k => values.delete(k) };
