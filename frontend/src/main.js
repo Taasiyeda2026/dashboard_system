@@ -21,6 +21,7 @@ import { clearFinancePrefsIfUserChanged } from './screens/shared/finance-prefs-s
 import { applyGlobalAccent, accentNameFromStorage, bindAccentPickerOnce as bindAccentPickerListenerOnce } from './accent-picker.js';
 import { supabase, waitForSupabaseAuthSession } from './supabase-client.js';
 import { resumeInspirationBridge } from './inspiration-session-bridge.js';
+import { posterBridgePolicy, resumeCentralPosterBridge } from './central-poster-bridge.js';
 import { resumeSpinOffBridge } from './spin-off-session-bridge.js';
 import { POSTER_MANAGEMENT_URL, posterNavigationPlacement } from './poster-navigation.js';
 import { permissionFlagYes as permissionEnabled } from './permissions.js';
@@ -2009,6 +2010,10 @@ async function restoreSession() {
 async function mountScreen() {
   if (await resumeInspirationBridge({ client: supabase, location: window.location, storage: window.sessionStorage })) return;
   if (await resumeSpinOffBridge({ client: supabase, location: window.location, storage: window.sessionStorage })) return;
+  const centralPosterPolicy = posterBridgePolicy();
+  if (centralPosterPolicy.origin && await resumeCentralPosterBridge({
+    client: supabase, location: window.location, storage: window.sessionStorage, policy: centralPosterPolicy,
+  })) return;
   redirectIfDisabledRoute();
   let requestedRoute = state.route;
   const transitionToken = ++navigationToken;
