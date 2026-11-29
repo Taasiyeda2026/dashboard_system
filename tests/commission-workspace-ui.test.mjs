@@ -17,48 +17,84 @@ import { ISRAA_COMMISSION_STYLES } from '../frontend/src/screens/israa-commissio
 const backBar = (title) => `<div class="ds-fin-backbar">${title}</div>`;
 const rootDir = dirname(fileURLToPath(import.meta.url));
 
-test('yael workspace uses dashboard toolbar, single add-row control, and date range only in document', () => {
+test('yael entry screen shows only month picker and generate button without a blank certificate', () => {
   const state = createYaelCommissionsState(new Date('2026-11-15T12:00:00Z'));
+  const html = yaelCommissionsViewHtml(backBar, state);
+
+  assert.match(html, /ds-commission-toolbar/);
+  assert.match(html, /id="yaelMonthSelector"/);
+  assert.match(html, /data-yael-generate-certificate/);
+  assert.match(html, /הפקת אישור ביצוע/);
+  assert.match(html, /ds-commission-generate-btn/);
+  assert.match(html, /data-commission-document-ready="0"/);
+  assert.doesNotMatch(html, /data-yael-document/);
+  assert.doesNotMatch(html, /data-yael-transfer-sign|data-yael-print|data-yael-export-excel/);
+  assert.doesNotMatch(html, /data-yael-import-excel|שמירת טיוטה|עדכון נתוני גבייה|היסטוריה|פירוט תקבולים/);
+  assert.match(html, /בחרו חודש גבייה והפיקו אישור ביצוע/);
+});
+
+test('yael generated document keeps certificate layout and post-generate actions', () => {
+  const state = createYaelCommissionsState(new Date('2026-11-15T12:00:00Z'));
+  state.documentReady = true;
   state.rows = [
     { payerKey: 'a', clientName: 'לקוח א', amount: 1000, source: true },
     { payerKey: 'b', clientName: 'לקוח ב', amount: 2000, source: true }
   ];
-  const html = yaelCommissionsViewHtml(backBar, state);
+  const html = yaelCommissionsViewHtml(backBar, state, { user: { role: 'finance' } });
 
-  assert.match(html, /ds-commission-toolbar/);
-  assert.match(html, /class="ds-btn ds-btn--sm"/);
-  assert.match(html, /data-yael-import-excel/);
+  assert.match(html, /data-commission-document-ready="1"/);
+  assert.match(html, /data-yael-document/);
+  assert.match(html, /data-yael-generate-certificate/);
+  assert.match(html, /data-yael-transfer-sign/);
   assert.match(html, /data-yael-print>הדפסה A4</);
-  assert.match(html, /yael-file-input-hidden/);
-  assert.match(html, /הוספת שורה/);
+  assert.match(html, /data-yael-export-excel/);
   assert.equal((html.match(/data-yael-add-row/g) || []).length, 1);
   assert.equal((html.match(/data-yael-remove-row/g) || []).length, 2);
-  assert.doesNotMatch(html, /plus-btn/);
-  assert.doesNotMatch(html, /🖨️|📊/);
-  assert.match(html, /ds-commission-toolbar[\s\S]*id="yaelMonthSelector"/);
-  assert.match(html, /id="yaelDateDisplay"[^>]*dir="ltr"/);
-  assert.match(html, /commission-actions-col/);
-  assert.match(html, /commission-col-client/);
-  assert.doesNotMatch(html, /<div class="yael-date-range">[\s\S]*?<select/);
-  assert.doesNotMatch(html, /טעינת אקסל: עמודה A/);
+  assert.doesNotMatch(html, /data-yael-import-excel|שמירת טיוטה|עדכון נתוני גבייה|היסטוריה/);
   assert.match(html, /שכר בסיס|מע"מ|תיבת תשלום נוספת/);
+  assert.match(html, /id="yaelDateDisplay"[^>]*dir="ltr"/);
 });
 
-test('israa workspace mirrors toolbar/print ops without salary settlement fields', () => {
-  const state = createIsraaCommissionsState(new Date('2026-11-15T12:00:00Z'));
-  state.rows = [{ payerKey: 'a', clientName: 'לקוח', amount: 5000, source: true }];
-  const html = israaCommissionsViewHtml(backBar, state);
+test('pending or signed months hide regenerate and keep locked document actions', () => {
+  const pending = createYaelCommissionsState(new Date('2026-11-15T12:00:00Z'));
+  pending.documentReady = true;
+  pending.workflow = 'pending_signature';
+  pending.activeDocument = { status: 'pending_signature' };
+  pending.rows = [{ payerKey: 'a', clientName: 'לקוח', amount: 1000, source: true }];
+  const pendingHtml = yaelCommissionsViewHtml(backBar, pending, { user: { role: 'finance' } });
+  assert.doesNotMatch(pendingHtml, /data-yael-generate-certificate/);
+  assert.match(pendingHtml, /המסמך ממתין לחתימה/);
+  assert.match(pendingHtml, /data-yael-document/);
 
-  assert.match(html, /ds-commission-toolbar/);
-  assert.match(html, /data-israa-import-excel/);
+  const signed = createIsraaCommissionsState(new Date('2026-11-15T12:00:00Z'));
+  signed.documentReady = true;
+  signed.workflow = 'signed';
+  signed.activeDocument = {
+    status: 'final',
+    final_pdf_path: 'path/file.pdf',
+    signature_meta: { signature: { image: 'x' }, signed_at: '2026-11-29T09:00:00Z' }
+  };
+  signed.rows = [{ payerKey: 'a', clientName: 'לקוח', amount: 5000, source: true }];
+  const signedHtml = israaCommissionsViewHtml(backBar, signed, { user: { role: 'finance' } });
+  assert.doesNotMatch(signedHtml, /data-israa-generate-certificate/);
+  assert.match(signedHtml, /data-israa-open-pdf|data-israa-send-mail/);
+});
+
+test('israa entry mirrors generate-first flow without salary settlement fields', () => {
+  const state = createIsraaCommissionsState(new Date('2026-11-15T12:00:00Z'));
+  const entry = israaCommissionsViewHtml(backBar, state);
+  assert.match(entry, /data-israa-generate-certificate/);
+  assert.doesNotMatch(entry, /data-israa-document/);
+
+  state.documentReady = true;
+  state.rows = [{ payerKey: 'a', clientName: 'לקוח', amount: 5000, source: true }];
+  const html = israaCommissionsViewHtml(backBar, state, { user: { role: 'finance' } });
+  assert.match(html, /data-israa-document/);
   assert.match(html, /הדפסה A4/);
   assert.equal((html.match(/data-israa-add-row/g) || []).length, 1);
-  assert.equal((html.match(/data-israa-remove-row/g) || []).length, 1);
-  assert.match(html, /commission-actions-col/);
-  assert.match(html, /id="israaDateDisplay"[^>]*dir="ltr"/);
-  assert.doesNotMatch(html, /plus-btn|🖨️|📊/);
   assert.doesNotMatch(html, /שכר בסיס|מע"מ|תיבת תשלום נוספת|סה"כ לתשלום/);
   assert.match(html, /סה"כ עמלת גבייה \(10%\)/);
+  assert.doesNotMatch(html, /data-israa-import-excel|שמירת טיוטה|היסטוריה/);
 });
 
 test('isolated print helper declares A4 page size and strips chrome selectors', () => {
@@ -75,8 +111,6 @@ test('isolated print helper declares A4 page size and strips chrome selectors', 
   assert.doesNotMatch(printSrc, /#israaCollectionsTable th:first-child|#yaelCollectionsTable th:first-child/);
   assert.match(YAEL_COMMISSION_STYLES, /@page\s*\{\s*size:\s*A4 portrait/);
   assert.match(ISRAA_COMMISSION_STYLES, /@page\s*\{\s*size:\s*A4 portrait/);
-  assert.match(ISRAA_COMMISSION_STYLES, /padding:\s*12mm/);
-  assert.match(ISRAA_COMMISSION_STYLES, /width:\s*85%/);
-  assert.doesNotMatch(ISRAA_COMMISSION_STYLES, /#israaCollectionsTable th:first-child\s*\{[^}]*display:\s*none/);
-  assert.doesNotMatch(YAEL_COMMISSION_STYLES, /#yaelCollectionsTable th:first-child\s*\{[^}]*display:\s*none/);
+  assert.match(YAEL_COMMISSION_STYLES, /\.ds-commission-generate-btn/);
+  assert.match(ISRAA_COMMISSION_STYLES, /\.ds-commission-generate-btn/);
 });

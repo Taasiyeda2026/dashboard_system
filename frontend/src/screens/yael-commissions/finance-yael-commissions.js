@@ -47,7 +47,7 @@ function emptyDraftState(now = new Date()) {
     monthKey,
     documentDate: today,
     paidDate: today,
-    rows: [{ payerKey: '', clientName: '', amount: 0, source: true, details: [] }],
+    rows: [],
     autoRows: [],
     reviewItems: [],
     sourceLines: [],
@@ -62,10 +62,29 @@ function emptyDraftState(now = new Date()) {
     activeDocument: null,
     loadedFromHistory: false,
     lastLoadedFingerprint: '',
+    loadedMonthKey: '',
+    documentReady: false,
     focusNewClientRow: false,
     canSign: false,
     workflow: 'editable'
   };
+}
+
+function resetYaelDocumentState(yaelState) {
+  yaelState.documentReady = false;
+  yaelState.activeDocument = null;
+  yaelState.rows = [];
+  yaelState.autoRows = [];
+  yaelState.reviewItems = [];
+  yaelState.sourceLines = [];
+  yaelState.showOptionalPayment = false;
+  yaelState.paidAmount = 0;
+  yaelState.previousBalance = 0;
+  yaelState.dirty = false;
+  yaelState.loadedFromHistory = false;
+  yaelState.workflow = 'editable';
+  yaelState.lastLoadedFingerprint = `entry:${yaelState.monthKey}`;
+  return yaelState;
 }
 
 export function createYaelCommissionsState(now = new Date()) {
@@ -94,6 +113,8 @@ export function applyYaelContextToState(yaelState, context, { preserveManual = f
   const built = buildYaelCollectionFromReceipts({
     receipts: context?.receipts || [],
     allocations: context?.allocations || [],
+    activities: context?.activities || [],
+    accounts: context?.accounts || [],
     activityDomainByRowId: domainMap,
     monthKey: yaelState.monthKey
   });
@@ -103,6 +124,8 @@ export function applyYaelContextToState(yaelState, context, { preserveManual = f
     clientName: row.payerName || row.clientName || '',
     amount: roundMoney(row.amount),
     source: true,
+    accountId: row.accountId || null,
+    accountNumber: row.accountNumber || '',
     details: row.details || []
   }));
 
@@ -110,7 +133,8 @@ export function applyYaelContextToState(yaelState, context, { preserveManual = f
     yaelState.autoRows = autoRows;
     yaelState.reviewItems = built.reviewItems || [];
     yaelState.sourceLines = built.sourceLines || [];
-    yaelState.message = 'נטענו נתונים חדשים מהמערכת. השינויים הידניים נשמרו — בדקו לפני שמירה.';
+    yaelState.documentReady = true;
+    yaelState.message = 'נטענו נתונים חדשים מהמערכת. השינויים הידניים נשמרו — בדקו לפני העברה לחתימה.';
     return yaelState;
   }
 
@@ -123,9 +147,13 @@ export function applyYaelContextToState(yaelState, context, { preserveManual = f
   yaelState.dirty = false;
   yaelState.loadedFromHistory = false;
   yaelState.workflow = 'editable';
+  yaelState.activeDocument = null;
+  yaelState.documentReady = true;
   yaelState.lastLoadedFingerprint = fingerprintRows(yaelState.rows);
   yaelState.loadError = '';
-  yaelState.message = '';
+  yaelState.message = autoRows.length
+    ? 'אישור הביצוע הופק מנתוני הגבייה העדכניים.'
+    : 'לא נמצאו תקבולים מזכים לחודש זה.';
   return yaelState;
 }
 
@@ -216,11 +244,12 @@ function rowHtml(row = {}) {
 export function yaelCommissionsViewHtml(backBarHtml, yaelState = createYaelCommissionsState(), { user } = {}) {
   const monthOptions = buildYaelMonthOptions();
   const range = monthDateRange(yaelState.monthKey);
-  const rows = Array.isArray(yaelState.rows) && yaelState.rows.length
+  const showDocument = !!yaelState.documentReady;
+  const rows = showDocument && Array.isArray(yaelState.rows) && yaelState.rows.length
     ? yaelState.rows
     : [{ payerKey: '', clientName: '', amount: 0 }];
   const totals = calculateYaelPaymentTotals({
-    collectionsTotal: collectionsTotalFromRows(rows),
+    collectionsTotal: collectionsTotalFromRows(showDocument ? rows : []),
     paidAmount: yaelState.paidAmount,
     previousBalance: yaelState.previousBalance
   });
@@ -228,15 +257,16 @@ export function yaelCommissionsViewHtml(backBarHtml, yaelState = createYaelCommi
   const workflow = yaelState.workflow || commissionWorkflowFromDoc(yaelState.activeDocument);
   const hasPdf = Boolean(yaelState.activeDocument?.final_pdf_path);
   const locked = workflow === 'pending_signature' || workflow === 'signed';
+  const showGenerate = !locked;
   const statusText = commissionStatusHint(workflow, {
     canSign,
     loadError: yaelState.loadError,
     loading: yaelState.loading
-  }) || yaelState.message || '';
+  }) || yaelState.message || (showDocument ? '' : 'בחרו חודש גבייה והפיקו אישור ביצוע.');
 
   return `${backBarHtml('עמלות יעל')}
   <style>${YAEL_COMMISSION_STYLES}</style>
-  <div class="yael-commissions-root" dir="rtl" data-yael-commissions-root data-commission-workflow="${escapeHtmlText(workflow)}">
+  <div class="yael-commissions-root" dir="rtl" data-yael-commissions-root data-commission-workflow="${escapeHtmlText(workflow)}" data-commission-document-ready="${showDocument ? '1' : '0'}">
     <div class="ds-commission-toolbar ds-fin-att-toolbar yael-no-print" role="toolbar" aria-label="פעולות עמלות יעל">
       <label class="ds-fin-att-field">חודש גבייה
         <select id="yaelMonthSelector" class="ds-input" aria-label="חודש גבייה">
@@ -246,10 +276,11 @@ export function yaelCommissionsViewHtml(backBarHtml, yaelState = createYaelCommi
             </option>`).join('')}
         </select>
       </label>
-      ${commissionToolbarActionsHtml({ prefix: 'yael', workflow, canSign, hasPdf, locked })}
+      ${showGenerate ? `<button type="button" class="ds-btn ds-btn--primary ds-commission-generate-btn" data-yael-generate-certificate ${yaelState.loading ? 'disabled' : ''}>הפקת אישור ביצוע</button>` : ''}
+      ${showDocument ? commissionToolbarActionsHtml({ prefix: 'yael', workflow, canSign, hasPdf, locked }) : ''}
       <span class="yael-status ${yaelState.loadError ? 'is-error' : ''}" data-yael-status>${escapeHtmlText(statusText)}</span>
     </div>
-    <div class="yael-workspace-doc">
+    ${showDocument ? `<div class="yael-workspace-doc">
       <div class="yael-document-container" data-yael-document>
         <div class="yael-content">
           <div class="yael-header-logo">
@@ -336,7 +367,7 @@ export function yaelCommissionsViewHtml(backBarHtml, yaelState = createYaelCommi
           <div style="font-weight:600; font-size:0.7rem;">עידן נחום, סמנכ"ל כספים</div>
         </div>
       </div>
-    </div>
+    </div>` : ''}
   </div>`;
 }
 
@@ -423,14 +454,16 @@ function applySavedDocument(yaelState, doc) {
   yaelState.sourceLines = Array.isArray(snapshot.sourceLines) ? snapshot.sourceLines : [];
   yaelState.loadedFromHistory = doc.status !== 'draft';
   yaelState.workflow = commissionWorkflowFromDoc(doc);
+  yaelState.documentReady = true;
   yaelState.dirty = false;
   yaelState.message = '';
+  yaelState.lastLoadedFingerprint = fingerprintRows(yaelState.rows);
   return yaelState;
 }
 
 async function loadYaelMonth(api, yaelState, { forceConfirm = false, root } = {}) {
   if (yaelState.dirty && forceConfirm !== true) {
-    const ok = window.confirm('יש שינויים שלא נשמרו. לטעון מחדש את נתוני הגבייה ולדרוס את השינויים הידניים?');
+    const ok = window.confirm('יש שינויים שלא נשמרו. להחליף חודש ולדרוס את השינויים?');
     if (!ok) return false;
   }
   yaelState.loading = true;
@@ -446,23 +479,16 @@ async function loadYaelMonth(api, yaelState, { forceConfirm = false, root } = {}
     const active = pickActiveCommissionDocument(monthDocs);
     if (active && (active.status === 'pending_signature' || active.status === 'final')) {
       applySavedDocument(yaelState, active);
+      yaelState.loadedMonthKey = yaelState.monthKey;
       return true;
     }
-    const context = await api.financeYaelCommissionContext(monthDate);
-    if (!context || !Array.isArray(context.receipts) || !Array.isArray(context.allocations)) {
-      throw new Error('תשובת השרת אינה תקינה');
-    }
-    applyYaelContextToState(yaelState, context, { preserveManual: false });
-    if (active?.status === 'draft') {
-      applySavedDocument(yaelState, active);
-      yaelState.workflow = 'editable';
-    } else {
-      yaelState.activeDocument = null;
-      yaelState.workflow = 'editable';
-    }
+    resetYaelDocumentState(yaelState);
+    yaelState.loadedMonthKey = yaelState.monthKey;
+    yaelState.message = 'בחרו חודש גבייה והפיקו אישור ביצוע.';
     return true;
   } catch (error) {
-    yaelState.loadError = error?.message || 'טעינת תקבולים נכשלה. לא מוצגים נתוני אפס.';
+    resetYaelDocumentState(yaelState);
+    yaelState.loadError = error?.message || 'טעינת מצב אישור הביצוע נכשלה.';
     yaelState.message = '';
     return false;
   } finally {
@@ -474,6 +500,42 @@ async function loadYaelMonth(api, yaelState, { forceConfirm = false, root } = {}
         status.classList.toggle('is-error', !!yaelState.loadError);
       }
     }
+  }
+}
+
+async function generateYaelCertificate(api, yaelState) {
+  const workflow = yaelState.workflow || commissionWorkflowFromDoc(yaelState.activeDocument);
+  if (workflow === 'signed') {
+    yaelState.loadError = 'לא ניתן להפיק מחדש מסמך חתום.';
+    return false;
+  }
+  if (workflow === 'pending_signature') {
+    yaelState.loadError = 'המסמך ממתין לחתימה ואינו ניתן להפקה מחדש.';
+    return false;
+  }
+  if (yaelState.documentReady && yaelState.dirty) {
+    const ok = window.confirm('יש שינויים במסמך הנוכחי. להפיק מחדש מנתוני הגבייה העדכניים?');
+    if (!ok) return false;
+  }
+  yaelState.loading = true;
+  yaelState.loadError = '';
+  try {
+    const parsed = parseMonthKey(yaelState.monthKey);
+    const monthDate = `${parsed.year}-${String(parsed.month).padStart(2, '0')}-01`;
+    const context = await api.financeYaelCommissionContext(monthDate);
+    if (!context || !Array.isArray(context.receipts) || !Array.isArray(context.allocations)) {
+      throw new Error('תשובת השרת אינה תקינה');
+    }
+    applyYaelContextToState(yaelState, context, { preserveManual: false });
+    yaelState.documentDate = israelDateParts().ymd;
+    yaelState.loadedMonthKey = yaelState.monthKey;
+    return true;
+  } catch (error) {
+    yaelState.loadError = error?.message || 'הפקת אישור הביצוע נכשלה.';
+    yaelState.message = '';
+    return false;
+  } finally {
+    yaelState.loading = false;
   }
 }
 
@@ -514,7 +576,7 @@ export function bindYaelCommissions({ root, data, api, refresh, state }) {
   }
 
   const markDirty = () => {
-    if (locked) return;
+    if (locked || !yaelState.documentReady) return;
     syncStateFromDom(host, yaelState);
     yaelState.dirty = true;
     updateTotalsDom(host, yaelState);
@@ -535,14 +597,14 @@ export function bindYaelCommissions({ root, data, api, refresh, state }) {
   host.addEventListener('change', async (event) => {
     const target = event.target;
     if (target?.id === 'yaelShowOptionalPaymentBox') {
-      if (locked) return;
+      if (locked || !yaelState.documentReady) return;
       yaelState.showOptionalPayment = !!target.checked;
       host.querySelector('#yaelOptionalPaymentBox')?.classList.toggle('hidden', !target.checked);
       yaelState.dirty = true;
       return;
     }
     if (target?.id === 'yaelMonthSelector') {
-      syncStateFromDom(host, yaelState);
+      if (yaelState.documentReady) syncStateFromDom(host, yaelState);
       if (yaelState.dirty) {
         const ok = window.confirm('יש שינויים שלא נשמרו בחודש הנוכחי. להחליף חודש ולדרוס אותם?');
         if (!ok) {
@@ -559,6 +621,14 @@ export function bindYaelCommissions({ root, data, api, refresh, state }) {
   });
 
   host.addEventListener('click', async (event) => {
+    const generateBtn = event.target.closest('[data-yael-generate-certificate]');
+    if (generateBtn) {
+      if (locked || yaelState.loading) return;
+      if (yaelState.documentReady) syncStateFromDom(host, yaelState);
+      await generateYaelCertificate(api, yaelState);
+      refresh?.();
+      return;
+    }
     const addBtn = event.target.closest('[data-yael-add-row]');
     if (addBtn) {
       if (locked) return;
@@ -757,7 +827,13 @@ export function bindYaelCommissions({ root, data, api, refresh, state }) {
 export async function ensureYaelCommissionsLoaded(data, api, { force = false } = {}) {
   if (!data.yaelCommissions) data.yaelCommissions = createYaelCommissionsState();
   const yaelState = data.yaelCommissions;
-  if (!force && yaelState.lastLoadedFingerprint && !yaelState.loadError && !yaelState.dirty) return yaelState;
+  if (!force
+    && yaelState.loadedMonthKey === yaelState.monthKey
+    && yaelState.lastLoadedFingerprint
+    && !yaelState.loadError
+    && !yaelState.dirty) {
+    return yaelState;
+  }
   await loadYaelMonth(api, yaelState, { forceConfirm: true });
   return yaelState;
 }

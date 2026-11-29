@@ -37,6 +37,25 @@ export const ISRAA_COMMISSION_STYLES = `
   min-width: 160px;
 }
 
+.israa-commissions-root .ds-commission-generate-btn {
+  background: #08758d;
+  border-color: #08758d;
+  color: #fff;
+  box-shadow: 0 4px 10px rgba(8, 117, 141, 0.22);
+}
+
+.israa-commissions-root .ds-commission-generate-btn:hover:not(:disabled) {
+  background: #075c70;
+  border-color: #075c70;
+  color: #fff;
+}
+
+.israa-commissions-root .ds-commission-generate-btn:active:not(:disabled) {
+  background: #064d5d;
+  border-color: #064d5d;
+  box-shadow: none;
+}
+
 .israa-commissions-root .commission-waiting-hint {
   align-self: center;
   font-size: 0.82rem;

@@ -45,7 +45,7 @@ function emptyDraftState(now = new Date()) {
   return {
     monthKey: defaultYaelMonthKey(now),
     documentDate: today,
-    rows: [{ payerKey: '', clientName: '', amount: 0, source: true, details: [] }],
+    rows: [],
     autoRows: [],
     reviewItems: [],
     sourceLines: [],
@@ -57,10 +57,26 @@ function emptyDraftState(now = new Date()) {
     activeDocument: null,
     loadedFromHistory: false,
     lastLoadedFingerprint: '',
+    loadedMonthKey: '',
+    documentReady: false,
     focusNewClientRow: false,
     canSign: false,
     workflow: 'editable'
   };
+}
+
+function resetIsraaDocumentState(israaState) {
+  israaState.documentReady = false;
+  israaState.activeDocument = null;
+  israaState.rows = [];
+  israaState.autoRows = [];
+  israaState.reviewItems = [];
+  israaState.sourceLines = [];
+  israaState.dirty = false;
+  israaState.loadedFromHistory = false;
+  israaState.workflow = 'editable';
+  israaState.lastLoadedFingerprint = `entry:${israaState.monthKey}`;
+  return israaState;
 }
 
 export function createIsraaCommissionsState(now = new Date()) {
@@ -88,6 +104,8 @@ export function applyIsraaContextToState(israaState, context) {
   const built = buildIsraaCollectionFromReceipts({
     receipts: context?.receipts || [],
     allocations: context?.allocations || [],
+    activities: context?.activities || [],
+    accounts: context?.accounts || [],
     activityDomainByRowId: activityDomainMap(context?.activities || []),
     monthKey: israaState.monthKey
   });
@@ -96,6 +114,8 @@ export function applyIsraaContextToState(israaState, context) {
     clientName: row.payerName || row.clientName || '',
     amount: roundMoney(row.amount),
     source: true,
+    accountId: row.accountId || null,
+    accountNumber: row.accountNumber || '',
     details: row.details || []
   }));
   israaState.rows = autoRows.length
@@ -107,9 +127,13 @@ export function applyIsraaContextToState(israaState, context) {
   israaState.dirty = false;
   israaState.loadedFromHistory = false;
   israaState.workflow = 'editable';
+  israaState.activeDocument = null;
+  israaState.documentReady = true;
   israaState.lastLoadedFingerprint = fingerprintRows(israaState.rows);
   israaState.loadError = '';
-  israaState.message = '';
+  israaState.message = autoRows.length
+    ? 'אישור הביצוע הופק מנתוני הגבייה העדכניים.'
+    : 'לא נמצאו תקבולים מזכים לחודש זה.';
   return israaState;
 }
 
@@ -176,25 +200,27 @@ function rowHtml(row = {}) {
 export function israaCommissionsViewHtml(backBarHtml, israaState = createIsraaCommissionsState(), { user } = {}) {
   const monthOptions = buildYaelMonthOptions();
   const range = monthDateRange(israaState.monthKey);
-  const rows = Array.isArray(israaState.rows) && israaState.rows.length
+  const showDocument = !!israaState.documentReady;
+  const rows = showDocument && Array.isArray(israaState.rows) && israaState.rows.length
     ? israaState.rows
     : [{ payerKey: '', clientName: '', amount: 0 }];
   const totals = calculateIsraaCommissionTotals({
-    collectionsTotal: collectionsTotalFromRows(rows)
+    collectionsTotal: collectionsTotalFromRows(showDocument ? rows : [])
   });
   const canSign = canSignCommissionDocuments(user);
   const workflow = israaState.workflow || commissionWorkflowFromDoc(israaState.activeDocument);
   const hasPdf = Boolean(israaState.activeDocument?.final_pdf_path);
   const locked = workflow === 'pending_signature' || workflow === 'signed';
+  const showGenerate = !locked;
   const statusText = commissionStatusHint(workflow, {
     canSign,
     loadError: israaState.loadError,
     loading: israaState.loading
-  }) || israaState.message || '';
+  }) || israaState.message || (showDocument ? '' : 'בחרו חודש גבייה והפיקו אישור ביצוע.');
 
   return `${backBarHtml('עמלות איסראא')}
   <style>${ISRAA_COMMISSION_STYLES}</style>
-  <div class="israa-commissions-root" dir="rtl" data-israa-commissions-root data-commission-workflow="${escapeHtmlText(workflow)}">
+  <div class="israa-commissions-root" dir="rtl" data-israa-commissions-root data-commission-workflow="${escapeHtmlText(workflow)}" data-commission-document-ready="${showDocument ? '1' : '0'}">
     <div class="ds-commission-toolbar ds-fin-att-toolbar israa-no-print" role="toolbar" aria-label="פעולות עמלות איסראא">
       <label class="ds-fin-att-field">חודש גבייה
         <select id="israaMonthSelector" class="ds-input" aria-label="חודש גבייה">
@@ -204,10 +230,11 @@ export function israaCommissionsViewHtml(backBarHtml, israaState = createIsraaCo
             </option>`).join('')}
         </select>
       </label>
-      ${commissionToolbarActionsHtml({ prefix: 'israa', workflow, canSign, hasPdf, locked })}
+      ${showGenerate ? `<button type="button" class="ds-btn ds-btn--primary ds-commission-generate-btn" data-israa-generate-certificate ${israaState.loading ? 'disabled' : ''}>הפקת אישור ביצוע</button>` : ''}
+      ${showDocument ? commissionToolbarActionsHtml({ prefix: 'israa', workflow, canSign, hasPdf, locked }) : ''}
       <span class="israa-status ${israaState.loadError ? 'is-error' : ''}" data-israa-status>${escapeHtmlText(statusText)}</span>
     </div>
-    <div class="israa-workspace-doc">
+    ${showDocument ? `<div class="israa-workspace-doc">
       <div class="israa-document-container" data-israa-document>
         <div class="israa-content">
           <div class="israa-header-logo">
@@ -249,7 +276,7 @@ export function israaCommissionsViewHtml(backBarHtml, israaState = createIsraaCo
           <div class="israa-signature-label">עידן נחום, סמנכ"ל כספים</div>
         </div>
       </div>
-    </div>
+    </div>` : ''}
   </div>`;
 }
 
@@ -311,14 +338,16 @@ function applySavedDocument(israaState, doc) {
   israaState.sourceLines = Array.isArray(snapshot.sourceLines) ? snapshot.sourceLines : [];
   israaState.loadedFromHistory = doc.status !== 'draft';
   israaState.workflow = commissionWorkflowFromDoc(doc);
+  israaState.documentReady = true;
   israaState.dirty = false;
   israaState.message = '';
+  israaState.lastLoadedFingerprint = fingerprintRows(israaState.rows);
   return israaState;
 }
 
 async function loadIsraaMonth(api, israaState, { forceConfirm = false } = {}) {
   if (israaState.dirty && forceConfirm !== true) {
-    const ok = window.confirm('יש שינויים שלא נשמרו. לטעון מחדש את נתוני הגבייה ולדרוס את השינויים הידניים?');
+    const ok = window.confirm('יש שינויים שלא נשמרו. להחליף חודש ולדרוס את השינויים?');
     if (!ok) return false;
   }
   israaState.loading = true;
@@ -334,23 +363,52 @@ async function loadIsraaMonth(api, israaState, { forceConfirm = false } = {}) {
     const active = pickActiveCommissionDocument(monthDocs);
     if (active && (active.status === 'pending_signature' || active.status === 'final')) {
       applySavedDocument(israaState, active);
+      israaState.loadedMonthKey = israaState.monthKey;
       return true;
     }
+    resetIsraaDocumentState(israaState);
+    israaState.loadedMonthKey = israaState.monthKey;
+    israaState.message = 'בחרו חודש גבייה והפיקו אישור ביצוע.';
+    return true;
+  } catch (error) {
+    resetIsraaDocumentState(israaState);
+    israaState.loadError = error?.message || 'טעינת מצב אישור הביצוע נכשלה.';
+    israaState.message = '';
+    return false;
+  } finally {
+    israaState.loading = false;
+  }
+}
+
+async function generateIsraaCertificate(api, israaState) {
+  const workflow = israaState.workflow || commissionWorkflowFromDoc(israaState.activeDocument);
+  if (workflow === 'signed') {
+    israaState.loadError = 'לא ניתן להפיק מחדש מסמך חתום.';
+    return false;
+  }
+  if (workflow === 'pending_signature') {
+    israaState.loadError = 'המסמך ממתין לחתימה ואינו ניתן להפקה מחדש.';
+    return false;
+  }
+  if (israaState.documentReady && israaState.dirty) {
+    const ok = window.confirm('יש שינויים במסמך הנוכחי. להפיק מחדש מנתוני הגבייה העדכניים?');
+    if (!ok) return false;
+  }
+  israaState.loading = true;
+  israaState.loadError = '';
+  try {
+    const parsed = parseMonthKey(israaState.monthKey);
+    const monthDate = `${parsed.year}-${String(parsed.month).padStart(2, '0')}-01`;
     const context = await api.financeIsraaCommissionContext(monthDate);
     if (!context || !Array.isArray(context.receipts) || !Array.isArray(context.allocations)) {
       throw new Error('תשובת השרת אינה תקינה');
     }
     applyIsraaContextToState(israaState, context);
-    if (active?.status === 'draft') {
-      applySavedDocument(israaState, active);
-      israaState.workflow = 'editable';
-    } else {
-      israaState.activeDocument = null;
-      israaState.workflow = 'editable';
-    }
+    israaState.documentDate = israelDateParts().ymd;
+    israaState.loadedMonthKey = israaState.monthKey;
     return true;
   } catch (error) {
-    israaState.loadError = error?.message || 'טעינת תקבולים נכשלה. לא מוצגים נתוני אפס.';
+    israaState.loadError = error?.message || 'הפקת אישור הביצוע נכשלה.';
     israaState.message = '';
     return false;
   } finally {
@@ -391,7 +449,7 @@ export function bindIsraaCommissions({ root, data, api, refresh, state }) {
   }
 
   const markDirty = () => {
-    if (locked) return;
+    if (locked || !israaState.documentReady) return;
     syncStateFromDom(host, israaState);
     israaState.dirty = true;
     updateTotalsDom(host, israaState);
@@ -410,7 +468,7 @@ export function bindIsraaCommissions({ root, data, api, refresh, state }) {
   host.addEventListener('change', async (event) => {
     const target = event.target;
     if (target?.id === 'israaMonthSelector') {
-      syncStateFromDom(host, israaState);
+      if (israaState.documentReady) syncStateFromDom(host, israaState);
       if (israaState.dirty) {
         const ok = window.confirm('יש שינויים שלא נשמרו בחודש הנוכחי. להחליף חודש ולדרוס אותם?');
         if (!ok) { target.value = israaState.monthKey; return; }
@@ -424,6 +482,13 @@ export function bindIsraaCommissions({ root, data, api, refresh, state }) {
   });
 
   host.addEventListener('click', async (event) => {
+    if (event.target.closest('[data-israa-generate-certificate]')) {
+      if (locked || israaState.loading) return;
+      if (israaState.documentReady) syncStateFromDom(host, israaState);
+      await generateIsraaCertificate(api, israaState);
+      refresh?.();
+      return;
+    }
     if (event.target.closest('[data-israa-add-row]')) {
       if (locked) return;
       syncStateFromDom(host, israaState);
@@ -612,7 +677,13 @@ export function bindIsraaCommissions({ root, data, api, refresh, state }) {
 export async function ensureIsraaCommissionsLoaded(data, api, { force = false } = {}) {
   if (!data.israaCommissions) data.israaCommissions = createIsraaCommissionsState();
   const israaState = data.israaCommissions;
-  if (!force && israaState.lastLoadedFingerprint && !israaState.loadError && !israaState.dirty) return israaState;
+  if (!force
+    && israaState.loadedMonthKey === israaState.monthKey
+    && israaState.lastLoadedFingerprint
+    && !israaState.loadError
+    && !israaState.dirty) {
+    return israaState;
+  }
   await loadIsraaMonth(api, israaState, { forceConfirm: true });
   return israaState;
 }
