@@ -174,7 +174,7 @@ function renderWeekGroup(group, date, dow) {
         variant: 'session',
         action: `weeksession|${encodeURIComponent(date)}|${encodeURIComponent(item.RowID)}`,
         title: formatTimeRangeShort(item.start_time || item.StartTime, item.end_time || item.EndTime),
-        meta: [item.school, [item.grade, item.class_group].filter(Boolean).join(' / ')].filter(Boolean).join(' · ')
+        meta: [[item.school, item.authority].map(value => String(value || '').trim()).filter(value => value && !/^(?:—|-|לא משויך)$/.test(value)).join(' | '), [item.grade, item.class_group].filter(Boolean).join(' / ')].filter(Boolean).join(' · ')
       })
     )
     .join('');
