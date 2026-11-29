@@ -72,39 +72,6 @@ function weekMobileDetails(item) {
   return [location, hours === '—' ? '' : hours].filter(Boolean).join(' · ');
 }
 
-function weekDrawerHtml(itemOrItems, date, hideEmpIds, hideRowId, hideActivityNo, canEdit, canDirectEdit, canRequestEdit, showPrivateNote, settings, instructorLimited = false, mode = 'single') {
-  if (mode === 'summary') {
-    const rows = Array.isArray(itemOrItems) ? itemOrItems : [];
-    return activityWorkDrawerHtml(rows, {
-      mode: 'summary',
-      summaryDate: date,
-      privateNote: showPrivateNote ? '—' : null,
-      canEdit: !!canEdit,
-      canDirectEdit: !!canDirectEdit,
-      canRequestEdit: !!canRequestEdit,
-      hideEmpIds: !!hideEmpIds,
-      hideRowId: !!hideRowId,
-      hideActivityNo: !!hideActivityNo,
-      settings: settings || {},
-      instructorLimited: !!instructorLimited
-    });
-  }
-  const item = itemOrItems;
-  const privateNote = showPrivateNote ? item.private_note || '—' : null;
-  return activityWorkDrawerHtml(item, {
-    mode: 'single',
-    privateNote,
-    canEdit: !!canEdit,
-    canDirectEdit: !!canDirectEdit,
-    canRequestEdit: !!canRequestEdit,
-    hideEmpIds: !!hideEmpIds,
-    hideRowId: !!hideRowId,
-    hideActivityNo: !!hideActivityNo,
-    settings: settings || {},
-    instructorLimited: !!instructorLimited
-  });
-}
-
 function weekRangeLabel(days) {
   if (!days || days.length === 0) return '';
   const dayDates = days.map((d) => String(d?.date || '')).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
@@ -444,62 +411,50 @@ export const weekScreen = {
       const items = weekDayItems(day, itemsById);
       const item = items.find((x) => String(x.RowID) === String(rowId));
       if (!item) {
-        ui.openDrawer({ title: 'פריט', content: '<p class="ds-muted">לא נמצאו נתונים</p>' });
+        ui.openDrawer({ title: 'פעילות', content: '<p class="ds-muted">לא נמצאו נתונים</p>' });
         return;
       }
-      const groups = groupItemsByInstructor(items);
-      const summaryGroup = groups.find((group) =>
-        group.some((entry) => String(entry.RowID) === String(rowId))
-      ) || [item];
-      const mode = summaryGroup.length > 1 ? 'summary' : 'single';
-      const openDrawerWith = (payload, currMode) => {
+      // Always open the shared single-activity detail used by month / all-activities.
+      // Multi-activity instructor groups stay choosable via the week-board accordion;
+      // selecting a card opens the full detail for that RowID only (no summary drawer).
+      const openItem = (row) => {
+        const privateNote = showPrivateNote ? row.private_note || '—' : null;
         ui.openDrawer({
-          title: '',
-          content: weekDrawerHtml(
-            currMode === 'summary' ? payload : payload[0],
-            date,
+          title: row.activity_name || 'פעילות',
+          content: activityWorkDrawerHtml(row, {
+            privateNote,
+            canEdit: canEditActivity,
+            canDirectEdit: !!state?.user?.can_edit_direct,
+            canRequestEdit: !!state?.user?.can_request_edit,
             hideEmpIds,
             hideRowId,
             hideActivityNo,
-              canEditActivity,
-              !!state?.user?.can_edit_direct,
-            !!state?.user?.can_request_edit,
-            showPrivateNote,
-            state?.clientSettings || {},
-            instructorLimited,
-            currMode
-          ),
+            settings: state?.clientSettings || {},
+            instructorLimited
+          }),
           onOpen: onOpenActivityDrawer
         });
       };
-      const rows = mode === 'summary' ? summaryGroup : [item];
-      const allCached = rows.every((row) => !!getCachedActivityDetail(row, state));
-      if (allCached) {
-        openDrawerWith(rows.map((row) => getCachedActivityDetail(row, state)), mode);
-      } else {
-        openDrawerWith(summaryGroup, mode);
-        const loadDetails = async () => {
-          const detailed = await Promise.all(rows.map(async (row) => {
-            const cached = getCachedActivityDetail(row, state);
-            if (cached) return cached;
-            const cacheKey = activityDetailCacheKey(row);
-            let request = inflightActivityDetailRequests.get(cacheKey);
-            if (!request) {
-              request = api.activityDetail(row.RowID, row.source_sheet)
-                .finally(() => {
-                  inflightActivityDetailRequests.delete(cacheKey);
-                });
-              inflightActivityDetailRequests.set(cacheKey, request);
-            }
-            const rsp = await request;
-            const full = rsp?.row || row;
-            putCachedActivityDetail(row, full, state);
-            return full;
-          }));
-          openDrawerWith(detailed, mode);
-        };
-        loadDetails().catch(() => {});
+      const cached = getCachedActivityDetail(item, state);
+      if (cached) {
+        openItem(cached);
+        return;
       }
+      openItem(item);
+      const detailKey = activityDetailCacheKey(item);
+      let request = inflightActivityDetailRequests.get(detailKey);
+      if (!request) {
+        request = api.activityDetail(item.RowID, item.source_sheet)
+          .finally(() => {
+            inflightActivityDetailRequests.delete(detailKey);
+          });
+        inflightActivityDetailRequests.set(detailKey, request);
+      }
+      request.then((rsp) => {
+        const full = rsp?.row || item;
+        putCachedActivityDetail(item, full, state);
+        openItem(full);
+      }).catch(() => {});
     });
     root.dataset.weeksessionBound = '1';
     console.debug?.('[week] weeksession interactive cards bound');

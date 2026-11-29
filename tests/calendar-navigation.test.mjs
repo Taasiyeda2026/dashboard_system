@@ -19,6 +19,14 @@ test('week nav uses compact week API and guarded loading flag', () => {
   assert.match(weekSrc, /finally\s*\{[\s\S]*state\.weekNavLoading = false/);
 });
 
+test('week session opens the shared single-activity detail, not a summary drawer', () => {
+  assert.match(weekSrc, /activityWorkDrawerHtml\(row,\s*\{/);
+  assert.match(weekSrc, /api\.activityDetail\(item\.RowID, item\.source_sheet\)/);
+  assert.doesNotMatch(weekSrc, /mode:\s*'summary'/);
+  assert.doesNotMatch(weekSrc, /weekDrawerHtml/);
+  assert.match(weekSrc, /groupItemsByInstructor/);
+});
+
 test('dashboard month navigation uses dashboardSnapshot path', () => {
   assert.match(dashboardSrc, /api\.dashboardSnapshot\(\{ month: nextYm \}\)/);
   assert.doesNotMatch(dashboardSrc, /api\.dashboardSheet\s*\(/);
