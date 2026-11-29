@@ -150,13 +150,13 @@ function updateTotalsDom(root, israaState) {
 
 function rowHtml(row = {}) {
   return `<tr data-payer-key="${escapeHtmlText(row.payerKey || '')}" data-source="${row.source ? '1' : '0'}">
-    <td>
-      <div class="israa-row-actions israa-no-print">
+    <td class="commission-actions-col">
+      <div class="israa-row-actions">
         <button class="israa-icon-btn minus-btn" type="button" data-israa-remove-row aria-label="הסר שורה" title="הסר שורה">−</button>
       </div>
     </td>
-    <td><input type="text" data-israa-client value="${escapeHtmlText(row.clientName || '')}"></td>
-    <td><input type="text" data-israa-amount value="${escapeHtmlText(formatMoneyInput(row.amount || 0))}"></td>
+    <td class="commission-col-client"><input type="text" data-israa-client value="${escapeHtmlText(row.clientName || '')}"></td>
+    <td class="commission-col-amount"><input type="text" data-israa-amount value="${escapeHtmlText(formatMoneyInput(row.amount || 0))}"></td>
   </tr>`;
 }
 
@@ -257,14 +257,18 @@ export function israaCommissionsViewHtml(backBarHtml, israaState = createIsraaCo
           </div>
           <h1 class="israa-title">איסראא – אישור ביצוע</h1>
           <div class="israa-date-range">
-            <span id="israaDateDisplay">${escapeHtmlText(range ? `${formatDisplayDate(range.start)} – ${formatDisplayDate(range.end)}` : '')}</span>
+            <span id="israaDateDisplay" class="israa-date-range__ltr" dir="ltr">${escapeHtmlText(range ? `${formatDisplayDate(range.start)} – ${formatDisplayDate(range.end)}` : '')}</span>
           </div>
           <div class="ds-commission-table-tools israa-no-print">
             <button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-israa-add-row>${COMMISSION_PLUS_ICON}<span>הוספת שורה</span></button>
           </div>
           <table id="israaCollectionsTable">
             <thead>
-              <tr><th class="israa-no-print"></th><th>שם לקוח</th><th>סכום גבייה (₪)</th></tr>
+              <tr>
+                <th class="commission-actions-col" scope="col" aria-label="פעולות"></th>
+                <th class="commission-col-client" scope="col">שם לקוח</th>
+                <th class="commission-col-amount" scope="col">סכום גבייה (₪)</th>
+              </tr>
             </thead>
             <tbody>${rows.map((row) => rowHtml(row)).join('')}</tbody>
           </table>
@@ -276,8 +280,8 @@ export function israaCommissionsViewHtml(backBarHtml, israaState = createIsraaCo
           </div>
         </div>
         <div class="israa-signature-block">
-          <div style="width:140px; margin:0 auto 4px; border-top:1px solid #000;"></div>
-          <div style="font-weight:600; font-size:0.7rem;">עידן נחום, סמנכ"ל כספים</div>
+          <div class="israa-signature-line"></div>
+          <div class="israa-signature-label">עידן נחום, סמנכ"ל כספים</div>
         </div>
       </div>
     </div>

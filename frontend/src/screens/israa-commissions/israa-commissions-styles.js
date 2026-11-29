@@ -105,9 +105,9 @@ export const ISRAA_COMMISSION_STYLES = `
   width: 210mm;
   min-height: 297mm;
   margin: 8mm auto;
-  padding: 14mm 18mm 28mm;
+  padding: 12mm;
   background: var(--yael-box-bg);
-  border: 2px solid #000;
+  border: 1px solid #000;
   box-sizing: border-box;
   position: relative;
   border-radius: 0;
@@ -172,8 +172,14 @@ export const ISRAA_COMMISSION_STYLES = `
   font-size: 0.95rem;
 }
 
+.israa-commissions-root .israa-date-range__ltr {
+  direction: ltr;
+  unicode-bidi: isolate;
+  display: inline-block;
+}
+
 .israa-commissions-root .ds-commission-table-tools {
-  width: 78%;
+  width: 85%;
   margin: 0 auto 8px;
   display: flex;
   justify-content: flex-start;
@@ -190,10 +196,10 @@ export const ISRAA_COMMISSION_STYLES = `
 }
 
 .israa-commissions-root #israaCollectionsTable {
-  width: 78%;
+  width: 85%;
   margin: 0 auto 6mm;
   border-collapse: collapse;
-  background: var(--yael-table-bg);
+  background: #fff;
   border-radius: 6px;
   overflow: hidden;
   table-layout: fixed;
@@ -204,11 +210,12 @@ export const ISRAA_COMMISSION_STYLES = `
 .israa-commissions-root #israaCollectionsTable th,
 .israa-commissions-root #israaCollectionsTable td {
   border: 1px solid var(--yael-border-subtle);
-  padding: 4px 6px;
+  padding: 6px 8px;
   font-size: 0.85rem;
-  line-height: 1.25;
+  line-height: 1.35;
   font-variant-numeric: tabular-nums;
   vertical-align: middle;
+  text-align: right;
 }
 
 .israa-commissions-root #israaCollectionsTable th {
@@ -219,31 +226,26 @@ export const ISRAA_COMMISSION_STYLES = `
   print-color-adjust: exact;
 }
 
-.israa-commissions-root #israaCollectionsTable th:nth-child(2),
-.israa-commissions-root #israaCollectionsTable td:nth-child(2),
-.israa-commissions-root #israaCollectionsTable th:nth-child(3),
-.israa-commissions-root #israaCollectionsTable td:nth-child(3) {
-  text-align: right;
-}
-
-.israa-commissions-root #israaCollectionsTable th:first-child,
-.israa-commissions-root #israaCollectionsTable td:first-child {
+.israa-commissions-root #israaCollectionsTable .commission-actions-col {
   width: 36px;
   text-align: center;
   padding: 2px;
 }
 
-.israa-commissions-root #israaCollectionsTable th:nth-child(2),
-.israa-commissions-root #israaCollectionsTable td:nth-child(2) {
-  width: auto;
+.israa-commissions-root #israaCollectionsTable .commission-col-client {
+  width: 70%;
   overflow-wrap: anywhere;
   word-break: break-word;
+  white-space: normal;
 }
 
-.israa-commissions-root #israaCollectionsTable th:nth-child(3),
-.israa-commissions-root #israaCollectionsTable td:nth-child(3) {
-  width: 132px;
+.israa-commissions-root #israaCollectionsTable .commission-col-amount {
+  width: 30%;
   white-space: nowrap;
+}
+
+.israa-commissions-root #israaCollectionsTable tbody td {
+  background: #f8fcfe;
 }
 
 .israa-commissions-root #israaCollectionsTable input {
@@ -253,9 +255,9 @@ export const ISRAA_COMMISSION_STYLES = `
   font-variant-numeric: tabular-nums;
   border: 1px solid #cfd8dc;
   border-radius: 4px;
-  padding: 3px 6px;
+  padding: 4px 6px;
   background: #fff;
-  min-height: 28px;
+  min-height: 30px;
   font-size: 0.85rem;
 }
 
@@ -284,13 +286,13 @@ export const ISRAA_COMMISSION_STYLES = `
 }
 
 .israa-commissions-root .israa-summary-box {
-  width: 78%;
+  width: 85%;
   margin: 10px auto;
-  padding: 10px;
+  padding: 10px 12px;
   border: 1px solid var(--yael-border-subtle);
   background: var(--yael-summary-bg);
   border-radius: 6px;
-  font-size: 0.8rem;
+  font-size: 0.85rem;
 }
 
 .israa-commissions-root .israa-summary-box table {
@@ -327,10 +329,21 @@ export const ISRAA_COMMISSION_STYLES = `
 
 .israa-commissions-root .israa-signature-block {
   margin-top: auto;
-  padding-top: 18mm;
+  padding-top: 16mm;
   text-align: center;
-  font-size: 0.75rem;
   page-break-inside: avoid;
+  break-inside: avoid;
+}
+
+.israa-commissions-root .israa-signature-line {
+  width: 170px;
+  margin: 0 auto 6px;
+  border-top: 1.5px solid #000;
+}
+
+.israa-commissions-root .israa-signature-label {
+  font-weight: 600;
+  font-size: 0.8rem;
 }
 
 .israa-commissions-root .israa-file-input-hidden {
@@ -363,7 +376,8 @@ export const ISRAA_COMMISSION_STYLES = `
   .israa-commissions-root .ds-commission-toolbar,
   .israa-commissions-root .israa-side-panel,
   .israa-commissions-root .israa-no-print,
-  .israa-commissions-root .ds-fin-backbar {
+  .israa-commissions-root .ds-fin-backbar,
+  .israa-commissions-root .commission-actions-col {
     display: none !important;
   }
   .israa-commissions-root .israa-document-container {
@@ -371,20 +385,74 @@ export const ISRAA_COMMISSION_STYLES = `
     width: 210mm;
     min-height: 297mm;
     height: auto;
+    padding: 12mm;
     overflow: visible;
     border-radius: 0;
+    border: 1px solid #000;
+    box-sizing: border-box;
   }
-  .israa-commissions-root #israaCollectionsTable th:first-child,
-  .israa-commissions-root #israaCollectionsTable td:first-child { display: none; }
+  .israa-commissions-root h1.israa-title {
+    font-size: 20pt;
+    margin: 10px 0 12px;
+  }
+  .israa-commissions-root .israa-date-range {
+    font-size: 11pt;
+  }
+  .israa-commissions-root .israa-date-range__ltr {
+    direction: ltr !important;
+    unicode-bidi: isolate;
+  }
   .israa-commissions-root #israaCollectionsTable,
   .israa-commissions-root .israa-summary-box {
-    width: 72%;
+    width: 85%;
   }
   .israa-commissions-root #israaCollectionsTable thead { display: table-header-group; }
+  .israa-commissions-root #israaCollectionsTable th {
+    font-size: 11pt;
+    font-weight: 700;
+    padding: 7px 8px;
+    background: #d7eef8 !important;
+  }
+  .israa-commissions-root #israaCollectionsTable td {
+    font-size: 11pt;
+    padding: 7px 8px;
+    background: #fff;
+  }
+  .israa-commissions-root #israaCollectionsTable .commission-col-client {
+    width: 70% !important;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    white-space: normal;
+  }
+  .israa-commissions-root #israaCollectionsTable .commission-col-amount {
+    width: 30% !important;
+    white-space: nowrap;
+  }
+  .israa-commissions-root .israa-summary-box {
+    font-size: 11pt;
+    padding: 10px 12px;
+  }
+  .israa-commissions-root .israa-summary-box .total-row td {
+    font-size: 13pt;
+    font-weight: 700;
+    padding: 8px 4px;
+    height: auto;
+  }
   .israa-commissions-root #israaCollectionsTable tr,
   .israa-commissions-root .israa-summary-box,
   .israa-commissions-root .israa-signature-block {
     page-break-inside: avoid;
+  }
+  .israa-commissions-root .israa-signature-block {
+    position: relative;
+    margin: 16mm auto 4mm;
+    padding-top: 0;
+  }
+  .israa-commissions-root .israa-signature-line {
+    width: 180px;
+  }
+  .israa-commissions-root .israa-signature-label {
+    font-size: 10pt;
   }
   .israa-commissions-root .israa-manual-date input,
   .israa-commissions-root #israaCollectionsTable input {

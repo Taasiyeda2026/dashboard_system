@@ -176,6 +176,12 @@ export const YAEL_COMMISSION_STYLES = `
   font-size: 0.95rem;
 }
 
+.yael-commissions-root .yael-date-range__ltr {
+  direction: ltr;
+  unicode-bidi: isolate;
+  display: inline-block;
+}
+
 .yael-commissions-root .ds-commission-table-tools {
   width: 78%;
   margin: 0 auto 8px;
@@ -213,6 +219,7 @@ export const YAEL_COMMISSION_STYLES = `
   line-height: 1.25;
   font-variant-numeric: tabular-nums;
   vertical-align: middle;
+  text-align: right;
 }
 
 .yael-commissions-root #yaelCollectionsTable th {
@@ -223,29 +230,19 @@ export const YAEL_COMMISSION_STYLES = `
   print-color-adjust: exact;
 }
 
-.yael-commissions-root #yaelCollectionsTable th:nth-child(2),
-.yael-commissions-root #yaelCollectionsTable td:nth-child(2),
-.yael-commissions-root #yaelCollectionsTable th:nth-child(3),
-.yael-commissions-root #yaelCollectionsTable td:nth-child(3) {
-  text-align: right;
-}
-
-.yael-commissions-root #yaelCollectionsTable th:first-child,
-.yael-commissions-root #yaelCollectionsTable td:first-child {
+.yael-commissions-root #yaelCollectionsTable .commission-actions-col {
   width: 36px;
   text-align: center;
   padding: 2px;
 }
 
-.yael-commissions-root #yaelCollectionsTable th:nth-child(2),
-.yael-commissions-root #yaelCollectionsTable td:nth-child(2) {
+.yael-commissions-root #yaelCollectionsTable .commission-col-client {
   width: auto;
   overflow-wrap: anywhere;
   word-break: break-word;
 }
 
-.yael-commissions-root #yaelCollectionsTable th:nth-child(3),
-.yael-commissions-root #yaelCollectionsTable td:nth-child(3) {
+.yael-commissions-root #yaelCollectionsTable .commission-col-amount {
   width: 132px;
   white-space: nowrap;
 }
@@ -478,8 +475,7 @@ export const YAEL_COMMISSION_STYLES = `
     overflow: visible;
     border-radius: 0;
   }
-  .yael-commissions-root #yaelCollectionsTable th:first-child,
-  .yael-commissions-root #yaelCollectionsTable td:first-child { display: none; }
+  .yael-commissions-root .commission-actions-col { display: none !important; }
   .yael-commissions-root #yaelCollectionsTable,
   .yael-commissions-root .yael-summary-box,
   .yael-commissions-root .yael-optional-payment-box {
