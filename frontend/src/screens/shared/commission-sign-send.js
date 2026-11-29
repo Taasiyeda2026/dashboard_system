@@ -1,5 +1,6 @@
 import { hasPermission } from '../../permission-policy.js';
 import {
+  COMMISSION_SIGNATURE_IMAGE_STYLE,
   buildCommissionCertificateHtml,
   commissionCertificateHtmlToPdfBlob
 } from './commission-certificate-print.js';
@@ -101,7 +102,7 @@ export function applySignatureImageToDocument(documentEl, show) {
   img.setAttribute('data-commission-signature', '1');
   img.src = COMMISSION_SIGNATURE_IMAGE;
   img.alt = 'חתימה';
-  img.style.cssText = 'display:block;margin:0 auto 6px;max-width:160px;max-height:64px;';
+  img.style.cssText = COMMISSION_SIGNATURE_IMAGE_STYLE;
   block.insertBefore(img, block.firstChild);
 }
 
