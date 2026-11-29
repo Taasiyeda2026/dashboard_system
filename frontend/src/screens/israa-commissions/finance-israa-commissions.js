@@ -144,7 +144,7 @@ export function applyIsraaContextToState(israaState, context, { preserveManual =
   israaState.lastLoadedFingerprint = fingerprintRows(israaState.rows);
   israaState.loadError = '';
   israaState.message = autoRows.length
-    ? 'אישור הביצוע הופק מנתוני הגבייה העדכניים.'
+    ? ''
     : 'לא נמצאו תקבולים מזכים לחודש זה.';
   return israaState;
 }
@@ -223,7 +223,6 @@ export function israaCommissionsViewHtml(backBarHtml, israaState = createIsraaCo
   const workflow = israaState.workflow || commissionWorkflowFromDoc(israaState.activeDocument);
   const hasPdf = Boolean(israaState.activeDocument?.final_pdf_path);
   const locked = workflow === 'pending_signature' || workflow === 'signed';
-  const showGenerate = !locked;
   const statusText = commissionStatusHint(workflow, {
     canSign,
     loadError: israaState.loadError,
@@ -242,7 +241,7 @@ export function israaCommissionsViewHtml(backBarHtml, israaState = createIsraaCo
             </option>`).join('')}
         </select>
       </label>
-      ${showGenerate ? `<button type="button" class="ds-btn ds-btn--primary ds-commission-generate-btn" data-israa-generate-certificate ${israaState.loading ? 'disabled' : ''}>הפקת אישור ביצוע</button>` : ''}
+      <button type="button" class="ds-btn ds-btn--primary ds-commission-generate-btn" data-israa-generate-certificate ${locked || israaState.loading ? 'disabled' : ''} ${locked ? 'title="לא ניתן להפיק מחדש מסמך נעול"' : ''}>הפקת אישור ביצוע</button>
       ${showDocument ? commissionToolbarActionsHtml({ prefix: 'israa', workflow, canSign, hasPdf, locked }) : ''}
       <span class="israa-status ${israaState.loadError ? 'is-error' : ''}" data-israa-status>${escapeHtmlText(statusText)}</span>
     </div>
