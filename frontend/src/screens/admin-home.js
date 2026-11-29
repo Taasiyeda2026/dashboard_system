@@ -133,6 +133,7 @@ function managementTilesHtml() {
       description: 'הגשה למכרז',
       icon: 'control'
     }).replace('class="admin-management-tile"', 'class="admin-management-tile" data-gefen-tender-open="true"'),
+    isAdmin && tileButton({title: 'ניהול קורסים', description: 'פוסטרים, שאלות חקר, פרומפט וקבוצות', icon: 'posters'}).replace('class="admin-management-tile"', 'class="admin-management-tile" data-course-management-open="true"'),
     '<div data-budget-entry hidden></div>',
     routes.has('israa-management') && tileButton({
       title: 'איסראא',
@@ -235,6 +236,17 @@ function managementTilesHtml() {
 function stylesHtml() {
   return `
     <style>
+      .admin-course-square-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px;max-width:720px;margin:16px auto;direction:rtl}
+      .admin-course-square{position:relative;aspect-ratio:1;padding:0;overflow:hidden;border:1px solid #203b53;border-radius:15px;background:#e8f6ff;cursor:pointer;box-shadow:0 3px 10px #15274312}
+      .admin-course-square img{display:block;width:100%;height:100%;object-fit:contain}
+      .admin-course-square span{position:absolute;inset-inline:6%;top:8%;height:19%;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#102852;font-size:clamp(11px,1.4vw,15px);font-weight:800;line-height:1.15}
+      .admin-course-square small{font-weight:400;font-size:.72em}
+      .admin-course-square:focus-visible{outline:3px solid #007d87;outline-offset:3px}
+      .admin-course-square:hover{box-shadow:0 5px 15px #15274330}
+      [data-course-management-section] h2{text-align:center}
+      [data-course-manage-modules]{max-width:720px;margin:16px auto}
+      [data-course-manage-content]{max-width:720px;margin:18px auto;padding:16px;border:1px solid #dbe3ec;border-radius:12px}
+      @media(max-width:620px){.admin-course-square-grid{grid-template-columns:repeat(2,minmax(0,1fr));max-width:360px}}
       .premium-role-list { display:grid; gap:5px; min-width:230px; }
       .premium-role-item { display:flex; justify-content:space-between; gap:18px; align-items:baseline; }
       .premium-role-value { white-space:nowrap; font-variant-numeric:tabular-nums; }
@@ -348,6 +360,21 @@ export const adminHomeScreen = {
           </div>
         </div>
         ${canViewAdminOnlyTools() ? `
+          <section data-course-management-section hidden aria-label="ניהול קורסים">
+            <button type="button" class="admin-course-results-back" data-course-management-back>חזרה לניהול</button>
+            <div data-course-management-catalog><div class="admin-course-square-grid"><button type="button" class="admin-course-square" data-course-manage="spacetech"><img src="https://taasiyeda.work/pictures/courses/space.webp" alt=""><span>טכנולוגיות החלל</span></button><button type="button" class="admin-course-square" data-course-manage="portzot-derech"><img src="https://taasiyeda.work/pictures/courses/portzot.webp" alt=""><span>פורצות דרך</span></button><button type="button" class="admin-course-square" data-course-manage="premium"><img src="https://taasiyeda.work/pictures/courses/premium.webp" alt=""><span>יזמות פרימיום</span></button><button type="button" class="admin-course-square" data-course-manage="rokhim-olam"><img src="https://taasiyeda.work/pictures/courses/pharma.webp" alt=""><span>רוקחים עולם</span></button><button type="button" class="admin-course-square" data-course-manage="artificial-intelligence"><img src="https://taasiyeda.work/pictures/courses/bina.webp" alt=""><span>בינה מלאכותית</span></button><button type="button" class="admin-course-square" data-course-manage="applied-ai"><img src="https://taasiyeda.work/pictures/courses/ai.webp" alt=""><span>יישומי AI</span></button><button type="button" class="admin-course-square" data-course-manage="biomimicry-elementary"><img src="https://taasiyeda.work/pictures/courses/biomimicri6089.webp" alt=""><span>ביומימיקרי<small>(יסודי)</small></span></button><button type="button" class="admin-course-square" data-course-manage="biomimicry-middle"><img src="https://taasiyeda.work/pictures/courses/biomimicri53828.webp" alt=""><span>ביומימיקרי<small>(חט״ב)</small></span></button></div></div>
+            <div data-course-management-detail hidden>
+              <button type="button" class="admin-course-results-back" data-course-management-catalog-back>חזרה לקורסים</button>
+              <h2 data-course-manage-title></h2>
+              <div class="admin-management-grid" data-course-manage-modules>
+                <button type="button" class="admin-management-tile" data-course-module="poster">פוסטרים</button>
+                <button type="button" class="admin-management-tile" data-course-module="research">שאלות חקר</button>
+                <button type="button" class="admin-management-tile" data-course-module="prompt">פרומפט</button>
+                <button type="button" class="admin-management-tile" data-course-module="groups">קבוצות</button>
+              </div>
+              <div data-course-manage-content hidden aria-live="polite"></div>
+            </div>
+          </section>
           <section data-gefen-tender-section hidden aria-label="מכרז גפן 2027">
             <button type="button" class="admin-course-results-back" data-gefen-tender-back>חזרה לניהול</button>
             <h2>מכרז גפן 2027</h2>
@@ -386,6 +413,36 @@ export const adminHomeScreen = {
     if (canViewAdminOnlyTools()) {
       const main = root?.querySelector('[data-course-results-main]');
       const tender = root?.querySelector('[data-gefen-tender-section]');
+      const courseSection = root?.querySelector('[data-course-management-section]');
+      if (courseSection && main) {
+        const catalog = courseSection.querySelector('[data-course-management-catalog]');
+        const detail = courseSection.querySelector('[data-course-management-detail]');
+        const content = courseSection.querySelector('[data-course-manage-content]');
+        const title = courseSection.querySelector('[data-course-manage-title]');
+        let selected = null;
+        const names = {"spacetech":"טכנולוגיות החלל","portzot-derech":"פורצות דרך","premium":"יזמות פרימיום","rokhim-olam":"רוקחים עולם","artificial-intelligence":"בינה מלאכותית","applied-ai":"יישומי AI","biomimicry-elementary":"ביומימיקרי (יסודי)","biomimicry-middle":"ביומימיקרי (חט״ב)"};
+        const isAllowed = () => canViewAdminOnlyTools() && state.user?.role === 'admin' && state.user?.is_active !== false;
+        function reset() { selected=null; detail.hidden=true; catalog.hidden=false; content.hidden=true; content.replaceChildren(); }
+        root.querySelector('[data-course-management-open]')?.addEventListener('click',()=>{if(!isAllowed())return;reset();main.hidden=true;courseSection.hidden=false;});
+        courseSection.querySelector('[data-course-management-back]').addEventListener('click',()=>{reset();courseSection.hidden=true;main.hidden=false;});
+        courseSection.querySelector('[data-course-management-catalog-back]').addEventListener('click',reset);
+        courseSection.querySelectorAll('[data-course-manage]').forEach(button=>button.addEventListener('click',()=>{
+          if(!isAllowed()||!Object.hasOwn(names,button.dataset.courseManage))return;
+          selected=button.dataset.courseManage; title.textContent=names[selected];catalog.hidden=true;detail.hidden=false;content.hidden=true;content.replaceChildren();
+        }));
+        courseSection.querySelectorAll('[data-course-module]').forEach(button=>button.addEventListener('click',()=>{
+          if(!isAllowed()||!selected)return;
+          content.hidden=false;content.replaceChildren();
+          const heading=document.createElement('h3');heading.textContent=button.textContent;content.append(heading);
+          const module=button.dataset.courseModule;
+          if(selected==='spacetech'&&module==='poster'){
+            const link=document.createElement('button');link.type='button';link.className='admin-course-results-back';link.textContent='פתיחת ניהול הפוסטרים הקיים';
+            link.addEventListener('click',()=>{if(isAllowed())window.open(POSTER_MANAGEMENT_URL,'_blank','noopener,noreferrer');});content.append(link);
+          } else {
+            const status=document.createElement('p');status.textContent='טרם חובר למערכת הניהול המרכזית';content.append(status);
+          }
+        }));
+      }
       root?.querySelector('[data-gefen-tender-open]')?.addEventListener('click', () => {
         if (canViewAdminOnlyTools() && main && tender) { main.hidden = true; tender.hidden = false; const workspace=tender.querySelector('[data-gefen-tender-workspace]'); void import('./gefen-tender-2027.js').then(m=>m.mountGefenTender(workspace)).catch(()=>{workspace.textContent='טעינת הממשק נכשלה';}); }
       });

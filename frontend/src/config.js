@@ -726,3 +726,4 @@ config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-spin-off-poster-sso-v1`;
 config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-poster-management-20261128-v1`;
 
 config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-poster-main-sidebar-20261128-v1`;
+config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-admin-course-hub-20261129-v1`;
