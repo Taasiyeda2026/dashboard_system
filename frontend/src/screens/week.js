@@ -3,7 +3,7 @@ import { dsScreenStack, dsInteractiveCard } from './shared/layout.js';
 import { activityWorkDrawerHtml } from './shared/activity-detail-html.js';
 import { applyActivityDrawerLayoutPipeline } from '../activity-drawer-layout-pipeline.js';
 import { bindActivityEditForm as bindActivityEditFormShared } from './shared/bind-activity-edit-form.js';
-import { formatDateHe, formatTimeRangeShort } from './shared/format-date.js';
+import { formatDateHe, formatTimeRangeShort, formatTimeShort } from './shared/format-date.js';
 import { getHolidayLabel } from './shared/holidays.js';
 import {
   ensureActivityListFilters,
@@ -40,9 +40,14 @@ const CALENDAR_SEARCH_FIELDS = [
   'status'
 ];
 
+function timeKey(value) {
+  const time = formatTimeShort(value);
+  return /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time) ? time : '99:99';
+}
 function activitySortKey(item) {
   return [
-    String(item?.start_time || item?.StartTime || '').trim(),
+    timeKey(item?.start_time || item?.StartTime),
+    timeKey(item?.end_time || item?.EndTime),
     String(item?.school || '').trim(),
     String(item?.activity_name || '').trim()
   ].join('|');
@@ -100,24 +105,28 @@ function normalizeWeekResponseForRender(data) {
   return { days, itemsById };
 }
 
-/**
- * Group same-day items only when instructor and program match.
- */
+/** Group only adjacent entries in the daily chronological sequence. */
 function groupItemsByInstructorAndProgram(items) {
-  const groups = new Map();
-  const order = [];
-  items.forEach((item) => {
+  const groups = [];
+  let previousKey = null;
+  for (const item of sortActivitiesChronologically(items)) {
     const instructor = String(item.emp_id || '').trim() || String(item.instructor_name || '').trim();
     const second = String(item.emp_id_2 || '').trim() || String(item.instructor_name_2 || '').trim();
     const program = String(item.activity_name || '').trim();
-    const key = instructor && program ? JSON.stringify([instructor, second, program]) : Symbol();
-    if (!groups.has(key)) {
-      groups.set(key, []);
-      order.push(key);
-    }
-    groups.get(key).push(item);
-  });
-  return order.map((k) => groups.get(k));
+    const key = instructor && program && timeKey(item.start_time || item.StartTime) !== '99:99'
+      ? JSON.stringify([instructor, second, program]) : null;
+    if (key !== null && key === previousKey) groups[groups.length - 1].push(item);
+    else groups.push([item]);
+    previousKey = key;
+  }
+  return groups;
+}
+
+function groupHours(group) {
+  const start = group[0].start_time || group[0].StartTime;
+  const ends = group.map(item => timeKey(item.end_time || item.EndTime)).filter(time => time !== '99:99').sort();
+  const end = ends.length === group.length ? ends[ends.length - 1] : '';
+  return formatTimeRangeShort(timeKey(start) === '99:99' ? '' : start, end);
 }
 
 function renderWeekGroup(group, date, dow) {
@@ -143,7 +152,8 @@ function renderWeekGroup(group, date, dow) {
     action: `${extras.length ? 'weekgroup' : 'weeksession'}|${encodeURIComponent(date)}|${encodeURIComponent(main.RowID)}`,
     title: main.activity_name || 'ללא שם',
     meta: weekItemMeta(main),
-    mobileDetails: weekMobileDetails(main)
+    subtitle: groupHours(group),
+    mobileDetails: [main.school, main.authority].filter(Boolean).join(' · ')
   });
 
   if (extras.length === 0) {
