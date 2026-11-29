@@ -206,11 +206,6 @@ function managementTilesHtml() {
       capabilityId: 'admin.attendance',
       managerTab: 'payroll-attendance'
     }),
-    posterNavigationPlacement(state.user) === 'admin-management' && tileButton({
-      title: 'פוסטרים',
-      description: 'גישה למודולים במערכת הפוסטרים המרכזית',
-      icon: 'posters'
-    }).replace('class="admin-management-tile"', 'class="admin-management-tile" data-course-management-open="true"'),
     canViewCourseResults() && tileButton({
       title: 'תוצאות קורסים',
       description: 'תוצאות פרימיום ופורצות דרך',
