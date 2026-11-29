@@ -156,7 +156,7 @@ export function applyYaelContextToState(yaelState, context, { preserveManual = f
   yaelState.lastLoadedFingerprint = fingerprintRows(yaelState.rows);
   yaelState.loadError = '';
   yaelState.message = autoRows.length
-    ? 'אישור הביצוע הופק מנתוני הגבייה העדכניים.'
+    ? ''
     : 'לא נמצאו תקבולים מזכים לחודש זה.';
   return yaelState;
 }
@@ -261,7 +261,6 @@ export function yaelCommissionsViewHtml(backBarHtml, yaelState = createYaelCommi
   const workflow = yaelState.workflow || commissionWorkflowFromDoc(yaelState.activeDocument);
   const hasPdf = Boolean(yaelState.activeDocument?.final_pdf_path);
   const locked = workflow === 'pending_signature' || workflow === 'signed';
-  const showGenerate = !locked;
   const statusText = commissionStatusHint(workflow, {
     canSign,
     loadError: yaelState.loadError,
@@ -280,7 +279,7 @@ export function yaelCommissionsViewHtml(backBarHtml, yaelState = createYaelCommi
             </option>`).join('')}
         </select>
       </label>
-      ${showGenerate ? `<button type="button" class="ds-btn ds-btn--primary ds-commission-generate-btn" data-yael-generate-certificate ${yaelState.loading ? 'disabled' : ''}>הפקת אישור ביצוע</button>` : ''}
+      <button type="button" class="ds-btn ds-btn--primary ds-commission-generate-btn" data-yael-generate-certificate ${locked || yaelState.loading ? 'disabled' : ''} ${locked ? 'title="לא ניתן להפיק מחדש מסמך נעול"' : ''}>הפקת אישור ביצוע</button>
       ${showDocument ? commissionToolbarActionsHtml({ prefix: 'yael', workflow, canSign, hasPdf, locked }) : ''}
       <span class="yael-status ${yaelState.loadError ? 'is-error' : ''}" data-yael-status>${escapeHtmlText(statusText)}</span>
     </div>
