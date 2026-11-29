@@ -21,9 +21,17 @@ import {
   shouldShowCommissionSignatureOnDocument
 } from '../shared/commission-sign-send.js';
 import {
-  israaLiveGap,
-  mergeManualCommissionRows
+  COMMISSION_HISTORY_STYLES,
+  commissionHistoryHtml
+} from '../shared/commission-versioning.js';
+import {
+  buildUnsignedCertificateHtml,
+  finalizeCommissionGeneration
+} from '../shared/commission-generate-pipeline.js';
+import {
+  israaLiveGap
 } from '../shared/commission-receipt-sync.js';
+
 import {
   ISRAA_COMMISSION_RATE,
   buildIsraaCollectionFromReceipts,
@@ -43,6 +51,13 @@ import {
   monthDateRange,
   parseMonthKey
 } from '../yael-commissions/yael-commissions-logic.js';
+
+function commissionHasPdf(doc) {
+  return Boolean(
+    (doc?.sharepoint_web_url && doc?.sharepoint_status === 'stored')
+    || doc?.final_pdf_path
+  );
+}
 
 function emptyDraftState(now = new Date()) {
   const today = israelDateParts(now).ymd;
@@ -144,7 +159,7 @@ export function applyIsraaContextToState(israaState, context, { preserveManual =
   israaState.lastLoadedFingerprint = fingerprintRows(israaState.rows);
   israaState.loadError = '';
   israaState.message = autoRows.length
-    ? 'אישור הביצוע הופק מנתוני הגבייה העדכניים.'
+    ? ''
     : 'לא נמצאו תקבולים מזכים לחודש זה.';
   return israaState;
 }
@@ -221,9 +236,8 @@ export function israaCommissionsViewHtml(backBarHtml, israaState = createIsraaCo
   });
   const canSign = canSignCommissionDocuments(user);
   const workflow = israaState.workflow || commissionWorkflowFromDoc(israaState.activeDocument);
-  const hasPdf = Boolean(israaState.activeDocument?.final_pdf_path);
+  const hasPdf = commissionHasPdf(israaState.activeDocument);
   const locked = workflow === 'pending_signature' || workflow === 'signed';
-  const showGenerate = !locked;
   const statusText = commissionStatusHint(workflow, {
     canSign,
     loadError: israaState.loadError,
@@ -231,7 +245,7 @@ export function israaCommissionsViewHtml(backBarHtml, israaState = createIsraaCo
   }) || israaState.message || (showDocument ? '' : 'בחרו חודש גבייה והפיקו אישור ביצוע.');
 
   return `${backBarHtml('עמלות איסראא')}
-  <style>${ISRAA_COMMISSION_STYLES}</style>
+  <style>${ISRAA_COMMISSION_STYLES}${COMMISSION_HISTORY_STYLES}</style>
   <div class="israa-commissions-root" dir="rtl" data-israa-commissions-root data-commission-workflow="${escapeHtmlText(workflow)}" data-commission-document-ready="${showDocument ? '1' : '0'}">
     <div class="ds-commission-toolbar ds-fin-att-toolbar israa-no-print" role="toolbar" aria-label="פעולות עמלות איסראא">
       <label class="ds-fin-att-field">חודש גבייה
@@ -242,10 +256,16 @@ export function israaCommissionsViewHtml(backBarHtml, israaState = createIsraaCo
             </option>`).join('')}
         </select>
       </label>
-      ${showGenerate ? `<button type="button" class="ds-btn ds-btn--primary ds-commission-generate-btn" data-israa-generate-certificate ${israaState.loading ? 'disabled' : ''}>הפקת אישור ביצוע</button>` : ''}
+      <button type="button" class="ds-btn ds-btn--primary ds-commission-generate-btn" data-israa-generate-certificate ${israaState.loading ? 'disabled' : ''}>הפקת אישור ביצוע</button>
       ${showDocument ? commissionToolbarActionsHtml({ prefix: 'israa', workflow, canSign, hasPdf, locked }) : ''}
       <span class="israa-status ${israaState.loadError ? 'is-error' : ''}" data-israa-status>${escapeHtmlText(statusText)}</span>
     </div>
+    ${commissionHistoryHtml({
+      prefix: 'israa',
+      docs: israaState.history || [],
+      canSign,
+      activeId: israaState.activeDocument?.id || ''
+    })}
     ${showDocument ? `<div class="israa-workspace-doc">
       <div class="israa-document-container" data-israa-document>
         <div class="israa-content">
@@ -373,31 +393,25 @@ async function loadIsraaMonth(api, israaState, { forceConfirm = false } = {}) {
       israaState.history = monthDocs;
     }
     const active = pickActiveCommissionDocument(monthDocs);
-    if (active && (active.status === 'pending_signature' || active.status === 'final')) {
+    if (active) {
+      // Always restore the stored snapshot — never mutate a past generation with live receipts.
       applySavedDocument(israaState, active);
       israaState.loadedMonthKey = israaState.monthKey;
-      try {
-        if (typeof api.financeIsraaCommissionContext === 'function') {
-          const context = await api.financeIsraaCommissionContext(monthDate);
-          const gap = israaLiveGap(active, context, israaState.monthKey);
-          if (gap) {
-            israaState.message = `יש תקבולים מזכים חדשים (${gap.liveTotal.toLocaleString('he-IL')} ₪ חי vs ${gap.lockedTotal.toLocaleString('he-IL')} ₪ במסמך). המסמך הנעול לא שונה אוטומטית.`;
+      if (active.status === 'pending_signature' || active.status === 'final') {
+        try {
+          if (typeof api.financeIsraaCommissionContext === 'function') {
+            const context = await api.financeIsraaCommissionContext(monthDate);
+            const gap = israaLiveGap(active, context, israaState.monthKey);
+            if (gap) {
+              israaState.message = `יש תקבולים מזכים חדשים (${gap.liveTotal.toLocaleString('he-IL')} ₪ חי vs ${gap.lockedTotal.toLocaleString('he-IL')} ₪ במסמך). המסמך הנעול לא שונה אוטומטית.`;
+            }
           }
+        } catch {
+          /* gap check is best-effort */
         }
-      } catch {
-        /* gap check is best-effort */
+      } else {
+        israaState.message = '';
       }
-      return true;
-    }
-    if (active && active.status === 'draft' && typeof api.financeIsraaCommissionContext === 'function') {
-      applySavedDocument(israaState, active);
-      const context = await api.financeIsraaCommissionContext(monthDate);
-      applyIsraaContextToState(israaState, context, { preserveManual: true });
-      israaState.rows = mergeManualCommissionRows(active.collection_rows || [], israaState.autoRows || []);
-      israaState.activeDocument = active;
-      israaState.workflow = 'editable';
-      israaState.loadedMonthKey = israaState.monthKey;
-      israaState.message = 'טיוטת אישור הביצוע עודכנה אוטומטית מתקבולי הגבייה.';
       return true;
     }
     resetIsraaDocumentState(israaState);
@@ -415,21 +429,10 @@ async function loadIsraaMonth(api, israaState, { forceConfirm = false } = {}) {
 }
 
 async function generateIsraaCertificate(api, israaState) {
-  const workflow = israaState.workflow || commissionWorkflowFromDoc(israaState.activeDocument);
-  if (workflow === 'signed') {
-    israaState.loadError = 'לא ניתן להפיק מחדש מסמך חתום.';
-    return false;
-  }
-  if (workflow === 'pending_signature') {
-    israaState.loadError = 'המסמך ממתין לחתימה ואינו ניתן להפקה מחדש.';
-    return false;
-  }
-  if (israaState.documentReady && israaState.dirty) {
-    const ok = window.confirm('יש שינויים במסמך הנוכחי. להפיק מחדש מנתוני הגבייה העדכניים?');
-    if (!ok) return false;
-  }
+  if (israaState.loading) return false;
   israaState.loading = true;
   israaState.loadError = '';
+  israaState.message = '';
   try {
     const parsed = parseMonthKey(israaState.monthKey);
     const monthDate = `${parsed.year}-${String(parsed.month).padStart(2, '0')}-01`;
@@ -440,6 +443,63 @@ async function generateIsraaCertificate(api, israaState) {
     applyIsraaContextToState(israaState, context);
     israaState.documentDate = israelDateParts().ymd;
     israaState.loadedMonthKey = israaState.monthKey;
+
+    const totals = calculateIsraaCommissionTotals({
+      collectionsTotal: collectionsTotalFromRows(israaState.rows)
+    });
+    const temp = document.createElement('div');
+    temp.innerHTML = israaCommissionsViewHtml(() => '', israaState, { user: { role: 'finance' } });
+    const documentEl = temp.querySelector('[data-israa-document]');
+    if (!documentEl) throw new Error('commission_generate_dom_missing');
+    const documentHtml = buildUnsignedCertificateHtml({
+      documentEl,
+      rootClass: 'israa-commissions-root',
+      styles: ISRAA_COMMISSION_STYLES,
+      noPrintSelector: '.israa-no-print',
+      title: 'איסראא – אישור ביצוע'
+    });
+
+    const beginPayload = buildSavePayload(israaState, 'draft', { documentHtmlSnapshot: documentHtml });
+    let sharepointMaxVersion = 0;
+    try {
+      const listed = await api.listCommissionSharepointVersions({
+        kind: 'israa',
+        year: parsed.year,
+        month: parsed.month
+      });
+      sharepointMaxVersion = Number(listed?.maxVersion || 0) || 0;
+    } catch {
+      /* DB advisory lock + conflictBehavior=fail still protect uniqueness */
+    }
+    const beginDoc = await api.financeIsraaBeginCommissionGeneration({
+      periodYear: parsed.year,
+      periodMonth: parsed.month,
+      documentDate: israaState.documentDate,
+      snapshot: beginPayload.snapshot,
+      collectionRows: beginPayload.collectionRows,
+      manualAdjustments: beginPayload.manualAdjustments,
+      sourceReceiptIds: beginPayload.sourceReceiptIds,
+      sourceAllocationIds: beginPayload.sourceAllocationIds,
+      totalCollections: totals.totalCollections,
+      commissionRate: ISRAA_COMMISSION_RATE,
+      commissionAmount: totals.commission,
+      documentHtmlSnapshot: documentHtml,
+      sharepointMaxVersion
+    });
+
+    const { doc } = await finalizeCommissionGeneration({
+      api,
+      kind: 'israa',
+      beginDoc,
+      documentHtml,
+      completeRpc: (payload) => api.financeIsraaCompleteCommissionGeneration(payload)
+    });
+
+    applySavedDocument(israaState, doc);
+    if (typeof api.financeIsraaCommissionDocuments === 'function') {
+      israaState.history = await api.financeIsraaCommissionDocuments(monthDate);
+    }
+    israaState.message = 'המסמך נשמר ב-SharePoint.';
     return true;
   } catch (error) {
     israaState.loadError = error?.message || 'הפקת אישור הביצוע נכשלה.';
@@ -482,6 +542,15 @@ export function bindIsraaCommissions({ root, data, api, refresh, state }) {
     });
   }
 
+  if (israaState.pendingHistoryAction) {
+    const action = israaState.pendingHistoryAction;
+    israaState.pendingHistoryAction = '';
+    queueMicrotask(() => {
+      if (action === 'transfer') host.querySelector('[data-israa-transfer-sign]')?.click();
+      if (action === 'sign') host.querySelector('[data-israa-approve-sign]')?.click();
+    });
+  }
+
   const markDirty = () => {
     if (locked || !israaState.documentReady) return;
     syncStateFromDom(host, israaState);
@@ -517,9 +586,44 @@ export function bindIsraaCommissions({ root, data, api, refresh, state }) {
 
   host.addEventListener('click', async (event) => {
     if (event.target.closest('[data-israa-generate-certificate]')) {
-      if (locked || israaState.loading) return;
-      if (israaState.documentReady) syncStateFromDom(host, israaState);
+      if (israaState.loading) return;
+      if (israaState.documentReady && !locked) syncStateFromDom(host, israaState);
       await generateIsraaCertificate(api, israaState);
+      refresh?.();
+      return;
+    }
+    const historyOpen = event.target.closest('[data-israa-history-open]');
+    if (historyOpen) {
+      const id = historyOpen.getAttribute('data-israa-history-open');
+      const doc = (israaState.history || []).find((row) => String(row.id) === String(id));
+      if (doc) {
+        applySavedDocument(israaState, doc);
+        refresh?.();
+      }
+      return;
+    }
+    const historyPdf = event.target.closest('[data-israa-history-pdf]');
+    if (historyPdf) {
+      const id = historyPdf.getAttribute('data-israa-history-pdf');
+      const doc = (israaState.history || []).find((row) => String(row.id) === String(id));
+      if (doc?.sharepoint_web_url) window.open(doc.sharepoint_web_url, '_blank', 'noopener');
+      return;
+    }
+    const historyTransfer = event.target.closest('[data-israa-history-transfer]');
+    if (historyTransfer) {
+      const id = historyTransfer.getAttribute('data-israa-history-transfer');
+      const doc = (israaState.history || []).find((row) => String(row.id) === String(id));
+      if (doc) applySavedDocument(israaState, doc);
+      israaState.pendingHistoryAction = 'transfer';
+      refresh?.();
+      return;
+    }
+    const historySign = event.target.closest('[data-israa-history-sign]');
+    if (historySign) {
+      const id = historySign.getAttribute('data-israa-history-sign');
+      const doc = (israaState.history || []).find((row) => String(row.id) === String(id));
+      if (doc) applySavedDocument(israaState, doc);
+      israaState.pendingHistoryAction = 'sign';
       refresh?.();
       return;
     }
@@ -645,18 +749,21 @@ export function bindIsraaCommissions({ root, data, api, refresh, state }) {
               noPrintSelector: '.israa-no-print',
               title: 'איסראא – אישור ביצוע'
             });
-            const fileName = `israa-commission-${pendingDoc.period_year}-${String(pendingDoc.period_month).padStart(2, '0')}-v${Number(pendingDoc.version || 1)}.pdf`;
-            const uploaded = await api.uploadCommissionFinalPdf({
-              kind: 'israa',
-              documentId: pendingDoc.id,
+            const fileName = String(pendingDoc.final_pdf_file_name || '').trim();
+            if (!fileName) throw new Error('commission_signed_filename_missing');
+            const uploaded = await api.uploadCommissionSharepointPdf({
               pdfBlob,
-              fileName
+              fileName,
+              mode: pendingDoc.sharepoint_item_id ? 'replace' : 'create',
+              sharepointItemId: pendingDoc.sharepoint_item_id || ''
             });
             return api.financeIsraaSignCommissionDocument({
               id: pendingDoc.id,
               signatureMeta,
-              finalPdfPath: uploaded.path,
-              finalPdfFileName: uploaded.fileName
+              sharepointDriveId: uploaded.sharepointDriveId,
+              sharepointItemId: uploaded.sharepointItemId,
+              sharepointWebUrl: uploaded.sharepointWebUrl,
+              finalPdfFileName: fileName
             });
           }
         });
@@ -674,10 +781,10 @@ export function bindIsraaCommissions({ root, data, api, refresh, state }) {
       return;
     }
     if (event.target.closest('[data-israa-open-pdf]')) {
-      const path = israaState.activeDocument?.final_pdf_path;
-      if (!path) return;
+      const doc = israaState.activeDocument;
+      if (!commissionHasPdf(doc)) return;
       try {
-        const result = await api.getCommissionFinalPdfSignedUrl(path);
+        const result = await api.getCommissionFinalPdfSignedUrl(doc);
         if (result?.signedUrl) window.open(result.signedUrl, '_blank', 'noopener');
       } catch (error) {
         israaState.loadError = error?.message || 'פתיחת ה-PDF נכשלה';
@@ -686,16 +793,22 @@ export function bindIsraaCommissions({ root, data, api, refresh, state }) {
       return;
     }
     if (event.target.closest('[data-israa-send-mail]')) {
-      const path = israaState.activeDocument?.final_pdf_path;
-      const fileName = israaState.activeDocument?.final_pdf_file_name || 'israa-commission-signed.pdf';
-      if (!path) return;
+      const doc = israaState.activeDocument;
+      const fileName = doc?.final_pdf_file_name || 'ESRAA-commission.pdf';
+      if (!commissionHasPdf(doc)) return;
       try {
-        const pdfBlob = await api.downloadCommissionFinalPdf(path);
+        const { pdfBlob } = await buildSignedCertificateArtifacts({
+          documentEl: host.querySelector('[data-israa-document]'),
+          rootClass: 'israa-commissions-root',
+          styles: ISRAA_COMMISSION_STYLES,
+          noPrintSelector: '.israa-no-print',
+          title: 'איסראא – אישור ביצוע'
+        });
         const parsed = parseMonthKey(israaState.monthKey);
         await createCommissionMailDraft({
           user: state?.user,
           subject: `אישור ביצוע – איסראא – ${parsed.month}/${parsed.year}`,
-          body: 'מצורף אישור הביצוע החתום.',
+          body: `מצורף אישור הביצוע החתום.\nקישור SharePoint: ${doc.sharepoint_web_url || ''}`,
           pdfBlob,
           fileName
         });

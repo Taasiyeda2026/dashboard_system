@@ -58,14 +58,24 @@ Deno.serve(async (req) => {
     const { data: userData, error: userError } = await userClient.auth.getUser();
     if (userError || !userData?.user) return json({ error: "unauthorized" }, 401);
 
-    const { data: canSign, error: permError } = await userClient.rpc("app_has_permission", {
-      flag: "approve_proposals_agreements",
-    });
-    if (permError) {
-      console.error("[commission-final-pdf]", { stage: "permission-check", message: permError.message });
-      return json({ error: "permission_check_failed" }, 500);
+    const permFlags = [
+      "approve_proposals_agreements",
+      "view_finance_yael_commissions",
+      "view_finance_israa_commissions",
+    ];
+    let allowed = false;
+    for (const flag of permFlags) {
+      const { data: ok, error: permError } = await userClient.rpc("app_has_permission", { flag });
+      if (permError) {
+        console.error("[commission-final-pdf]", { stage: "permission-check", flag, message: permError.message });
+        return json({ error: "permission_check_failed" }, 500);
+      }
+      if (ok === true) {
+        allowed = true;
+        break;
+      }
     }
-    if (canSign !== true) return json({ error: "commission_pdf_forbidden" }, 403);
+    if (!allowed) return json({ error: "commission_pdf_forbidden" }, 403);
 
     const body = await req.json();
     const documentHtml = String(body?.documentHtml || body?.document_html || "").trim();

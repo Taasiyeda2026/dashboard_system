@@ -7408,11 +7408,14 @@ export const api = {
     return data;
   },
   /**
-   * Render commission certificate HTML to a real A4 PDF via Browserless Chromium
-   * (same engine as proposal-final-pdf). Returns a PDF Blob; does not upload or sign.
+   * Render commission certificate HTML to a real A4 PDF via Browserless Chromium.
+   * Available to commission viewers (generate) and signers.
    */
   requestCommissionFinalPdf: async ({ documentHtml } = {}) => {
-    if (!canApproveProposalsAgreementsApi()) throw new Error('commission_pdf_forbidden');
+    assertAnyPermission(
+      ['view_finance_yael_commissions', 'view_finance_israa_commissions', 'approve_proposals_agreements'],
+      'commission_pdf_forbidden'
+    );
     const html = String(documentHtml || '').trim();
     if (!html) throw new Error('commission_pdf_missing_html');
     const { data, error } = await supabase.functions.invoke('commission-final-pdf', {
@@ -7430,48 +7433,106 @@ export const api = {
     }
     return new Blob([bytes], { type: 'application/pdf' });
   },
-  uploadCommissionFinalPdf: async ({ kind, documentId, pdfBlob, fileName }) => {
-    if (!canApproveProposalsAgreementsApi()) throw new Error('commission_sign_forbidden');
-    const id = String(documentId || '').trim();
-    const safeKind = String(kind || '').trim() === 'israa' ? 'israa' : 'yael';
-    if (!id) throw new Error('commission_document_id_required');
-    if (!pdfBlob) throw new Error('commission_pdf_required');
-    const authUserId = String(state?.user?.auth_user_id || '').trim();
-    const path = `${authUserId || 'signed'}/${safeKind}/${id}/${Date.now()}-${String(fileName || 'commission-signed.pdf').replace(/[^\w.\-א-ת]+/g, '_')}`;
-    const file = pdfBlob instanceof File
-      ? pdfBlob
-      : new File([pdfBlob], String(fileName || 'commission-signed.pdf'), { type: 'application/pdf' });
-    const uploaded = await supabase.storage
-      .from('commission-final-pdfs')
-      .upload(path, file, { contentType: 'application/pdf', upsert: false });
-    if (uploaded.error) throw new Error(uploaded.error.message || 'commission_pdf_upload_failed');
-    return { path, fileName: file.name };
-  },
-  getCommissionFinalPdfSignedUrl: async (filePath) => {
-    assertAnyPermission(
-      ['view_finance_yael_commissions', 'view_finance_israa_commissions', 'approve_proposals_agreements'],
-      'commission_pdf_forbidden'
-    );
-    const path = String(filePath || '').trim();
-    if (!path) throw new Error('missing_file_path');
-    const { data, error } = await supabase.storage
-      .from('commission-final-pdfs')
-      .createSignedUrl(path, 60 * 5, { download: false });
-    if (error) throw new Error(error.message || 'commission_pdf_url_failed');
-    return { signedUrl: data?.signedUrl || '' };
-  },
-  downloadCommissionFinalPdf: async (filePath) => {
-    assertAnyPermission(
-      ['view_finance_yael_commissions', 'view_finance_israa_commissions', 'approve_proposals_agreements'],
-      'commission_pdf_forbidden'
-    );
-    const path = String(filePath || '').trim();
-    if (!path) throw new Error('missing_file_path');
-    const { data, error } = await supabase.storage
-      .from('commission-final-pdfs')
-      .download(path);
-    if (error) throw new Error(error.message || 'commission_pdf_download_failed');
+  financeYaelBeginCommissionGeneration: async (payload) => {
+    assertPermission('view_finance_yael_commissions', 'finance_yael_commissions_forbidden');
+    const { data, error } = await supabase.rpc('finance_yael_begin_commission_generation', { p_payload: payload });
+    if (error) throw new Error(error.message || 'finance_yael_begin_commission_generation_failed');
     return data;
+  },
+  financeYaelCompleteCommissionGeneration: async (payload) => {
+    assertPermission('view_finance_yael_commissions', 'finance_yael_commissions_forbidden');
+    const { data, error } = await supabase.rpc('finance_yael_complete_commission_generation', { p_payload: payload });
+    if (error) throw new Error(error.message || 'finance_yael_complete_commission_generation_failed');
+    return data;
+  },
+  financeIsraaBeginCommissionGeneration: async (payload) => {
+    assertPermission('view_finance_israa_commissions', 'finance_israa_commissions_forbidden');
+    const { data, error } = await supabase.rpc('finance_israa_begin_commission_generation', { p_payload: payload });
+    if (error) throw new Error(error.message || 'finance_israa_begin_commission_generation_failed');
+    return data;
+  },
+  financeIsraaCompleteCommissionGeneration: async (payload) => {
+    assertPermission('view_finance_israa_commissions', 'finance_israa_commissions_forbidden');
+    const { data, error } = await supabase.rpc('finance_israa_complete_commission_generation', { p_payload: payload });
+    if (error) throw new Error(error.message || 'finance_israa_complete_commission_generation_failed');
+    return data;
+  },
+  listCommissionSharepointVersions: async ({ kind, year, month } = {}) => {
+    assertAnyPermission(
+      ['view_finance_yael_commissions', 'view_finance_israa_commissions', 'approve_proposals_agreements'],
+      'commission_pdf_forbidden'
+    );
+    const marketer = String(kind || '').toLowerCase() === 'israa' ? 'ESRAA' : 'YAEL';
+    const { data, error } = await supabase.functions.invoke('commission-sharepoint', {
+      body: {
+        action: 'list_versions',
+        marketer,
+        year: Number(year),
+        month: Number(month)
+      }
+    });
+    if (error) throw new Error(error.message || 'commission_sharepoint_list_failed');
+    if (data?.error) throw new Error(String(data.error));
+    return data;
+  },
+  /** Upload commission PDF to SharePoint only (no Supabase Storage). */
+  uploadCommissionSharepointPdf: async ({
+    pdfBlob,
+    fileName,
+    mode = 'create',
+    sharepointItemId = ''
+  } = {}) => {
+    assertAnyPermission(
+      ['view_finance_yael_commissions', 'view_finance_israa_commissions', 'approve_proposals_agreements'],
+      'commission_pdf_forbidden'
+    );
+    if (!pdfBlob) throw new Error('commission_pdf_required');
+    const name = String(fileName || '').trim();
+    if (!name) throw new Error('commission_pdf_file_name_required');
+    const buffer = await pdfBlob.arrayBuffer();
+    const bytes = new Uint8Array(buffer);
+    let binary = '';
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+    }
+    const { data, error } = await supabase.functions.invoke('commission-sharepoint', {
+      body: {
+        action: 'upload',
+        mode: mode === 'replace' ? 'replace' : 'create',
+        fileName: name,
+        sharepointItemId: String(sharepointItemId || '').trim(),
+        pdfBase64: btoa(binary)
+      }
+    });
+    if (error) throw new Error(error.message || 'commission_sharepoint_upload_failed');
+    if (data?.error) throw new Error(String(data.error));
+    if (!data?.sharepointItemId || !data?.sharepointWebUrl) {
+      throw new Error('commission_sharepoint_upload_incomplete');
+    }
+    return data;
+  },
+  /** @deprecated Storage path removed — open SharePoint web URL instead. */
+  uploadCommissionFinalPdf: async () => {
+    throw new Error('commission_pdf_use_sharepoint');
+  },
+  getCommissionFinalPdfSignedUrl: async (docOrPath) => {
+    assertAnyPermission(
+      ['view_finance_yael_commissions', 'view_finance_israa_commissions', 'approve_proposals_agreements'],
+      'commission_pdf_forbidden'
+    );
+    if (docOrPath && typeof docOrPath === 'object') {
+      const url = String(docOrPath.sharepoint_web_url || '').trim();
+      if (!url) throw new Error('commission_sharepoint_url_missing');
+      return { signedUrl: url };
+    }
+    const legacy = String(docOrPath || '').trim();
+    if (!legacy) throw new Error('missing_file_path');
+    if (/^https?:\/\//i.test(legacy)) return { signedUrl: legacy };
+    throw new Error('commission_pdf_storage_removed');
+  },
+  downloadCommissionFinalPdf: async () => {
+    throw new Error('commission_pdf_open_sharepoint');
   },
   recordFinanceReceipt: async (receipt, allocations = [], idempotencyKey) => {
     assertPermission('view_finance_collection', 'finance_collection_forbidden');
