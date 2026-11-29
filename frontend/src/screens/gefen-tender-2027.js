@@ -1718,7 +1718,7 @@ export async function mountGefenTender(root) {
       return;
     }
     if (t.matches('[data-open-program-sub]')) {
-      if (!(await saveQuestionBeforeNavigation())) { if (t.tagName === 'SELECT') draw(); return; }
+      if (!(await saveQuestionBeforeNavigation())) return;
       const pid = t.dataset.programId || selected;
       const sub = t.dataset.openProgramSub;
       if (pid) selected = pid;
@@ -1740,7 +1740,7 @@ export async function mountGefenTender(root) {
       return;
     }
     if (t.matches('[data-goto-submission]')) {
-      if (!(await saveQuestionBeforeNavigation())) { if (t.tagName === 'SELECT') draw(); return; }
+      if (!(await saveQuestionBeforeNavigation())) return;
       if (!pendingLeave()) return;
       submissionId = t.dataset.gotoSubmission;
       submissionCode = Number(t.dataset.submissionCode || 112);
@@ -2084,19 +2084,19 @@ export async function mountGefenTender(root) {
       return;
     }
     if (t.matches('[data-q-goto]')) {
-      if (!(await saveQuestionBeforeNavigation())) { if (t.tagName === 'SELECT') draw(); return; }
+      if (!(await saveQuestionBeforeNavigation())) return;
       questionIndex = Number(t.dataset.qGoto);
       draw();
       return;
     }
     if (t.matches('[data-q-prev]')) {
-      if (!(await saveQuestionBeforeNavigation())) { if (t.tagName === 'SELECT') draw(); return; }
+      if (!(await saveQuestionBeforeNavigation())) return;
       questionIndex = Math.max(0, questionIndex - 1);
       draw();
       return;
     }
     if (t.matches('[data-q-next]')) {
-      if (!(await saveQuestionBeforeNavigation())) { if (t.tagName === 'SELECT') draw(); return; }
+      if (!(await saveQuestionBeforeNavigation())) return;
       questionIndex += 1;
       draw();
       return;
@@ -2161,7 +2161,7 @@ export async function mountGefenTender(root) {
       return;
     }
     if (t.matches('[data-export-answers]')) {
-      if (!(await saveQuestionBeforeNavigation())) { if (t.tagName === 'SELECT') draw(); return; }
+      if (!(await saveQuestionBeforeNavigation())) return;
       const row = rows.find((r) => r.id === submissionId);
       if (!row) return;
       const XLSX = await import('xlsx');
@@ -2343,7 +2343,7 @@ export async function mountGefenTender(root) {
     }
   };
 
-  root.onchange = (ev) => {
+  root.onchange = async (ev) => {
     const t = ev.target;
     if (t.matches('[data-doc-file]') && t.files?.length) {
       const scope = t.dataset.docFile;
@@ -2441,25 +2441,25 @@ export async function mountGefenTender(root) {
       return;
     }
     if (t.matches('[data-submission-code-select]')) {
-      if (!(await saveQuestionBeforeNavigation())) { if (t.tagName === 'SELECT') draw(); return; }
+      if (!(await saveQuestionBeforeNavigation())) return;
       submissionCode = Number(t.value); questionIndex = 0; filterQ = ''; searchQ = ''; draw(); return;
     }
     if (t.matches('[data-submission-select]')) {
-      if (!(await saveQuestionBeforeNavigation())) { if (t.tagName === 'SELECT') draw(); return; }
+      if (!(await saveQuestionBeforeNavigation())) return;
       submissionId = t.value;
       questionIndex = 0;
       draw();
       return;
     }
     if (t.matches('[data-filter-q]')) {
-      if (!(await saveQuestionBeforeNavigation())) { if (t.tagName === 'SELECT') draw(); return; }
+      if (!(await saveQuestionBeforeNavigation())) return;
       filterQ = t.value;
       questionIndex = 0;
       draw();
       return;
     }
     if (t.matches('[data-search-q]')) {
-      if (!(await saveQuestionBeforeNavigation())) { if (t.tagName === 'SELECT') draw(); return; }
+      if (!(await saveQuestionBeforeNavigation())) return;
       searchQ = t.value;
       questionIndex = 0;
       draw();
