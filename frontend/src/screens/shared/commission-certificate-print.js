@@ -222,75 +222,30 @@ export function printCommissionCertificate(options) {
 }
 
 /**
- * Render the frozen certificate HTML to a single/multi-page A4 PDF blob.
- * Uses canvas + pdf-lib so the signed file matches the transferred document.
+ * Ensure commission PDF HTML has a public base so relative assets resolve under
+ * server-side Chromium. Styles and logo are already inlined by the commission
+ * template; signature should preferably be a data URL before calling this.
  */
-export async function commissionCertificateHtmlToPdfBlob(fullHtml) {
-  const { PDFDocument } = await import('pdf-lib');
-  const width = 794;
-  const pageHeight = 1123;
-  const host = document.createElement('div');
-  host.style.cssText = `position:fixed;right:-10000px;top:0;width:${width}px;background:#fff;z-index:-1`;
-  document.body.appendChild(host);
-  try {
-    const parsed = new DOMParser().parseFromString(fullHtml, 'text/html');
-    const shell = parsed.body?.querySelector('.commission-print-shell') || parsed.body;
-    host.innerHTML = shell?.innerHTML || '';
-    await document.fonts?.ready;
-    await Promise.all(Array.from(host.querySelectorAll('img')).map((img) => {
-      if (img.complete) return Promise.resolve();
-      return new Promise((resolve) => {
-        img.onload = () => resolve();
-        img.onerror = () => resolve();
-      });
-    }));
-    const height = Math.max(pageHeight, Math.ceil(host.scrollHeight));
-    const pdf = await PDFDocument.create();
-    for (let top = 0; top < height; top += pageHeight) {
-      const canvas = document.createElement('canvas');
-      canvas.width = width * 2;
-      canvas.height = pageHeight * 2;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) throw new Error('commission_pdf_canvas_unavailable');
-      ctx.fillStyle = '#fff';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.scale(2, 2);
-      // html2canvas is unavailable; draw via SVG foreignObject of the host slice.
-      const wrapper = document.createElement('div');
-      wrapper.style.cssText = `width:${width}px;height:${pageHeight}px;overflow:hidden;background:#fff;direction:rtl`;
-      const content = host.cloneNode(true);
-      content.style.cssText = `position:relative;transform:translateY(-${top}px);width:${width}px;background:#fff;direction:rtl`;
-      wrapper.appendChild(content);
-      const serialized = new XMLSerializer().serializeToString(wrapper);
-      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${pageHeight}"><foreignObject width="100%" height="100%"><div xmlns="http://www.w3.org/1999/xhtml">${serialized}</div></foreignObject></svg>`;
-      const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }));
-      try {
-        const image = new Image();
-        image.decoding = 'async';
-        await new Promise((resolve, reject) => {
-          image.onload = () => resolve();
-          image.onerror = () => reject(new Error('commission_pdf_svg_load_failed'));
-          image.src = url;
-        });
-        ctx.drawImage(image, 0, 0, width, pageHeight);
-      } finally {
-        URL.revokeObjectURL(url);
-      }
-      const jpegBytes = await new Promise((resolve, reject) => {
-        canvas.toBlob(async (blob) => {
-          if (!blob) return reject(new Error('commission_pdf_jpeg_empty'));
-          resolve(new Uint8Array(await blob.arrayBuffer()));
-        }, 'image/jpeg', 0.92);
-      });
-      const page = pdf.addPage([595.28, 841.89]);
-      const embedded = await pdf.embedJpg(jpegBytes);
-      page.drawImage(embedded, { x: 0, y: 0, width: 595.28, height: 841.89 });
-    }
-    const bytes = await pdf.save();
-    return new Blob([bytes], { type: 'application/pdf' });
-  } finally {
-    host.remove();
+export function ensureCommissionPdfDocumentHtml(fullHtml, publicBaseUrl = '') {
+  const html = String(fullHtml || '');
+  if (!html) throw new Error('commission_pdf_missing_html');
+  const base = String(publicBaseUrl || '').trim();
+  if (!base || /<base\s/i.test(html)) return html;
+  const safeBase = (base.endsWith('/') ? base : `${base}/`).replaceAll('"', '&quot;');
+  if (/<head[^>]*>/i.test(html)) {
+    return html.replace(/<head([^>]*)>/i, `<head$1><base href="${safeBase}">`);
   }
+  return html;
+}
+
+/**
+ * Client-side canvas/SVG rasterization was removed: cross-origin images (logo /
+ * signature) taint the canvas and `toBlob` fails. Signed PDFs are produced by
+ * the server Chromium engine (`commission-final-pdf`), same Browserless path as
+ * proposals — only the commission HTML template is sent.
+ */
+export async function commissionCertificateHtmlToPdfBlob() {
+  throw new Error('commission_pdf_use_server_chromium');
 }
 
 export const COMMISSION_PLUS_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
