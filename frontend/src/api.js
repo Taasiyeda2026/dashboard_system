@@ -78,6 +78,7 @@ const MUTATING_ACTIONS = {
   lockAndSendProposalAgreement: true,
   uploadProposalFinalPdf: true,
   requestProposalFinalPdf: true,
+  requestCommissionFinalPdf: true,
   uploadGefenApprovalDocument: true,
   deleteProposalAgreement: true,
   saveProposalAgreementItems: true,
@@ -7405,6 +7406,29 @@ export const api = {
     });
     if (error) throw new Error(error.message || 'finance_israa_sign_commission_document_failed');
     return data;
+  },
+  /**
+   * Render commission certificate HTML to a real A4 PDF via Browserless Chromium
+   * (same engine as proposal-final-pdf). Returns a PDF Blob; does not upload or sign.
+   */
+  requestCommissionFinalPdf: async ({ documentHtml } = {}) => {
+    if (!canApproveProposalsAgreementsApi()) throw new Error('commission_pdf_forbidden');
+    const html = String(documentHtml || '').trim();
+    if (!html) throw new Error('commission_pdf_missing_html');
+    const { data, error } = await supabase.functions.invoke('commission-final-pdf', {
+      body: { documentHtml: html }
+    });
+    if (error) throw new Error(error.message || 'commission_pdf_request_failed');
+    if (data?.error) throw new Error(String(data.error));
+    const b64 = String(data?.pdfBase64 || '').trim();
+    if (!b64) throw new Error('commission_pdf_empty');
+    const binary = atob(b64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+    if (bytes.length < 5 || String.fromCharCode(...bytes.slice(0, 5)) !== '%PDF-') {
+      throw new Error('commission_pdf_invalid');
+    }
+    return new Blob([bytes], { type: 'application/pdf' });
   },
   uploadCommissionFinalPdf: async ({ kind, documentId, pdfBlob, fileName }) => {
     if (!canApproveProposalsAgreementsApi()) throw new Error('commission_sign_forbidden');

@@ -2,12 +2,47 @@ import { hasPermission } from '../../permission-policy.js';
 import {
   COMMISSION_SIGNATURE_IMAGE_STYLE,
   buildCommissionCertificateHtml,
-  commissionCertificateHtmlToPdfBlob
+  ensureCommissionPdfDocumentHtml
 } from './commission-certificate-print.js';
 import { escapeHtml } from './html.js';
 
 export const COMMISSION_SIGNATURE_IMAGE = 'proposals/signature-idan-nahum.png';
 export const COMMISSION_FINAL_PDF_BUCKET = 'commission-final-pdfs';
+const COMMISSION_PUBLIC_BASE_FALLBACK = 'https://taasiyeda2026.github.io/dashboard_system/';
+
+function dashboardPublicBaseUrl() {
+  try {
+    const { origin, pathname } = window.location;
+    if (String(pathname || '').includes('/dashboard_system')) {
+      const root = pathname.slice(0, pathname.indexOf('/dashboard_system') + '/dashboard_system'.length);
+      return `${origin}${root.endsWith('/') ? root : `${root}/`}`;
+    }
+    const base = String(import.meta.env?.BASE_URL || '/');
+    return new URL(base, origin).href.replace(/\/?$/, '/');
+  } catch {
+    return COMMISSION_PUBLIC_BASE_FALLBACK;
+  }
+}
+
+async function blobToDataUrl(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('commission_signature_data_url_failed'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+/** Embed signature as data URL so Chromium PDF needs no cross-origin image fetch. */
+export async function resolveCommissionSignatureImageUrl(imagePath = COMMISSION_SIGNATURE_IMAGE) {
+  const path = String(imagePath || COMMISSION_SIGNATURE_IMAGE).trim();
+  if (!path) throw new Error('commission_signature_missing');
+  if (path.startsWith('data:')) return path;
+  const url = path.startsWith('http') ? path : new URL(path, dashboardPublicBaseUrl()).href;
+  const response = await fetch(url, { cache: 'force-cache' });
+  if (!response.ok) throw new Error(`commission_signature_fetch_failed_${response.status}`);
+  return blobToDataUrl(await response.blob());
+}
 
 const OVERLAY_ID = 'commission-signature-overlay';
 
@@ -220,15 +255,23 @@ export async function buildSignedCertificateArtifacts({
   noPrintSelector,
   title
 }) {
-  const html = buildCommissionCertificateHtml({
+  const signatureImageUrl = await resolveCommissionSignatureImageUrl(COMMISSION_SIGNATURE_IMAGE);
+  const rawHtml = buildCommissionCertificateHtml({
     documentEl,
     rootClass,
     styles,
     noPrintSelector,
     title,
-    signatureImageUrl: COMMISSION_SIGNATURE_IMAGE
+    signatureImageUrl
   });
-  const pdfBlob = await commissionCertificateHtmlToPdfBlob(html);
+  const html = ensureCommissionPdfDocumentHtml(rawHtml, dashboardPublicBaseUrl());
+  // Server Chromium only — never canvas/toBlob (tainted canvases).
+  // On failure callers must not mark the document signed or ready-to-send.
+  const { api } = await import('../../api.js');
+  const pdfBlob = await api.requestCommissionFinalPdf({ documentHtml: html });
+  if (!(pdfBlob instanceof Blob) || pdfBlob.size < 5) {
+    throw new Error('commission_pdf_empty');
+  }
   return { html, pdfBlob };
 }
 
