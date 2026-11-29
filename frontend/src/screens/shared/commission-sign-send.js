@@ -1,0 +1,244 @@
+import { hasPermission } from '../../permission-policy.js';
+import {
+  buildCommissionCertificateHtml,
+  commissionCertificateHtmlToPdfBlob
+} from './commission-certificate-print.js';
+import { escapeHtml } from './html.js';
+
+export const COMMISSION_SIGNATURE_IMAGE = 'proposals/signature-idan-nahum.png';
+export const COMMISSION_FINAL_PDF_BUCKET = 'commission-final-pdfs';
+
+const OVERLAY_ID = 'commission-signature-overlay';
+
+/** Same signer metadata shape used by proposal approval (Idan). */
+export function createCommissionApprovalSignatureMeta(now = new Date()) {
+  return {
+    signer_name: 'עידן נחום, סמנכ״ל כספים',
+    signed_at: now.toISOString(),
+    signature: { image: COMMISSION_SIGNATURE_IMAGE }
+  };
+}
+
+export function canSignCommissionDocuments(user) {
+  return hasPermission(user, 'approve_proposals_agreements');
+}
+
+export function commissionWorkflowFromDoc(doc) {
+  const status = String(doc?.status || '').trim();
+  if (status === 'pending_signature') return 'pending_signature';
+  if (status === 'final') return 'signed';
+  return 'editable';
+}
+
+export function pickActiveCommissionDocument(docs = []) {
+  const list = Array.isArray(docs) ? docs : [];
+  return list.find((d) => d.status === 'pending_signature')
+    || list.find((d) => d.status === 'final')
+    || list.find((d) => d.status === 'draft')
+    || null;
+}
+
+export function commissionToolbarActionsHtml({
+  prefix,
+  workflow,
+  canSign,
+  hasPdf,
+  locked
+}) {
+  const parts = [];
+  parts.push(`<button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-${prefix}-export-excel>ייצוא לאקסל</button>`);
+  parts.push(`<button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-${prefix}-print>הדפסה A4</button>`);
+
+  if (workflow === 'editable' && !canSign) {
+    parts.push(`<button type="button" class="ds-btn ds-btn--sm ds-btn--primary" data-${prefix}-transfer-sign>העברה לחתימה</button>`);
+  }
+  if (workflow === 'pending_signature' && canSign) {
+    parts.push(`<button type="button" class="ds-btn ds-btn--sm ds-btn--primary" data-${prefix}-approve-sign>אישור וחתימה</button>`);
+  }
+  if (workflow === 'pending_signature' && !canSign) {
+    parts.push('<span class="commission-waiting-hint" data-commission-waiting>המסמך ממתין לחתימה</span>');
+  }
+  if (workflow === 'signed' && hasPdf && !canSign) {
+    parts.push(`<button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-${prefix}-open-pdf>פתיחת PDF חתום</button>`);
+    parts.push(`<button type="button" class="ds-btn ds-btn--sm ds-btn--primary" data-${prefix}-send-mail>שליחה במייל</button>`);
+  }
+  if (locked) {
+    parts.push('<span class="commission-locked-hint" hidden></span>');
+  }
+  return parts.join('\n      ');
+}
+
+export function commissionStatusHint(workflow, { canSign = false, loadError = '', loading = false } = {}) {
+  if (loadError) return loadError;
+  if (loading) return 'טוען…';
+  if (workflow === 'pending_signature' && !canSign) return 'המסמך ממתין לחתימה';
+  if (workflow === 'signed') return '';
+  return '';
+}
+
+export function applySignatureImageToDocument(documentEl, show) {
+  if (!documentEl) return;
+  documentEl.querySelectorAll('img[data-commission-signature]').forEach((node) => node.remove());
+  if (!show) return;
+  const block = documentEl.querySelector('.yael-signature-block, .israa-signature-block');
+  if (!block) return;
+  const img = document.createElement('img');
+  img.setAttribute('data-commission-signature', '1');
+  img.src = COMMISSION_SIGNATURE_IMAGE;
+  img.alt = 'חתימה';
+  img.style.cssText = 'display:block;margin:0 auto 6px;max-width:160px;max-height:64px;';
+  block.insertBefore(img, block.firstChild);
+}
+
+export function setCommissionDocumentLocked(root, locked) {
+  if (!root) return;
+  root.querySelectorAll('input, textarea, select, button[data-yael-add-row], button[data-israa-add-row], button[data-yael-remove-row], button[data-israa-remove-row]')
+    .forEach((el) => {
+      if (el.closest?.('.ds-commission-toolbar')) return;
+      if (el.id?.endsWith('MonthSelector') || el.matches?.('[id$="MonthSelector"]')) return;
+      el.disabled = !!locked;
+      if (el.tagName === 'BUTTON') el.hidden = !!locked;
+    });
+  root.querySelectorAll('.ds-commission-table-tools').forEach((el) => {
+    el.hidden = !!locked;
+  });
+}
+
+function removeOverlay(overlay, previousOverflow) {
+  overlay?.remove();
+  document.body.classList.remove('is-print-preview');
+  document.body.style.overflow = previousOverflow || '';
+}
+
+export function openCommissionSignatureOverlay({
+  title = 'אישור ביצוע',
+  previewHtml,
+  onConfirm
+}) {
+  document.getElementById(OVERLAY_ID)?.remove();
+  const overlay = document.createElement('div');
+  overlay.id = OVERLAY_ID;
+  overlay.className = 'proposal-preview-overlay commission-signature-overlay';
+  overlay.innerHTML = `
+    <div class="proposal-preview-toolbar no-print" data-commission-sign-toolbar>
+      <button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-commission-sign-cancel>ביטול</button>
+      <button type="button" class="ds-btn ds-btn--primary ds-btn--sm" data-commission-sign-confirm>אישור וחתימה</button>
+      <span class="ds-pa-preview-client">${escapeHtml(title)}</span>
+      <span role="alert" data-commission-sign-error style="display:none;color:#b91c1c;font-weight:700;margin-inline-start:auto"></span>
+    </div>
+    <div class="proposal-preview-area">${previewHtml}</div>`;
+  document.body.appendChild(overlay);
+  document.body.classList.add('is-print-preview');
+  const previousOverflow = document.body.style.overflow;
+  document.body.style.overflow = 'hidden';
+  overlay.scrollTop = 0;
+
+  return new Promise((resolve) => {
+    let saving = false;
+    const cancel = overlay.querySelector('[data-commission-sign-cancel]');
+    const confirm = overlay.querySelector('[data-commission-sign-confirm]');
+    const errorEl = overlay.querySelector('[data-commission-sign-error]');
+
+    const close = (result) => {
+      if (saving) return;
+      removeOverlay(overlay, previousOverflow);
+      resolve(result);
+    };
+
+    cancel?.addEventListener('click', () => close(null));
+    overlay.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') close(null);
+    });
+
+    confirm?.addEventListener('click', async () => {
+      if (saving) return;
+      saving = true;
+      confirm.disabled = true;
+      cancel.disabled = true;
+      confirm.textContent = 'שומר חתימה…';
+      if (errorEl) {
+        errorEl.style.display = 'none';
+        errorEl.textContent = '';
+      }
+      try {
+        const signatureMeta = createCommissionApprovalSignatureMeta();
+        const result = await onConfirm(signatureMeta);
+        saving = false;
+        removeOverlay(overlay, previousOverflow);
+        resolve(result);
+      } catch (error) {
+        const message = error?.message || 'שמירת החתימה נכשלה';
+        if (errorEl) {
+          errorEl.textContent = message;
+          errorEl.style.display = 'inline';
+        }
+        saving = false;
+        confirm.disabled = false;
+        cancel.disabled = false;
+        confirm.textContent = 'אישור וחתימה';
+      }
+    });
+  });
+}
+
+export async function buildSignedCertificateArtifacts({
+  documentEl,
+  rootClass,
+  styles,
+  noPrintSelector,
+  title
+}) {
+  const html = buildCommissionCertificateHtml({
+    documentEl,
+    rootClass,
+    styles,
+    noPrintSelector,
+    title,
+    signatureImageUrl: COMMISSION_SIGNATURE_IMAGE
+  });
+  const pdfBlob = await commissionCertificateHtmlToPdfBlob(html);
+  return { html, pdfBlob };
+}
+
+export async function blobToBase64(blob) {
+  const buffer = await blob.arrayBuffer();
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+export async function createCommissionMailDraft({
+  user,
+  subject,
+  body,
+  pdfBlob,
+  fileName,
+  to = []
+}) {
+  const { delegatedMailToken, createGraphDraft, addGraphFileAttachment } = await import('../../microsoft/graph-mail.js');
+  const token = await delegatedMailToken(user?.auth_email || user?.email || '', { interactive: true });
+  if (!token) throw new Error('נדרש חיבור ל-Microsoft 365 כדי לשלוח במייל');
+  const recipients = (Array.isArray(to) ? to : []).map((item) => String(item || '').trim()).filter(Boolean);
+  if (!recipients.length) {
+    const prompted = window.prompt('כתובת מייל לנמען:', '');
+    if (!prompted?.trim()) throw new Error('לא הוזנה כתובת מייל');
+    recipients.push(prompted.trim());
+  }
+  const draft = await createGraphDraft({
+    token,
+    subject,
+    body,
+    to: recipients
+  });
+  const contentBytes = await blobToBase64(pdfBlob);
+  await addGraphFileAttachment(token, draft.id, {
+    name: fileName || 'commission-signed.pdf',
+    contentType: 'application/pdf',
+    contentBytes
+  });
+  return draft;
+}

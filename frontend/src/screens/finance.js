@@ -590,10 +590,10 @@ export const financeScreen = {
     if (view === 'collection') return collectionViewHtml(data);
     if (view === 'transactions') return transactionAccountsViewHtml(data, backBarHtml);
     if (view === 'yael_commissions') {
-      return dsScreenStack(yaelCommissionsViewHtml(backBarHtml, data.yaelCommissions || createYaelCommissionsState()));
+      return dsScreenStack(yaelCommissionsViewHtml(backBarHtml, data.yaelCommissions || createYaelCommissionsState(), { user: state?.user }));
     }
     if (view === 'israa_commissions') {
-      return dsScreenStack(israaCommissionsViewHtml(backBarHtml, data.israaCommissions || createIsraaCommissionsState()));
+      return dsScreenStack(israaCommissionsViewHtml(backBarHtml, data.israaCommissions || createIsraaCommissionsState(), { user: state?.user }));
     }
     return hubViewHtml(state?.user);
   },
@@ -1424,10 +1424,10 @@ export const financeScreen = {
     syncCompletionSearch(root, visit.billingCompletionSearch);
     bindInvoiceRevisions({root,data:visit,api,refresh,reload:()=>ensureCollectionLoaded(visit,api,{force:true})});
     if (visit.view === 'yael_commissions') {
-      bindYaelCommissions({ root, data: visit, api, refresh });
+      bindYaelCommissions({ root, data: visit, api, refresh, state });
     }
     if (visit.view === 'israa_commissions') {
-      bindIsraaCommissions({ root, data: visit, api, refresh });
+      bindIsraaCommissions({ root, data: visit, api, refresh, state });
     }
     root.addEventListener('click', onClick);
     root.addEventListener('change', onChange);

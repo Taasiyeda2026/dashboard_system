@@ -2,8 +2,22 @@ import { YAEL_COMMISSION_LOGO_DATA_URL } from '../yael-commissions/logo-data-url
 import { ISRAA_COMMISSION_STYLES } from './israa-commissions-styles.js';
 import {
   COMMISSION_PLUS_ICON,
+  buildCommissionCertificateHtml,
   printCommissionCertificate
 } from '../shared/commission-certificate-print.js';
+import {
+  COMMISSION_SIGNATURE_IMAGE,
+  applySignatureImageToDocument,
+  buildSignedCertificateArtifacts,
+  canSignCommissionDocuments,
+  commissionStatusHint,
+  commissionToolbarActionsHtml,
+  commissionWorkflowFromDoc,
+  createCommissionMailDraft,
+  openCommissionSignatureOverlay,
+  pickActiveCommissionDocument,
+  setCommissionDocumentLocked
+} from '../shared/commission-sign-send.js';
 import {
   ISRAA_COMMISSION_RATE,
   buildIsraaCollectionFromReceipts,
@@ -24,8 +38,6 @@ import {
   parseMonthKey
 } from '../yael-commissions/yael-commissions-logic.js';
 
-const EXCEL_IMPORT_HINT = 'עמודת A = שם לקוח, עמודת B = סכום גבייה';
-
 function emptyDraftState(now = new Date()) {
   const today = israelDateParts(now).ymd;
   return {
@@ -40,12 +52,12 @@ function emptyDraftState(now = new Date()) {
     loadError: '',
     message: '',
     history: [],
-    historyOpen: false,
-    detailOpen: false,
     activeDocument: null,
     loadedFromHistory: false,
     lastLoadedFingerprint: '',
-    focusNewClientRow: false
+    focusNewClientRow: false,
+    canSign: false,
+    workflow: 'editable'
   };
 }
 
@@ -92,11 +104,10 @@ export function applyIsraaContextToState(israaState, context) {
   israaState.sourceLines = built.sourceLines || [];
   israaState.dirty = false;
   israaState.loadedFromHistory = false;
+  israaState.workflow = 'editable';
   israaState.lastLoadedFingerprint = fingerprintRows(israaState.rows);
   israaState.loadError = '';
-  israaState.message = autoRows.length
-    ? `נטענו ${autoRows.length} לקוחות מחודש הגבייה.`
-    : 'לא נמצאו תקבולים מזכים בחודש שנבחר.';
+  israaState.message = '';
   return israaState;
 }
 
@@ -160,51 +171,7 @@ function rowHtml(row = {}) {
   </tr>`;
 }
 
-function historyPanelHtml(israaState) {
-  if (!israaState.historyOpen) return '';
-  const items = Array.isArray(israaState.history) ? israaState.history : [];
-  return `<div class="israa-side-panel israa-no-print">
-    <h3>היסטוריית אישורי ביצוע</h3>
-    ${items.length ? `<ul class="israa-history-list">
-      ${items.map((doc) => {
-        const period = `${String(doc.period_month).padStart(2, '0')}/${doc.period_year}`;
-        const status = doc.status === 'final' ? 'סופי' : doc.status === 'draft' ? 'טיוטה' : 'הוחלף';
-        return `<li><button type="button" data-israa-open-history="${escapeHtmlText(doc.id)}">
-          ${escapeHtmlText(period)} · ${escapeHtmlText(status)} · גרסה ${escapeHtmlText(doc.version)}
-        </button></li>`;
-      }).join('')}
-    </ul>` : '<div class="israa-hint-text">אין מסמכים שמורים עדיין.</div>'}
-  </div>`;
-}
-
-function detailPanelHtml(israaState) {
-  if (!israaState.detailOpen) return '';
-  const lines = Array.isArray(israaState.sourceLines) ? israaState.sourceLines : [];
-  const reviews = Array.isArray(israaState.reviewItems) ? israaState.reviewItems : [];
-  return `<div class="israa-side-panel israa-no-print">
-    <h3>פירוט תקבולים מזכים (לא מודפס)</h3>
-    ${lines.length ? `<table>
-      <thead><tr><th>לקוח</th><th>סכום</th><th>תחום</th><th>תאריך</th></tr></thead>
-      <tbody>
-        ${lines.map((line) => `<tr>
-          <td>${escapeHtmlText(line.payerName || '')}</td>
-          <td>${escapeHtmlText(formatMoney(line.amount))}</td>
-          <td>${escapeHtmlText(line.activityDomain || '—')}</td>
-          <td>${escapeHtmlText(formatDisplayDate(line.receivedDate))}</td>
-        </tr>`).join('')}
-      </tbody>
-    </table>` : '<div class="israa-hint-text">אין פירוט תקבולים לחודש זה.</div>'}
-    ${reviews.length ? `<h3 style="margin-top:12px">לבירור</h3>
-      <table><thead><tr><th>לקוח</th><th>סכום</th><th>סיבה</th></tr></thead>
-      <tbody>${reviews.map((item) => `<tr>
-        <td>${escapeHtmlText(item.payerName || '')}</td>
-        <td>${escapeHtmlText(formatMoney(item.amount))}</td>
-        <td>${escapeHtmlText(item.reason || '')}</td>
-      </tr>`).join('')}</tbody></table>` : ''}
-  </div>`;
-}
-
-export function israaCommissionsViewHtml(backBarHtml, israaState = createIsraaCommissionsState()) {
+export function israaCommissionsViewHtml(backBarHtml, israaState = createIsraaCommissionsState(), { user } = {}) {
   const monthOptions = buildYaelMonthOptions();
   const range = monthDateRange(israaState.monthKey);
   const rows = Array.isArray(israaState.rows) && israaState.rows.length
@@ -213,13 +180,19 @@ export function israaCommissionsViewHtml(backBarHtml, israaState = createIsraaCo
   const totals = calculateIsraaCommissionTotals({
     collectionsTotal: collectionsTotalFromRows(rows)
   });
-  const statusText = israaState.loadError
-    ? israaState.loadError
-    : (israaState.loading ? 'טוען נתוני גבייה…' : (israaState.message || ''));
+  const canSign = canSignCommissionDocuments(user);
+  const workflow = israaState.workflow || commissionWorkflowFromDoc(israaState.activeDocument);
+  const hasPdf = Boolean(israaState.activeDocument?.final_pdf_path);
+  const locked = workflow === 'pending_signature' || workflow === 'signed';
+  const statusText = commissionStatusHint(workflow, {
+    canSign,
+    loadError: israaState.loadError,
+    loading: israaState.loading
+  }) || israaState.message || '';
 
   return `${backBarHtml('עמלות איסראא')}
   <style>${ISRAA_COMMISSION_STYLES}</style>
-  <div class="israa-commissions-root" dir="rtl" data-israa-commissions-root>
+  <div class="israa-commissions-root" dir="rtl" data-israa-commissions-root data-commission-workflow="${escapeHtmlText(workflow)}">
     <div class="ds-commission-toolbar ds-fin-att-toolbar israa-no-print" role="toolbar" aria-label="פעולות עמלות איסראא">
       <label class="ds-fin-att-field">חודש גבייה
         <select id="israaMonthSelector" class="ds-input" aria-label="חודש גבייה">
@@ -229,19 +202,9 @@ export function israaCommissionsViewHtml(backBarHtml, israaState = createIsraaCo
             </option>`).join('')}
         </select>
       </label>
-      <button type="button" class="ds-btn ds-btn--sm" data-israa-refresh>עדכון נתוני גבייה</button>
-      <button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-israa-import-excel title="${escapeHtmlText(EXCEL_IMPORT_HINT)}">ייבוא אקסל</button>
-      <button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-israa-export-excel>ייצוא לאקסל</button>
-      <button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-israa-print>הדפסה A4</button>
-      <button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-israa-save-draft>שמירת טיוטה</button>
-      <button type="button" class="ds-btn ds-btn--sm ds-btn--primary" data-israa-save-final>שמירת אישור סופי</button>
-      <button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-israa-toggle-history>היסטוריה</button>
-      <button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-israa-toggle-detail>פירוט תקבולים</button>
-      <input type="file" id="israaExcelFileInput" class="israa-file-input-hidden" accept=".xlsx,.xls" tabindex="-1" aria-hidden="true">
+      ${commissionToolbarActionsHtml({ prefix: 'israa', workflow, canSign, hasPdf, locked })}
       <span class="israa-status ${israaState.loadError ? 'is-error' : ''}" data-israa-status>${escapeHtmlText(statusText)}</span>
     </div>
-    ${historyPanelHtml(israaState)}
-    ${detailPanelHtml(israaState)}
     <div class="israa-workspace-doc">
       <div class="israa-document-container" data-israa-document>
         <div class="israa-content">
@@ -288,7 +251,7 @@ export function israaCommissionsViewHtml(backBarHtml, israaState = createIsraaCo
   </div>`;
 }
 
-function buildSavePayload(israaState, status, { supersedeExisting = false } = {}) {
+function buildSavePayload(israaState, status, { documentHtmlSnapshot = '' } = {}) {
   const parsed = parseMonthKey(israaState.monthKey);
   const totals = calculateIsraaCommissionTotals({
     collectionsTotal: collectionsTotalFromRows(israaState.rows)
@@ -298,7 +261,7 @@ function buildSavePayload(israaState, status, { supersedeExisting = false } = {}
     periodMonth: `${parsed.year}-${String(parsed.month).padStart(2, '0')}-01`,
     documentDate: israaState.documentDate,
     status,
-    supersedeExisting,
+    documentHtmlSnapshot: documentHtmlSnapshot || undefined,
     snapshot: {
       monthKey: israaState.monthKey,
       reviewItems: israaState.reviewItems || [],
@@ -345,10 +308,9 @@ function applySavedDocument(israaState, doc) {
   israaState.reviewItems = Array.isArray(snapshot.reviewItems) ? snapshot.reviewItems : [];
   israaState.sourceLines = Array.isArray(snapshot.sourceLines) ? snapshot.sourceLines : [];
   israaState.loadedFromHistory = doc.status !== 'draft';
+  israaState.workflow = commissionWorkflowFromDoc(doc);
   israaState.dirty = false;
-  israaState.message = doc.status === 'final'
-    ? `נטען אישור סופי גרסה ${doc.version}.`
-    : 'נטענה טיוטה שמורה.';
+  israaState.message = '';
   return israaState;
 }
 
@@ -361,13 +323,28 @@ async function loadIsraaMonth(api, israaState, { forceConfirm = false } = {}) {
   israaState.loadError = '';
   try {
     const parsed = parseMonthKey(israaState.monthKey);
-    const context = await api.financeIsraaCommissionContext(`${parsed.year}-${String(parsed.month).padStart(2, '0')}-01`);
+    const monthDate = `${parsed.year}-${String(parsed.month).padStart(2, '0')}-01`;
+    let monthDocs = [];
+    if (typeof api.financeIsraaCommissionDocuments === 'function') {
+      monthDocs = await api.financeIsraaCommissionDocuments(monthDate);
+      israaState.history = monthDocs;
+    }
+    const active = pickActiveCommissionDocument(monthDocs);
+    if (active && (active.status === 'pending_signature' || active.status === 'final')) {
+      applySavedDocument(israaState, active);
+      return true;
+    }
+    const context = await api.financeIsraaCommissionContext(monthDate);
     if (!context || !Array.isArray(context.receipts) || !Array.isArray(context.allocations)) {
       throw new Error('תשובת השרת אינה תקינה');
     }
     applyIsraaContextToState(israaState, context);
-    if (typeof api.financeIsraaCommissionDocuments === 'function') {
-      israaState.history = await api.financeIsraaCommissionDocuments();
+    if (active?.status === 'draft') {
+      applySavedDocument(israaState, active);
+      israaState.workflow = 'editable';
+    } else {
+      israaState.activeDocument = null;
+      israaState.workflow = 'editable';
     }
     return true;
   } catch (error) {
@@ -377,33 +354,6 @@ async function loadIsraaMonth(api, israaState, { forceConfirm = false } = {}) {
   } finally {
     israaState.loading = false;
   }
-}
-
-async function importExcel(file, israaState) {
-  const XLSX = await import('xlsx');
-  const workbook = XLSX.read(new Uint8Array(await file.arrayBuffer()), { type: 'array' });
-  const rows = XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]], { header: 1, defval: '' });
-  const imported = [];
-  rows.forEach((row, index) => {
-    const clientName = row[0];
-    const amount = row[1];
-    const isHeader = index === 0 && (String(clientName).includes('שם') || String(amount).includes('סכום'));
-    if (isHeader) return;
-    const hasClient = String(clientName).trim() !== '';
-    const hasAmount = String(amount).trim() !== '';
-    if (!hasClient && !hasAmount) return;
-    imported.push({
-      payerKey: '',
-      clientName: hasClient ? String(clientName).trim() : '',
-      amount: parseMoney(amount),
-      source: false,
-      details: []
-    });
-  });
-  if (!imported.length) throw new Error('לא נמצאו נתונים תקינים באקסל.');
-  israaState.rows = imported;
-  israaState.dirty = true;
-  israaState.message = `נטענו בהצלחה ${imported.length} שורות מהאקסל.`;
 }
 
 async function exportExcel(israaState) {
@@ -416,11 +366,19 @@ async function exportExcel(israaState) {
   XLSX.writeFile(wb, `דוח_גבייה_איסראא_${parsed?.year || ''}_${String(parsed?.month || '').padStart(2, '0')}.xlsx`);
 }
 
-export function bindIsraaCommissions({ root, data, api, refresh }) {
+export function bindIsraaCommissions({ root, data, api, refresh, state }) {
   const host = root?.querySelector?.('[data-israa-commissions-root]');
   if (!host || !data) return;
   if (!data.israaCommissions) data.israaCommissions = createIsraaCommissionsState();
   const israaState = data.israaCommissions;
+  israaState.canSign = canSignCommissionDocuments(state?.user);
+  israaState.workflow = israaState.workflow || commissionWorkflowFromDoc(israaState.activeDocument);
+  const locked = israaState.workflow === 'pending_signature' || israaState.workflow === 'signed';
+  setCommissionDocumentLocked(host, locked);
+  applySignatureImageToDocument(
+    host.querySelector('[data-israa-document]'),
+    israaState.workflow === 'signed' || (israaState.workflow === 'pending_signature' && israaState.canSign)
+  );
 
   if (israaState.focusNewClientRow) {
     israaState.focusNewClientRow = false;
@@ -431,6 +389,7 @@ export function bindIsraaCommissions({ root, data, api, refresh }) {
   }
 
   const markDirty = () => {
+    if (locked) return;
     syncStateFromDom(host, israaState);
     israaState.dirty = true;
     updateTotalsDom(host, israaState);
@@ -459,22 +418,12 @@ export function bindIsraaCommissions({ root, data, api, refresh }) {
       israaState.activeDocument = null;
       await loadIsraaMonth(api, israaState, { forceConfirm: true });
       refresh?.();
-      return;
-    }
-    if (target?.id === 'israaExcelFileInput' && target.files?.[0]) {
-      try {
-        await importExcel(target.files[0], israaState);
-        refresh?.();
-      } catch (error) {
-        window.alert(error?.message || 'אירעה שגיאה בקריאת קובץ האקסל.');
-      } finally {
-        target.value = '';
-      }
     }
   });
 
   host.addEventListener('click', async (event) => {
     if (event.target.closest('[data-israa-add-row]')) {
+      if (locked) return;
       syncStateFromDom(host, israaState);
       israaState.rows.push({ payerKey: '', clientName: '', amount: 0, source: false, details: [] });
       israaState.dirty = true;
@@ -483,6 +432,7 @@ export function bindIsraaCommissions({ root, data, api, refresh }) {
       return;
     }
     if (event.target.closest('[data-israa-remove-row]')) {
+      if (locked) return;
       syncStateFromDom(host, israaState);
       if (israaState.rows.length <= 1) {
         israaState.rows = [{ payerKey: '', clientName: '', amount: 0, source: false, details: [] }];
@@ -495,29 +445,6 @@ export function bindIsraaCommissions({ root, data, api, refresh }) {
       refresh?.();
       return;
     }
-    if (event.target.closest('[data-israa-import-excel]')) {
-      const status = host.querySelector('[data-israa-status]');
-      if (status && !israaState.loadError) {
-        status.textContent = `ייבוא אקסל: ${EXCEL_IMPORT_HINT}`;
-        status.classList.remove('is-error');
-      }
-      host.querySelector('#israaExcelFileInput')?.click();
-      return;
-    }
-    if (event.target.closest('[data-israa-toggle-history]')) {
-      israaState.historyOpen = !israaState.historyOpen;
-      if (israaState.historyOpen && api.financeIsraaCommissionDocuments) {
-        try { israaState.history = await api.financeIsraaCommissionDocuments(); }
-        catch (error) { israaState.loadError = error?.message || 'טעינת היסטוריה נכשלה'; }
-      }
-      refresh?.();
-      return;
-    }
-    if (event.target.closest('[data-israa-toggle-detail]')) {
-      israaState.detailOpen = !israaState.detailOpen;
-      refresh?.();
-      return;
-    }
     if (event.target.closest('[data-israa-print]')) {
       syncStateFromDom(host, israaState);
       try {
@@ -526,7 +453,8 @@ export function bindIsraaCommissions({ root, data, api, refresh }) {
           rootClass: 'israa-commissions-root',
           styles: ISRAA_COMMISSION_STYLES,
           noPrintSelector: '.israa-no-print',
-          title: 'איסראא – אישור ביצוע'
+          title: 'איסראא – אישור ביצוע',
+          signatureImageUrl: israaState.workflow === 'signed' ? COMMISSION_SIGNATURE_IMAGE : ''
         });
       } catch (error) {
         if (String(error?.message || '').includes('popup_blocked')) {
@@ -542,56 +470,118 @@ export function bindIsraaCommissions({ root, data, api, refresh }) {
       await exportExcel(israaState);
       return;
     }
-    if (event.target.closest('[data-israa-refresh]')) {
-      syncStateFromDom(host, israaState);
-      await loadIsraaMonth(api, israaState, { forceConfirm: false });
-      refresh?.();
-      return;
-    }
-    const historyBtn = event.target.closest('[data-israa-open-history]');
-    if (historyBtn) {
-      const doc = (israaState.history || []).find((item) => String(item.id) === String(historyBtn.getAttribute('data-israa-open-history')));
-      if (!doc) return;
-      if (israaState.dirty && !window.confirm('יש שינויים שלא נשמרו. לפתוח מסמך מההיסטוריה?')) return;
-      applySavedDocument(israaState, doc);
-      refresh?.();
-      return;
-    }
-    if (event.target.closest('[data-israa-save-draft]')) {
+    if (event.target.closest('[data-israa-transfer-sign]')) {
+      if (israaState.canSign) {
+        window.alert('אין להעביר לחתימה מממשק החותם. יש להשתמש באישור וחתימה.');
+        return;
+      }
       syncStateFromDom(host, israaState);
       try {
-        const saved = await api.financeIsraaSaveCommissionDocument(buildSavePayload(israaState, 'draft'));
+        const documentEl = host.querySelector('[data-israa-document]');
+        const htmlSnapshot = buildCommissionCertificateHtml({
+          documentEl,
+          rootClass: 'israa-commissions-root',
+          styles: ISRAA_COMMISSION_STYLES,
+          noPrintSelector: '.israa-no-print',
+          title: 'איסראא – אישור ביצוע'
+        });
+        const saved = await api.financeIsraaSaveCommissionDocument(
+          buildSavePayload(israaState, 'pending_signature', { documentHtmlSnapshot: htmlSnapshot })
+        );
         applySavedDocument(israaState, saved);
-        israaState.history = await api.financeIsraaCommissionDocuments();
-        israaState.message = 'הטיוטה נשמרה.';
+        israaState.message = '';
       } catch (error) {
-        israaState.loadError = error?.message || 'שמירת טיוטה נכשלה';
+        israaState.loadError = error?.message || 'העברה לחתימה נכשלה';
       }
       refresh?.();
       return;
     }
-    if (event.target.closest('[data-israa-save-final]')) {
-      syncStateFromDom(host, israaState);
+    if (event.target.closest('[data-israa-approve-sign]')) {
+      if (!israaState.canSign) {
+        window.alert('אין הרשאה לאשר ולחתום.');
+        return;
+      }
+      const doc = israaState.activeDocument;
+      if (!doc?.id || doc.status !== 'pending_signature') {
+        window.alert('אין מסמך הממתין לחתימה.');
+        return;
+      }
+      const documentEl = host.querySelector('[data-israa-document]');
+      const previewHtml = buildCommissionCertificateHtml({
+        documentEl,
+        rootClass: 'israa-commissions-root',
+        styles: ISRAA_COMMISSION_STYLES,
+        noPrintSelector: '.israa-no-print',
+        title: 'איסראא – אישור ביצוע',
+        signatureImageUrl: COMMISSION_SIGNATURE_IMAGE
+      });
       try {
-        const saved = await api.financeIsraaSaveCommissionDocument(buildSavePayload(israaState, 'final'));
-        applySavedDocument(israaState, saved);
-        israaState.history = await api.financeIsraaCommissionDocuments();
-        israaState.message = `אישור סופי נשמר (גרסה ${saved.version}).`;
-      } catch (error) {
-        if (String(error?.message || '').includes('israa_commission_final_exists')) {
-          const ok = window.confirm('כבר קיים אישור סופי לחודש זה. לשמור גרסה חדשה ולהחליף את הפעיל?');
-          if (!ok) return;
-          try {
-            const saved = await api.financeIsraaSaveCommissionDocument(buildSavePayload(israaState, 'final', { supersedeExisting: true }));
-            applySavedDocument(israaState, saved);
-            israaState.history = await api.financeIsraaCommissionDocuments();
-            israaState.message = `אישור סופי חדש נשמר (גרסה ${saved.version}).`;
-          } catch (inner) {
-            israaState.loadError = inner?.message || 'שמירת אישור סופי נכשלה';
+        const signed = await openCommissionSignatureOverlay({
+          title: 'איסראא – אישור ביצוע',
+          previewHtml: previewHtml.replace(/^[\s\S]*<body[^>]*>/i, '').replace(/<\/body>[\s\S]*$/i, ''),
+          onConfirm: async (signatureMeta) => {
+            const { pdfBlob } = await buildSignedCertificateArtifacts({
+              documentEl,
+              rootClass: 'israa-commissions-root',
+              styles: ISRAA_COMMISSION_STYLES,
+              noPrintSelector: '.israa-no-print',
+              title: 'איסראא – אישור ביצוע'
+            });
+            const fileName = `israa-commission-${doc.period_year}-${String(doc.period_month).padStart(2, '0')}-v${Number(doc.version || 1)}.pdf`;
+            const uploaded = await api.uploadCommissionFinalPdf({
+              kind: 'israa',
+              documentId: doc.id,
+              pdfBlob,
+              fileName
+            });
+            return api.financeIsraaSignCommissionDocument({
+              id: doc.id,
+              signatureMeta,
+              finalPdfPath: uploaded.path,
+              finalPdfFileName: uploaded.fileName
+            });
           }
-        } else {
-          israaState.loadError = error?.message || 'שמירת אישור סופי נכשלה';
+        });
+        if (signed) {
+          applySavedDocument(israaState, signed);
+          israaState.message = '';
+          refresh?.();
         }
+      } catch (error) {
+        israaState.loadError = error?.message || 'אישור וחתימה נכשלו';
+        refresh?.();
+      }
+      return;
+    }
+    if (event.target.closest('[data-israa-open-pdf]')) {
+      const path = israaState.activeDocument?.final_pdf_path;
+      if (!path) return;
+      try {
+        const result = await api.getCommissionFinalPdfSignedUrl(path);
+        if (result?.signedUrl) window.open(result.signedUrl, '_blank', 'noopener');
+      } catch (error) {
+        israaState.loadError = error?.message || 'פתיחת ה-PDF נכשלה';
+        refresh?.();
+      }
+      return;
+    }
+    if (event.target.closest('[data-israa-send-mail]')) {
+      const path = israaState.activeDocument?.final_pdf_path;
+      const fileName = israaState.activeDocument?.final_pdf_file_name || 'israa-commission-signed.pdf';
+      if (!path) return;
+      try {
+        const pdfBlob = await api.downloadCommissionFinalPdf(path);
+        const parsed = parseMonthKey(israaState.monthKey);
+        await createCommissionMailDraft({
+          user: state?.user,
+          subject: `אישור ביצוע – איסראא – ${parsed.month}/${parsed.year}`,
+          body: 'מצורף אישור הביצוע החתום.',
+          pdfBlob,
+          fileName
+        });
+        israaState.message = 'נוצרה טיוטת מייל עם ה-PDF החתום.';
+      } catch (error) {
+        israaState.loadError = error?.message || 'שליחה במייל נכשלה';
       }
       refresh?.();
     }

@@ -1,0 +1,83 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  canSignCommissionDocuments,
+  commissionToolbarActionsHtml,
+  commissionWorkflowFromDoc,
+  pickActiveCommissionDocument
+} from '../frontend/src/screens/shared/commission-sign-send.js';
+
+test('only Idan/admin can sign commissions (approve_proposals is admin-only)', () => {
+  assert.equal(canSignCommissionDocuments({ role: 'admin' }), true);
+  assert.equal(canSignCommissionDocuments({ approve_proposals_agreements: 'yes' }), false);
+  assert.equal(canSignCommissionDocuments({ view_finance_yael_commissions: 'yes' }), false);
+  assert.equal(canSignCommissionDocuments({ role: 'operation_manager' }), false);
+});
+
+test('workflow maps pending and final statuses', () => {
+  assert.equal(commissionWorkflowFromDoc({ status: 'pending_signature' }), 'pending_signature');
+  assert.equal(commissionWorkflowFromDoc({ status: 'final' }), 'signed');
+  assert.equal(commissionWorkflowFromDoc({ status: 'draft' }), 'editable');
+  assert.equal(commissionWorkflowFromDoc(null), 'editable');
+});
+
+test('pickActiveCommissionDocument prefers pending then final then draft', () => {
+  const docs = [
+    { id: 'd', status: 'draft' },
+    { id: 'f', status: 'final' },
+    { id: 'p', status: 'pending_signature' }
+  ];
+  assert.equal(pickActiveCommissionDocument(docs).id, 'p');
+  assert.equal(pickActiveCommissionDocument([{ id: 'f', status: 'final' }, { id: 'd', status: 'draft' }]).id, 'f');
+});
+
+test('Tony toolbar before transfer includes transfer and excludes sign/history/import', () => {
+  const html = commissionToolbarActionsHtml({
+    prefix: 'yael',
+    workflow: 'editable',
+    canSign: false,
+    hasPdf: false,
+    locked: false
+  });
+  assert.match(html, /data-yael-transfer-sign/);
+  assert.match(html, /data-yael-export-excel/);
+  assert.match(html, /data-yael-print/);
+  assert.doesNotMatch(html, /data-yael-approve-sign/);
+  assert.doesNotMatch(html, /היסטוריה|ייבוא|טיוטה|פירוט|עדכון נתוני גבייה/);
+});
+
+test('Tony sees waiting hint while pending; Idan sees approve button', () => {
+  const tony = commissionToolbarActionsHtml({
+    prefix: 'israa',
+    workflow: 'pending_signature',
+    canSign: false,
+    hasPdf: false,
+    locked: true
+  });
+  assert.match(tony, /המסמך ממתין לחתימה/);
+  assert.doesNotMatch(tony, /data-israa-approve-sign/);
+  assert.doesNotMatch(tony, /data-israa-transfer-sign/);
+
+  const idan = commissionToolbarActionsHtml({
+    prefix: 'israa',
+    workflow: 'pending_signature',
+    canSign: true,
+    hasPdf: false,
+    locked: true
+  });
+  assert.match(idan, /data-israa-approve-sign/);
+  assert.doesNotMatch(idan, /המסמך ממתין לחתימה/);
+});
+
+test('Tony signed toolbar exposes open PDF and email only', () => {
+  const html = commissionToolbarActionsHtml({
+    prefix: 'yael',
+    workflow: 'signed',
+    canSign: false,
+    hasPdf: true,
+    locked: true
+  });
+  assert.match(html, /data-yael-open-pdf/);
+  assert.match(html, /data-yael-send-mail/);
+  assert.doesNotMatch(html, /data-yael-transfer-sign|data-yael-approve-sign/);
+});
