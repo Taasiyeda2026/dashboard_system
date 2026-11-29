@@ -3,7 +3,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 /**
  * Commission signed-certificate PDF via the same Browserless Chromium engine
  * used by proposal-final-pdf. Accepts already-built commission HTML (commission
- * template + styles + signature) and returns a real A4 %PDF- as base64.
+ * template + styles, logo, and signature image) and returns a real A4 %PDF- as base64.
  * Does not use the proposal document template.
  */
 
@@ -20,6 +20,31 @@ function json(body: unknown, status = 200) {
     status,
     headers: { ...corsHeaders, "Content-Type": "application/json" },
   });
+}
+
+function cleanEnv(name: string) {
+  return String(Deno.env.get(name) ?? "").trim();
+}
+
+function requireBrowserlessConfig() {
+  const browserlessUrl = cleanEnv("BROWSERLESS_URL");
+  const browserlessToken = cleanEnv("BROWSERLESS_TOKEN");
+  const missing: string[] = [];
+  if (!browserlessUrl) missing.push("BROWSERLESS_URL");
+  if (!browserlessToken) missing.push("BROWSERLESS_TOKEN");
+  if (missing.length) {
+    throw new Error(`browserless_not_configured:${missing.join(",")}`);
+  }
+  try {
+    const parsed = new URL(browserlessUrl);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      throw new Error("browserless_url_invalid_protocol");
+    }
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith("browserless_")) throw error;
+    throw new Error("browserless_url_invalid");
+  }
+  return { browserlessUrl, browserlessToken };
 }
 
 function bytesToBase64(bytes: Uint8Array) {
@@ -82,9 +107,8 @@ Deno.serve(async (req) => {
     if (!documentHtml) return json({ error: "missing_document_html" }, 400);
     if (documentHtml.length > MAX_HTML_CHARS) return json({ error: "document_html_too_large" }, 413);
 
-    const browserlessUrl = Deno.env.get("BROWSERLESS_URL")!;
-    const browserlessToken = Deno.env.get("BROWSERLESS_TOKEN")!;
-    const publicBase = Deno.env.get("DASHBOARD_PUBLIC_BASE_URL") ||
+    const { browserlessUrl, browserlessToken } = requireBrowserlessConfig();
+    const publicBase = cleanEnv("DASHBOARD_PUBLIC_BASE_URL") ||
       "https://taasiyeda2026.github.io/dashboard_system/";
 
     const html = withPublicBase(documentHtml, publicBase);
@@ -94,6 +118,7 @@ Deno.serve(async (req) => {
       stage: "chromium-request",
       userId: userData.user.id,
       htmlChars: documentHtml.length,
+      browserlessHost: new URL(browserlessUrl).host,
     });
 
     const controller = new AbortController();
@@ -134,6 +159,12 @@ Deno.serve(async (req) => {
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     console.error("[commission-final-pdf]", { stage: "failed", message });
+    if (message.startsWith("browserless_not_configured")) {
+      return json({ error: message }, 503);
+    }
+    if (message.startsWith("browserless_url_invalid")) {
+      return json({ error: message }, 500);
+    }
     const status = /timeout|abort/i.test(message) ? 504 : 500;
     return json({ error: message.slice(0, 300) || "commission_pdf_failed" }, status);
   }

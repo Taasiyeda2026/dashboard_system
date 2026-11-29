@@ -26,7 +26,8 @@ import {
 } from '../shared/commission-versioning.js';
 import {
   buildUnsignedCertificateHtml,
-  finalizeCommissionGeneration
+  finalizeCommissionGeneration,
+  formatCommissionGenerateError
 } from '../shared/commission-generate-pipeline.js';
 import {
   israaLiveGap
@@ -502,7 +503,7 @@ async function generateIsraaCertificate(api, israaState) {
     israaState.message = 'המסמך נשמר ב-SharePoint.';
     return true;
   } catch (error) {
-    israaState.loadError = error?.message || 'הפקת אישור הביצוע נכשלה.';
+    israaState.loadError = formatCommissionGenerateError(error);
     israaState.message = '';
     return false;
   } finally {
@@ -775,7 +776,7 @@ export function bindIsraaCommissions({ root, data, api, refresh, state }) {
           refresh?.();
         }
       } catch (error) {
-        israaState.loadError = error?.message || 'אישור וחתימה נכשלו';
+        israaState.loadError = formatCommissionGenerateError(error) || 'אישור וחתימה נכשלו';
         refresh?.();
       }
       return;

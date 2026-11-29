@@ -7421,13 +7421,24 @@ export const api = {
     const { data, error } = await supabase.functions.invoke('commission-final-pdf', {
       body: { documentHtml: html }
     });
-    if (error) throw new Error(error.message || 'commission_pdf_request_failed');
+    if (error) {
+      // FunctionsHttpError otherwise hides the JSON error returned by the Edge function.
+      const server = typeof error.context?.json === 'function'
+        ? await error.context.json().catch(() => null)
+        : null;
+      if (server?.error && typeof server.error === 'string') throw new Error(server.error);
+      if (data?.error) throw new Error(String(data.error));
+      if (error.name === 'FunctionsFetchError' || /Failed to send a request to the Edge Function/i.test(error.message || '')) {
+        throw new Error('commission_pdf_connection_failed');
+      }
+      throw new Error(error.message || 'commission_pdf_request_failed');
+    }
     if (data?.error) throw new Error(String(data.error));
     const b64 = String(data?.pdfBase64 || '').trim();
     if (!b64) throw new Error('commission_pdf_empty');
     const binary = atob(b64);
     const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+    for (let i = 0; i < bytes.length; i += 1) bytes[i] = binary.charCodeAt(i);
     if (bytes.length < 5 || String.fromCharCode(...bytes.slice(0, 5)) !== '%PDF-') {
       throw new Error('commission_pdf_invalid');
     }
