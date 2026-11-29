@@ -6,7 +6,7 @@
 
 ## Phase 4 note
 
-Central engine completion and preflight live evidence are documented in poster-prompt-pitch `docs/phase-4/FINAL-REPORT.md` and `docs/integration/evidence/phase-4/`. No production migration applied. Bridge branch `prototype/central-poster-bridge` remains the SSO handoff path.
+Central engine completion and preflight live evidence are documented in poster-prompt-pitch `docs/phase-4/FINAL-REPORT.md` and `docs/integration/evidence/phase-4/`. Launch-ops evidence for SpaceTech/Premium (season maps, migration compat, SSO handshake, rollback kill-switch) is in poster-prompt-pitch `docs/integration/evidence/launch/`. No production migration applied. Bridge branch `prototype/central-poster-bridge` remains the SSO handoff path.
 
 ## Staging configuration
 
