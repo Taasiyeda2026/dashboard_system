@@ -41,7 +41,8 @@ export default defineConfig(() => {
           feedback: resolve(__dirname, 'feedback.html'),
           schedulingAgentApproval: resolve(__dirname, 'scheduling-agent-approval.html'),
           inspirationBridge: resolve(__dirname, 'inspiration-bridge.html'),
-          spinOffBridge: resolve(__dirname, 'spin-off-bridge.html')
+          spinOffBridge: resolve(__dirname, 'spin-off-bridge.html'),
+          centralPosterBridge: resolve(__dirname, 'central-poster-bridge.html')
         },
         output: {
           // Do not inline dynamic imports: feature/screen bundles must stay async chunks.
