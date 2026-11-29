@@ -19,7 +19,10 @@ function validOpener() {
   if (location.origin === SPIN_OFF_ORIGIN) {
     try {
       const path = window.opener.location.pathname;
-      return path === '/spin-off/poster.html' || /^\/spin-off\/challenge\/(?:groupchallenge\.html|challenges\.html|ar\/challenges\.html)$/.test(path);
+      return path === '/spin-off/poster.html' ||
+        path === '/poster-prompt-pitch/app/spacetech/' ||
+        path === '/poster-prompt-pitch/app/spacetech/index.html' ||
+        /^\/spin-off\/challenge\/(?:groupchallenge\.html|challenges\.html|ar\/challenges\.html)$/.test(path);
     } catch { return false; }
   }
   return true; // Both origins must be loopback to reach this branch.
