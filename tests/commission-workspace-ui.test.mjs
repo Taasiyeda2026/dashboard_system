@@ -29,8 +29,9 @@ test('yael entry screen shows only month picker and generate button without a bl
   assert.match(html, /data-commission-document-ready="0"/);
   assert.doesNotMatch(html, /data-yael-document/);
   assert.doesNotMatch(html, /data-yael-transfer-sign|data-yael-print|data-yael-export-excel/);
-  assert.doesNotMatch(html, /data-yael-import-excel|שמירת טיוטה|עדכון נתוני גבייה|היסטוריה|פירוט תקבולים/);
+  assert.doesNotMatch(html, /data-yael-import-excel|שמירת טיוטה|עדכון נתוני גבייה|פירוט תקבולים/);
   assert.match(html, /בחרו חודש גבייה והפיקו אישור ביצוע/);
+  assert.match(html, /data-yael-commission-history/);
 });
 
 test('yael generated document keeps certificate layout and post-generate actions', () => {
@@ -50,19 +51,19 @@ test('yael generated document keeps certificate layout and post-generate actions
   assert.match(html, /data-yael-export-excel/);
   assert.equal((html.match(/data-yael-add-row/g) || []).length, 1);
   assert.equal((html.match(/data-yael-remove-row/g) || []).length, 2);
-  assert.doesNotMatch(html, /data-yael-import-excel|שמירת טיוטה|עדכון נתוני גבייה|היסטוריה/);
+  assert.doesNotMatch(html, /data-yael-import-excel|שמירת טיוטה|עדכון נתוני גבייה/);
   assert.match(html, /שכר בסיס|מע"מ|תיבת תשלום נוספת/);
   assert.match(html, /id="yaelDateDisplay"[^>]*dir="ltr"/);
 });
 
-test('pending or signed months hide regenerate and keep locked document actions', () => {
+test('pending or signed months keep generate available and lock document editing actions', () => {
   const pending = createYaelCommissionsState(new Date('2026-11-15T12:00:00Z'));
   pending.documentReady = true;
   pending.workflow = 'pending_signature';
   pending.activeDocument = { status: 'pending_signature' };
   pending.rows = [{ payerKey: 'a', clientName: 'לקוח', amount: 1000, source: true }];
   const pendingHtml = yaelCommissionsViewHtml(backBar, pending, { user: { role: 'finance' } });
-  assert.doesNotMatch(pendingHtml, /data-yael-generate-certificate/);
+  assert.match(pendingHtml, /data-yael-generate-certificate/);
   assert.match(pendingHtml, /המסמך ממתין לחתימה/);
   assert.match(pendingHtml, /data-yael-document/);
 
@@ -71,12 +72,13 @@ test('pending or signed months hide regenerate and keep locked document actions'
   signed.workflow = 'signed';
   signed.activeDocument = {
     status: 'final',
-    final_pdf_path: 'path/file.pdf',
+    sharepoint_web_url: 'https://example.test/file',
+    sharepoint_status: 'stored',
     signature_meta: { signature: { image: 'x' }, signed_at: '2026-11-29T09:00:00Z' }
   };
   signed.rows = [{ payerKey: 'a', clientName: 'לקוח', amount: 5000, source: true }];
   const signedHtml = israaCommissionsViewHtml(backBar, signed, { user: { role: 'finance' } });
-  assert.doesNotMatch(signedHtml, /data-israa-generate-certificate/);
+  assert.match(signedHtml, /data-israa-generate-certificate/);
   assert.match(signedHtml, /data-israa-open-pdf|data-israa-send-mail/);
 });
 
@@ -94,7 +96,7 @@ test('israa entry mirrors generate-first flow without salary settlement fields',
   assert.equal((html.match(/data-israa-add-row/g) || []).length, 1);
   assert.doesNotMatch(html, /שכר בסיס|מע"מ|תיבת תשלום נוספת|סה"כ לתשלום/);
   assert.match(html, /סה"כ עמלת גבייה \(10%\)/);
-  assert.doesNotMatch(html, /data-israa-import-excel|שמירת טיוטה|היסטוריה/);
+  assert.doesNotMatch(html, /data-israa-import-excel|שמירת טיוטה/);
 });
 
 test('isolated print helper declares A4 page size and strips chrome selectors', () => {

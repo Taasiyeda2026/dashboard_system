@@ -88,10 +88,13 @@ export function shouldShowCommissionSignatureOnDocument(doc, { showInPreview = f
 }
 
 export function pickActiveCommissionDocument(docs = []) {
-  const list = Array.isArray(docs) ? docs : [];
+  const list = (Array.isArray(docs) ? docs : [])
+    .slice()
+    .sort((a, b) => Number(b?.version || 0) - Number(a?.version || 0));
   return list.find((d) => d.status === 'pending_signature')
-    || list.find((d) => d.status === 'final')
+    || list.find((d) => d.status === 'draft' && d.sharepoint_status === 'stored')
     || list.find((d) => d.status === 'draft')
+    || list.find((d) => d.status === 'final')
     || null;
 }
 
