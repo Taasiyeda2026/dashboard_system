@@ -929,7 +929,7 @@ export function bindYaelCommissions({ root, data, api, refresh, state }) {
           refresh?.();
         }
       } catch (error) {
-        yaelState.loadError = error?.message || 'אישור וחתימה נכשלו';
+        yaelState.loadError = formatCommissionGenerateError(error) || 'אישור וחתימה נכשלו';
         refresh?.();
       }
       return;
