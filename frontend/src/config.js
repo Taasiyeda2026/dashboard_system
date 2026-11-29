@@ -748,3 +748,4 @@ config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-week-per-instructor-runs-20261
 config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-week-school-authority-20261129-v1`;
 config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-week-instructor-agenda-20261129-v1`;
 config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-spacetech-original-bridge-20261129-v1`;
+config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-admin-course-module-layout-20261129-v1`;
