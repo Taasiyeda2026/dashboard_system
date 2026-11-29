@@ -51,7 +51,8 @@ const financeSource = readFileSync(new URL('../frontend/src/screens/finance.js',
 
 const financeUser = {
   display_role: 'finance', role: 'finance', finance_access: true,
-  view_finance_payroll: true, view_finance_collection: true, manage_finance_transactions: true
+  view_finance_payroll: true, view_finance_collection: true, manage_finance_transactions: true,
+  view_finance_yael_commissions: true
 };
 const blockedUser = { display_role: 'authorized_user', role: 'authorized_user', finance_access: false };
 
@@ -198,7 +199,9 @@ test('finance hub shows only explicitly granted business tools and no KPI or act
   assert.match(html, /מעקב גבייה/);
   assert.match(html, /מעקב גבייה מרוכז לפי הגורם המשלם/);
   assert.match(html, /חשבונות עסקה/);
-  assert.equal([...html.matchAll(/data-finance-open="(attendance|collection|transactions)"/g)].length, 3);
+  assert.match(html, /עמלות יעל/);
+  assert.match(html, /חישוב עמלות והפקת אישור ביצוע חודשי/);
+  assert.equal([...html.matchAll(/data-finance-open="(attendance|collection|transactions|yael_commissions)"/g)].length, 4);
   assert.doesNotMatch(html, /חריגות כספיות|סה״כ פעילויות|אישורי בקרת נוכחות|data-finance-filter/);
 });
 
@@ -209,6 +212,19 @@ test('finance parent does not bypass a disabled business-tool permission', () =>
   assert.doesNotMatch(html, /data-finance-open="collection"/);
   assert.doesNotMatch(html, /data-finance-collection-body/);
   assert.match(html, /data-finance-open="attendance"/);
+});
+
+test('yael commissions card requires its own permission and is hidden from collection-only finance access', () => {
+  const withoutYael = { ...financeUser, view_finance_yael_commissions: false };
+  const html = financeScreen.render(createFinanceVisitState(), { state: { user: withoutYael } });
+  assert.doesNotMatch(html, /data-finance-open="yael_commissions"/);
+  assert.match(html, /data-finance-open="collection"/);
+  const blockedView = financeScreen.render(
+    { ...createFinanceVisitState(), view: 'yael_commissions' },
+    { state: { user: withoutYael } }
+  );
+  assert.doesNotMatch(blockedView, /יעל אביב - אישור ביצוע/);
+  assert.match(blockedView, /data-finance-open="attendance"/);
 });
 
 test('entering finance does not load activities, attendance, or payroll approvals', async () => {

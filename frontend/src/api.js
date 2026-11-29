@@ -7336,6 +7336,33 @@ export const api = {
     if (!data || !Array.isArray(data.balances) || !Array.isArray(data.receipts) || !Array.isArray(data.allocations)) throw new Error('נתוני התשלומים אינם זמינים');
     return data;
   },
+  financeYaelCommissionContext: async (monthDate) => {
+    assertPermission('view_finance_yael_commissions', 'finance_yael_commissions_forbidden');
+    const { data, error } = await supabase.rpc('finance_yael_commission_context', {
+      p_month: String(monthDate || '').slice(0, 10)
+    });
+    if (error) throw new Error(error.message || 'finance_yael_commission_context_failed');
+    if (!data || !Array.isArray(data.receipts) || !Array.isArray(data.allocations)) {
+      throw new Error('נתוני עמלות יעל אינם זמינים');
+    }
+    return data;
+  },
+  financeYaelCommissionDocuments: async (monthDate = null) => {
+    assertPermission('view_finance_yael_commissions', 'finance_yael_commissions_forbidden');
+    const { data, error } = await supabase.rpc('finance_yael_commission_documents', {
+      p_month: monthDate ? String(monthDate).slice(0, 10) : null
+    });
+    if (error) throw new Error(error.message || 'finance_yael_commission_documents_failed');
+    return Array.isArray(data) ? data : [];
+  },
+  financeYaelSaveCommissionDocument: async (payload) => {
+    assertPermission('view_finance_yael_commissions', 'finance_yael_commissions_forbidden');
+    const { data, error } = await supabase.rpc('finance_yael_save_commission_document', {
+      p_payload: payload
+    });
+    if (error) throw new Error(error.message || 'finance_yael_save_commission_document_failed');
+    return data;
+  },
   recordFinanceReceipt: async (receipt, allocations = [], idempotencyKey) => {
     assertPermission('view_finance_collection', 'finance_collection_forbidden');
     const { data, error } = await supabase.rpc('finance_record_receipt', { p_idempotency_key: idempotencyKey, p_receipt: receipt, p_allocations: allocations }); if (error) throw error; return data;
