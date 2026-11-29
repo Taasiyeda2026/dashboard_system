@@ -1,27 +1,49 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { POSTER_MANAGEMENT_URL, posterNavigationPlacement } from '../frontend/src/poster-navigation.js';
+import {
+  POSTER_MANAGEMENT_URL,
+  SPACETECH_CENTRAL_MANAGEMENT_URL,
+  posterNavigationPlacement,
+  posterManagementLinks,
+} from '../frontend/src/poster-navigation.js';
 
-test('poster navigation is restricted to admin, activities_manager and explicit poster capability', () => {
+test('poster navigation is restricted to admin, activities_manager, instructors and explicit poster capability', () => {
   assert.equal(posterNavigationPlacement({ role: 'admin' }), 'admin-management');
   assert.equal(posterNavigationPlacement({ role: 'admin', permissions: {manage_all_posters:'yes', view_israa_management:'yes'} }), 'admin-management');
   assert.equal(posterNavigationPlacement({ role: 'activities_manager' }), 'manager-sidebar');
-  for (const role of ['instructor', 'manager', 'operations_manager', 'business_development_manager', 'finance', '']) {
+  assert.equal(posterNavigationPlacement({ role: 'instructor' }), 'instructor-spacetech');
+  for (const role of ['manager', 'operations_manager', 'business_development_manager', 'finance', '']) {
     assert.equal(posterNavigationPlacement({ role }), null);
   }
   assert.equal(posterNavigationPlacement({ role: 'admin', is_active: false }), null);
   assert.equal(posterNavigationPlacement({ role: 'activities_manager', is_active: false }), null);
+  assert.equal(posterNavigationPlacement({ role: 'instructor', is_active: false }), null);
   assert.equal(posterNavigationPlacement(null), null);
   assert.equal(POSTER_MANAGEMENT_URL, 'https://taasiyeda2026.github.io/spin-off/poster.html?view=management');
+  assert.equal(
+    SPACETECH_CENTRAL_MANAGEMENT_URL,
+    'https://taasiyeda2026.github.io/poster-prompt-pitch/app/spacetech/?mode=cloud&view=management',
+  );
+});
+
+test('SpaceTech central management links are exposed for instructors and managers', () => {
+  const instructorLinks = posterManagementLinks({ role: 'instructor' });
+  assert.equal(instructorLinks.length, 1);
+  assert.equal(instructorLinks[0].url, SPACETECH_CENTRAL_MANAGEMENT_URL);
+  const managerLinks = posterManagementLinks({ role: 'activities_manager' });
+  assert.ok(managerLinks.some((link) => link.url === POSTER_MANAGEMENT_URL));
+  assert.ok(managerLinks.some((link) => link.url === SPACETECH_CENTRAL_MANAGEMENT_URL));
 });
 
 test('dashboard navigation uses distinct placements and rechecks role on click', () => {
   const main = readFileSync(new URL('../frontend/src/main.js', import.meta.url), 'utf8');
   const admin = readFileSync(new URL('../frontend/src/screens/admin-home.js', import.meta.url), 'utf8');
-  assert.equal(main.split("posterNavigationPlacement(state.user) === 'manager-sidebar'").length - 1, 2);
+  assert.ok(main.includes("posterNavigationPlacement(state.user) === 'manager-sidebar'"));
   assert.equal(admin.split("posterNavigationPlacement(state.user) === 'admin-management'").length - 1, 2);
   assert.ok(main.includes('data-poster-manager-nav="true"'));
+  assert.ok(main.includes('data-spacetech-central-nav="true"'));
+  assert.ok(main.includes('SPACETECH_CENTRAL_MANAGEMENT_URL'));
   assert.ok(admin.includes("title: 'פוסטרים'"));
 });
 

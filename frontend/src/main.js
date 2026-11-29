@@ -23,7 +23,7 @@ import { supabase, waitForSupabaseAuthSession } from './supabase-client.js';
 import { resumeInspirationBridge } from './inspiration-session-bridge.js';
 import { posterBridgePolicy, resumeCentralPosterBridge } from './central-poster-bridge.js';
 import { resumeSpinOffBridge } from './spin-off-session-bridge.js';
-import { POSTER_MANAGEMENT_URL, posterNavigationPlacement } from './poster-navigation.js';
+import { POSTER_MANAGEMENT_URL, SPACETECH_CENTRAL_MANAGEMENT_URL, posterNavigationPlacement } from './poster-navigation.js';
 import { permissionFlagYes as permissionEnabled } from './permissions.js';
 import { hasPermission } from './permission-policy.js';
 import { canViewImpactFeedback, isFeedbackInstructor } from './impact-feedback/feedback-access.js';
@@ -1187,9 +1187,12 @@ function shell(content) {
     return `<button type="button" class="shell-nav__btn ${item.route === state.route ? 'is-active' : ''}" ${target}>${escapeHtml(item.label)}</button>`;
   }).join('');
   const nav = isInstructorUser ? instructorNav : regularNav;
-  const posterNavBtn = posterNavigationPlacement(state.user) === 'manager-sidebar'
-    ? '<button type="button" class="shell-nav__btn" data-poster-manager-nav="true">פוסטרים</button>'
-    : '';
+  const posterPlacement = posterNavigationPlacement(state.user);
+  const posterNavBtn = posterPlacement === 'manager-sidebar'
+    ? '<button type="button" class="shell-nav__btn" data-poster-manager-nav="true">פוסטרים</button><button type="button" class="shell-nav__btn" data-spacetech-central-nav="true">SpaceTech</button>'
+    : posterPlacement === 'instructor-spacetech'
+      ? '<button type="button" class="shell-nav__btn" data-spacetech-central-nav="true">SpaceTech</button>'
+      : '';
   const attendanceNavBtn = isAdminUser
       ? `<button type="button" class="shell-nav__btn" data-external-url="/dashboard_system/attendance/">👥 נוכחות</button>`
       : '';
@@ -2313,6 +2316,14 @@ function bindShell() {
       if (posterNavigationPlacement(state.user) === 'manager-sidebar') {
         closeMobileNav();
         window.open(POSTER_MANAGEMENT_URL, '_blank', 'noopener,noreferrer');
+      }
+      return;
+    }
+    const spacetechButton = event.target?.closest?.('[data-spacetech-central-nav]');
+    if (spacetechButton) {
+      if (['manager-sidebar', 'instructor-spacetech'].includes(posterNavigationPlacement(state.user))) {
+        closeMobileNav();
+        window.open(SPACETECH_CENTRAL_MANAGEMENT_URL, '_blank', 'noopener,noreferrer');
       }
       return;
     }
