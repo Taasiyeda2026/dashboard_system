@@ -741,3 +741,4 @@ config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-spacetech-central-nav-20261129
 config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-week-program-grouping-20261129-v1`;
 config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-week-chronological-runs-20261129-v1`;
 config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-week-per-instructor-runs-20261129-v1`;
+config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-week-school-authority-20261129-v1`;
