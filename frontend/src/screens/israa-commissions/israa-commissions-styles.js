@@ -37,6 +37,13 @@ export const ISRAA_COMMISSION_STYLES = `
   min-width: 160px;
 }
 
+.israa-commissions-root .commission-waiting-hint {
+  align-self: center;
+  font-size: 0.82rem;
+  color: var(--ds-text-muted, #64748b);
+  font-weight: 500;
+}
+
 .israa-commissions-root .israa-status {
   flex: 1 1 180px;
   min-width: 140px;

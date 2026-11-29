@@ -7390,6 +7390,65 @@ export const api = {
     if (error) throw new Error(error.message || 'finance_israa_save_commission_document_failed');
     return data;
   },
+  financeYaelSignCommissionDocument: async (payload) => {
+    if (!canApproveProposalsAgreementsApi()) throw new Error('yael_commission_sign_forbidden');
+    const { data, error } = await supabase.rpc('finance_yael_sign_commission_document', {
+      p_payload: payload
+    });
+    if (error) throw new Error(error.message || 'finance_yael_sign_commission_document_failed');
+    return data;
+  },
+  financeIsraaSignCommissionDocument: async (payload) => {
+    if (!canApproveProposalsAgreementsApi()) throw new Error('israa_commission_sign_forbidden');
+    const { data, error } = await supabase.rpc('finance_israa_sign_commission_document', {
+      p_payload: payload
+    });
+    if (error) throw new Error(error.message || 'finance_israa_sign_commission_document_failed');
+    return data;
+  },
+  uploadCommissionFinalPdf: async ({ kind, documentId, pdfBlob, fileName }) => {
+    if (!canApproveProposalsAgreementsApi()) throw new Error('commission_sign_forbidden');
+    const id = String(documentId || '').trim();
+    const safeKind = String(kind || '').trim() === 'israa' ? 'israa' : 'yael';
+    if (!id) throw new Error('commission_document_id_required');
+    if (!pdfBlob) throw new Error('commission_pdf_required');
+    const authUserId = String(state?.user?.auth_user_id || '').trim();
+    const path = `${authUserId || 'signed'}/${safeKind}/${id}/${Date.now()}-${String(fileName || 'commission-signed.pdf').replace(/[^\w.\-א-ת]+/g, '_')}`;
+    const file = pdfBlob instanceof File
+      ? pdfBlob
+      : new File([pdfBlob], String(fileName || 'commission-signed.pdf'), { type: 'application/pdf' });
+    const uploaded = await supabase.storage
+      .from('commission-final-pdfs')
+      .upload(path, file, { contentType: 'application/pdf', upsert: false });
+    if (uploaded.error) throw new Error(uploaded.error.message || 'commission_pdf_upload_failed');
+    return { path, fileName: file.name };
+  },
+  getCommissionFinalPdfSignedUrl: async (filePath) => {
+    assertAnyPermission(
+      ['view_finance_yael_commissions', 'view_finance_israa_commissions', 'approve_proposals_agreements'],
+      'commission_pdf_forbidden'
+    );
+    const path = String(filePath || '').trim();
+    if (!path) throw new Error('missing_file_path');
+    const { data, error } = await supabase.storage
+      .from('commission-final-pdfs')
+      .createSignedUrl(path, 60 * 5, { download: false });
+    if (error) throw new Error(error.message || 'commission_pdf_url_failed');
+    return { signedUrl: data?.signedUrl || '' };
+  },
+  downloadCommissionFinalPdf: async (filePath) => {
+    assertAnyPermission(
+      ['view_finance_yael_commissions', 'view_finance_israa_commissions', 'approve_proposals_agreements'],
+      'commission_pdf_forbidden'
+    );
+    const path = String(filePath || '').trim();
+    if (!path) throw new Error('missing_file_path');
+    const { data, error } = await supabase.storage
+      .from('commission-final-pdfs')
+      .download(path);
+    if (error) throw new Error(error.message || 'commission_pdf_download_failed');
+    return data;
+  },
   recordFinanceReceipt: async (receipt, allocations = [], idempotencyKey) => {
     assertPermission('view_finance_collection', 'finance_collection_forbidden');
     const { data, error } = await supabase.rpc('finance_record_receipt', { p_idempotency_key: idempotencyKey, p_receipt: receipt, p_allocations: allocations }); if (error) throw error; return data;

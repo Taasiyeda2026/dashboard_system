@@ -152,20 +152,32 @@ body {
  * @param {string} [options.noPrintSelector]
  * @param {string} [options.title]
  */
-export function printCommissionCertificate({
+export function buildCommissionCertificateHtml({
   documentEl,
   rootClass,
   styles,
   noPrintSelector = '.yael-no-print, .israa-no-print',
-  title = 'אישור ביצוע'
+  title = 'אישור ביצוע',
+  signatureImageUrl = ''
 }) {
   if (!documentEl) throw new Error('commission_print_missing_document');
 
   const clone = documentEl.cloneNode(true);
   stripChrome(clone, noPrintSelector);
   staticizeFields(clone);
+  if (signatureImageUrl) {
+    const block = clone.querySelector('.yael-signature-block, .israa-signature-block');
+    if (block && !block.querySelector('img[data-commission-signature]')) {
+      const img = clone.ownerDocument.createElement('img');
+      img.setAttribute('data-commission-signature', '1');
+      img.src = signatureImageUrl;
+      img.alt = 'חתימה';
+      img.style.cssText = 'display:block;margin:0 auto 6px;max-width:160px;max-height:64px;';
+      block.insertBefore(img, block.firstChild);
+    }
+  }
 
-  const html = `<!doctype html>
+  return `<!doctype html>
 <html lang="he" dir="rtl">
 <head>
   <meta charset="UTF-8">
@@ -179,7 +191,10 @@ export function printCommissionCertificate({
   </div>
 </body>
 </html>`;
+}
 
+export function printCommissionCertificate(options) {
+  const html = buildCommissionCertificateHtml(options);
   const name = `commission-print-${Date.now()}`;
   const printWindow = window.open('', name, 'popup=yes,width=920,height=1200');
   if (!printWindow) throw new Error('commission_print_popup_blocked');
@@ -199,6 +214,78 @@ export function printCommissionCertificate({
     printWindow.addEventListener('load', () => setTimeout(triggerPrint, 120), { once: true });
   }
   return printWindow;
+}
+
+/**
+ * Render the frozen certificate HTML to a single/multi-page A4 PDF blob.
+ * Uses canvas + pdf-lib so the signed file matches the transferred document.
+ */
+export async function commissionCertificateHtmlToPdfBlob(fullHtml) {
+  const { PDFDocument } = await import('pdf-lib');
+  const width = 794;
+  const pageHeight = 1123;
+  const host = document.createElement('div');
+  host.style.cssText = `position:fixed;right:-10000px;top:0;width:${width}px;background:#fff;z-index:-1`;
+  document.body.appendChild(host);
+  try {
+    const parsed = new DOMParser().parseFromString(fullHtml, 'text/html');
+    const shell = parsed.body?.querySelector('.commission-print-shell') || parsed.body;
+    host.innerHTML = shell?.innerHTML || '';
+    await document.fonts?.ready;
+    await Promise.all(Array.from(host.querySelectorAll('img')).map((img) => {
+      if (img.complete) return Promise.resolve();
+      return new Promise((resolve) => {
+        img.onload = () => resolve();
+        img.onerror = () => resolve();
+      });
+    }));
+    const height = Math.max(pageHeight, Math.ceil(host.scrollHeight));
+    const pdf = await PDFDocument.create();
+    for (let top = 0; top < height; top += pageHeight) {
+      const canvas = document.createElement('canvas');
+      canvas.width = width * 2;
+      canvas.height = pageHeight * 2;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('commission_pdf_canvas_unavailable');
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.scale(2, 2);
+      // html2canvas is unavailable; draw via SVG foreignObject of the host slice.
+      const wrapper = document.createElement('div');
+      wrapper.style.cssText = `width:${width}px;height:${pageHeight}px;overflow:hidden;background:#fff;direction:rtl`;
+      const content = host.cloneNode(true);
+      content.style.cssText = `position:relative;transform:translateY(-${top}px);width:${width}px;background:#fff;direction:rtl`;
+      wrapper.appendChild(content);
+      const serialized = new XMLSerializer().serializeToString(wrapper);
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${pageHeight}"><foreignObject width="100%" height="100%"><div xmlns="http://www.w3.org/1999/xhtml">${serialized}</div></foreignObject></svg>`;
+      const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }));
+      try {
+        const image = new Image();
+        image.decoding = 'async';
+        await new Promise((resolve, reject) => {
+          image.onload = () => resolve();
+          image.onerror = () => reject(new Error('commission_pdf_svg_load_failed'));
+          image.src = url;
+        });
+        ctx.drawImage(image, 0, 0, width, pageHeight);
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+      const jpegBytes = await new Promise((resolve, reject) => {
+        canvas.toBlob(async (blob) => {
+          if (!blob) return reject(new Error('commission_pdf_jpeg_empty'));
+          resolve(new Uint8Array(await blob.arrayBuffer()));
+        }, 'image/jpeg', 0.92);
+      });
+      const page = pdf.addPage([595.28, 841.89]);
+      const embedded = await pdf.embedJpg(jpegBytes);
+      page.drawImage(embedded, { x: 0, y: 0, width: 595.28, height: 841.89 });
+    }
+    const bytes = await pdf.save();
+    return new Blob([bytes], { type: 'application/pdf' });
+  } finally {
+    host.remove();
+  }
 }
 
 export const COMMISSION_PLUS_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';

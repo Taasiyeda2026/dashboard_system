@@ -41,6 +41,13 @@ export const YAEL_COMMISSION_STYLES = `
   margin-inline-start: 0;
 }
 
+.yael-commissions-root .commission-waiting-hint {
+  align-self: center;
+  font-size: 0.82rem;
+  color: var(--ds-text-muted, #64748b);
+  font-weight: 500;
+}
+
 .yael-commissions-root .yael-status {
   flex: 1 1 180px;
   min-width: 140px;
