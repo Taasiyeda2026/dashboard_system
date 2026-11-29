@@ -33,6 +33,8 @@ function staticizeFields(clone) {
 }
 
 function stripChrome(clone, noPrintSelector) {
+  // Dedicated actions column must be removed as whole cells — never via :first-child.
+  clone.querySelectorAll('.commission-actions-col').forEach((node) => node.remove());
   clone.querySelectorAll(noPrintSelector).forEach((node) => node.remove());
   clone.querySelectorAll('[hidden], .hidden').forEach((node) => {
     if (node.classList?.contains('hidden') || node.hasAttribute('hidden')) node.remove();
@@ -88,7 +90,8 @@ body {
 .israa-no-print,
 .ds-fin-backbar,
 .ds-commission-toolbar,
-.ds-commission-table-tools {
+.ds-commission-table-tools,
+.commission-actions-col {
   display: none !important;
 }
 
@@ -103,22 +106,9 @@ body {
   text-align: inherit;
   width: 100%;
   box-sizing: border-box;
-}
-
-#yaelCollectionsTable th:first-child,
-#yaelCollectionsTable td:first-child,
-#israaCollectionsTable th:first-child,
-#israaCollectionsTable td:first-child {
-  display: none !important;
-}
-
-#yaelCollectionsTable,
-#israaCollectionsTable,
-.yael-summary-box,
-.israa-summary-box,
-.yael-optional-payment-box,
-.israa-optional-payment-box {
-  width: 72% !important;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  white-space: normal;
 }
 
 #yaelCollectionsTable thead,
@@ -144,11 +134,8 @@ body {
   left: auto !important;
   bottom: auto !important;
   transform: none !important;
-  margin: 18mm auto 8mm !important;
 }
 
-.yael-total-row td,
-.israa-total-row td,
 .yael-summary-box .total-row td,
 .israa-summary-box .total-row td {
   -webkit-print-color-adjust: exact !important;

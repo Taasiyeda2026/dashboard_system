@@ -190,13 +190,13 @@ function updateTotalsDom(root, yaelState) {
 
 function rowHtml(row = {}) {
   return `<tr data-payer-key="${escapeHtmlText(row.payerKey || '')}" data-source="${row.source ? '1' : '0'}">
-    <td>
-      <div class="yael-row-actions yael-no-print">
+    <td class="commission-actions-col">
+      <div class="yael-row-actions">
         <button class="yael-icon-btn minus-btn" type="button" data-yael-remove-row aria-label="הסר שורה" title="הסר שורה">−</button>
       </div>
     </td>
-    <td><input type="text" data-yael-client value="${escapeHtmlText(row.clientName || '')}"></td>
-    <td><input type="text" data-yael-amount value="${escapeHtmlText(formatMoneyInput(row.amount || 0))}"></td>
+    <td class="commission-col-client"><input type="text" data-yael-client value="${escapeHtmlText(row.clientName || '')}"></td>
+    <td class="commission-col-amount"><input type="text" data-yael-amount value="${escapeHtmlText(formatMoneyInput(row.amount || 0))}"></td>
   </tr>`;
 }
 
@@ -305,7 +305,7 @@ export function yaelCommissionsViewHtml(backBarHtml, yaelState = createYaelCommi
           </div>
           <h1 class="yael-title">יעל אביב - אישור ביצוע</h1>
           <div class="yael-date-range">
-            <span id="yaelDateDisplay">${escapeHtmlText(range ? `${formatDisplayDate(range.start)} – ${formatDisplayDate(range.end)}` : '')}</span>
+            <span id="yaelDateDisplay" class="yael-date-range__ltr" dir="ltr">${escapeHtmlText(range ? `${formatDisplayDate(range.start)} – ${formatDisplayDate(range.end)}` : '')}</span>
           </div>
           <div class="ds-commission-table-tools yael-no-print">
             <button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-yael-add-row>${COMMISSION_PLUS_ICON}<span>הוספת שורה</span></button>
@@ -313,9 +313,9 @@ export function yaelCommissionsViewHtml(backBarHtml, yaelState = createYaelCommi
           <table id="yaelCollectionsTable">
             <thead>
               <tr>
-                <th class="yael-no-print"></th>
-                <th>שם לקוח</th>
-                <th>סכום גבייה (₪)</th>
+                <th class="commission-actions-col" scope="col" aria-label="פעולות"></th>
+                <th class="commission-col-client" scope="col">שם לקוח</th>
+                <th class="commission-col-amount" scope="col">סכום גבייה (₪)</th>
               </tr>
             </thead>
             <tbody>${rows.map((row) => rowHtml(row)).join('')}</tbody>

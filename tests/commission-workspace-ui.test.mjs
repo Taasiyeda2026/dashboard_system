@@ -36,7 +36,9 @@ test('yael workspace uses dashboard toolbar, single add-row control, and date ra
   assert.doesNotMatch(html, /plus-btn/);
   assert.doesNotMatch(html, /🖨️|📊/);
   assert.match(html, /ds-commission-toolbar[\s\S]*id="yaelMonthSelector"/);
-  assert.match(html, /<div class="yael-date-range">\s*<span id="yaelDateDisplay">/);
+  assert.match(html, /id="yaelDateDisplay"[^>]*dir="ltr"/);
+  assert.match(html, /commission-actions-col/);
+  assert.match(html, /commission-col-client/);
   assert.doesNotMatch(html, /<div class="yael-date-range">[\s\S]*?<select/);
   assert.doesNotMatch(html, /טעינת אקסל: עמודה A/);
   assert.match(html, /שכר בסיס|מע"מ|תיבת תשלום נוספת/);
@@ -52,6 +54,8 @@ test('israa workspace mirrors toolbar/print ops without salary settlement fields
   assert.match(html, /הדפסה A4/);
   assert.equal((html.match(/data-israa-add-row/g) || []).length, 1);
   assert.equal((html.match(/data-israa-remove-row/g) || []).length, 1);
+  assert.match(html, /commission-actions-col/);
+  assert.match(html, /id="israaDateDisplay"[^>]*dir="ltr"/);
   assert.doesNotMatch(html, /plus-btn|🖨️|📊/);
   assert.doesNotMatch(html, /שכר בסיס|מע"מ|תיבת תשלום נוספת|סה"כ לתשלום/);
   assert.match(html, /סה"כ עמלת גבייה \(10%\)/);
@@ -67,6 +71,12 @@ test('isolated print helper declares A4 page size and strips chrome selectors', 
   assert.match(printSrc, /min-height:\s*297mm/);
   assert.match(printSrc, /printCommissionCertificate/);
   assert.match(printSrc, /staticizeFields|commission-print-value/);
+  assert.match(printSrc, /commission-actions-col/);
+  assert.doesNotMatch(printSrc, /#israaCollectionsTable th:first-child|#yaelCollectionsTable th:first-child/);
   assert.match(YAEL_COMMISSION_STYLES, /@page\s*\{\s*size:\s*A4 portrait/);
   assert.match(ISRAA_COMMISSION_STYLES, /@page\s*\{\s*size:\s*A4 portrait/);
+  assert.match(ISRAA_COMMISSION_STYLES, /padding:\s*12mm/);
+  assert.match(ISRAA_COMMISSION_STYLES, /width:\s*85%/);
+  assert.doesNotMatch(ISRAA_COMMISSION_STYLES, /#israaCollectionsTable th:first-child\s*\{[^}]*display:\s*none/);
+  assert.doesNotMatch(YAEL_COMMISSION_STYLES, /#yaelCollectionsTable th:first-child\s*\{[^}]*display:\s*none/);
 });
