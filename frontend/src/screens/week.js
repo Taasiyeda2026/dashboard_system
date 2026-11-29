@@ -105,21 +105,28 @@ function normalizeWeekResponseForRender(data) {
   return { days, itemsById };
 }
 
-/** Group only adjacent entries in the daily chronological sequence. */
+/** Group consecutive programs within each instructor's daily sequence,
+ * then sort all resulting cards by the first session's start time. */
 function groupItemsByInstructorAndProgram(items) {
   const groups = [];
-  let previousKey = null;
+  const lastByInstructor = new Map();
   for (const item of sortActivitiesChronologically(items)) {
     const instructor = String(item.emp_id || '').trim() || String(item.instructor_name || '').trim();
     const second = String(item.emp_id_2 || '').trim() || String(item.instructor_name_2 || '').trim();
     const program = String(item.activity_name || '').trim();
-    const key = instructor && program && timeKey(item.start_time || item.StartTime) !== '99:99'
-      ? JSON.stringify([instructor, second, program]) : null;
-    if (key !== null && key === previousKey) groups[groups.length - 1].push(item);
-    else groups.push([item]);
-    previousKey = key;
+    const valid = instructor && program && timeKey(item.start_time || item.StartTime) !== '99:99';
+    const previous = lastByInstructor.get(instructor);
+    if (valid && previous && previous.program === program && previous.second === second) {
+      previous.group.push(item);
+    } else {
+      const group = [item];
+      groups.push(group);
+      if (instructor) lastByInstructor.set(instructor, valid ? { program, second, group } : null);
+    }
+    // A different assignment involving the same secondary instructor also breaks their sequence.
+    if (second && second !== instructor) lastByInstructor.delete(second);
   }
-  return groups;
+  return groups.sort((a, b) => activitySortKey(a[0]).localeCompare(activitySortKey(b[0]), 'he'));
 }
 
 function groupHours(group) {
