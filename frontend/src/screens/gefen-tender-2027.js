@@ -117,13 +117,12 @@ function answerState(row, a) {
   const over = (a.limit && !withinLimit(limited, a.limit))
     || (a.limit_words && !withinWordLimit(limited, a.limit_words));
   if (over) return 'over';
-  if (isFinalAnswer(row.payload?.final_answers, a.key, a.value)) return 'ok';
-  if (has) return 'draft';
+  if (has) return 'ok';
   return 'empty';
 }
 
 function answerStateLabel(s) {
-  return { ok: 'מאושרת', draft: 'טיוטה', over: 'חריגה', empty: 'טרם הוזן' }[s] || s;
+  return { ok: 'מולאה', draft: 'מולאה', over: 'חריגה', empty: 'טרם הוזן' }[s] || s;
 }
 
 function shortUrlLabel(url) {
@@ -220,10 +219,14 @@ export async function mountGefenTender(root) {
   root.innerHTML = '<p role="status">טוען נתונים...</p>';
 
   let rows = [];
-  let tab = 'administrative';
+  let tab = 'program';
   let selected = '';
   let programSub = 'details';
   let submissionId = '';
+  let submissionCode = 112;
+  const needsSubmission = a => ['תוכנית חדשה','חידוש / תוכנית חדשה','להגיש'].includes(a.status);
+  const activeAssociations = row => (row?.payload?.associations || []).filter(needsSubmission);
+  const activeAnswers = row => buildSubmissionAnswers(row || {}).filter(a => Number(a.code) === submissionCode && !a.unmapped);
   let questionIndex = 0;
   let busy = false;
   let dirty = false;
@@ -494,14 +497,13 @@ export async function mountGefenTender(root) {
   }
 
   function headerHtml() {
-    const programs = programsWith112(rows);
-    const readiness = programReadinessRows112(rows);
-    const inProgress = readiness.filter((r) => r.work_state === 'בתהליך' || r.drafts > 0).length;
+    const programs = rows.filter(r => r.kind === 'program');
+    const inProgress = programs.reduce((n,r) => n + activeAssociations(r).length, 0);
     const latest = rows.reduce((m, r) => Math.max(m, new Date(r.updated_at || 0).getTime()), 0);
     return `<header class="gt-header">
       <div>
         <h1 class="gt-header__title">מכרז גפ״ן 2027</h1>
-        <p class="gt-header__sub">${esc(BASKET_112_TITLE)} | תת סל ${BASKET_112}</p>
+        <p class="gt-header__sub">תתי סלים 106, 112, 114 ומסגרת STEM 706</p>
       </div>
       <div class="gt-header__meta">
         <span>${programs.length} תוכניות</span>
@@ -513,8 +515,8 @@ export async function mountGefenTender(root) {
 
   function tabsHtml() {
     const tabs = [
-      ['administrative', 'הגשה מנהלית', 'admin'],
       ['program', 'תוכניות והגשות', 'programs'],
+      ['administrative', 'הגשה מנהלית', 'admin'],
       ['operator', 'מפתחים ומפעילים', 'people'],
       ['documents', 'מסמכים ותבניות', 'docs'],
       ['readiness', 'בקרת מוכנות', 'ready'],
@@ -618,24 +620,21 @@ export async function mountGefenTender(root) {
     </div>
     <div class="gt-overflow"><table class="gt-table"><thead><tr>
       <th>מס׳</th><th>שם התוכנית</th><th>שיוך</th><th>תוקף</th><th>סטטוס הגשה</th><th>התקדמות תשובות</th><th>פעולות</th>
-    </tr></thead><tbody>${items.map((r) => {
-      const a112 = association112(r.payload || {}).association;
-      const ready = programReadinessRows112([administrative(), r])[0];
-      const assocLabel = (r.payload?.associations || [])
-        .map((a) => `${a.code}`)
-        .join(', ') || '—';
-      return `<tr class="gt-row--clickable" data-select="${esc(r.id)}">
+    </tr></thead><tbody>${items.flatMap(r => (r.payload?.associations || []).filter(a => (!filterProgram || a.status === filterProgram) && (!filterValidity || a.validity === filterValidity)).map(a => {
+      const active = needsSubmission(a);
+      const questions = a.questions || [];
+      const filled = questions.filter(q => answerText(q.answer).trim()).length;
+      return `<tr>
         <td>${esc(r.payload?.number ?? '—')}</td>
         <td>${esc(r.title)}</td>
-        <td>${esc(assocLabel)}</td>
-        <td>${esc(a112?.validity || '—')}</td>
-        <td>${statusBadge(a112?.status || '—', a112?.status === 'בתוקף' ? 'ok' : 'info')}</td>
-        <td>${ready?.applicable
-          ? `<span class="gt-progress" title="${ready.approved}/${ready.total}"><span style="width:${ready.progress_pct}%"></span></span> ${ready.approved}/${ready.total}`
-          : '—'}</td>
-        <td><button type="button" class="gt-btn--sm" data-select="${esc(r.id)}">${icon('edit')}פתיחה</button></td>
+        <td>${esc(a.code)} · ${esc(BASKETS[a.code] || '')}</td>
+        <td>${esc(a.validity || '—')}</td>
+        <td>${statusBadge(a.status || '—', active ? 'info' : 'ok')}</td>
+        <td>${active ? (questions.length ? `${filled}/${questions.length}` : 'שאלון טרם מופה') : 'לא נדרשת הגשה'}</td>
+        <td><button type="button" class="gt-btn--sm" data-select="${esc(r.id)}">פרטי תוכנית</button>
+        ${active ? `<button type="button" class="gt-btn--sm" data-goto-submission="${esc(r.id)}" data-submission-code="${Number(a.code)}">שאלון הגשה</button>` : ''}</td>
       </tr>`;
-    }).join('') || '<tr><td colspan="7"><div class="gt-empty">אין תוכניות להצגה</div></td></tr>'}</tbody></table></div>`;
+    })).join('') || '<tr><td colspan="7"><div class="gt-empty">אין תוכניות להצגה</div></td></tr>'}</tbody></table></div>`;
   }
 
   function knowledgePanel(p) {
@@ -1051,11 +1050,10 @@ export async function mountGefenTender(root) {
     return `<div class="gt-toolbar gt-toolbar--sticky">
       <button type="button" data-list-back>${icon('chevR')}חזרה לרשימה</button>
       <strong style="font-size:18px;font-weight:600">${esc(row.title)}</strong>
-      <span class="gt-header__sub">${p.number != null && p.number !== '' ? `#${esc(p.number)} · ` : ''}שיוך ${a112.association ? BASKET_112 : '—'}</span>
-      ${a112.association ? statusBadge(a112.association.status || '—', 'info') : ''}
+      <span class="gt-header__sub">${p.number != null && p.number !== '' ? `#${esc(p.number)} · ` : ''}שיוך ${(p.associations || []).map(a => esc(a.code)).join(', ')}</span>
       ${recBtn}
       <button type="button" class="gt-btn--primary" data-save-program>${icon('save')}שמירה</button>
-      <button type="button" data-goto-submission="${esc(row.id)}">הגשה למכרז</button>
+      ${activeAssociations(row).map(a => `<button type="button" data-goto-submission="${esc(row.id)}" data-submission-code="${Number(a.code)}">הגשה ${esc(a.code)}</button>`).join('')}
     </div>
     <div class="gt-subnav">${subs.map(([k, t]) =>
       `<button type="button" data-program-sub="${k}" aria-current="${programSub === k}">${t}</button>`
@@ -1340,9 +1338,9 @@ export async function mountGefenTender(root) {
   }
 
   function submissionTab() {
-    const items = programsWith112(rows);
+    const items = rows.filter(r => r.kind === 'program' && activeAssociations(r).length);
     const row = items.find((r) => r.id === submissionId) || items[0];
-    if (row && !submissionId) submissionId = row.id;
+    if (row) { submissionId = row.id; if (!activeAssociations(row).some(a => Number(a.code) === submissionCode)) submissionCode = Number(activeAssociations(row)[0]?.code); }
 
     let h = `<div class="gt-toolbar">
       <label>תוכנית <select data-submission-select>
@@ -1351,10 +1349,13 @@ export async function mountGefenTender(root) {
       </select></label>`;
     if (!row) return `${h}</div><div class="gt-empty">אין תוכניות עם שיוך 112</div>`;
 
-    const { index, association } = association112(row.payload || {});
-    const questions = (association?.questions || []).map((q, j) => enrichQuestion112({ ...q, number: q.number ?? j + 1 }));
-    const answers = buildSubmissionAnswers(row).filter((a) => a.code === BASKET_112 && !a.unmapped);
-    const approved = answers.filter((a) => answerState(row, a) === 'ok').length;
+    const index = (row.payload?.associations || []).findIndex(a => Number(a.code) === submissionCode);
+    const association = row.payload?.associations?.[index];
+    const questions = (association?.questions || []).map((q, j) => submissionCode === 112 ? enrichQuestion112({ ...q, number: q.number ?? j + 1 }) : q);
+    h += `<label>מסלול <select data-submission-code-select>${activeAssociations(row).map(a => `<option value="${Number(a.code)}"${Number(a.code) === submissionCode ? ' selected' : ''}>${esc(a.code)} · ${esc(BASKETS[a.code] || '')}</option>`).join('')}</select></label><button type="button" data-open-program-sub="details" data-program-id="${esc(row.id)}">חזרה לתיק התוכנית</button>`;
+    if (!questions.length) return `${h}</div><div class="gt-empty">שאלון ${submissionCode} טרם מופה ממקור רשמי.</div>`;
+    const answers = activeAnswers(row);
+    const approved = answers.filter(a => String(a.value || '').trim()).length;
 
     let filtered = answers.map((a, i) => ({ a, i }));
     if (filterQ === 'empty') filtered = filtered.filter(({ a }) => answerState(row, a) === 'empty');
@@ -1376,17 +1377,16 @@ export async function mountGefenTender(root) {
 
     h += `
       <strong>${approved} מתוך ${answers.length || 41}</strong>
-      <span class="gt-header__sub">תשובות מאושרות</span>
+      <span class="gt-header__sub">תשובות שמולאו</span>
       <span class="gt-progress" style="width:100px"><span style="width:${answers.length ? Math.round(100 * approved / answers.length) : 0}%"></span></span>
       <select data-filter-q>
         <option value="">כל המצבים</option>
         <option value="empty"${filterQ === 'empty' ? ' selected' : ''}>ריקות</option>
-        <option value="draft"${filterQ === 'draft' ? ' selected' : ''}>טיוטה</option>
-        <option value="ok"${filterQ === 'ok' ? ' selected' : ''}>מאושרות</option>
+        <option value="ok"${filterQ === 'ok' ? ' selected' : ''}>מולאו</option>
         <option value="over"${filterQ === 'over' ? ' selected' : ''}>חריגה</option>
       </select>
       <input type="search" data-search-q placeholder="חיפוש שאלה" value="${esc(searchQ)}">
-      <button type="button" data-export-answers>יצוא מאושרות</button>
+      <button type="button" data-export-answers>יצוא תשובות שמורות</button>
     </div>`;
 
     if (index < 0 || !questions.length) {
@@ -1407,7 +1407,7 @@ export async function mountGefenTender(root) {
       || Boolean(current.extra_text) || type === 'yes_no_text'
       || Boolean(current.limit) || Boolean(current.limit_words);
 
-    const nav = CHAPTERS_112.map((ch) => {
+    const nav = (submissionCode === 112 ? CHAPTERS_112 : [{label: BASKETS[submissionCode] || String(submissionCode),from:1,to:questions.length}]).map((ch) => {
       const qs = answers.filter((a) => Number(a.number) >= ch.from && Number(a.number) <= ch.to);
       return `<div class="gt-qnav__chapter">${esc(ch.label)}</div>
         <div class="gt-qnav__grid">${qs.map((a) => {
@@ -1486,10 +1486,7 @@ export async function mountGefenTender(root) {
         </div>` : ''}
         <div class="gt-q-actions">
           <button type="button" class="gt-btn--primary" data-save-answer="${currentIdx}">${icon('save')}שמירה</button>
-          ${st === 'ok'
-            ? `<button type="button" data-final-toggle="${currentIdx}">ביטול אישור</button>`
-            : `<button type="button" data-final-toggle="${currentIdx}" ${!String(current.value || '').trim() || overChars || overWords ? 'disabled' : ''}>${icon('check')}אישור תשובה</button>`}
-          <button type="button" data-final-copy="${currentIdx}" ${st === 'ok' ? '' : 'disabled'}>${icon('copy')}העתקת תשובה סופית</button>
+          <button type="button" data-final-copy="${currentIdx}" ${String(current.value || '').trim() ? '' : 'disabled'}>${icon('copy')}העתקת תשובה</button>
         </div>
         <div class="gt-q-nav-btns">
           <button type="button" data-q-prev ${currentIdx <= 0 ? 'disabled' : ''}>${icon('chevR')}השאלה הקודמת</button>
@@ -1523,7 +1520,15 @@ export async function mountGefenTender(root) {
     clearTimeout(autosaveTimer);
     autosaveTimer = setTimeout(() => {
       const row = get();
-      if (!row || !dirty || busy) return;
+      if (!dirty || busy) return;
+      if (tab === 'submission') {
+        const submission = rows.find(r => r.id === submissionId);
+        if (!submission) return;
+        const applied = applyAnswerToPayload(submission, questionIndex, readCurrentAnswerValue());
+        if (applied) void saveViaRpc(submission, applied.payload, 'set_answers');
+        return;
+      }
+      if (!row) return;
       if (row.kind === 'program') void saveViaRpc(row, collectProgramPayload(row));
       if (row.kind === 'operator') {
         const p = { ...row.payload };
@@ -1673,7 +1678,7 @@ export async function mountGefenTender(root) {
   }
 
   function applyAnswerToPayload(row, answerIdx, valueObj) {
-    const answers = buildSubmissionAnswers(row).filter((a) => a.code === BASKET_112 && !a.unmapped);
+    const answers = activeAnswers(row);
     const a = answers[answerIdx];
     if (!a) return null;
     const parts = a.key.split('.');
@@ -1681,7 +1686,7 @@ export async function mountGefenTender(root) {
     const qi = Number(parts[2]);
     const p = structuredClone(row.payload || {});
     p.associations = p.associations || [];
-    p.associations[ai] = ensureAssociationQuestions(p.associations[ai] || { code: BASKET_112 });
+    p.associations[ai] = ensureAssociationQuestions(p.associations[ai] || { code: submissionCode });
     const q = { ...p.associations[ai].questions[qi] };
     if (valueObj) {
       q.answer = valueObj.answer;
@@ -1745,7 +1750,10 @@ export async function mountGefenTender(root) {
       return;
     }
     if (t.matches('[data-goto-submission]')) {
+      if (!pendingLeave()) return;
       submissionId = t.dataset.gotoSubmission;
+      submissionCode = Number(t.dataset.submissionCode || 112);
+      filterQ = ''; searchQ = '';
       tab = 'submission';
       questionIndex = 0;
       draw();
@@ -2102,7 +2110,7 @@ export async function mountGefenTender(root) {
     if (t.matches('[data-context-preview]')) {
       const row = rows.find((r) => r.id === submissionId);
       if (!row) return;
-      const answers = buildSubmissionAnswers(row).filter((a) => a.code === BASKET_112 && !a.unmapped);
+      const answers = activeAnswers(row);
       const idx = Number(t.dataset.contextPreview);
       const a = answers[idx];
       if (!a) return;
@@ -2118,7 +2126,7 @@ export async function mountGefenTender(root) {
     if (t.matches('[data-context-copy]')) {
       const row = rows.find((r) => r.id === submissionId);
       if (!row) return;
-      const answers = buildSubmissionAnswers(row).filter((a) => a.code === BASKET_112 && !a.unmapped);
+      const answers = activeAnswers(row);
       const a = answers[Number(t.dataset.contextCopy)];
       if (!a) return;
       const packet = (contextPreview && contextPreview.idx === Number(t.dataset.contextCopy))
@@ -2133,9 +2141,9 @@ export async function mountGefenTender(root) {
     }
     if (t.matches('[data-final-copy]')) {
       const row = rows.find((r) => r.id === submissionId);
-      const answers = buildSubmissionAnswers(row).filter((a) => a.code === BASKET_112 && !a.unmapped);
+      const answers = activeAnswers(row);
       const a = answers[Number(t.dataset.finalCopy)];
-      if (!a || !isFinalAnswer(row.payload?.final_answers, a.key, a.value)) return;
+      if (!a || !String(a.value || '').trim()) return;
       await navigator.clipboard.writeText(a.value);
       toast('הועתק');
       return;
@@ -2180,8 +2188,8 @@ export async function mountGefenTender(root) {
       const row = rows.find((r) => r.id === submissionId);
       if (!row) return;
       const XLSX = await import('xlsx');
-      const wb = await exportApprovedAnswersWorkbook(XLSX, row);
-      downloadWorkbook(XLSX, wb, `gefen-112-approved-${row.payload?.number || row.id}.xlsx`);
+      const wb = await exportApprovedAnswersWorkbook(XLSX, row, submissionCode);
+      downloadWorkbook(XLSX, wb, `gefen-${submissionCode}-${row.payload?.number || row.id}.xlsx`);
       return;
     }
     if (t.matches('[data-export-form-global]')) {
@@ -2455,6 +2463,9 @@ export async function mountGefenTender(root) {
       reader.readAsArrayBuffer(file);
       return;
     }
+    if (t.matches('[data-submission-code-select]')) {
+      submissionCode = Number(t.value); questionIndex = 0; filterQ = ''; searchQ = ''; draw(); return;
+    }
     if (t.matches('[data-submission-select]')) {
       submissionId = t.value;
       questionIndex = 0;
@@ -2516,7 +2527,7 @@ export async function mountGefenTender(root) {
       const count = root.querySelector('[data-answer-count]');
       if (count && (t.matches('[data-q-text]') || t.matches('[data-q-extra]'))) {
         const answers = submissionId
-          ? buildSubmissionAnswers(rows.find((r) => r.id === submissionId) || {}).filter((a) => a.code === BASKET_112 && !a.unmapped)
+          ? activeAnswers(rows.find((r) => r.id === submissionId))
           : [];
         const current = answers[questionIndex];
         const extraEl = root.querySelector('[data-q-extra]');
