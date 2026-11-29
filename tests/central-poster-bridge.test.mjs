@@ -38,6 +38,26 @@ test('all eight program roots can be allowlisted without accepting free paths', 
   assert.equal(parsePosterBridge(evil, origin, paths), null);
 });
 
+test('GitHub Pages return paths keep the repository segment', () => {
+  const pagesOrigin = 'https://taasiyeda2026.github.io';
+  const paths = new Set([
+    '/poster-prompt-pitch/app/spacetech/',
+    '/poster-prompt-pitch/app/premium/',
+  ]);
+  for (const returnPath of paths) {
+    const url = new URL('https://dashboard.example/central-poster-bridge.html');
+    url.search = new URLSearchParams({ origin: pagesOrigin, return: returnPath, state });
+    assert.deepEqual(parsePosterBridge(url, pagesOrigin, paths), {
+      origin: pagesOrigin, path: returnPath, state,
+    });
+  }
+  const droppedRepo = new URL('https://dashboard.example/central-poster-bridge.html');
+  droppedRepo.search = new URLSearchParams({
+    origin: pagesOrigin, return: '/app/spacetech/', state,
+  });
+  assert.equal(parsePosterBridge(droppedRepo, pagesOrigin, paths), null);
+});
+
 test('continuation waits for dashboard identity, consumes state once and rejects expiry', async () => {
   const values = new Map();
   const storage = { getItem: k => values.get(k), setItem: (k,v) => values.set(k,v), removeItem: k => values.delete(k) };
