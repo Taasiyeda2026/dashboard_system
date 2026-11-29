@@ -1,5 +1,6 @@
 import { hasPermission } from '../../permission-policy.js';
 import {
+  COMMISSION_SIGNATURE_IMAGE_STYLE,
   buildCommissionCertificateHtml,
   commissionCertificateHtmlToPdfBlob
 } from './commission-certificate-print.js';
@@ -53,6 +54,10 @@ export function pickActiveCommissionDocument(docs = []) {
     || null;
 }
 
+/**
+ * Mirror proposals: Tony transfers; Idan/admin can approve pending docs and also
+ * approve directly on an editable document he prepared (no dead-end for canSign).
+ */
 export function commissionToolbarActionsHtml({
   prefix,
   workflow,
@@ -67,7 +72,7 @@ export function commissionToolbarActionsHtml({
   if (workflow === 'editable' && !canSign) {
     parts.push(`<button type="button" class="ds-btn ds-btn--sm ds-btn--primary" data-${prefix}-transfer-sign>העברה לחתימה</button>`);
   }
-  if (workflow === 'pending_signature' && canSign) {
+  if (canSign && (workflow === 'editable' || workflow === 'pending_signature')) {
     parts.push(`<button type="button" class="ds-btn ds-btn--sm ds-btn--primary" data-${prefix}-approve-sign>אישור וחתימה</button>`);
   }
   if (workflow === 'pending_signature' && !canSign) {
@@ -81,6 +86,12 @@ export function commissionToolbarActionsHtml({
     parts.push('<span class="commission-locked-hint" hidden></span>');
   }
   return parts.join('\n      ');
+}
+
+export function extractCommissionPreviewBody(fullHtml) {
+  return String(fullHtml || '')
+    .replace(/^[\s\S]*<body[^>]*>/i, '')
+    .replace(/<\/body>[\s\S]*$/i, '');
 }
 
 export function commissionStatusHint(workflow, { canSign = false, loadError = '', loading = false } = {}) {
@@ -101,7 +112,7 @@ export function applySignatureImageToDocument(documentEl, show) {
   img.setAttribute('data-commission-signature', '1');
   img.src = COMMISSION_SIGNATURE_IMAGE;
   img.alt = 'חתימה';
-  img.style.cssText = 'display:block;margin:0 auto 6px;max-width:160px;max-height:64px;';
+  img.style.cssText = COMMISSION_SIGNATURE_IMAGE_STYLE;
   block.insertBefore(img, block.firstChild);
 }
 

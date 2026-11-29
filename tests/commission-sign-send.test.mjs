@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  COMMISSION_SIGNATURE_IMAGE_STYLE,
+  COMMISSION_SIGNATURE_MAX_HEIGHT_PX,
+  COMMISSION_SIGNATURE_MAX_WIDTH_PX
+} from '../frontend/src/screens/shared/commission-certificate-print.js';
+import {
   canSignCommissionDocuments,
   commissionToolbarActionsHtml,
   commissionWorkflowFromDoc,
@@ -70,6 +75,19 @@ test('Tony sees waiting hint while pending; Idan sees approve button', () => {
   assert.doesNotMatch(idan, /המסמך ממתין לחתימה/);
 });
 
+test('Idan/admin can approve directly on editable docs like proposals (no dead-end)', () => {
+  const idanEditable = commissionToolbarActionsHtml({
+    prefix: 'yael',
+    workflow: 'editable',
+    canSign: true,
+    hasPdf: false,
+    locked: false
+  });
+  assert.match(idanEditable, /data-yael-approve-sign/);
+  assert.doesNotMatch(idanEditable, /data-yael-transfer-sign/);
+  assert.doesNotMatch(idanEditable, /המסמך ממתין לחתימה/);
+});
+
 test('Tony signed toolbar exposes open PDF and email only', () => {
   const html = commissionToolbarActionsHtml({
     prefix: 'yael',
@@ -81,6 +99,13 @@ test('Tony signed toolbar exposes open PDF and email only', () => {
   assert.match(html, /data-yael-open-pdf/);
   assert.match(html, /data-yael-send-mail/);
   assert.doesNotMatch(html, /data-yael-transfer-sign|data-yael-approve-sign/);
+});
+
+test('commission signature box is 1.5x the previous 160x64 size for screen and print', () => {
+  assert.equal(COMMISSION_SIGNATURE_MAX_WIDTH_PX, 240);
+  assert.equal(COMMISSION_SIGNATURE_MAX_HEIGHT_PX, 96);
+  assert.match(COMMISSION_SIGNATURE_IMAGE_STYLE, /max-width:240px/);
+  assert.match(COMMISSION_SIGNATURE_IMAGE_STYLE, /max-height:96px/);
 });
 
 test('signature image on document only after saved final approval, never while pending', () => {
