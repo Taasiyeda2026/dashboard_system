@@ -739,3 +739,4 @@ config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-poster-main-sidebar-20261128-v
 config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-admin-course-hub-20261129-v1`;
 config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-spacetech-central-nav-20261129-v1`;
 config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-week-program-grouping-20261129-v1`;
+config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-week-chronological-runs-20261129-v1`;
