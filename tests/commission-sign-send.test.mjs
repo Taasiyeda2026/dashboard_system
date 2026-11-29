@@ -4,7 +4,8 @@ import {
   canSignCommissionDocuments,
   commissionToolbarActionsHtml,
   commissionWorkflowFromDoc,
-  pickActiveCommissionDocument
+  pickActiveCommissionDocument,
+  shouldShowCommissionSignatureOnDocument
 } from '../frontend/src/screens/shared/commission-sign-send.js';
 
 test('only Idan/admin can sign commissions (approve_proposals is admin-only)', () => {
@@ -80,4 +81,21 @@ test('Tony signed toolbar exposes open PDF and email only', () => {
   assert.match(html, /data-yael-open-pdf/);
   assert.match(html, /data-yael-send-mail/);
   assert.doesNotMatch(html, /data-yael-transfer-sign|data-yael-approve-sign/);
+});
+
+test('signature image on document only after saved final approval, never while pending', () => {
+  assert.equal(shouldShowCommissionSignatureOnDocument({
+    status: 'pending_signature',
+    signature_meta: { signature: { image: 'proposals/signature-idan-nahum.png' } }
+  }), false);
+  assert.equal(shouldShowCommissionSignatureOnDocument({ status: 'draft' }), false);
+  assert.equal(shouldShowCommissionSignatureOnDocument({ status: 'final' }), false);
+  assert.equal(shouldShowCommissionSignatureOnDocument({
+    status: 'final',
+    signature_meta: { signature: { image: 'proposals/signature-idan-nahum.png' } }
+  }), true);
+  assert.equal(shouldShowCommissionSignatureOnDocument(
+    { status: 'pending_signature' },
+    { showInPreview: true }
+  ), true);
 });

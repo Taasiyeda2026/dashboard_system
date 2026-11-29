@@ -30,6 +30,21 @@ export function commissionWorkflowFromDoc(doc) {
   return 'editable';
 }
 
+/**
+ * Match proposals: signature image appears on the live document only after a
+ * successful saved approval — never while pending, and never just because the
+ * viewer is Idan/admin. Overlay previews pass showInPreview separately.
+ */
+export function shouldShowCommissionSignatureOnDocument(doc, { showInPreview = false } = {}) {
+  if (showInPreview === true) return true;
+  const status = String(doc?.status || '').trim();
+  if (status !== 'final') return false;
+  const meta = doc?.signature_meta && typeof doc.signature_meta === 'object'
+    ? doc.signature_meta
+    : {};
+  return Boolean(String(meta?.signature?.image || '').trim());
+}
+
 export function pickActiveCommissionDocument(docs = []) {
   const list = Array.isArray(docs) ? docs : [];
   return list.find((d) => d.status === 'pending_signature')

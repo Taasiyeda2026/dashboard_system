@@ -16,7 +16,8 @@ import {
   createCommissionMailDraft,
   openCommissionSignatureOverlay,
   pickActiveCommissionDocument,
-  setCommissionDocumentLocked
+  setCommissionDocumentLocked,
+  shouldShowCommissionSignatureOnDocument
 } from '../shared/commission-sign-send.js';
 import {
   YAEL_BASE_SALARY,
@@ -499,7 +500,7 @@ export function bindYaelCommissions({ root, data, api, refresh, state }) {
   setCommissionDocumentLocked(host, locked);
   applySignatureImageToDocument(
     host.querySelector('[data-yael-document]'),
-    yaelState.workflow === 'signed' || (yaelState.workflow === 'pending_signature' && yaelState.canSign)
+    shouldShowCommissionSignatureOnDocument(yaelState.activeDocument)
   );
 
   if (yaelState.focusNewClientRow) {
@@ -592,7 +593,9 @@ export function bindYaelCommissions({ root, data, api, refresh, state }) {
           styles: YAEL_COMMISSION_STYLES,
           noPrintSelector: '.yael-no-print',
           title: 'יעל אביב - אישור ביצוע',
-          signatureImageUrl: yaelState.workflow === 'signed' ? COMMISSION_SIGNATURE_IMAGE : ''
+          signatureImageUrl: shouldShowCommissionSignatureOnDocument(yaelState.activeDocument)
+            ? COMMISSION_SIGNATURE_IMAGE
+            : ''
         });
       } catch (error) {
         if (String(error?.message || '').includes('popup_blocked')) {
