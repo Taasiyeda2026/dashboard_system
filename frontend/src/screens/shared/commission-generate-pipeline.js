@@ -7,14 +7,18 @@ import {
 export function formatCommissionGenerateError(error) {
   const raw = String(error?.message || error || '').trim();
   if (!raw) return 'הפקת אישור הביצוע נכשלה.';
-  if (raw.startsWith('browserless_not_configured')) {
-    return 'יצירת ה-PDF נכשלה: שירות Browserless אינו מוגדר בשרת (חסר BROWSERLESS_URL או BROWSERLESS_TOKEN).';
+  if (raw.startsWith('browserless_not_configured') || raw.startsWith('browserless_url_invalid')) {
+    // Legacy Browserless errors — commissions no longer depend on that service.
+    return 'יצירת ה-PDF נכשלה בשרת. נסו שוב או בדקו את לוג commission-final-pdf.';
   }
-  if (raw.startsWith('browserless_url_invalid')) {
-    return 'יצירת ה-PDF נכשלה: כתובת Browserless אינה תקינה.';
+  if (/commission_pdf_missing_certificate/i.test(raw)) {
+    return 'יצירת ה-PDF נכשלה: חסרים נתוני אישור הביצוע.';
+  }
+  if (/commission_font_fetch_failed|commission_pdf_too_many_rows/i.test(raw)) {
+    return `יצירת ה-PDF נכשלה בשרת (${raw}).`;
   }
   if (/chromium_pdf_http_/i.test(raw)) {
-    return `יצירת ה-PDF נכשלה בשרת Chromium (${raw.replace(/^chromium_pdf_http_/, 'HTTP ')}).`;
+    return `יצירת ה-PDF נכשלה בשרת (${raw.replace(/^chromium_pdf_http_/, 'HTTP ')}).`;
   }
   if (/chromium_pdf_invalid|commission_pdf_invalid/i.test(raw)) {
     return 'יצירת ה-PDF נכשלה: התקבל קובץ שאינו PDF תקין.';
@@ -32,7 +36,7 @@ export function formatCommissionGenerateError(error) {
 }
 
 /**
- * End-to-end generate: Chromium PDF → SharePoint upload → DB complete.
+ * End-to-end generate: pdf-lib A4 PDF → SharePoint upload → DB complete.
  * Begin RPC must already have allocated version + draft row.
  */
 export async function finalizeCommissionGeneration({
@@ -40,6 +44,7 @@ export async function finalizeCommissionGeneration({
   kind,
   beginDoc,
   documentHtml,
+  certificate,
   completeRpc
 }) {
   const fileName = String(beginDoc?.final_pdf_file_name || '').trim();
@@ -48,7 +53,11 @@ export async function finalizeCommissionGeneration({
   const html = ensureCommissionPdfDocumentHtml(documentHtml);
   let pdfBlob;
   try {
-    pdfBlob = await api.requestCommissionFinalPdf({ documentHtml: html });
+    pdfBlob = await api.requestCommissionFinalPdf({
+      kind,
+      certificate,
+      documentHtml: html
+    });
   } catch (error) {
     await completeRpc({
       id: beginDoc.id,

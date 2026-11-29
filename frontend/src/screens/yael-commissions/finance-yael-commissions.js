@@ -29,6 +29,7 @@ import {
   finalizeCommissionGeneration,
   formatCommissionGenerateError
 } from '../shared/commission-generate-pipeline.js';
+import { buildYaelCertificatePayload } from '../shared/commission-certificate-pdf-payload.js';
 import {
   yaelLiveGap
 } from '../shared/commission-receipt-sync.js';
@@ -619,6 +620,7 @@ async function generateYaelCertificate(api, yaelState) {
       kind: 'yael',
       beginDoc,
       documentHtml,
+      certificate: buildYaelCertificatePayload(yaelState),
       completeRpc: (payload) => api.financeYaelCompleteCommissionGeneration(payload)
     });
 
@@ -900,7 +902,9 @@ export function bindYaelCommissions({ root, data, api, refresh, state }) {
               rootClass: 'yael-commissions-root',
               styles: YAEL_COMMISSION_STYLES,
               noPrintSelector: '.yael-no-print',
-              title: 'יעל אביב - אישור ביצוע'
+              title: 'יעל אביב - אישור ביצוע',
+              kind: 'yael',
+              certificate: buildYaelCertificatePayload(yaelState)
             });
             const fileName = String(pendingDoc.final_pdf_file_name || '').trim();
             if (!fileName) throw new Error('commission_signed_filename_missing');
@@ -958,7 +962,9 @@ export function bindYaelCommissions({ root, data, api, refresh, state }) {
           rootClass: 'yael-commissions-root',
           styles: YAEL_COMMISSION_STYLES,
           noPrintSelector: '.yael-no-print',
-          title: 'יעל אביב - אישור ביצוע'
+          title: 'יעל אביב - אישור ביצוע',
+          kind: 'yael',
+          certificate: buildYaelCertificatePayload(yaelState)
         });
         const parsed = parseMonthKey(yaelState.monthKey);
         await createCommissionMailDraft({

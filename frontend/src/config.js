@@ -57,6 +57,7 @@ export const config = {
 config.HOTFIX_VERSION = `finance-donation-rc266s-enable-20261129-v1-${config.HOTFIX_VERSION}`;
 config.HOTFIX_VERSION = `finance-collection-commissions-sync-20261129-v1-${config.HOTFIX_VERSION}`;
 config.HOTFIX_VERSION = `commission-multi-version-sharepoint-20261129-v1-${config.HOTFIX_VERSION}`;
+config.HOTFIX_VERSION = `commission-pdf-without-browserless-20261130-v1-${config.HOTFIX_VERSION}`;
 config.HOTFIX_VERSION = `commission-final-pdf-browserless-fix-20261130-v1-${config.HOTFIX_VERSION}`;
 config.HOTFIX_VERSION = `commission-generate-on-demand-20261129-v1-${config.HOTFIX_VERSION}`;
 config.HOTFIX_VERSION = `unify-week-activity-detail-20261129-v1-${config.HOTFIX_VERSION}`;

@@ -29,6 +29,7 @@ import {
   finalizeCommissionGeneration,
   formatCommissionGenerateError
 } from '../shared/commission-generate-pipeline.js';
+import { buildIsraaCertificatePayload } from '../shared/commission-certificate-pdf-payload.js';
 import {
   israaLiveGap
 } from '../shared/commission-receipt-sync.js';
@@ -493,6 +494,7 @@ async function generateIsraaCertificate(api, israaState) {
       kind: 'israa',
       beginDoc,
       documentHtml,
+      certificate: buildIsraaCertificatePayload(israaState),
       completeRpc: (payload) => api.financeIsraaCompleteCommissionGeneration(payload)
     });
 
@@ -748,7 +750,9 @@ export function bindIsraaCommissions({ root, data, api, refresh, state }) {
               rootClass: 'israa-commissions-root',
               styles: ISRAA_COMMISSION_STYLES,
               noPrintSelector: '.israa-no-print',
-              title: 'איסראא – אישור ביצוע'
+              title: 'איסראא – אישור ביצוע',
+              kind: 'israa',
+              certificate: buildIsraaCertificatePayload(israaState)
             });
             const fileName = String(pendingDoc.final_pdf_file_name || '').trim();
             if (!fileName) throw new Error('commission_signed_filename_missing');
@@ -803,7 +807,9 @@ export function bindIsraaCommissions({ root, data, api, refresh, state }) {
           rootClass: 'israa-commissions-root',
           styles: ISRAA_COMMISSION_STYLES,
           noPrintSelector: '.israa-no-print',
-          title: 'איסראא – אישור ביצוע'
+          title: 'איסראא – אישור ביצוע',
+          kind: 'israa',
+          certificate: buildIsraaCertificatePayload(israaState)
         });
         const parsed = parseMonthKey(israaState.monthKey);
         await createCommissionMailDraft({
