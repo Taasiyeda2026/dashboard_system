@@ -239,8 +239,9 @@ test('israa commissions card is separate from yael permission and omits salary s
     { ...createFinanceVisitState(), view: 'israa_commissions' },
     { state: { user: financeUser } }
   );
-  assert.match(viewHtml, /איסראא – אישור ביצוע/);
-  assert.match(viewHtml, /סה"כ עמלת גבייה \(10%\)/);
+  // Generate-on-demand: title/totals appear only after explicit document generation.
+  assert.match(viewHtml, /עמלות איסראא/);
+  assert.match(viewHtml, /הפקת אישור ביצוע/);
   assert.doesNotMatch(viewHtml, /שכר בסיס|מע"מ|תיבת תשלום נוספת|סה"כ לתשלום|חשבונית מס/);
 });
 
@@ -1046,18 +1047,24 @@ test('collection summary cards total open and closed without double counting', (
 
 test('collection UI keeps the dashboard shell with account totals, search and archive', () => {
   const html=financeScreen.render(collectionData(),{state:{user:financeUser}});
-  for(const value of ['ds-fin-collect-shell','סכום חשבונות שהופקו','חשבונות פתוחים למעקב','תקבולים שתועדו','data-finance-collection-search','data-finance-collection-tab="closed"','ארכיון חשבונות ששולמו'])assert.ok(html.includes(value),value);
+  for(const value of ['ds-fin-collect-shell','חשבונות שהופקו','יתרה לגבייה','תקבולים','data-finance-collection-search','data-finance-collection-tab="closed"','ארכיון'])assert.ok(html.includes(value),value);
   assert.equal([...html.matchAll(/מעקב גבייה/g)].length,1);
 });
 
 test('collection shows five invoice fields with due date, PDF link and payment action', () => {
-  const html=financeScreen.render(collectionData([invoice({expected_collection_date:'2026-09-20',finance_note:'לתזכורת'})]),{state:{user:financeUser}});
+  const html=financeScreen.render({
+    ...collectionData([invoice({expected_collection_date:'2026-09-20',finance_note:'לתזכורת'})]),
+    collectionExpandedAccountId:'INV-1'
+  },{state:{user:financeUser}});
   for(const value of ['8525','עיריית רחובות','2026-09-30','https://files.example/original.pdf','data-finance-payment-open="INV-1"'])assert.ok(html.includes(value),value);
   const doc=new JSDOM(html).window.document;
-  const table=doc.querySelector('.ds-fin-collect-accounts');
-  assert.ok(table);
+  const row=doc.querySelector('[data-finance-account-row="INV-1"]');
+  assert.ok(row);
+  // Compact summary keeps activity names out of the closed row; they appear only in the expanded detail.
+  const summary=row.querySelector('.ds-fin-collect-row__summary')?.innerHTML || '';
   for(const omitted of ['קורס רובוטיקה','בית ספר הרצל','value="2026-09-20"','value="לתזכורת"','data-finance-account-field="finance_note"'])
-    assert.ok(!table.innerHTML.includes(omitted),omitted);
+    assert.ok(!summary.includes(omitted),omitted);
+  assert.match(row.innerHTML,/קורס רובוטיקה/);
   assert.doesNotMatch(html,/data-fin-collect-field="collection_status"/);
 });
 
@@ -1089,11 +1096,11 @@ test('orphan tracking rows are not shown as activities', () => {
   assert.equal(merged.length, 1);
   assert.equal(merged[0].row_id, 'LIVE');
   const html = financeScreen.render({
-    ...createFinanceVisitState(),
-    view: 'collection',
+    ...collectionData([invoice({ finance_transaction_account_lines:[{activity_row_id:'LIVE',activity_name_snapshot:'קורס רובוטיקה',school_name_snapshot:'בית ספר הרצל',funding_source_id:'r',amount:1000}] })]),
     collectionActivities: [activity({ row_id: 'LIVE' })],
-    collectionTracking: [{ activity_row_id: 'GONE', collection_status: 'open' }],
-    collectionTab: 'all'
+    collectionTracking: [{ activity_row_id: 'GONE', collection_status: 'open', finance_note: 'יתום' }],
+    collectionExpandedAccountId: 'INV-1',
+    collectionTab: 'open'
   }, { state: { user: financeUser } });
   assert.doesNotMatch(html, /יתום|GONE/);
   assert.match(html, /קורס רובוטיקה/);
@@ -1103,7 +1110,7 @@ test('collection keeps two distinct invoice records without extra tracking colum
   const accounts=[invoice(),invoice({id:'INV-2',transaction_account_number:8526})];const api=mockApi({activities:[activity()],accounts});
   const {host}=mount(createFinanceVisitState(),{api});host.querySelector('[data-finance-open="collection"]').click();await flush();
   assert.match(host.textContent,/8525/);assert.match(host.textContent,/8526/);
-  assert.equal(host.querySelectorAll('.ds-fin-collect-accounts tbody tr').length,2);
+  assert.equal(host.querySelectorAll('[data-finance-account-row]').length,2);
   assert.equal(host.querySelectorAll('[data-finance-account-field]').length,0);
   assert.equal(api.counts.updateFinanceAccountTracking,0);
 });

@@ -1294,7 +1294,7 @@ export const financeScreen = {
         const next = String(accountKindSelect.value || 'regular') === 'donation' ? 'donation' : 'regular';
         const donationEnabled = (visit.accountNumberingSeries || []).some((s) => s.seriesKey === 'donation' && s.enabled);
         if (next === 'donation' && !donationEnabled) {
-          visit.transactionActionMessage = 'סדרת חשבונות התרומה עדיין אינה פעילה — ממתין לאישור קידומת סופית.';
+          visit.transactionActionMessage = 'סדרת חשבונות התרומה אינה פעילה.';
           accountKindSelect.value = 'regular';
           visit.transactionAccountKind = 'regular';
           refresh();

@@ -501,10 +501,11 @@ export function transactionAccountsViewHtml(data, backBarHtml) {
         <label>סוג חשבון עסקה
           <select class="ds-input" data-finance-account-kind>
             <option value="regular"${accountKind === 'regular' ? ' selected' : ''}>חשבון עסקה רגיל</option>
-            <option value="donation"${accountKind === 'donation' ? ' selected' : ''}${donationEnabled ? '' : ' disabled'}>חשבון עסקה – תרומה${donationEnabled ? '' : ' (ממתין לאישור קידומת)'}</option>
+            <option value="donation"${accountKind === 'donation' ? ' selected' : ''}${donationEnabled ? '' : ' disabled'}>חשבון עסקה – תרומה${donationEnabled ? '' : ' (סדרה לא פעילה)'}</option>
           </select>
         </label>
-        ${accountKind === 'donation' && !donationEnabled ? '<small>סדרת מספור התרומות מוכנה אך עדיין אינה פעילה עד אישור הקידומת הסופית.</small>' : ''}
+        ${accountKind === 'donation' && donationEnabled ? '<small>מספור תרומות בסדרה נפרדת (RC266s…), ללא השפעה על מספור Pl הרגיל.</small>' : ''}
+        ${accountKind === 'donation' && !donationEnabled ? '<small>סדרת מספור התרומות אינה פעילה כרגע.</small>' : ''}
       </div>`}
       <div class="ds-fin-transaction-nav">
         ${data.financeTransactionsReadOnly ? '' : `<div class="ds-fin-tabs" role="tablist">
