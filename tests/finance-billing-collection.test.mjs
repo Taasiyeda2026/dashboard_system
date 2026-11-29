@@ -12,8 +12,9 @@ const account=(extra={})=>({id:'x',document_status:'issued',transaction_account_
 const data=()=>({...createFinanceVisitState(),view:'collection',collectionActivities:[base],paymentContext:{receipts:[],allocations:[],balances:[{accountId:'x',paidAmount:1000,balance:1500}]},transactionContext:{schools:[],cancelled:[],billingRows:[],accounts:[account()]}});
 test('collection tracks invoice identity, actual recorded payments and remaining balance without activity closure',()=>{
   const d=data();assert.equal(financeAccountBalances(d)[0].balance,1500);
-  const view=financeScreen.render(d,{state:{user}});assert.match(view,/תקבולים שתועדו/);assert.match(view,/באיחור/);assert.match(view,/8525/);assert.match(view,/1,500.00/);assert.doesNotMatch(view,/data-finance-account-field="finance_note"/);
+  const view=financeScreen.render(d,{state:{user}});assert.match(view,/יתרה לגבייה/);assert.match(view,/תקבולים/);assert.match(view,/באיחור/);assert.match(view,/8525/);assert.match(view,/1,500.00/);assert.doesNotMatch(view,/data-finance-account-field="finance_note"/);
   assert.doesNotMatch(view,/data-fin-collect-field="collection_status"/);
+  assert.match(view,/>ארכיון</);
   assert.equal(financeActivityEndDate({...base,end_date:'2026-07-01'}),'2026-09-01');
 });
 test('paid archive and reopening affect only the relevant invoice; cancelled documents are not debts',()=>{
@@ -28,10 +29,15 @@ test('receipt allocation splits invoice lines and prevents paying beyond the rem
   assert.deepEqual(accountPaymentAllocation(d,'x',1500),[{account_id:'x',activity_row_id:'a',amount:1500}]);
   assert.throws(()=>accountPaymentAllocation(d,'x',1501),/חורג/);
 });
-test('stable authority grouping combines spelling variants and never combines different authority IDs',()=>{
+test('compact collection list shows one row per account without repeated payer table headers',()=>{
   const d=data();d.collectionTab='all';d.transactionContext.accounts.push(account({id:'same',customer_name_snapshot:'רחובות'}),account({id:'other',payer_key_snapshot:'authority:2',payer_identity_snapshot:'עיריית נהרייה',customer_name_snapshot:'נהריה'}));
-  const dom=new JSDOM(paymentsBodyHtml(d));const summaries=[...dom.window.document.querySelectorAll('details.ds-fin-payer > summary')].map(n=>n.textContent);
-  assert.equal(summaries.length,2);assert.match(summaries[0],/רחובות · 2 חשבונות/);assert.match(summaries[1],/נהרייה/);dom.window.close();
+  const html=paymentsBodyHtml(d);
+  const dom=new JSDOM(html);
+  assert.equal(dom.window.document.querySelectorAll('[data-finance-account-row]').length,3);
+  assert.equal(dom.window.document.querySelectorAll('details.ds-fin-payer').length,0);
+  assert.doesNotMatch(html,/<thead>/);
+  assert.match(html,/עיריית נהרייה/);
+  dom.window.close();
 });
 test('month selection and context loading fail closed; only school_2027 reaches billing preview',async()=>{
   const d=data();d.view='transactions';const dom=new JSDOM('<div id="app"></div>');const root=dom.window.document.querySelector('#app');const state={user};
@@ -42,19 +48,22 @@ test('month selection and context loading fail closed; only school_2027 reaches 
   d.view='hub';paint();api.financePaymentContext=async()=>{throw Error('context unavailable');};financeScreen.bind({root,data:d,state,api,rerender:paint});root.querySelector('[data-finance-open="transactions"]').dispatchEvent(new dom.window.Event('click',{bubbles:true}));await new Promise(r=>setTimeout(r,0));assert.equal(d.transactionContext,null);assert.ok(d.collectionError);root._financeUnbind();dom.window.close();
 });
 test('recording full payment from an account row moves that account into archive and keeps history',async()=>{
-  const d=data();const dom=new JSDOM('<div id="app"></div>');const root=dom.window.document.querySelector('#app');const state={user};
+  const d=data();const dom=new JSDOM('<div id="app"></div>');const previousWindow=globalThis.window;globalThis.window=dom.window;
+  const root=dom.window.document.querySelector('#app');const state={user};
   const paint=()=>{root.innerHTML=financeScreen.render(d,{state});};paint();let recorded;
   const context=d.transactionContext;const payments=d.paymentContext;
   const api={listFinanceActivities:async()=>({rows:[base]}),financeTransactionContext:async()=>context,financeBillingPreview:async()=>[],financePaymentContext:async()=>payments,
     recordFinanceReceipt:async(receipt,allocations)=>{recorded={receipt,allocations};payments.balances=[{accountId:'x',paidAmount:2500,balance:0}];}};
   financeScreen.bind({root,data:d,state,api,rerender:paint});
+  root.querySelector('[data-finance-account-toggle="x"]').dispatchEvent(new dom.window.Event('click',{bubbles:true}));
   root.querySelector('[data-finance-payment-open]').dispatchEvent(new dom.window.Event('click',{bubbles:true}));
-  const form=root.querySelector('[data-finance-payment-form]');form.querySelector('[name="amount"]').value='1500';form.querySelector('[name="reference"]').value='bank-ref';
+  const form=root.querySelector('[data-finance-payment-form]');
+  form.querySelector('[name="reference"]').value='bank-ref';
   root.querySelector('[data-finance-receipt-save]').dispatchEvent(new dom.window.Event('click',{bubbles:true}));await new Promise(r=>setTimeout(r,0));
   assert.equal(recorded.allocations[0].account_id,'x');assert.equal(recorded.allocations[0].amount,1500);
   assert.doesNotMatch(root.querySelector('[data-finance-collection-body]').textContent,/8525/);
   root.querySelector('[data-finance-collection-tab="closed"]').dispatchEvent(new dom.window.Event('click',{bubbles:true}));assert.match(root.querySelector('[data-finance-collection-body]').textContent,/8525/);
-  assert.equal(d.transactionContext.accounts[0].id,'x');root._financeUnbind();dom.window.close();
+  assert.equal(d.transactionContext.accounts[0].id,'x');root._financeUnbind();globalThis.window=previousWindow;dom.window.close();
 });
 
 test('school_2026 invoices, receipts and orphaned test documents never appear in school_2027 finance',async()=>{

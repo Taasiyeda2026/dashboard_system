@@ -7477,6 +7477,29 @@ export const api = {
     assertPermission('view_finance_collection', 'finance_collection_forbidden');
     const { data, error } = await supabase.rpc('finance_record_receipt', { p_idempotency_key: idempotencyKey, p_receipt: receipt, p_allocations: allocations }); if (error) throw error; return data;
   },
+  financeAccountNumberingSeriesStatus: async () => {
+    assertAnyPermission(['view_finance_collection', 'manage_finance_transactions'], 'finance_tools_forbidden');
+    const { data, error } = await supabase.rpc('finance_account_numbering_series_status');
+    if (error) throw error;
+    return Array.isArray(data) ? data : [];
+  },
+  setFinanceTransactionAccountKind: async (accountId, kind = 'regular') => {
+    assertPermission('manage_finance_transactions', 'finance_transactions_forbidden');
+    const { data, error } = await supabase.rpc('finance_set_transaction_account_kind', {
+      p_account_id: accountId,
+      p_kind: kind
+    });
+    if (error) throw error;
+    return data;
+  },
+  financeCommissionCollectionHealth: async (monthDate) => {
+    assertAnyPermission(['view_finance_collection', 'manage_finance_transactions'], 'finance_tools_forbidden');
+    const { data, error } = await supabase.rpc('finance_commission_collection_health', {
+      p_month: String(monthDate || '').slice(0, 10)
+    });
+    if (error) throw error;
+    return data;
+  },
   allocateFinanceReceipt: async (receiptId, allocations, operationId) => {
     assertPermission('view_finance_collection', 'finance_collection_forbidden');
     const { error } = await supabase.rpc('finance_allocate_receipt', { p_receipt_id: receiptId, p_allocations: allocations, p_operation_id: operationId || null }); if (error) throw error;

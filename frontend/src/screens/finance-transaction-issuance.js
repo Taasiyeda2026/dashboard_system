@@ -431,7 +431,7 @@ function historyView(data) {
       ? `<a class="ds-btn ds-btn--ghost ds-btn--sm" href="${escapeHtml(account.sharepoint_web_url)}" target="_blank" rel="noopener">מסמך PDF</a>`
       : '';
     return `<details class="ds-fin-payer">
-      <summary><span class="ds-fin-payer__title">חשבון ${escapeHtml(String(account.transaction_account_number))} · ${escapeHtml(account.customer_name_snapshot || '')}</span><span class="ds-fin-payer__meta">${escapeHtml(`${formatDate(account.issue_date)} · ${formatAmount(account.total_amount)}`)}</span></summary>
+      <summary><span class="ds-fin-payer__title">חשבון ${escapeHtml(String(account.transaction_account_number))} · ${escapeHtml(account.customer_name_snapshot || '')}${text(account.account_kind)==='donation'?' <span class="ds-fin-account-kind-badge">תרומה</span>':''}</span><span class="ds-fin-payer__meta">${escapeHtml(`${formatDate(account.issue_date)} · ${formatAmount(account.total_amount)}`)}</span></summary>
       <div class="ds-fin-history-meta">
         <span>לתשלום עד: <strong>${escapeHtml(formatDate(account.payment_due_date))}</strong></span>
         <span>מסמך: <strong>${escapeHtml(statusLabel(account.document_status))}</strong></span>
@@ -491,10 +491,22 @@ export function transactionAccountsViewHtml(data, backBarHtml) {
     ? `<div class="ds-empty-state" style="margin-bottom:12px">${escapeHtml(data.transactionActionMessage)}</div>`
     : '';
   const body = data.collectionError ? dsEmptyState(data.collectionError) : tab === 'history' ? historyView(data) : tab === 'editable' ? manualAccountViewHtml(data) : tab === 'completion' ? financeBillingCompletionHtml(data, 'editable') : billingView(data, tab);
+  const accountKind = text(data.transactionAccountKind || 'regular') === 'donation' ? 'donation' : 'regular';
+  const donationEnabled = (data.accountNumberingSeries || []).some((s) => s.seriesKey === 'donation' && s.enabled);
   return dsScreenStack(`
     ${backBarHtml('חשבונות עסקה')}
     <div class="ds-fin-collect-shell${tab==='automatic'?' ds-fin-issuance-shell':''}" dir="rtl">
       ${action}
+      ${data.financeTransactionsReadOnly ? '' : `<div class="ds-fin-account-kind-bar">
+        <label>סוג חשבון עסקה
+          <select class="ds-input" data-finance-account-kind>
+            <option value="regular"${accountKind === 'regular' ? ' selected' : ''}>חשבון עסקה רגיל</option>
+            <option value="donation"${accountKind === 'donation' ? ' selected' : ''}${donationEnabled ? '' : ' disabled'}>חשבון עסקה – תרומה${donationEnabled ? '' : ' (סדרה לא פעילה)'}</option>
+          </select>
+        </label>
+        ${accountKind === 'donation' && donationEnabled ? '<small>מספור תרומות בסדרה נפרדת (RC266s…), ללא השפעה על מספור Pl הרגיל.</small>' : ''}
+        ${accountKind === 'donation' && !donationEnabled ? '<small>סדרת מספור התרומות אינה פעילה כרגע.</small>' : ''}
+      </div>`}
       <div class="ds-fin-transaction-nav">
         ${data.financeTransactionsReadOnly ? '' : `<div class="ds-fin-tabs" role="tablist">
           <button type="button" class="ds-fin-tab${tab === 'automatic' ? ' is-active' : ''}" data-finance-transaction-tab="automatic">גפ״ן</button>
@@ -589,6 +601,10 @@ export async function runTransactionIssuance(data, api, mode, month = transactio
         issue_mode: mode
       }))
     });
+    const accountKind = text(data.transactionAccountKind || 'regular') === 'donation' ? 'donation' : 'regular';
+    if (accountKind === 'donation' && typeof api.setFinanceTransactionAccountKind === 'function') {
+      await api.setFinanceTransactionAccountKind(reserved.id, 'donation');
+    }
     const dispatched = await api.dispatchFinanceTransactionAccount({ accountId: reserved.id });
     results.push({ reserved, dispatched });
     } catch (error) {
