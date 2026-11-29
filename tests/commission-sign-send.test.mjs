@@ -9,6 +9,7 @@ import {
   canSignCommissionDocuments,
   commissionToolbarActionsHtml,
   commissionWorkflowFromDoc,
+  hasSavedCommissionSignature,
   pickActiveCommissionDocument,
   shouldShowCommissionSignatureOnDocument
 } from '../frontend/src/screens/shared/commission-sign-send.js';
@@ -20,9 +21,13 @@ test('only Idan/admin can sign commissions (approve_proposals is admin-only)', (
   assert.equal(canSignCommissionDocuments({ role: 'operation_manager' }), false);
 });
 
-test('workflow maps pending and final statuses', () => {
+test('workflow maps pending and signed/unsigned final statuses', () => {
   assert.equal(commissionWorkflowFromDoc({ status: 'pending_signature' }), 'pending_signature');
-  assert.equal(commissionWorkflowFromDoc({ status: 'final' }), 'signed');
+  assert.equal(commissionWorkflowFromDoc({ status: 'final' }), 'editable');
+  assert.equal(commissionWorkflowFromDoc({
+    status: 'final',
+    signature_meta: { signature: { image: 'proposals/signature-idan-nahum.png' }, signed_at: '2026-11-29T09:00:00Z' }
+  }), 'signed');
   assert.equal(commissionWorkflowFromDoc({ status: 'draft' }), 'editable');
   assert.equal(commissionWorkflowFromDoc(null), 'editable');
 });
@@ -117,10 +122,26 @@ test('signature image on document only after saved final approval, never while p
   assert.equal(shouldShowCommissionSignatureOnDocument({ status: 'final' }), false);
   assert.equal(shouldShowCommissionSignatureOnDocument({
     status: 'final',
-    signature_meta: { signature: { image: 'proposals/signature-idan-nahum.png' } }
+    signature_meta: { signature: { image: 'proposals/signature-idan-nahum.png' }, signed_at: '2026-11-29T09:00:00Z' }
   }), true);
   assert.equal(shouldShowCommissionSignatureOnDocument(
     { status: 'pending_signature' },
     { showInPreview: true }
   ), true);
+});
+
+test('saved signature requires both image and signed_at metadata', () => {
+  assert.equal(hasSavedCommissionSignature({ status: 'final' }), false);
+  assert.equal(hasSavedCommissionSignature({
+    status: 'final',
+    signature_meta: { signature: { image: 'proposals/signature-idan-nahum.png' } }
+  }), false);
+  assert.equal(hasSavedCommissionSignature({
+    status: 'final',
+    signature_meta: { signed_at: '2026-11-29T09:00:00Z' }
+  }), false);
+  assert.equal(hasSavedCommissionSignature({
+    status: 'final',
+    signature_meta: { signature: { image: 'proposals/signature-idan-nahum.png' }, signed_at: '2026-11-29T09:00:00Z' }
+  }), true);
 });

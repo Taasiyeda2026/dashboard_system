@@ -24,10 +24,19 @@ export function canSignCommissionDocuments(user) {
   return hasPermission(user, 'approve_proposals_agreements');
 }
 
+export function hasSavedCommissionSignature(doc) {
+  const meta = doc?.signature_meta && typeof doc.signature_meta === 'object'
+    ? doc.signature_meta
+    : {};
+  const image = String(meta?.signature?.image || '').trim();
+  const signedAt = String(meta?.signed_at || '').trim();
+  return Boolean(image && signedAt);
+}
+
 export function commissionWorkflowFromDoc(doc) {
   const status = String(doc?.status || '').trim();
   if (status === 'pending_signature') return 'pending_signature';
-  if (status === 'final') return 'signed';
+  if (status === 'final' && hasSavedCommissionSignature(doc)) return 'signed';
   return 'editable';
 }
 
@@ -40,10 +49,7 @@ export function shouldShowCommissionSignatureOnDocument(doc, { showInPreview = f
   if (showInPreview === true) return true;
   const status = String(doc?.status || '').trim();
   if (status !== 'final') return false;
-  const meta = doc?.signature_meta && typeof doc.signature_meta === 'object'
-    ? doc.signature_meta
-    : {};
-  return Boolean(String(meta?.signature?.image || '').trim());
+  return hasSavedCommissionSignature(doc);
 }
 
 export function pickActiveCommissionDocument(docs = []) {
