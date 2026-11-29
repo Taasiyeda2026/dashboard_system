@@ -15,5 +15,8 @@ export function hubIcon(name) {
   if (name === 'yael_commissions') {
     return `<svg ${common}><path d="M12 3v18"/><path d="M7 8h8a3 3 0 0 1 0 6H9a3 3 0 0 0 0 6h8"/><path d="M8 4h8"/></svg>`;
   }
+  if (name === 'israa_commissions') {
+    return `<svg ${common}><circle cx="12" cy="12" r="8"/><path d="M12 8v8M9 11h6"/></svg>`;
+  }
   return `<svg ${common}><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M16 15h2"/><path d="M7 6V4h10v2"/></svg>`;
 }
