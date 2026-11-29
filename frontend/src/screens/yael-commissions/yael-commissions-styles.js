@@ -1,57 +1,53 @@
-/** Scoped CSS for Yael commission document — isolated from dashboard chrome. */
+/** Scoped CSS for Yael commission document + dashboard workspace chrome. */
 export const YAEL_COMMISSION_STYLES = `
 .yael-commissions-root {
   --yael-official-color: #0d364b;
   --yael-accent-color: #00a6c9;
   --yael-text-color: #34495e;
-  --yael-light-bg: #ffffff;
   --yael-border-subtle: #dce4e7;
   --yael-box-bg: #ffffff;
   --yael-table-bg: #e6f3fa;
-  --yael-btn-dark: #333333;
   --yael-summary-bg: #fdfdfd;
   color: var(--yael-text-color);
   font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
 }
 
-.yael-commissions-root .yael-toolbar,
-.yael-commissions-root .yael-side-panel {
-  margin: 0 0 12px;
-  padding: 10px 12px;
-  border: 1px solid var(--yael-border-subtle);
-  border-radius: 8px;
-  background: #f7fafc;
-}
-
-.yael-commissions-root .yael-toolbar {
+.yael-commissions-root .ds-commission-toolbar {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-  justify-content: flex-start;
+  align-items: flex-end;
+  gap: 10px;
+  margin: 0 0 12px;
+  padding: 12px;
+  border: 1px solid var(--ds-border, #d7e0e7);
+  border-radius: 12px;
+  background: var(--ds-surface, #fff);
+  box-shadow: var(--ds-shadow-sm, 0 1px 2px rgba(15, 23, 42, 0.04));
 }
 
-.yael-commissions-root .yael-toolbar .yael-btn,
-.yael-commissions-root .yael-side-panel .yael-btn {
-  background: var(--yael-btn-dark);
-  color: #fff;
-  border: none;
-  border-radius: 14px;
-  padding: 6px 12px;
-  cursor: pointer;
-  font-size: 0.8rem;
+.yael-commissions-root .ds-commission-toolbar .ds-fin-att-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.78rem;
+  color: var(--ds-text-muted, #64748b);
 }
 
-.yael-commissions-root .yael-toolbar .yael-btn.is-ghost {
-  background: #fff;
-  color: var(--yael-official-color);
-  border: 1px solid var(--yael-border-subtle);
+.yael-commissions-root .ds-commission-toolbar .ds-input {
+  min-width: 160px;
+}
+
+.yael-commissions-root .ds-commission-toolbar .ds-btn {
+  margin-inline-start: 0;
 }
 
 .yael-commissions-root .yael-status {
-  margin-inline-start: auto;
+  flex: 1 1 180px;
+  min-width: 140px;
   font-size: 0.82rem;
   color: #5d6d7e;
+  align-self: center;
+  text-align: start;
 }
 
 .yael-commissions-root .yael-status.is-error {
@@ -59,16 +55,66 @@ export const YAEL_COMMISSION_STYLES = `
   font-weight: 600;
 }
 
+.yael-commissions-root .yael-side-panel {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--ds-border, #d7e0e7);
+  border-radius: 12px;
+  background: var(--ds-surface, #fff);
+}
+
+.yael-commissions-root .yael-side-panel h3 {
+  margin: 0 0 8px;
+  font-size: 0.95rem;
+  color: var(--yael-official-color);
+}
+
+.yael-commissions-root .yael-side-panel table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.78rem;
+}
+
+.yael-commissions-root .yael-side-panel th,
+.yael-commissions-root .yael-side-panel td {
+  border: 1px solid var(--yael-border-subtle);
+  padding: 4px 6px;
+  text-align: right;
+}
+
+.yael-commissions-root .yael-history-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.yael-commissions-root .yael-history-list button {
+  width: 100%;
+  text-align: right;
+  border: 1px solid var(--yael-border-subtle);
+  background: #fff;
+  border-radius: 8px;
+  padding: 8px 10px;
+  cursor: pointer;
+}
+
+.yael-commissions-root .yael-workspace-doc {
+  overflow: auto;
+  padding: 4px 0 16px;
+}
+
 .yael-commissions-root .yael-document-container {
   width: 210mm;
   min-height: 297mm;
-  margin: 10mm auto;
-  padding: 12mm 18mm 52mm 18mm;
+  margin: 8mm auto;
+  padding: 12mm 18mm 28mm;
   background: var(--yael-box-bg);
   border: 2px solid #000;
   box-sizing: border-box;
   position: relative;
-  border-radius: 8px;
+  border-radius: 0;
   display: flex;
   flex-direction: column;
 }
@@ -100,6 +146,8 @@ export const YAEL_COMMISSION_STYLES = `
   appearance: none;
   -webkit-appearance: none;
   -moz-appearance: none;
+  font: inherit;
+  color: inherit;
 }
 
 .yael-commissions-root h1.yael-title {
@@ -124,21 +172,19 @@ export const YAEL_COMMISSION_STYLES = `
 
 .yael-commissions-root .yael-date-range {
   text-align: center;
-  margin: 8px 0;
+  margin: 8px 0 10px;
+  font-size: 0.95rem;
+}
+
+.yael-commissions-root .ds-commission-table-tools {
+  width: 78%;
+  margin: 0 auto 8px;
   display: flex;
-  justify-content: center;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+  justify-content: flex-start;
 }
 
-.yael-commissions-root .yael-excel-import {
-  text-align: center;
-  margin: 8px 0 12px;
-}
-
-.yael-commissions-root .yael-excel-import input[type="file"] {
-  max-width: 320px;
+.yael-commissions-root .ds-commission-table-tools .ds-btn {
+  gap: 6px;
 }
 
 .yael-commissions-root .yael-hint-text {
@@ -148,13 +194,15 @@ export const YAEL_COMMISSION_STYLES = `
 }
 
 .yael-commissions-root #yaelCollectionsTable {
-  width: 55%;
-  margin: 8mm auto 6mm;
+  width: 78%;
+  margin: 0 auto 6mm;
   border-collapse: collapse;
   background: var(--yael-table-bg);
   border-radius: 6px;
   overflow: hidden;
   table-layout: fixed;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
 }
 
 .yael-commissions-root #yaelCollectionsTable th,
@@ -162,8 +210,17 @@ export const YAEL_COMMISSION_STYLES = `
   border: 1px solid var(--yael-border-subtle);
   padding: 4px 6px;
   font-size: 0.85rem;
-  line-height: 1.2;
+  line-height: 1.25;
   font-variant-numeric: tabular-nums;
+  vertical-align: middle;
+}
+
+.yael-commissions-root #yaelCollectionsTable th {
+  background: #d7eef8;
+  color: var(--yael-official-color);
+  font-weight: 700;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
 }
 
 .yael-commissions-root #yaelCollectionsTable th:nth-child(2),
@@ -173,23 +230,24 @@ export const YAEL_COMMISSION_STYLES = `
   text-align: right;
 }
 
+.yael-commissions-root #yaelCollectionsTable th:first-child,
+.yael-commissions-root #yaelCollectionsTable td:first-child {
+  width: 36px;
+  text-align: center;
+  padding: 2px;
+}
+
 .yael-commissions-root #yaelCollectionsTable th:nth-child(2),
 .yael-commissions-root #yaelCollectionsTable td:nth-child(2) {
-  width: 54%;
+  width: auto;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .yael-commissions-root #yaelCollectionsTable th:nth-child(3),
 .yael-commissions-root #yaelCollectionsTable td:nth-child(3) {
-  width: 34%;
+  width: 132px;
   white-space: nowrap;
-}
-
-.yael-commissions-root #yaelCollectionsTable th:first-child,
-.yael-commissions-root #yaelCollectionsTable td:first-child {
-  width: 44px;
-  text-align: center;
-  white-space: nowrap;
-  padding: 2px;
 }
 
 .yael-commissions-root #yaelCollectionsTable input {
@@ -199,59 +257,38 @@ export const YAEL_COMMISSION_STYLES = `
   font-variant-numeric: tabular-nums;
   border: 1px solid #cfd8dc;
   border-radius: 4px;
-  padding: 4px 6px;
+  padding: 3px 6px;
   background: #fff;
+  min-height: 28px;
+  font-size: 0.85rem;
 }
 
 .yael-commissions-root .yael-icon-btn {
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
   border: none;
   border-radius: 50%;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  font-size: 0.78rem;
+  font-size: 0.85rem;
   font-weight: 700;
   line-height: 1;
   color: #fff;
   padding: 0;
-  box-shadow: 0 0 0 1px rgba(255,255,255,0.9) inset;
 }
 
 .yael-commissions-root .yael-icon-btn.minus-btn { background: #d32f2f; }
-.yael-commissions-root .yael-icon-btn.plus-btn { background: #2e7d32; }
 
 .yael-commissions-root .yael-row-actions {
   display: flex;
   justify-content: center;
   align-items: center;
-  gap: 2px;
-}
-
-.yael-commissions-root .yael-actions-export {
-  text-align: center;
-  margin: 8px 0;
-  display: flex;
-  justify-content: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.yael-commissions-root .yael-doc-btn {
-  background: var(--yael-btn-dark);
-  color: #fff;
-  border: none;
-  border-radius: 14px;
-  padding: 5px 8px;
-  cursor: pointer;
-  font-size: 0.72rem;
-  white-space: nowrap;
 }
 
 .yael-commissions-root .yael-summary-box {
-  width: 55%;
+  width: 78%;
   margin: 10px auto;
   padding: 10px;
   border: 1px solid var(--yael-border-subtle);
@@ -288,6 +325,8 @@ export const YAEL_COMMISSION_STYLES = `
   line-height: 1.2;
   height: 28px;
   box-sizing: border-box;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
 }
 
 .yael-commissions-root .yael-invoice-note {
@@ -298,7 +337,7 @@ export const YAEL_COMMISSION_STYLES = `
 }
 
 .yael-commissions-root .yael-optional-payment-toggle {
-  width: 55%;
+  width: 78%;
   margin: 6px auto 0;
   font-size: 0.8rem;
   text-align: right;
@@ -307,8 +346,19 @@ export const YAEL_COMMISSION_STYLES = `
 .yael-commissions-root .yael-optional-payment-toggle label {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   cursor: pointer;
+  padding: 6px 10px;
+  border: 1px solid var(--ds-border, #d7e0e7);
+  border-radius: 8px;
+  background: var(--ds-surface, #fff);
+}
+
+.yael-commissions-root .yael-optional-payment-toggle input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--ds-accent, #08758d);
+  margin: 0;
 }
 
 .yael-commissions-root .yael-optional-payment-box {
@@ -379,54 +429,28 @@ export const YAEL_COMMISSION_STYLES = `
 }
 
 .yael-commissions-root .yael-signature-block {
-  position: absolute;
-  bottom: 4mm;
-  left: 50%;
-  transform: translateX(-50%);
+  margin-top: auto;
+  padding-top: 18mm;
   text-align: center;
   font-size: 0.75rem;
   page-break-inside: avoid;
-  width: max-content;
 }
 
-.yael-commissions-root .yael-side-panel h3 {
-  margin: 0 0 8px;
-  font-size: 0.95rem;
-  color: var(--yael-official-color);
-}
-
-.yael-commissions-root .yael-side-panel table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 0.78rem;
-}
-
-.yael-commissions-root .yael-side-panel th,
-.yael-commissions-root .yael-side-panel td {
-  border: 1px solid var(--yael-border-subtle);
-  padding: 4px 6px;
-  text-align: right;
-}
-
-.yael-commissions-root .yael-history-list {
-  list-style: none;
-  margin: 0;
+.yael-commissions-root .yael-file-input-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
   padding: 0;
-  display: grid;
-  gap: 6px;
-}
-
-.yael-commissions-root .yael-history-list button {
-  width: 100%;
-  text-align: right;
-  border: 1px solid var(--yael-border-subtle);
-  background: #fff;
-  border-radius: 8px;
-  padding: 8px 10px;
-  cursor: pointer;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 @media print {
+  /* Fallback if browser print dialog is used without the isolated window. */
+  @page { size: A4 portrait; margin: 0; }
   body * { visibility: hidden !important; }
   .yael-commissions-root,
   .yael-commissions-root .yael-document-container,
@@ -440,13 +464,9 @@ export const YAEL_COMMISSION_STYLES = `
     padding: 0;
     background: #fff;
   }
-  .yael-commissions-root .yael-toolbar,
+  .yael-commissions-root .ds-commission-toolbar,
   .yael-commissions-root .yael-side-panel,
   .yael-commissions-root .yael-no-print,
-  .yael-commissions-root #yaelMonthSelector,
-  .yael-commissions-root .yael-actions-export,
-  .yael-commissions-root .yael-excel-import,
-  .yael-commissions-root .yael-optional-payment-toggle,
   .yael-commissions-root .ds-fin-backbar {
     display: none !important;
   }
@@ -455,33 +475,30 @@ export const YAEL_COMMISSION_STYLES = `
     width: 210mm;
     min-height: 297mm;
     height: auto;
-    padding-top: 10mm;
-    padding-bottom: 24mm;
     overflow: visible;
     border-radius: 0;
-    page-break-after: auto;
   }
   .yael-commissions-root #yaelCollectionsTable th:first-child,
   .yael-commissions-root #yaelCollectionsTable td:first-child { display: none; }
   .yael-commissions-root #yaelCollectionsTable,
   .yael-commissions-root .yael-summary-box,
   .yael-commissions-root .yael-optional-payment-box {
-    width: 70%;
+    width: 72%;
   }
-  .yael-commissions-root #yaelCollectionsTable tr {
+  .yael-commissions-root #yaelCollectionsTable thead { display: table-header-group; }
+  .yael-commissions-root #yaelCollectionsTable tr,
+  .yael-commissions-root .yael-summary-box,
+  .yael-commissions-root .yael-optional-payment-box,
+  .yael-commissions-root .yael-signature-block {
     page-break-inside: avoid;
   }
-  .yael-commissions-root .yael-signature-block {
-    position: relative;
-    left: auto;
-    bottom: auto;
-    transform: none;
-    margin: 24mm auto 0;
-  }
-  .yael-commissions-root .yael-manual-date input {
-    border: none;
-    padding: 0;
-    font-size: 0.8rem;
+  .yael-commissions-root .yael-manual-date input,
+  .yael-commissions-root #yaelCollectionsTable input,
+  .yael-commissions-root .yael-optional-payment-box input {
+    border: none !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    padding: 0 !important;
   }
 }
 `;

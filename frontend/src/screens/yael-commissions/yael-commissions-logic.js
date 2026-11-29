@@ -87,6 +87,16 @@ export function defaultYaelMonthKey(now = new Date()) {
     : current;
 }
 
+export const HEBREW_MONTH_NAMES = Object.freeze([
+  'ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני',
+  'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'
+]);
+
+export function hebrewMonthYearLabel(year, month) {
+  const name = HEBREW_MONTH_NAMES[Number(month) - 1] || '';
+  return `${name} ${Number(year)}`.trim();
+}
+
 /** Months from Nov 2026 through current Israel month (inclusive), newest last. */
 export function buildYaelMonthOptions(now = new Date()) {
   const end = defaultYaelMonthKey(now);
@@ -95,10 +105,9 @@ export function buildYaelMonthOptions(now = new Date()) {
   let month = 11;
   while (true) {
     const key = monthKeyFromParts(year, month);
-    const range = monthDateRange(key);
     options.push({
       key,
-      label: `${formatDisplayDate(range.start)} – ${formatDisplayDate(range.end)}`,
+      label: hebrewMonthYearLabel(year, month),
       year,
       month
     });

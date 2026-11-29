@@ -132,7 +132,8 @@ test('month options start at November 2026 and default to current Israel month',
   const now = new Date('2027-02-10T12:00:00Z');
   const options = buildYaelMonthOptions(now);
   assert.equal(options[0].key, '2026-11');
-  assert.ok(options.some((option) => option.key === '2027-02'));
+  assert.equal(options[0].label, 'נובמבר 2026');
+  assert.ok(options.some((option) => option.key === '2027-02' && option.label === 'פברואר 2027'));
   assert.ok(!options.some((option) => option.key === '2026-10'));
   assert.equal(defaultYaelMonthKey(now), '2027-02');
   assert.equal(defaultYaelMonthKey(new Date('2026-10-15T12:00:00Z')), '2026-11');
