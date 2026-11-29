@@ -16,7 +16,8 @@ import {
   createCommissionMailDraft,
   openCommissionSignatureOverlay,
   pickActiveCommissionDocument,
-  setCommissionDocumentLocked
+  setCommissionDocumentLocked,
+  shouldShowCommissionSignatureOnDocument
 } from '../shared/commission-sign-send.js';
 import {
   ISRAA_COMMISSION_RATE,
@@ -377,7 +378,7 @@ export function bindIsraaCommissions({ root, data, api, refresh, state }) {
   setCommissionDocumentLocked(host, locked);
   applySignatureImageToDocument(
     host.querySelector('[data-israa-document]'),
-    israaState.workflow === 'signed' || (israaState.workflow === 'pending_signature' && israaState.canSign)
+    shouldShowCommissionSignatureOnDocument(israaState.activeDocument)
   );
 
   if (israaState.focusNewClientRow) {
@@ -454,7 +455,9 @@ export function bindIsraaCommissions({ root, data, api, refresh, state }) {
           styles: ISRAA_COMMISSION_STYLES,
           noPrintSelector: '.israa-no-print',
           title: 'איסראא – אישור ביצוע',
-          signatureImageUrl: israaState.workflow === 'signed' ? COMMISSION_SIGNATURE_IMAGE : ''
+          signatureImageUrl: shouldShowCommissionSignatureOnDocument(israaState.activeDocument)
+            ? COMMISSION_SIGNATURE_IMAGE
+            : ''
         });
       } catch (error) {
         if (String(error?.message || '').includes('popup_blocked')) {
