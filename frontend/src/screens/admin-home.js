@@ -2,7 +2,16 @@ import { bindPairingDashboardFrame } from '../pairing-dashboard-frame.js';
 import { launchBudget } from '../budget-launcher.js';
 import { resolveBudgetUser } from '../budget-access.js';
 import { state } from '../state.js';
-import { POSTER_MANAGEMENT_URL, posterNavigationPlacement } from '../poster-navigation.js';
+import { SPACETECH_CENTRAL_MANAGEMENT_URL, posterNavigationPlacement } from '../poster-navigation.js';
+
+const CENTRAL_POSTER_APP = 'https://taasiyeda2026.github.io/poster-prompt-pitch/app/';
+const SPACETECH_ADMIN_MODULES = Object.freeze({
+  groups: SPACETECH_CENTRAL_MANAGEMENT_URL,
+  research: CENTRAL_POSTER_APP + 'spacetech/research/',
+  poster: CENTRAL_POSTER_APP + 'spacetech/',
+  prompt: CENTRAL_POSTER_APP + 'spacetech/prompt/',
+  pitch: CENTRAL_POSTER_APP + 'spacetech/pitch/',
+});
 import { supabase, waitForSupabaseAuthSession } from '../supabase-client.js';
 import { dsPageHeader, dsScreenStack } from './shared/layout.js';
 
@@ -133,7 +142,7 @@ function managementTilesHtml() {
       description: 'הגשה למכרז',
       icon: 'control'
     }).replace('class="admin-management-tile"', 'class="admin-management-tile" data-gefen-tender-open="true"'),
-    isAdmin && tileButton({title: 'ניהול קורסים', description: 'פוסטרים, שאלות חקר, פרומפט וקבוצות', icon: 'posters'}).replace('class="admin-management-tile"', 'class="admin-management-tile" data-course-management-open="true"'),
+    isAdmin && tileButton({title: 'ניהול קורסים', description: 'קבוצות, שאלות חקר, פוסטרים, פרומפט ופיץ׳', icon: 'posters'}).replace('class="admin-management-tile"', 'class="admin-management-tile" data-course-management-open="true"'),
     '<div data-budget-entry hidden></div>',
     routes.has('israa-management') && tileButton({
       title: 'איסראא',
@@ -199,10 +208,9 @@ function managementTilesHtml() {
     }),
     posterNavigationPlacement(state.user) === 'admin-management' && tileButton({
       title: 'פוסטרים',
-      description: 'צפייה וניהול פוסטרים של טכנולוגיות החלל',
-      icon: 'posters',
-      url: POSTER_MANAGEMENT_URL
-    }),
+      description: 'גישה למודולים במערכת הפוסטרים המרכזית',
+      icon: 'posters'
+    }).replace('class="admin-management-tile"', 'class="admin-management-tile" data-course-management-open="true"'),
     canViewCourseResults() && tileButton({
       title: 'תוצאות קורסים',
       description: 'תוצאות פרימיום ופורצות דרך',
@@ -244,7 +252,13 @@ function stylesHtml() {
       .admin-course-square:focus-visible{outline:3px solid #007d87;outline-offset:3px}
       .admin-course-square:hover{box-shadow:0 5px 15px #15274330}
       [data-course-management-section] h2{text-align:center}
-      [data-course-manage-modules]{max-width:720px;margin:16px auto}
+      [data-course-manage-modules]{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;max-width:820px;margin:12px auto;direction:rtl}
+      [data-course-manage-modules] .admin-management-tile{min-height:72px;padding:10px 6px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;text-align:center;font-weight:600;line-height:1.2}
+      [data-course-manage-modules] svg{width:24px;height:24px;color:#168ba5;flex:none}
+      [data-course-manage-modules] .admin-management-tile:disabled{opacity:.45;cursor:not-allowed}
+      [data-course-management-detail] h2{margin:12px 0 8px}
+      @media(max-width:700px){[data-course-manage-modules]{grid-template-columns:repeat(3,minmax(0,1fr))}}
+      @media(max-width:420px){[data-course-manage-modules]{grid-template-columns:repeat(2,minmax(0,1fr))}}
       [data-course-manage-content]{max-width:720px;margin:18px auto;padding:16px;border:1px solid #dbe3ec;border-radius:12px}
       @media(max-width:620px){.admin-course-square-grid{grid-template-columns:repeat(2,minmax(0,1fr));max-width:360px}}
       .premium-role-list { display:grid; gap:5px; min-width:230px; }
@@ -367,10 +381,11 @@ export const adminHomeScreen = {
               <button type="button" class="admin-course-results-back" data-course-management-catalog-back>חזרה לקורסים</button>
               <h2 data-course-manage-title></h2>
               <div class="admin-management-grid" data-course-manage-modules>
-                <button type="button" class="admin-management-tile" data-course-module="poster">פוסטרים</button>
-                <button type="button" class="admin-management-tile" data-course-module="research">שאלות חקר</button>
-                <button type="button" class="admin-management-tile" data-course-module="prompt">פרומפט</button>
-                <button type="button" class="admin-management-tile" data-course-module="groups">קבוצות</button>
+                <button type="button" class="admin-management-tile" data-course-module="groups">${iconSvg('team')}<span>קבוצות</span></button>
+                <button type="button" class="admin-management-tile" data-course-module="research">${iconSvg('control')}<span>שאלות חקר</span></button>
+                <button type="button" class="admin-management-tile" data-course-module="poster">${iconSvg('posters')}<span>פוסטרים</span></button>
+                <button type="button" class="admin-management-tile" data-course-module="prompt">${iconSvg('keyboard')}<span>פרומפט</span></button>
+                <button type="button" class="admin-management-tile" data-course-module="pitch">${iconSvg('reports')}<span>פיץ׳</span></button>
               </div>
               <div data-course-manage-content hidden aria-live="polite"></div>
             </div>
@@ -421,27 +436,23 @@ export const adminHomeScreen = {
         const title = courseSection.querySelector('[data-course-manage-title]');
         let selected = null;
         const names = {"spacetech":"טכנולוגיות החלל","portzot-derech":"פורצות דרך","premium":"יזמות פרימיום","rokhim-olam":"רוקחים עולם","artificial-intelligence":"בינה מלאכותית","applied-ai":"יישומי AI","biomimicry-elementary":"ביומימיקרי (יסודי)","biomimicry-middle":"ביומימיקרי (חט״ב)"};
-        const isAllowed = () => canViewAdminOnlyTools() && state.user?.role === 'admin' && state.user?.is_active !== false;
+        const isAllowed = () => canViewAdminOnlyTools() && posterNavigationPlacement(state.user) === 'admin-management';
         function reset() { selected=null; detail.hidden=true; catalog.hidden=false; content.hidden=true; content.replaceChildren(); }
-        root.querySelector('[data-course-management-open]')?.addEventListener('click',()=>{if(!isAllowed())return;reset();main.hidden=true;courseSection.hidden=false;});
+        root.querySelectorAll('[data-course-management-open]').forEach(button=>button.addEventListener('click',()=>{if(!isAllowed())return;reset();main.hidden=true;courseSection.hidden=false;}));
         courseSection.querySelector('[data-course-management-back]').addEventListener('click',()=>{reset();courseSection.hidden=true;main.hidden=false;});
         courseSection.querySelector('[data-course-management-catalog-back]').addEventListener('click',reset);
         courseSection.querySelectorAll('[data-course-manage]').forEach(button=>button.addEventListener('click',()=>{
           if(!isAllowed()||!Object.hasOwn(names,button.dataset.courseManage))return;
           selected=button.dataset.courseManage; title.textContent=names[selected];catalog.hidden=true;detail.hidden=false;content.hidden=true;content.replaceChildren();
+           courseSection.querySelectorAll('[data-course-module]').forEach(tile=>{tile.disabled=selected!=='spacetech';});
+           if(selected!=='spacetech'){content.hidden=false;content.textContent='טרם חובר למערכת הניהול המרכזית';}
         }));
         courseSection.querySelectorAll('[data-course-module]').forEach(button=>button.addEventListener('click',()=>{
           if(!isAllowed()||!selected)return;
-          content.hidden=false;content.replaceChildren();
-          const heading=document.createElement('h3');heading.textContent=button.textContent;content.append(heading);
           const module=button.dataset.courseModule;
-          if(selected==='spacetech'&&module==='poster'){
-            const link=document.createElement('button');link.type='button';link.className='admin-course-results-back';link.textContent='פתיחת ניהול הפוסטרים הקיים';
-            link.addEventListener('click',()=>{if(isAllowed())window.open(POSTER_MANAGEMENT_URL,'_blank','noopener,noreferrer');});content.append(link);
-          } else {
-            const status=document.createElement('p');status.textContent='טרם חובר למערכת הניהול המרכזית';content.append(status);
-          }
-        }));
+           if(selected!=='spacetech'||!Object.hasOwn(SPACETECH_ADMIN_MODULES,module))return;
+           window.open(SPACETECH_ADMIN_MODULES[module], '_blank', 'noopener,noreferrer');
+         }));
       }
       root?.querySelector('[data-gefen-tender-open]')?.addEventListener('click', () => {
         if (canViewAdminOnlyTools() && main && tender) { main.hidden = true; tender.hidden = false; const workspace=tender.querySelector('[data-gefen-tender-workspace]'); void import('./gefen-tender-2027.js').then(m=>m.mountGefenTender(workspace)).catch(()=>{workspace.textContent='טעינת הממשק נכשלה';}); }
@@ -529,12 +540,6 @@ export const adminHomeScreen = {
     root?.querySelectorAll?.('[data-admin-hub-url]').forEach((button) => {
       button.addEventListener('click', () => {
         const url = String(button.getAttribute('data-admin-hub-url') || '').trim();
-        if (url === POSTER_MANAGEMENT_URL) {
-          if (posterNavigationPlacement(state.user) === 'admin-management') {
-            window.open(POSTER_MANAGEMENT_URL, '_blank', 'noopener,noreferrer');
-          }
-          return;
-        }
         if (url === 'https://taasiyeda.work/workshops/admin/?embed=dashboard') {
           if (!canViewAdminOnlyTools()) return;
           closeWorkshopFrame?.();
