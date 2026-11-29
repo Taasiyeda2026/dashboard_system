@@ -1271,38 +1271,15 @@ export async function mountGefenTender(root) {
   }
 
   function readinessTab() {
-    const list = programReadinessRows112(rows);
-    const adminDone = administrativeCompleted(administrative());
-    const inProgress = list.filter((x) => x.work_state === 'בתהליך').length;
-    const pending = list.filter((x) => x.drafts > 0).length;
-    const readyN = list.filter((x) => x.approved === x.total && x.total > 0).length;
-    return `<div class="gt-toolbar">
-      <strong>${list.length} תוכניות</strong>
-      <span class="gt-badge gt-badge--info">בתהליך ${inProgress}</span>
-      <span class="gt-badge gt-badge--warn">טיוטות ${pending}</span>
-      <span class="gt-badge gt-badge--ok">תשובות מאושרות ${readyN}</span>
-      <span class="gt-badge gt-badge--muted">מנהלי ${adminDone}/19</span>
-    </div>
-    <p class="gt-header__sub">מדד התשובות אינו שווה ערך לעמידה בתנאי סף.</p>
-    <div class="gt-overflow"><table class="gt-table"><thead><tr>
-      <th>תוכנית</th><th>תשובות מאושרות</th><th>תנאי סף</th><th>מפתחים</th><th>מפעילים</th>
-      <th>ניסיון</th><th>המלצות</th><th>סילבוס</th><th>מסמכים</th><th>מצב עבודה</th>
-    </tr></thead><tbody>${list.map((item) => {
-      const id = item.row.id;
-      return `<tr>
-      <td>${esc(item.row.title)}</td>
-      <td><span class="gt-progress"><span style="width:${item.progress_pct}%"></span></span> ${item.approved}/${item.total}
-        ${item.missing ? `<button type="button" class="gt-btn--sm" data-goto-submission="${esc(id)}">${item.missing} חסרים</button>` : ''}</td>
-      <td>${readyCell(item.statuses.threshold, { gotoSubmission: true, programId: id })}</td>
-      <td>${readyCell(item.statuses.developers, { openSub: 'people', programId: id })}</td>
-      <td>${readyCell(item.statuses.operators, { openSub: 'people', programId: id })}</td>
-      <td>${readyCell(item.statuses.experience, { openSub: 'experience', programId: id })}</td>
-      <td>${readyCell(item.statuses.recommendations, { openSub: 'experience', programId: id })}</td>
-      <td>${readyCell(item.statuses.syllabus, { openSub: 'syllabus', programId: id })}</td>
-      <td>${readyCell(item.statuses.documents, { openSub: 'documents', programId: id })}</td>
-      <td>${statusBadge(item.work_state, item.work_state === 'תשובות מאושרות' ? 'ok' : 'info')}</td>
-    </tr>`;
-    }).join('') || '<tr><td colspan="10"><div class="gt-empty">אין תוכניות עם שיוך 112</div></td></tr>'}</tbody></table></div>`;
+    const entries = rows.filter(r => r.kind === 'program').flatMap(row => activeAssociations(row).map(a => ({row,a})));
+    return `<div class="gt-toolbar"><strong>${entries.length} הגשות בטיפול</strong></div>
+      <p class="gt-header__sub">מילוי תשובות אינו אישור עמידה בתנאי סף.</p>
+      <div class="gt-overflow"><table class="gt-table"><thead><tr><th>תוכנית</th><th>מסלול</th><th>תשובות שמולאו</th><th>סילבוס</th><th>מפתחים</th><th>מפעילים</th><th>המלצות</th><th>פעולות</th></tr></thead><tbody>${entries.map(({row,a})=>{
+        const p = row.payload || {}, qs = a.questions || [], n = qs.filter(q => answerText(q.answer).trim()).length;
+        return `<tr><td>${esc(row.title)}</td><td>${esc(a.code)}</td><td>${qs.length ? n + '/' + qs.length : 'טרם מופה'}</td>
+          <td>${syllabusFilled(p) ? 'הוזן' : 'חסר'}</td><td>${(p.developer_ids || []).length}</td><td>${(p.operator_ids || []).length}</td><td>${recommendationsFilled(p) ? 'הוזן' : 'חסר'}</td>
+          <td><button data-goto-submission="${esc(row.id)}" data-submission-code="${Number(a.code)}" type="button">שאלון</button> <button data-open-program-sub="details" data-program-id="${esc(row.id)}" type="button">תיק התוכנית</button></td></tr>`;
+      }).join('')}</tbody></table></div>`;
   }
 
   function renderQuestionInput(a, q) {
@@ -1462,7 +1439,7 @@ export async function mountGefenTender(root) {
             })()}
             ${hist.length ? hist.map((x) => `<div class="gt-hist"><span class="gt-hist__tag">היסטורית ${esc(x.tender_year || '')} · אינה מאושרת ל־2027</span>
               <div>${esc(x.answer)}</div>
-              <button type="button" class="gt-btn--sm" data-import-hist-text="${esc(x.answer)}">ייבוא לטיוטה</button>
+              <button type="button" class="gt-btn--sm" data-import-hist-text="${esc(x.answer)}">העתקה לשדה התשובה</button>
             </div>`).join('') : '<p class="gt-header__sub">אין תשובה היסטורית ישירה לשאלה זו.</p>'}
           </div>
         </details>
@@ -1699,11 +1676,23 @@ export async function mountGefenTender(root) {
     return { payload: p, answer: buildSubmissionAnswers({ ...row, payload: p }).find((x) => x.key === a.key) };
   }
 
+  async function saveQuestionBeforeNavigation() {
+    if (tab !== 'submission') return true;
+    if (busy) return false;
+    if (!dirty) return true;
+    clearTimeout(autosaveTimer);
+    const row = rows.find(r => r.id === submissionId);
+    if (!row) return false;
+    const applied = applyAnswerToPayload(row, questionIndex, readCurrentAnswerValue());
+    return applied ? await saveViaRpc(row, applied.payload, 'set_answers') : false;
+  }
+
   root.onclick = async (ev) => {
     const t = ev.target.closest('[data-tab],[data-select],[data-list-back],[data-admin-edit],[data-save-admin],[data-program-sub],[data-save-program],[data-save-operator],[data-goto-submission],[data-add-knowledge],[data-toggle-add-knowledge],[data-import-catalog],[data-import-historical],[data-import-knowledge-xlsx],[data-confirm-knowledge-import],[data-cancel-knowledge-import],[data-toggle-unassigned],[data-assign-knowledge],[data-save-k-related],[data-k-open],[data-context-preview],[data-context-preview-close],[data-context-copy],[data-final-copy],[data-final-toggle],[data-save-answer],[data-q-goto],[data-q-prev],[data-q-next],[data-export-answers],[data-export-form-global],[data-upload-template],[data-fill-template],[data-apply-catalog-112],[data-import-hist-text],[data-filter-admin],[data-filter-program],[data-doc-pick],[data-doc-link-add],[data-doc-unlink],[data-doc-replace],[data-exp-add],[data-exp-remove],[data-rec-add],[data-rec-remove],[data-syl-add],[data-syl-remove],[data-syl-move],[data-syl-toggle-edit],[data-syl-source-toggle],[data-knowledge-fill],[data-fill-apply-all],[data-fill-apply-selected],[data-fill-cancel],[data-pexp-add],[data-pexp-remove],[data-prec-add],[data-prec-remove],[data-docs-browse],[data-docs-root],[data-open-program-sub],[data-people-add],[data-filter-k-hist]');
     if (!t) return;
 
     if (t.matches('[data-tab]')) {
+      if (!(await saveQuestionBeforeNavigation())) { return; }
       if (!pendingLeave()) return;
       tab = t.dataset.tab;
       selected = '';
@@ -1729,6 +1718,7 @@ export async function mountGefenTender(root) {
       return;
     }
     if (t.matches('[data-open-program-sub]')) {
+      if (!(await saveQuestionBeforeNavigation())) { if (t.tagName === 'SELECT') draw(); return; }
       const pid = t.dataset.programId || selected;
       const sub = t.dataset.openProgramSub;
       if (pid) selected = pid;
@@ -1750,6 +1740,7 @@ export async function mountGefenTender(root) {
       return;
     }
     if (t.matches('[data-goto-submission]')) {
+      if (!(await saveQuestionBeforeNavigation())) { if (t.tagName === 'SELECT') draw(); return; }
       if (!pendingLeave()) return;
       submissionId = t.dataset.gotoSubmission;
       submissionCode = Number(t.dataset.submissionCode || 112);
@@ -2093,16 +2084,19 @@ export async function mountGefenTender(root) {
       return;
     }
     if (t.matches('[data-q-goto]')) {
+      if (!(await saveQuestionBeforeNavigation())) { if (t.tagName === 'SELECT') draw(); return; }
       questionIndex = Number(t.dataset.qGoto);
       draw();
       return;
     }
     if (t.matches('[data-q-prev]')) {
+      if (!(await saveQuestionBeforeNavigation())) { if (t.tagName === 'SELECT') draw(); return; }
       questionIndex = Math.max(0, questionIndex - 1);
       draw();
       return;
     }
     if (t.matches('[data-q-next]')) {
+      if (!(await saveQuestionBeforeNavigation())) { if (t.tagName === 'SELECT') draw(); return; }
       questionIndex += 1;
       draw();
       return;
@@ -2157,24 +2151,6 @@ export async function mountGefenTender(root) {
       if (await saveViaRpc(row, applied.payload, 'set_answers')) draw();
       return;
     }
-    if (t.matches('[data-final-toggle]')) {
-      const row = rows.find((r) => r.id === submissionId);
-      if (!row) return;
-      const idx = Number(t.dataset.finalToggle);
-      const val = readCurrentAnswerValue();
-      const applied = applyAnswerToPayload(row, idx, val);
-      if (!applied) return;
-      const a = applied.answer;
-      const approved = isFinalAnswer(applied.payload.final_answers, a.key, a.value);
-      applied.payload.final_answers = approved
-        ? revokeAnswer(applied.payload.final_answers, a.key)
-        : approveAnswer(applied.payload.final_answers, a.key, a.value);
-      if (await saveViaRpc(row, applied.payload, 'set_answers')) {
-        toast(approved ? 'האישור בוטל' : 'אושר');
-        draw();
-      }
-      return;
-    }
     if (t.matches('[data-import-hist-text]')) {
       const ta = root.querySelector('[data-q-text], [data-q-extra]');
       if (ta) {
@@ -2185,6 +2161,7 @@ export async function mountGefenTender(root) {
       return;
     }
     if (t.matches('[data-export-answers]')) {
+      if (!(await saveQuestionBeforeNavigation())) { if (t.tagName === 'SELECT') draw(); return; }
       const row = rows.find((r) => r.id === submissionId);
       if (!row) return;
       const XLSX = await import('xlsx');
@@ -2464,21 +2441,25 @@ export async function mountGefenTender(root) {
       return;
     }
     if (t.matches('[data-submission-code-select]')) {
+      if (!(await saveQuestionBeforeNavigation())) { if (t.tagName === 'SELECT') draw(); return; }
       submissionCode = Number(t.value); questionIndex = 0; filterQ = ''; searchQ = ''; draw(); return;
     }
     if (t.matches('[data-submission-select]')) {
+      if (!(await saveQuestionBeforeNavigation())) { if (t.tagName === 'SELECT') draw(); return; }
       submissionId = t.value;
       questionIndex = 0;
       draw();
       return;
     }
     if (t.matches('[data-filter-q]')) {
+      if (!(await saveQuestionBeforeNavigation())) { if (t.tagName === 'SELECT') draw(); return; }
       filterQ = t.value;
       questionIndex = 0;
       draw();
       return;
     }
     if (t.matches('[data-search-q]')) {
+      if (!(await saveQuestionBeforeNavigation())) { if (t.tagName === 'SELECT') draw(); return; }
       searchQ = t.value;
       questionIndex = 0;
       draw();
