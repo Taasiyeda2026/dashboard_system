@@ -105,88 +105,59 @@ function normalizeWeekResponseForRender(data) {
   return { days, itemsById };
 }
 
-/** Group consecutive programs within each instructor's daily sequence,
- * then sort all resulting cards by the first session's start time. */
-function groupItemsByInstructorAndProgram(items) {
-  const groups = [];
-  const lastByInstructor = new Map();
+/** Each instructor has one agenda per day. Shared sessions appear in both
+ * instructors' agendas, while the day count continues to count sessions once. */
+function groupItemsByInstructor(items) {
+  const groups = new Map();
   for (const item of sortActivitiesChronologically(items)) {
-    const instructor = String(item.emp_id || '').trim() || String(item.instructor_name || '').trim();
-    const second = String(item.emp_id_2 || '').trim() || String(item.instructor_name_2 || '').trim();
-    const program = String(item.activity_name || '').trim();
-    const valid = instructor && program && timeKey(item.start_time || item.StartTime) !== '99:99';
-    const previous = lastByInstructor.get(instructor);
-    if (valid && previous && previous.program === program && previous.second === second) {
-      previous.group.push(item);
-    } else {
-      const group = [item];
-      groups.push(group);
-      if (instructor) lastByInstructor.set(instructor, valid ? { program, second, group } : null);
+    const assigned = [
+      [item.emp_id, item.instructor_name],
+      [item.emp_id_2, item.instructor_name_2]
+    ].map(([id, name]) => ({ id: String(id || '').trim(), name: String(name || '').trim() }))
+      .filter(person => person.id || person.name);
+    if (!assigned.length) assigned.push({ id: '', name: 'ללא מדריך' });
+    const seen = new Set();
+    for (const person of assigned) {
+      const key = person.id ? 'id:' + person.id : 'name:' + person.name;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (!groups.has(key)) groups.set(key, { key, name: person.name || 'ללא שם מדריך', items: [] });
+      const group = groups.get(key);
+      if (person.name) group.name = person.name;
+      group.items.push(item);
     }
-    // A different assignment involving the same secondary instructor also breaks their sequence.
-    if (second && second !== instructor) lastByInstructor.delete(second);
   }
-  return groups.sort((a, b) => activitySortKey(a[0]).localeCompare(activitySortKey(b[0]), 'he'));
-}
-
-function groupHours(group) {
-  const start = group[0].start_time || group[0].StartTime;
-  const ends = group.map(item => timeKey(item.end_time || item.EndTime)).filter(time => time !== '99:99').sort();
-  const end = ends.length === group.length ? ends[ends.length - 1] : '';
-  return formatTimeRangeShort(timeKey(start) === '99:99' ? '' : start, end);
+  return Array.from(groups.values()).sort((a, b) =>
+    activitySortKey(a.items[0]).localeCompare(activitySortKey(b.items[0]), 'he') ||
+    a.name.localeCompare(b.name, 'he'));
 }
 
 function renderWeekGroup(group, date, dow) {
-  const main = group[0];
-  const extras = group.slice(1);
-
-  const hayParts = group
-    .flatMap((item) => [
-      item.activity_name,
-      item.RowID,
-      item.instructor_name,
-      item.instructor_name_2,
-      item.emp_id,
-      item.emp_id_2,
-      date,
-      dow
-    ])
-    .filter(Boolean);
-  const hay = escapeHtml(hayParts.join(' '));
-
+  const hay = escapeHtml([group.name, date, dow, ...group.items.flatMap(item => [
+    item.activity_name, item.RowID, item.instructor_name, item.instructor_name_2,
+    item.school, item.authority, item.emp_id, item.emp_id_2
+  ])].filter(Boolean).join(' '));
+  const action = `weekgroup|${encodeURIComponent(date)}|${encodeURIComponent(group.key)}`;
   const mainCard = dsInteractiveCard({
     variant: 'session',
-    action: `${extras.length ? 'weekgroup' : 'weeksession'}|${encodeURIComponent(date)}|${encodeURIComponent(main.RowID)}`,
-    title: main.activity_name || 'ללא שם',
-    meta: weekItemMeta(main),
-    subtitle: groupHours(group),
-    mobileDetails: [main.school, main.authority].filter(Boolean).join(' · ')
+    action,
+    title: group.name
   });
-
-  if (extras.length === 0) {
-    return `<div class="ds-week-session-wrap" data-list-item data-search="${hay}" data-filter="">${mainCard}</div>`;
-  }
-
-  const totalCount = group.length;
-  const extraCards = group
-    .map((item) =>
-      dsInteractiveCard({
-        variant: 'session',
-        action: `weeksession|${encodeURIComponent(date)}|${encodeURIComponent(item.RowID)}`,
-        title: formatTimeRangeShort(item.start_time || item.StartTime, item.end_time || item.EndTime),
-        meta: [[item.school, item.authority].map(value => String(value || '').trim()).filter(value => value && !/^(?:—|-|לא משויך)$/.test(value)).join(' | '), [item.grade, item.class_group].filter(Boolean).join(' / ')].filter(Boolean).join(' · ')
-      })
-    )
-    .join('');
-
+  const extraCards = group.items.map(item => dsInteractiveCard({
+    variant: 'session',
+    action: `weeksession|${encodeURIComponent(date)}|${encodeURIComponent(item.RowID)}`,
+    title: item.activity_name || 'ללא שם',
+    subtitle: formatTimeRangeShort(item.start_time || item.StartTime, item.end_time || item.EndTime),
+    meta: [item.school, item.authority].map(value => String(value || '').trim())
+      .filter(value => value && !/^(?:—|-|לא משויך)$/.test(value)).join(' | ')
+  })).join('');
+  const totalCount = group.items.length;
   return `<div class="ds-week-session-wrap ds-week-session-group" data-list-item data-search="${hay}" data-filter="">
     <div class="ds-week-group__main-wrap">
       ${mainCard.replace('data-card-action=', 'aria-expanded="false" data-card-action=')}
-      <button type="button" class="ds-week-group__badge" data-group-toggle data-group-count="${totalCount}" aria-expanded="false">${totalCount}</button>
+      <button type="button" class="ds-week-group__badge" data-group-toggle data-group-count="${totalCount}" aria-expanded="false" aria-label="פתיחת סדר יום">${totalCount}</button>
     </div>
-    <div class="ds-week-group__extra" hidden>
-      ${extraCards}
-    </div>
+    <div class="ds-week-group__extra" hidden>${extraCards}</div>
   </div>`;
 }
 
@@ -232,7 +203,7 @@ export const weekScreen = {
         const dayDate = d.date || '';
         const isToday = dayDate === todayIso;
         const dow = d.weekday_label || '';
-        const groups = groupItemsByInstructorAndProgram(items);
+        const groups = groupItemsByInstructor(items);
         const sessionBlocks = items.length
           ? groups.map((group) => renderWeekGroup(group, d.date, dow)).join('')
           : '';
