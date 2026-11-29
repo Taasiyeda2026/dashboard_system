@@ -60,8 +60,8 @@ export function officialTemplateLink(form) {
   return `${SHAREPOINT_BASE}/${('02 - תבניות וטפסים/' + form.file).split('/').map(encodeURIComponent).join('/')}`;
 }
 
-export async function exportApprovedAnswersWorkbook(XLSX, program) {
-  const answers = buildSubmissionAnswers(program);
+export async function exportApprovedAnswersWorkbook(XLSX, program, code = null) {
+  const answers = buildSubmissionAnswers(program).filter(a => code == null || Number(a.code) === Number(code));
   const wb = XLSX.utils.book_new();
   const groups = [...new Set(answers.map((a) => a.group))];
   groups.forEach((g, gi) => {
@@ -71,9 +71,9 @@ export async function exportApprovedAnswersWorkbook(XLSX, program) {
       ...entries.map((a) => [
         a.label,
         a.question_id || a.key,
-        isFinalAnswer(program.payload?.final_answers, a.key, a.value) ? a.value : '',
-        isFinalAnswer(program.payload?.final_answers, a.key, a.value) ? a.value.length : '',
-        isFinalAnswer(program.payload?.final_answers, a.key, a.value) ? 'מאושרת' : 'להשלמה',
+        a.value,
+        a.value.length,
+        String(a.value || '').trim() ? 'מולאה' : 'להשלמה',
         a.mapping_verified === true ? 'אומת' : 'לא אומת'
       ])
     ]);
@@ -137,12 +137,12 @@ export async function exportOfficialFormPackage(XLSX, program, allRows, { approv
 
   if (approvedOnly) {
     const answers = buildSubmissionAnswers(program)
-      .filter((a) => isFinalAnswer(program.payload?.final_answers, a.key, a.value));
+      .filter(a => String(a.value || '').trim());
     const ws = XLSX.utils.aoa_to_sheet([
-      ['שאלה', 'תשובה מאושרת'],
+      ['שאלה', 'תשובה שמורה'],
       ...answers.map((a) => [a.label, a.value])
     ]);
-    XLSX.utils.book_append_sheet(wb, ws, 'תשובות מאושרות');
+    XLSX.utils.book_append_sheet(wb, ws, 'תשובות שמורות');
   }
 
   wb.Workbook = { Views: [{ RTL: true }] };
