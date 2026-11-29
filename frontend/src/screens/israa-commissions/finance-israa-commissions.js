@@ -1,6 +1,10 @@
 import { YAEL_COMMISSION_LOGO_DATA_URL } from '../yael-commissions/logo-data-url.js';
 import { ISRAA_COMMISSION_STYLES } from './israa-commissions-styles.js';
 import {
+  COMMISSION_PLUS_ICON,
+  printCommissionCertificate
+} from '../shared/commission-certificate-print.js';
+import {
   ISRAA_COMMISSION_RATE,
   buildIsraaCollectionFromReceipts,
   calculateIsraaCommissionTotals,
@@ -20,6 +24,8 @@ import {
   parseMonthKey
 } from '../yael-commissions/yael-commissions-logic.js';
 
+const EXCEL_IMPORT_HINT = 'עמודת A = שם לקוח, עמודת B = סכום גבייה';
+
 function emptyDraftState(now = new Date()) {
   const today = israelDateParts(now).ymd;
   return {
@@ -38,7 +44,8 @@ function emptyDraftState(now = new Date()) {
     detailOpen: false,
     activeDocument: null,
     loadedFromHistory: false,
-    lastLoadedFingerprint: ''
+    lastLoadedFingerprint: '',
+    focusNewClientRow: false
   };
 }
 
@@ -145,8 +152,7 @@ function rowHtml(row = {}) {
   return `<tr data-payer-key="${escapeHtmlText(row.payerKey || '')}" data-source="${row.source ? '1' : '0'}">
     <td>
       <div class="israa-row-actions israa-no-print">
-        <button class="israa-icon-btn minus-btn" type="button" data-israa-remove-row aria-label="הסר שורה">−</button>
-        <button class="israa-icon-btn plus-btn" type="button" data-israa-add-row aria-label="הוסף שורה">+</button>
+        <button class="israa-icon-btn minus-btn" type="button" data-israa-remove-row aria-label="הסר שורה" title="הסר שורה">−</button>
       </div>
     </td>
     <td><input type="text" data-israa-client value="${escapeHtmlText(row.clientName || '')}"></td>
@@ -214,63 +220,65 @@ export function israaCommissionsViewHtml(backBarHtml, israaState = createIsraaCo
   return `${backBarHtml('עמלות איסראא')}
   <style>${ISRAA_COMMISSION_STYLES}</style>
   <div class="israa-commissions-root" dir="rtl" data-israa-commissions-root>
-    <div class="israa-toolbar israa-no-print">
-      <button type="button" class="israa-btn" data-israa-refresh>עדכון נתוני גבייה</button>
-      <button type="button" class="israa-btn is-ghost" data-israa-save-draft>שמירת טיוטה</button>
-      <button type="button" class="israa-btn" data-israa-save-final>שמירת אישור סופי</button>
-      <button type="button" class="israa-btn is-ghost" data-israa-toggle-history>היסטוריה</button>
-      <button type="button" class="israa-btn is-ghost" data-israa-toggle-detail>פירוט תקבולים</button>
-      <button type="button" class="israa-btn is-ghost" data-israa-print>הדפסה / PDF</button>
+    <div class="ds-commission-toolbar ds-fin-att-toolbar israa-no-print" role="toolbar" aria-label="פעולות עמלות איסראא">
+      <label class="ds-fin-att-field">חודש גבייה
+        <select id="israaMonthSelector" class="ds-input" aria-label="חודש גבייה">
+          ${monthOptions.map((option) => `
+            <option value="${escapeHtmlText(option.key)}" ${option.key === israaState.monthKey ? 'selected' : ''}>
+              ${escapeHtmlText(option.label)}
+            </option>`).join('')}
+        </select>
+      </label>
+      <button type="button" class="ds-btn ds-btn--sm" data-israa-refresh>עדכון נתוני גבייה</button>
+      <button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-israa-import-excel title="${escapeHtmlText(EXCEL_IMPORT_HINT)}">ייבוא אקסל</button>
+      <button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-israa-export-excel>ייצוא לאקסל</button>
+      <button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-israa-print>הדפסה A4</button>
+      <button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-israa-save-draft>שמירת טיוטה</button>
+      <button type="button" class="ds-btn ds-btn--sm ds-btn--primary" data-israa-save-final>שמירת אישור סופי</button>
+      <button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-israa-toggle-history>היסטוריה</button>
+      <button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-israa-toggle-detail>פירוט תקבולים</button>
+      <input type="file" id="israaExcelFileInput" class="israa-file-input-hidden" accept=".xlsx,.xls" tabindex="-1" aria-hidden="true">
       <span class="israa-status ${israaState.loadError ? 'is-error' : ''}" data-israa-status>${escapeHtmlText(statusText)}</span>
     </div>
     ${historyPanelHtml(israaState)}
     ${detailPanelHtml(israaState)}
-    <div class="israa-document-container" data-israa-document>
-      <div class="israa-content">
-        <div class="israa-header-logo">
-          <div class="israa-header-text">
-            <p>תעשיידע - תעשייה למען חינוך מתקדם</p>
-            <p>ע"ר 580210094</p>
+    <div class="israa-workspace-doc">
+      <div class="israa-document-container" data-israa-document>
+        <div class="israa-content">
+          <div class="israa-header-logo">
+            <div class="israa-header-text">
+              <p>תעשיידע - תעשייה למען חינוך מתקדם</p>
+              <p>ע"ר 580210094</p>
+            </div>
+            <img src="${YAEL_COMMISSION_LOGO_DATA_URL}" alt="לוגו תעשיידע">
           </div>
-          <img src="${YAEL_COMMISSION_LOGO_DATA_URL}" alt="לוגו תעשיידע">
-        </div>
-        <div class="israa-manual-date">
-          <input type="date" id="israaManualDate" value="${escapeHtmlText(israaState.documentDate || '')}">
-        </div>
-        <h1 class="israa-title">איסראא – אישור ביצוע</h1>
-        <div class="israa-date-range">
-          <select id="israaMonthSelector" class="israa-no-print">
-            ${monthOptions.map((option) => `
-              <option value="${escapeHtmlText(option.key)}" ${option.key === israaState.monthKey ? 'selected' : ''}>
-                ${escapeHtmlText(option.label)}
-              </option>`).join('')}
-          </select>
-          <span id="israaDateDisplay">${escapeHtmlText(range ? `${formatDisplayDate(range.start)} - ${formatDisplayDate(range.end)}` : '')}</span>
-        </div>
-        <div class="israa-excel-import israa-no-print">
-          <input type="file" id="israaExcelFileInput" accept=".xlsx,.xls">
-          <div class="israa-hint-text">טעינת אקסל: עמודה A = שם לקוח, עמודה B = סכום גביה</div>
-        </div>
-        <table id="israaCollectionsTable">
-          <thead>
-            <tr><th></th><th>שם לקוח</th><th>סכום גבייה (₪)</th></tr>
-          </thead>
-          <tbody>${rows.map((row) => rowHtml(row)).join('')}</tbody>
-        </table>
-        <div class="israa-summary-box">
-          <table>
-            <tr><td>סה"כ גבייה:</td><td id="israaTotalCollections">${escapeHtmlText(formatMoney(totals.totalCollections))}</td></tr>
-            <tr class="total-row"><td>סה"כ עמלת גבייה (10%):</td><td id="israaCommission">${escapeHtmlText(formatMoney(totals.commission))}</td></tr>
+          <div class="israa-manual-date">
+            <input type="date" id="israaManualDate" value="${escapeHtmlText(israaState.documentDate || '')}">
+          </div>
+          <h1 class="israa-title">איסראא – אישור ביצוע</h1>
+          <div class="israa-date-range">
+            <span id="israaDateDisplay">${escapeHtmlText(range ? `${formatDisplayDate(range.start)} – ${formatDisplayDate(range.end)}` : '')}</span>
+          </div>
+          <div class="ds-commission-table-tools israa-no-print">
+            <button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-israa-add-row>${COMMISSION_PLUS_ICON}<span>הוספת שורה</span></button>
+          </div>
+          <table id="israaCollectionsTable">
+            <thead>
+              <tr><th class="israa-no-print"></th><th>שם לקוח</th><th>סכום גבייה (₪)</th></tr>
+            </thead>
+            <tbody>${rows.map((row) => rowHtml(row)).join('')}</tbody>
           </table>
+          <div class="israa-summary-box">
+            <table>
+              <tr><td>סה"כ גבייה:</td><td id="israaTotalCollections">${escapeHtmlText(formatMoney(totals.totalCollections))}</td></tr>
+              <tr class="total-row"><td>סה"כ עמלת גבייה (10%):</td><td id="israaCommission">${escapeHtmlText(formatMoney(totals.commission))}</td></tr>
+            </table>
+          </div>
         </div>
-      </div>
-      <div class="israa-signature-block">
-        <div style="width:140px; margin:0 auto 4px; border-top:1px solid #000;"></div>
-        <div style="font-weight:600; font-size:0.7rem;">עידן נחום, סמנכ"ל כספים</div>
-      </div>
-      <div class="israa-actions-export israa-no-print">
-        <button class="israa-doc-btn" type="button" data-israa-print>🖨️ הדפס</button>
-        <button class="israa-doc-btn" type="button" data-israa-export-excel>📊 ייצוא לאקסל</button>
+        <div class="israa-signature-block">
+          <div style="width:140px; margin:0 auto 4px; border-top:1px solid #000;"></div>
+          <div style="font-weight:600; font-size:0.7rem;">עידן נחום, סמנכ"ל כספים</div>
+        </div>
       </div>
     </div>
   </div>`;
@@ -410,6 +418,14 @@ export function bindIsraaCommissions({ root, data, api, refresh }) {
   if (!data.israaCommissions) data.israaCommissions = createIsraaCommissionsState();
   const israaState = data.israaCommissions;
 
+  if (israaState.focusNewClientRow) {
+    israaState.focusNewClientRow = false;
+    queueMicrotask(() => {
+      const inputs = host.querySelectorAll('[data-israa-client]');
+      inputs[inputs.length - 1]?.focus?.();
+    });
+  }
+
   const markDirty = () => {
     syncStateFromDom(host, israaState);
     israaState.dirty = true;
@@ -458,6 +474,7 @@ export function bindIsraaCommissions({ root, data, api, refresh }) {
       syncStateFromDom(host, israaState);
       israaState.rows.push({ payerKey: '', clientName: '', amount: 0, source: false, details: [] });
       israaState.dirty = true;
+      israaState.focusNewClientRow = true;
       refresh?.();
       return;
     }
@@ -474,6 +491,15 @@ export function bindIsraaCommissions({ root, data, api, refresh }) {
       refresh?.();
       return;
     }
+    if (event.target.closest('[data-israa-import-excel]')) {
+      const status = host.querySelector('[data-israa-status]');
+      if (status && !israaState.loadError) {
+        status.textContent = `ייבוא אקסל: ${EXCEL_IMPORT_HINT}`;
+        status.classList.remove('is-error');
+      }
+      host.querySelector('#israaExcelFileInput')?.click();
+      return;
+    }
     if (event.target.closest('[data-israa-toggle-history]')) {
       israaState.historyOpen = !israaState.historyOpen;
       if (israaState.historyOpen && api.financeIsraaCommissionDocuments) {
@@ -488,7 +514,25 @@ export function bindIsraaCommissions({ root, data, api, refresh }) {
       refresh?.();
       return;
     }
-    if (event.target.closest('[data-israa-print]')) { window.print(); return; }
+    if (event.target.closest('[data-israa-print]')) {
+      syncStateFromDom(host, israaState);
+      try {
+        printCommissionCertificate({
+          documentEl: host.querySelector('[data-israa-document]'),
+          rootClass: 'israa-commissions-root',
+          styles: ISRAA_COMMISSION_STYLES,
+          noPrintSelector: '.israa-no-print',
+          title: 'איסראא – אישור ביצוע'
+        });
+      } catch (error) {
+        if (String(error?.message || '').includes('popup_blocked')) {
+          window.alert('יש לאפשר חלונות קופצים כדי להדפיס את אישור הביצוע.');
+        } else {
+          window.print();
+        }
+      }
+      return;
+    }
     if (event.target.closest('[data-israa-export-excel]')) {
       syncStateFromDom(host, israaState);
       await exportExcel(israaState);

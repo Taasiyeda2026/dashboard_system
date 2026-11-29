@@ -1,6 +1,10 @@
 import { YAEL_COMMISSION_LOGO_DATA_URL } from './logo-data-url.js';
 import { YAEL_COMMISSION_STYLES } from './yael-commissions-styles.js';
 import {
+  COMMISSION_PLUS_ICON,
+  printCommissionCertificate
+} from '../shared/commission-certificate-print.js';
+import {
   YAEL_BASE_SALARY,
   YAEL_COMMISSION_RATE,
   YAEL_VAT_RATE,
@@ -19,6 +23,8 @@ import {
   parseMonthKey,
   roundMoney
 } from './yael-commissions-logic.js';
+
+const EXCEL_IMPORT_HINT = 'עמודת A = שם לקוח, עמודת B = סכום גבייה';
 
 function emptyDraftState(now = new Date()) {
   const today = israelDateParts(now).ymd;
@@ -43,7 +49,8 @@ function emptyDraftState(now = new Date()) {
     detailOpen: false,
     activeDocument: null,
     loadedFromHistory: false,
-    lastLoadedFingerprint: ''
+    lastLoadedFingerprint: '',
+    focusNewClientRow: false
   };
 }
 
@@ -185,8 +192,7 @@ function rowHtml(row = {}) {
   return `<tr data-payer-key="${escapeHtmlText(row.payerKey || '')}" data-source="${row.source ? '1' : '0'}">
     <td>
       <div class="yael-row-actions yael-no-print">
-        <button class="yael-icon-btn minus-btn" type="button" data-yael-remove-row aria-label="הסר שורה">−</button>
-        <button class="yael-icon-btn plus-btn" type="button" data-yael-add-row aria-label="הוסף שורה">+</button>
+        <button class="yael-icon-btn minus-btn" type="button" data-yael-remove-row aria-label="הסר שורה" title="הסר שורה">−</button>
       </div>
     </td>
     <td><input type="text" data-yael-client value="${escapeHtmlText(row.clientName || '')}"></td>
@@ -262,112 +268,114 @@ export function yaelCommissionsViewHtml(backBarHtml, yaelState = createYaelCommi
   return `${backBarHtml('עמלות יעל')}
   <style>${YAEL_COMMISSION_STYLES}</style>
   <div class="yael-commissions-root" dir="rtl" data-yael-commissions-root>
-    <div class="yael-toolbar yael-no-print">
-      <button type="button" class="yael-btn" data-yael-refresh>עדכון נתוני גבייה</button>
-      <button type="button" class="yael-btn is-ghost" data-yael-save-draft>שמירת טיוטה</button>
-      <button type="button" class="yael-btn" data-yael-save-final>שמירת אישור סופי</button>
-      <button type="button" class="yael-btn is-ghost" data-yael-toggle-history>היסטוריה</button>
-      <button type="button" class="yael-btn is-ghost" data-yael-toggle-detail>פירוט תקבולים</button>
-      <button type="button" class="yael-btn is-ghost" data-yael-print>הדפסה / PDF</button>
+    <div class="ds-commission-toolbar ds-fin-att-toolbar yael-no-print" role="toolbar" aria-label="פעולות עמלות יעל">
+      <label class="ds-fin-att-field">חודש גבייה
+        <select id="yaelMonthSelector" class="ds-input" aria-label="חודש גבייה">
+          ${monthOptions.map((option) => `
+            <option value="${escapeHtmlText(option.key)}" ${option.key === yaelState.monthKey ? 'selected' : ''}>
+              ${escapeHtmlText(option.label)}
+            </option>`).join('')}
+        </select>
+      </label>
+      <button type="button" class="ds-btn ds-btn--sm" data-yael-refresh>עדכון נתוני גבייה</button>
+      <button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-yael-import-excel title="${escapeHtmlText(EXCEL_IMPORT_HINT)}">ייבוא אקסל</button>
+      <button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-yael-export-excel>ייצוא לאקסל</button>
+      <button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-yael-print>הדפסה A4</button>
+      <button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-yael-save-draft>שמירת טיוטה</button>
+      <button type="button" class="ds-btn ds-btn--sm ds-btn--primary" data-yael-save-final>שמירת אישור סופי</button>
+      <button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-yael-toggle-history>היסטוריה</button>
+      <button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-yael-toggle-detail>פירוט תקבולים</button>
+      <input type="file" id="yaelExcelFileInput" class="yael-file-input-hidden" accept=".xlsx,.xls" tabindex="-1" aria-hidden="true">
       <span class="yael-status ${yaelState.loadError ? 'is-error' : ''}" data-yael-status>${escapeHtmlText(statusText)}</span>
     </div>
     ${historyPanelHtml(yaelState)}
     ${detailPanelHtml(yaelState)}
-    <div class="yael-document-container" data-yael-document>
-      <div class="yael-content">
-        <div class="yael-header-logo">
-          <div class="yael-header-text">
-            <p>תעשיידע - תעשייה למען חינוך מתקדם</p>
-            <p>ע"ר 580210094</p>
+    <div class="yael-workspace-doc">
+      <div class="yael-document-container" data-yael-document>
+        <div class="yael-content">
+          <div class="yael-header-logo">
+            <div class="yael-header-text">
+              <p>תעשיידע - תעשייה למען חינוך מתקדם</p>
+              <p>ע"ר 580210094</p>
+            </div>
+            <img src="${YAEL_COMMISSION_LOGO_DATA_URL}" alt="לוגו תעשיידע">
           </div>
-          <img src="${YAEL_COMMISSION_LOGO_DATA_URL}" alt="לוגו תעשיידע">
-        </div>
-        <div class="yael-manual-date">
-          <input type="date" id="yaelManualDate" value="${escapeHtmlText(yaelState.documentDate || '')}">
-        </div>
-        <h1 class="yael-title">יעל אביב - אישור ביצוע</h1>
-        <div class="yael-date-range">
-          <select id="yaelMonthSelector" class="yael-no-print">
-            ${monthOptions.map((option) => `
-              <option value="${escapeHtmlText(option.key)}" ${option.key === yaelState.monthKey ? 'selected' : ''}>
-                ${escapeHtmlText(option.label)}
-              </option>`).join('')}
-          </select>
-          <span id="yaelDateDisplay">${escapeHtmlText(range ? `${formatDisplayDate(range.start)} - ${formatDisplayDate(range.end)}` : '')}</span>
-        </div>
-        <div class="yael-excel-import yael-no-print">
-          <input type="file" id="yaelExcelFileInput" accept=".xlsx,.xls">
-          <div class="yael-hint-text">טעינת אקסל: עמודה A = שם לקוח, עמודה B = סכום גביה</div>
-        </div>
-        <table id="yaelCollectionsTable">
-          <thead>
-            <tr>
-              <th></th>
-              <th>שם לקוח</th>
-              <th>סכום גבייה (₪)</th>
-            </tr>
-          </thead>
-          <tbody>${rows.map((row) => rowHtml(row)).join('')}</tbody>
-        </table>
-        <div class="yael-summary-box">
-          <table>
-            <tr><td>סה"כ גבייה:</td><td id="yaelTotalCollections">${escapeHtmlText(formatMoney(totals.totalCollections))}</td></tr>
-            <tr><td>עמלה (6%):</td><td id="yaelCommission">${escapeHtmlText(formatMoney(totals.commission))}</td></tr>
+          <div class="yael-manual-date">
+            <input type="date" id="yaelManualDate" value="${escapeHtmlText(yaelState.documentDate || '')}">
+          </div>
+          <h1 class="yael-title">יעל אביב - אישור ביצוע</h1>
+          <div class="yael-date-range">
+            <span id="yaelDateDisplay">${escapeHtmlText(range ? `${formatDisplayDate(range.start)} – ${formatDisplayDate(range.end)}` : '')}</span>
+          </div>
+          <div class="ds-commission-table-tools yael-no-print">
+            <button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-yael-add-row>${COMMISSION_PLUS_ICON}<span>הוספת שורה</span></button>
+          </div>
+          <table id="yaelCollectionsTable">
+            <thead>
+              <tr>
+                <th class="yael-no-print"></th>
+                <th>שם לקוח</th>
+                <th>סכום גבייה (₪)</th>
+              </tr>
+            </thead>
+            <tbody>${rows.map((row) => rowHtml(row)).join('')}</tbody>
           </table>
-        </div>
-        <div class="yael-summary-box">
-          <table>
-            <tr><td>שכר בסיס:</td><td id="yaelBaseSalary">${escapeHtmlText(formatMoney(totals.baseSalary))}</td></tr>
-            <tr><td>סה"כ לפני מע"מ:</td><td id="yaelTotalBeforeVat">${escapeHtmlText(formatMoney(totals.beforeVat))}</td></tr>
-            <tr><td>מע"מ (18%):</td><td id="yaelVatAmount">${escapeHtmlText(formatMoney(totals.vat))}</td></tr>
-            <tr class="total-row"><td>סה"כ לתשלום:</td><td id="yaelTotalWithVat">${escapeHtmlText(formatMoney(totals.totalWithVat))}</td></tr>
-          </table>
-          <div class="yael-invoice-note">* נא לשלוח חשבונית מס/קבלה</div>
-        </div>
-        <div class="yael-optional-payment-toggle yael-no-print">
-          <label>
-            <input type="checkbox" id="yaelShowOptionalPaymentBox" ${yaelState.showOptionalPayment ? 'checked' : ''}>
-            הצג תיבת תשלום נוספת
-          </label>
-        </div>
-        <div id="yaelOptionalPaymentBox" class="yael-summary-box yael-optional-payment-box ${yaelState.showOptionalPayment ? '' : 'hidden'}">
-          <table>
-            <tr>
-              <td>
-                <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; width:100%;">
-                  <span>שולם:</span>
-                  <div class="yael-payment-date-field">
-                    <input type="date" id="yaelPaidDate" value="${escapeHtmlText(yaelState.paidDate || '')}">
+          <div class="yael-summary-box">
+            <table>
+              <tr><td>סה"כ גבייה:</td><td id="yaelTotalCollections">${escapeHtmlText(formatMoney(totals.totalCollections))}</td></tr>
+              <tr><td>עמלה (6%):</td><td id="yaelCommission">${escapeHtmlText(formatMoney(totals.commission))}</td></tr>
+            </table>
+          </div>
+          <div class="yael-summary-box">
+            <table>
+              <tr><td>שכר בסיס:</td><td id="yaelBaseSalary">${escapeHtmlText(formatMoney(totals.baseSalary))}</td></tr>
+              <tr><td>סה"כ לפני מע"מ:</td><td id="yaelTotalBeforeVat">${escapeHtmlText(formatMoney(totals.beforeVat))}</td></tr>
+              <tr><td>מע"מ (18%):</td><td id="yaelVatAmount">${escapeHtmlText(formatMoney(totals.vat))}</td></tr>
+              <tr class="total-row"><td>סה"כ לתשלום:</td><td id="yaelTotalWithVat">${escapeHtmlText(formatMoney(totals.totalWithVat))}</td></tr>
+            </table>
+            <div class="yael-invoice-note">* נא לשלוח חשבונית מס/קבלה</div>
+          </div>
+          <div class="yael-optional-payment-toggle yael-no-print">
+            <label>
+              <input type="checkbox" id="yaelShowOptionalPaymentBox" ${yaelState.showOptionalPayment ? 'checked' : ''}>
+              הצג תיבת תשלום נוספת
+            </label>
+          </div>
+          <div id="yaelOptionalPaymentBox" class="yael-summary-box yael-optional-payment-box ${yaelState.showOptionalPayment ? '' : 'hidden'}">
+            <table>
+              <tr>
+                <td>
+                  <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; width:100%;">
+                    <span>שולם:</span>
+                    <div class="yael-payment-date-field">
+                      <input type="date" id="yaelPaidDate" value="${escapeHtmlText(yaelState.paidDate || '')}">
+                    </div>
                   </div>
-                </div>
-              </td>
-              <td>
-                <div class="yael-currency-field">
-                  <input type="text" id="yaelPaidAmount" value="${escapeHtmlText(formatMoneyInput(yaelState.paidAmount || 0))}">
-                  <span>₪</span>
-                </div>
-              </td>
-            </tr>
-            <tr>
-              <td>יתרה לתשלום מחודשים קודמים:</td>
-              <td>
-                <div class="yael-currency-field">
-                  <input type="text" id="yaelPreviousBalance" value="${escapeHtmlText(formatMoneyInput(yaelState.previousBalance || 0))}">
-                  <span>₪</span>
-                </div>
-              </td>
-            </tr>
-            <tr class="total-row"><td>סה"כ לתשלום:</td><td id="yaelOptionalTotalPaymentDisplay">${escapeHtmlText(formatMoney(totals.optionalTotal))}</td></tr>
-          </table>
+                </td>
+                <td>
+                  <div class="yael-currency-field">
+                    <input type="text" id="yaelPaidAmount" value="${escapeHtmlText(formatMoneyInput(yaelState.paidAmount || 0))}">
+                    <span>₪</span>
+                  </div>
+                </td>
+              </tr>
+              <tr>
+                <td>יתרה לתשלום מחודשים קודמים:</td>
+                <td>
+                  <div class="yael-currency-field">
+                    <input type="text" id="yaelPreviousBalance" value="${escapeHtmlText(formatMoneyInput(yaelState.previousBalance || 0))}">
+                    <span>₪</span>
+                  </div>
+                </td>
+              </tr>
+              <tr class="total-row"><td>סה"כ לתשלום:</td><td id="yaelOptionalTotalPaymentDisplay">${escapeHtmlText(formatMoney(totals.optionalTotal))}</td></tr>
+            </table>
+          </div>
         </div>
-      </div>
-      <div class="yael-signature-block">
-        <div style="width:140px; margin:0 auto 4px; border-top:1px solid #000;"></div>
-        <div style="font-weight:600; font-size:0.7rem;">עידן נחום, סמנכ"ל כספים</div>
-      </div>
-      <div class="yael-actions-export yael-no-print">
-        <button class="yael-doc-btn" type="button" data-yael-print>🖨️ הדפס</button>
-        <button class="yael-doc-btn" type="button" data-yael-export-excel>📊 ייצוא לאקסל</button>
+        <div class="yael-signature-block">
+          <div style="width:140px; margin:0 auto 4px; border-top:1px solid #000;"></div>
+          <div style="font-weight:600; font-size:0.7rem;">עידן נחום, סמנכ"ל כספים</div>
+        </div>
       </div>
     </div>
   </div>`;
@@ -547,6 +555,15 @@ export function bindYaelCommissions({ root, data, api, refresh }) {
   if (!data.yaelCommissions) data.yaelCommissions = createYaelCommissionsState();
   const yaelState = data.yaelCommissions;
 
+  if (yaelState.focusNewClientRow) {
+    yaelState.focusNewClientRow = false;
+    queueMicrotask(() => {
+      const inputs = host.querySelectorAll('[data-yael-client]');
+      const last = inputs[inputs.length - 1];
+      last?.focus?.();
+    });
+  }
+
   const markDirty = () => {
     syncStateFromDom(host, yaelState);
     yaelState.dirty = true;
@@ -607,6 +624,7 @@ export function bindYaelCommissions({ root, data, api, refresh }) {
       syncStateFromDom(host, yaelState);
       yaelState.rows.push({ payerKey: '', clientName: '', amount: 0, source: false, details: [] });
       yaelState.dirty = true;
+      yaelState.focusNewClientRow = true;
       refresh?.();
       return;
     }
@@ -625,6 +643,16 @@ export function bindYaelCommissions({ root, data, api, refresh }) {
       return;
     }
 
+    if (event.target.closest('[data-yael-import-excel]')) {
+      const status = host.querySelector('[data-yael-status]');
+      if (status && !yaelState.loadError) {
+        status.textContent = `ייבוא אקסל: ${EXCEL_IMPORT_HINT}`;
+        status.classList.remove('is-error');
+      }
+      host.querySelector('#yaelExcelFileInput')?.click();
+      return;
+    }
+
     if (event.target.closest('[data-yael-toggle-history]')) {
       yaelState.historyOpen = !yaelState.historyOpen;
       if (yaelState.historyOpen && api.financeYaelCommissionDocuments) {
@@ -640,7 +668,22 @@ export function bindYaelCommissions({ root, data, api, refresh }) {
       return;
     }
     if (event.target.closest('[data-yael-print]')) {
-      window.print();
+      syncStateFromDom(host, yaelState);
+      try {
+        printCommissionCertificate({
+          documentEl: host.querySelector('[data-yael-document]'),
+          rootClass: 'yael-commissions-root',
+          styles: YAEL_COMMISSION_STYLES,
+          noPrintSelector: '.yael-no-print',
+          title: 'יעל אביב - אישור ביצוע'
+        });
+      } catch (error) {
+        if (String(error?.message || '').includes('popup_blocked')) {
+          window.alert('יש לאפשר חלונות קופצים כדי להדפיס את אישור הביצוע.');
+        } else {
+          window.print();
+        }
+      }
       return;
     }
     if (event.target.closest('[data-yael-export-excel]')) {
