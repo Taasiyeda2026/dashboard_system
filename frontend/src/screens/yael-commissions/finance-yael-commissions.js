@@ -26,7 +26,8 @@ import {
 } from '../shared/commission-versioning.js';
 import {
   buildUnsignedCertificateHtml,
-  finalizeCommissionGeneration
+  finalizeCommissionGeneration,
+  formatCommissionGenerateError
 } from '../shared/commission-generate-pipeline.js';
 import {
   yaelLiveGap
@@ -628,7 +629,7 @@ async function generateYaelCertificate(api, yaelState) {
     yaelState.message = 'המסמך נשמר ב-SharePoint.';
     return true;
   } catch (error) {
-    yaelState.loadError = error?.message || 'הפקת אישור הביצוע נכשלה.';
+    yaelState.loadError = formatCommissionGenerateError(error);
     yaelState.message = '';
     return false;
   } finally {

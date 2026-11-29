@@ -8,14 +8,19 @@ The client supplies the already-built **commission** HTML (existing template,
 styles, logo, and signature image). This function does **not** use the proposal
 document template — only the Chromium print engine is reused.
 
-Required secrets (shared with proposal PDF):
+Required secrets (shared with proposal PDF) — set in Supabase Edge Function Secrets:
 
-- `BROWSERLESS_URL`
-- `BROWSERLESS_TOKEN`
+- `BROWSERLESS_URL` — Browserless base URL only (no `/pdf` path). Required.
+- `BROWSERLESS_TOKEN` — Browserless access token. Required.
 - `DASHBOARD_PUBLIC_BASE_URL` — deployed dashboard base URL, ending in `/`
+
+The function validates these before calling Chromium. Missing values return
+`browserless_not_configured:...` (HTTP 503) instead of a generic 500.
 
 `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `SUPABASE_SERVICE_ROLE_KEY` are supplied
 by Supabase. Deploy with `supabase functions deploy commission-final-pdf`.
 
 On failure the function returns an error and does not upload or sign anything;
 the client must keep the document unsigned / not ready-to-send and allow retry.
+Failed generate rows stay at `sharepoint_status=failed`; the next generate
+allocates a new version and does not reuse the failed filename.

@@ -56,11 +56,14 @@ test('commission Chromium worker mirrors proposal Browserless A4 engine without 
   assert.match(worker, /approve_proposals_agreements/);
   assert.match(worker, /DASHBOARD_PUBLIC_BASE_URL/);
   assert.match(worker, /https:\/\/taasiyeda2026\.github\.io\/dashboard_system\//);
+  assert.match(worker, /browserless_not_configured/);
+  assert.match(worker, /requireBrowserlessConfig/);
   assert.doesNotMatch(worker, /canvas|jpeg|screenshot|window\.print|allowTaint/);
   assert.doesNotMatch(worker, /proposal-preview-area|proposal-header-logo/);
-  // Proposal engine still intact
+  // Proposal engine still intact and also validates Browserless env
   assert.match(proposalWorker, /proposal-final-pdfs/);
   assert.match(proposalWorker, /printableDocument/);
+  assert.match(proposalWorker, /browserless_not_configured/);
 });
 
 test('ensureCommissionPdfDocumentHtml injects base href once', () => {
@@ -77,12 +80,29 @@ test('approve/sign still uploads PDF then signs; PDF failure cannot mark signed'
   for (const source of [yaelJs, israaJs]) {
     const onConfirm = source.slice(source.indexOf('onConfirm: async'), source.indexOf('if (signed)'));
     assert.match(onConfirm, /buildSignedCertificateArtifacts/);
-    assert.match(onConfirm, /uploadCommissionFinalPdf/);
+    assert.match(onConfirm, /uploadCommissionSharepointPdf/);
     assert.match(onConfirm, /SignCommissionDocument/);
     const artifactsIdx = onConfirm.indexOf('buildSignedCertificateArtifacts');
-    const uploadIdx = onConfirm.indexOf('uploadCommissionFinalPdf');
+    const uploadIdx = onConfirm.indexOf('uploadCommissionSharepointPdf');
     const signIdx = onConfirm.indexOf('SignCommissionDocument');
     assert.ok(artifactsIdx >= 0 && uploadIdx > artifactsIdx && signIdx > uploadIdx);
   }
   assert.match(signJs, /must not mark the document signed/);
+});
+
+test('generate UI maps Browserless config failures to a clear Hebrew message', async () => {
+  const { formatCommissionGenerateError } = await import(
+    '../frontend/src/screens/shared/commission-generate-pipeline.js'
+  );
+  assert.match(
+    formatCommissionGenerateError({ message: 'browserless_not_configured:BROWSERLESS_URL' }),
+    /Browserless אינו מוגדר/
+  );
+  assert.match(
+    formatCommissionGenerateError({ message: 'Edge Function returned a non-2xx status code' }),
+    /לוג commission-final-pdf/
+  );
+  assert.match(apiJs, /error\.context\?\.json/);
+  assert.match(yaelJs, /formatCommissionGenerateError/);
+  assert.match(israaJs, /formatCommissionGenerateError/);
 });

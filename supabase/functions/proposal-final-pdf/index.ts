@@ -23,8 +23,11 @@ function printableDocument(fragment: string, cssUrl: string, baseUrl: string) {
 async function generate(proposalId: string, htmlSnapshot: string, documentSnapshot: Record<string, unknown>) {
   const url = Deno.env.get("SUPABASE_URL")!;
   const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-  const browserlessUrl = Deno.env.get("BROWSERLESS_URL")!;
-  const browserlessToken = Deno.env.get("BROWSERLESS_TOKEN")!;
+  const browserlessUrl = String(Deno.env.get("BROWSERLESS_URL") ?? "").trim();
+  const browserlessToken = String(Deno.env.get("BROWSERLESS_TOKEN") ?? "").trim();
+  if (!browserlessUrl || !browserlessToken) {
+    throw new Error(`browserless_not_configured:${[!browserlessUrl && "BROWSERLESS_URL", !browserlessToken && "BROWSERLESS_TOKEN"].filter(Boolean).join(",")}`);
+  }
   const publicBase = Deno.env.get("DASHBOARD_PUBLIC_BASE_URL") || "https://taasiyeda2026.github.io/dashboard_system/";
     let cssUrl = Deno.env.get("DASHBOARD_PROPOSAL_PRINT_CSS_URL") || "";
     if (!cssUrl) {
