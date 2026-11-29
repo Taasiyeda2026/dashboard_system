@@ -39,6 +39,12 @@ import {
   transactionAccountPreviewKey,
   transactionAccountsViewHtml
 } from './finance-transaction-issuance.js';
+import {
+  bindYaelCommissions,
+  createYaelCommissionsState,
+  ensureYaelCommissionsLoaded,
+  yaelCommissionsViewHtml
+} from './yael-commissions/finance-yael-commissions.js';
 
 export const FINANCE_COLLECTION_ACTIVITY_PERIOD = 'school_2027';
 
@@ -141,7 +147,8 @@ export function createFinanceVisitState(now = new Date()) {
     transactionManualSelected: {},
     transactionActionMessage: '',
     transactionRunning: false,
-    pendingTransactionApproval: null
+    pendingTransactionApproval: null,
+    yaelCommissions: createYaelCommissionsState(now)
   };
 }
 
@@ -149,7 +156,8 @@ export function createFinanceVisitState(now = new Date()) {
 const FINANCE_VIEW_PERMISSIONS = Object.freeze({
   attendance: 'view_finance_payroll',
   collection: 'view_finance_collection',
-  transactions: 'manage_finance_transactions'
+  transactions: 'manage_finance_transactions',
+  yael_commissions: 'view_finance_yael_commissions'
 });
 
 function canOpenFinanceView(user, view) {
@@ -176,6 +184,12 @@ function hubCardsHtml(user) {
       icon: 'transaction',
       title: 'חשבונות עסקה',
       description: 'חשבונות גפ״ן, חשבונות פתוחים להפקה והיסטוריה'
+    },
+    {
+      view: 'yael_commissions',
+      icon: 'yael_commissions',
+      title: 'עמלות יעל',
+      description: 'חישוב עמלות והפקת אישור ביצוע חודשי'
     }
   ];
   return `<div class="ds-fin-hub" dir="rtl">
@@ -561,6 +575,9 @@ export const financeScreen = {
     if (view === 'attendance') return attendanceViewHtml(data, { state });
     if (view === 'collection') return collectionViewHtml(data);
     if (view === 'transactions') return transactionAccountsViewHtml(data, backBarHtml);
+    if (view === 'yael_commissions') {
+      return dsScreenStack(yaelCommissionsViewHtml(backBarHtml, data.yaelCommissions || createYaelCommissionsState()));
+    }
     return hubViewHtml(state?.user);
   },
 
@@ -896,6 +913,13 @@ export const financeScreen = {
             if (nextView === 'transactions') visit.transactionMonths.automatic = transactionMaxMonth(visit, 'automatic');
           }
           catch { /* shown via visit.collectionError */ }
+          refresh();
+          return;
+        }
+        if (nextView === 'yael_commissions') {
+          refresh();
+          try { await ensureYaelCommissionsLoaded(visit, api, { force: true }); }
+          catch { /* shown via yaelCommissions.loadError */ }
           refresh();
           return;
         }
@@ -1375,6 +1399,9 @@ export const financeScreen = {
     syncCompletionForm(root.querySelector('[data-finance-completion-form]'));
     syncCompletionSearch(root, visit.billingCompletionSearch);
     bindInvoiceRevisions({root,data:visit,api,refresh,reload:()=>ensureCollectionLoaded(visit,api,{force:true})});
+    if (visit.view === 'yael_commissions') {
+      bindYaelCommissions({ root, data: visit, api, refresh });
+    }
     root.addEventListener('click', onClick);
     root.addEventListener('change', onChange);
     root.addEventListener('input', onInput);
