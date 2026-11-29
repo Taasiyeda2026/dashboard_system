@@ -54,6 +54,10 @@ export function pickActiveCommissionDocument(docs = []) {
     || null;
 }
 
+/**
+ * Mirror proposals: Tony transfers; Idan/admin can approve pending docs and also
+ * approve directly on an editable document he prepared (no dead-end for canSign).
+ */
 export function commissionToolbarActionsHtml({
   prefix,
   workflow,
@@ -68,7 +72,7 @@ export function commissionToolbarActionsHtml({
   if (workflow === 'editable' && !canSign) {
     parts.push(`<button type="button" class="ds-btn ds-btn--sm ds-btn--primary" data-${prefix}-transfer-sign>העברה לחתימה</button>`);
   }
-  if (workflow === 'pending_signature' && canSign) {
+  if (canSign && (workflow === 'editable' || workflow === 'pending_signature')) {
     parts.push(`<button type="button" class="ds-btn ds-btn--sm ds-btn--primary" data-${prefix}-approve-sign>אישור וחתימה</button>`);
   }
   if (workflow === 'pending_signature' && !canSign) {
@@ -82,6 +86,12 @@ export function commissionToolbarActionsHtml({
     parts.push('<span class="commission-locked-hint" hidden></span>');
   }
   return parts.join('\n      ');
+}
+
+export function extractCommissionPreviewBody(fullHtml) {
+  return String(fullHtml || '')
+    .replace(/^[\s\S]*<body[^>]*>/i, '')
+    .replace(/<\/body>[\s\S]*$/i, '');
 }
 
 export function commissionStatusHint(workflow, { canSign = false, loadError = '', loading = false } = {}) {

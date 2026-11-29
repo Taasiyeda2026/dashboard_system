@@ -14,6 +14,7 @@ import {
   commissionToolbarActionsHtml,
   commissionWorkflowFromDoc,
   createCommissionMailDraft,
+  extractCommissionPreviewBody,
   openCommissionSignatureOverlay,
   pickActiveCommissionDocument,
   setCommissionDocumentLocked,
@@ -504,24 +505,39 @@ export function bindIsraaCommissions({ root, data, api, refresh, state }) {
         window.alert('אין הרשאה לאשר ולחתום.');
         return;
       }
-      const doc = israaState.activeDocument;
-      if (!doc?.id || doc.status !== 'pending_signature') {
-        window.alert('אין מסמך הממתין לחתימה.');
-        return;
-      }
+      syncStateFromDom(host, israaState);
       const documentEl = host.querySelector('[data-israa-document]');
-      const previewHtml = buildCommissionCertificateHtml({
-        documentEl,
-        rootClass: 'israa-commissions-root',
-        styles: ISRAA_COMMISSION_STYLES,
-        noPrintSelector: '.israa-no-print',
-        title: 'איסראא – אישור ביצוע',
-        signatureImageUrl: COMMISSION_SIGNATURE_IMAGE
-      });
       try {
+        let doc = israaState.activeDocument;
+        if (!doc?.id || doc.status !== 'pending_signature') {
+          const htmlSnapshot = buildCommissionCertificateHtml({
+            documentEl,
+            rootClass: 'israa-commissions-root',
+            styles: ISRAA_COMMISSION_STYLES,
+            noPrintSelector: '.israa-no-print',
+            title: 'איסראא – אישור ביצוע'
+          });
+          doc = await api.financeIsraaSaveCommissionDocument(
+            buildSavePayload(israaState, 'pending_signature', { documentHtmlSnapshot: htmlSnapshot })
+          );
+          applySavedDocument(israaState, doc);
+        }
+        if (!doc?.id || doc.status !== 'pending_signature') {
+          throw new Error('לא ניתן היה להכין את המסמך לחתימה.');
+        }
+
+        const previewHtml = buildCommissionCertificateHtml({
+          documentEl,
+          rootClass: 'israa-commissions-root',
+          styles: ISRAA_COMMISSION_STYLES,
+          noPrintSelector: '.israa-no-print',
+          title: 'איסראא – אישור ביצוע',
+          signatureImageUrl: COMMISSION_SIGNATURE_IMAGE
+        });
+        const pendingDoc = doc;
         const signed = await openCommissionSignatureOverlay({
           title: 'איסראא – אישור ביצוע',
-          previewHtml: previewHtml.replace(/^[\s\S]*<body[^>]*>/i, '').replace(/<\/body>[\s\S]*$/i, ''),
+          previewHtml: extractCommissionPreviewBody(previewHtml),
           onConfirm: async (signatureMeta) => {
             const { pdfBlob } = await buildSignedCertificateArtifacts({
               documentEl,
@@ -530,15 +546,15 @@ export function bindIsraaCommissions({ root, data, api, refresh, state }) {
               noPrintSelector: '.israa-no-print',
               title: 'איסראא – אישור ביצוע'
             });
-            const fileName = `israa-commission-${doc.period_year}-${String(doc.period_month).padStart(2, '0')}-v${Number(doc.version || 1)}.pdf`;
+            const fileName = `israa-commission-${pendingDoc.period_year}-${String(pendingDoc.period_month).padStart(2, '0')}-v${Number(pendingDoc.version || 1)}.pdf`;
             const uploaded = await api.uploadCommissionFinalPdf({
               kind: 'israa',
-              documentId: doc.id,
+              documentId: pendingDoc.id,
               pdfBlob,
               fileName
             });
             return api.financeIsraaSignCommissionDocument({
-              id: doc.id,
+              id: pendingDoc.id,
               signatureMeta,
               finalPdfPath: uploaded.path,
               finalPdfFileName: uploaded.fileName
@@ -548,6 +564,8 @@ export function bindIsraaCommissions({ root, data, api, refresh, state }) {
         if (signed) {
           applySavedDocument(israaState, signed);
           israaState.message = '';
+          refresh?.();
+        } else {
           refresh?.();
         }
       } catch (error) {

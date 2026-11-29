@@ -75,6 +75,19 @@ test('Tony sees waiting hint while pending; Idan sees approve button', () => {
   assert.doesNotMatch(idan, /המסמך ממתין לחתימה/);
 });
 
+test('Idan/admin can approve directly on editable docs like proposals (no dead-end)', () => {
+  const idanEditable = commissionToolbarActionsHtml({
+    prefix: 'yael',
+    workflow: 'editable',
+    canSign: true,
+    hasPdf: false,
+    locked: false
+  });
+  assert.match(idanEditable, /data-yael-approve-sign/);
+  assert.doesNotMatch(idanEditable, /data-yael-transfer-sign/);
+  assert.doesNotMatch(idanEditable, /המסמך ממתין לחתימה/);
+});
+
 test('Tony signed toolbar exposes open PDF and email only', () => {
   const html = commissionToolbarActionsHtml({
     prefix: 'yael',

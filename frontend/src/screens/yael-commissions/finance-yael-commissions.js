@@ -14,6 +14,7 @@ import {
   commissionToolbarActionsHtml,
   commissionWorkflowFromDoc,
   createCommissionMailDraft,
+  extractCommissionPreviewBody,
   openCommissionSignatureOverlay,
   pickActiveCommissionDocument,
   setCommissionDocumentLocked,
@@ -644,24 +645,41 @@ export function bindYaelCommissions({ root, data, api, refresh, state }) {
         window.alert('אין הרשאה לאשר ולחתום.');
         return;
       }
-      const doc = yaelState.activeDocument;
-      if (!doc?.id || doc.status !== 'pending_signature') {
-        window.alert('אין מסמך הממתין לחתימה.');
-        return;
-      }
+      syncStateFromDom(host, yaelState);
       const documentEl = host.querySelector('[data-yael-document]');
-      const previewHtml = buildCommissionCertificateHtml({
-        documentEl,
-        rootClass: 'yael-commissions-root',
-        styles: YAEL_COMMISSION_STYLES,
-        noPrintSelector: '.yael-no-print',
-        title: 'יעל אביב - אישור ביצוע',
-        signatureImageUrl: COMMISSION_SIGNATURE_IMAGE
-      });
       try {
+        // Like proposals: Idan may approve a document he prepared (editable) or one
+        // already transferred (pending). Freeze content before opening the overlay.
+        let doc = yaelState.activeDocument;
+        if (!doc?.id || doc.status !== 'pending_signature') {
+          const htmlSnapshot = buildCommissionCertificateHtml({
+            documentEl,
+            rootClass: 'yael-commissions-root',
+            styles: YAEL_COMMISSION_STYLES,
+            noPrintSelector: '.yael-no-print',
+            title: 'יעל אביב - אישור ביצוע'
+          });
+          doc = await api.financeYaelSaveCommissionDocument(
+            buildSavePayload(yaelState, 'pending_signature', { documentHtmlSnapshot: htmlSnapshot })
+          );
+          applySavedDocument(yaelState, doc);
+        }
+        if (!doc?.id || doc.status !== 'pending_signature') {
+          throw new Error('לא ניתן היה להכין את המסמך לחתימה.');
+        }
+
+        const previewHtml = buildCommissionCertificateHtml({
+          documentEl,
+          rootClass: 'yael-commissions-root',
+          styles: YAEL_COMMISSION_STYLES,
+          noPrintSelector: '.yael-no-print',
+          title: 'יעל אביב - אישור ביצוע',
+          signatureImageUrl: COMMISSION_SIGNATURE_IMAGE
+        });
+        const pendingDoc = doc;
         const signed = await openCommissionSignatureOverlay({
           title: 'יעל אביב - אישור ביצוע',
-          previewHtml: previewHtml.replace(/^[\s\S]*<body[^>]*>/i, '').replace(/<\/body>[\s\S]*$/i, ''),
+          previewHtml: extractCommissionPreviewBody(previewHtml),
           onConfirm: async (signatureMeta) => {
             const { pdfBlob } = await buildSignedCertificateArtifacts({
               documentEl,
@@ -670,15 +688,15 @@ export function bindYaelCommissions({ root, data, api, refresh, state }) {
               noPrintSelector: '.yael-no-print',
               title: 'יעל אביב - אישור ביצוע'
             });
-            const fileName = `yael-commission-${doc.period_year}-${String(doc.period_month).padStart(2, '0')}-v${Number(doc.version || 1)}.pdf`;
+            const fileName = `yael-commission-${pendingDoc.period_year}-${String(pendingDoc.period_month).padStart(2, '0')}-v${Number(pendingDoc.version || 1)}.pdf`;
             const uploaded = await api.uploadCommissionFinalPdf({
               kind: 'yael',
-              documentId: doc.id,
+              documentId: pendingDoc.id,
               pdfBlob,
               fileName
             });
             return api.financeYaelSignCommissionDocument({
-              id: doc.id,
+              id: pendingDoc.id,
               signatureMeta,
               finalPdfPath: uploaded.path,
               finalPdfFileName: uploaded.fileName
@@ -688,6 +706,9 @@ export function bindYaelCommissions({ root, data, api, refresh, state }) {
         if (signed) {
           applySavedDocument(yaelState, signed);
           yaelState.message = '';
+          refresh?.();
+        } else {
+          // Cancel must leave the workspace unsigned; pending freeze may remain.
           refresh?.();
         }
       } catch (error) {
