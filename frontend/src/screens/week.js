@@ -42,7 +42,6 @@ const CALENDAR_SEARCH_FIELDS = [
 
 function activitySortKey(item) {
   return [
-    String(item?.start_date || item?.activity_date || item?.date || '').slice(0, 10),
     String(item?.start_time || item?.StartTime || '').trim(),
     String(item?.school || '').trim(),
     String(item?.activity_name || '').trim()
@@ -102,17 +101,16 @@ function normalizeWeekResponseForRender(data) {
 }
 
 /**
- * Group items by primary instructor key so multiple activities by the same
- * instructor on the same day can be collapsed into an accordion.
+ * Group same-day items only when instructor and program match.
  */
-function groupItemsByInstructor(items) {
+function groupItemsByInstructorAndProgram(items) {
   const groups = new Map();
   const order = [];
   items.forEach((item) => {
-    const key =
-      String(item.instructor_name || '').trim() ||
-      String(item.emp_id || '').trim() ||
-      `__nokey__${item.RowID}`;
+    const instructor = String(item.emp_id || '').trim() || String(item.instructor_name || '').trim();
+    const second = String(item.emp_id_2 || '').trim() || String(item.instructor_name_2 || '').trim();
+    const program = String(item.activity_name || '').trim();
+    const key = instructor && program ? JSON.stringify([instructor, second, program]) : Symbol();
     if (!groups.has(key)) {
       groups.set(key, []);
       order.push(key);
@@ -142,7 +140,7 @@ function renderWeekGroup(group, date, dow) {
 
   const mainCard = dsInteractiveCard({
     variant: 'session',
-    action: `weeksession|${encodeURIComponent(date)}|${encodeURIComponent(main.RowID)}`,
+    action: `${extras.length ? 'weekgroup' : 'weeksession'}|${encodeURIComponent(date)}|${encodeURIComponent(main.RowID)}`,
     title: main.activity_name || 'ללא שם',
     meta: weekItemMeta(main),
     mobileDetails: weekMobileDetails(main)
@@ -153,21 +151,20 @@ function renderWeekGroup(group, date, dow) {
   }
 
   const totalCount = group.length;
-  const extraCards = extras
+  const extraCards = group
     .map((item) =>
       dsInteractiveCard({
         variant: 'session',
         action: `weeksession|${encodeURIComponent(date)}|${encodeURIComponent(item.RowID)}`,
-        title: item.activity_name || 'ללא שם',
-        meta: weekItemMeta(item),
-        mobileDetails: weekMobileDetails(item)
+        title: formatTimeRangeShort(item.start_time || item.StartTime, item.end_time || item.EndTime),
+        meta: [item.school, [item.grade, item.class_group].filter(Boolean).join(' / ')].filter(Boolean).join(' · ')
       })
     )
     .join('');
 
   return `<div class="ds-week-session-wrap ds-week-session-group" data-list-item data-search="${hay}" data-filter="">
     <div class="ds-week-group__main-wrap">
-      ${mainCard}
+      ${mainCard.replace('data-card-action=', 'aria-expanded="false" data-card-action=')}
       <button type="button" class="ds-week-group__badge" data-group-toggle data-group-count="${totalCount}" aria-expanded="false">${totalCount}</button>
     </div>
     <div class="ds-week-group__extra" hidden>
@@ -218,7 +215,7 @@ export const weekScreen = {
         const dayDate = d.date || '';
         const isToday = dayDate === todayIso;
         const dow = d.weekday_label || '';
-        const groups = groupItemsByInstructor(items);
+        const groups = groupItemsByInstructorAndProgram(items);
         const sessionBlocks = items.length
           ? groups.map((group) => renderWeekGroup(group, d.date, dow)).join('')
           : '';
@@ -382,23 +379,33 @@ export const weekScreen = {
       rerender?.();
     });
 
+    const setGroupOpen = (groupEl, open) => {
+      const extra = groupEl?.querySelector('.ds-week-group__extra');
+      const badge = groupEl?.querySelector('[data-group-toggle]');
+      if (!extra || !badge) return;
+      extra.toggleAttribute('hidden', !open);
+      badge.setAttribute('aria-expanded', String(open));
+      groupEl.querySelector('[data-card-action^="weekgroup|"]')?.setAttribute('aria-expanded', String(open));
+    };
+    const toggleGroup = (groupEl) => {
+      if (!groupEl) return;
+      const open = groupEl.querySelector('.ds-week-group__extra')?.hasAttribute('hidden');
+      root.querySelectorAll('.ds-week-session-group').forEach(el => setGroupOpen(el, el === groupEl && open));
+    };
     bindListener(root, 'click', (ev) => {
       const badge = ev.target.closest('[data-group-toggle]');
       if (!badge) return;
       ev.stopPropagation();
       ev.preventDefault();
-      const groupEl = badge.closest('.ds-week-session-group');
-      if (!groupEl) return;
-      const extra = groupEl.querySelector('.ds-week-group__extra');
-      if (!extra) return;
-      const isOpen = !extra.hasAttribute('hidden');
-      extra.toggleAttribute('hidden', isOpen);
-      badge.setAttribute('aria-expanded', String(!isOpen));
-      const count = badge.dataset.groupCount || '';
-      badge.textContent = isOpen ? count : '▲';
+      toggleGroup(badge.closest('.ds-week-session-group'));
     });
 
     ui.bindInteractiveCards(root, (action) => {
+      if (action.startsWith('weekgroup|')) {
+        const card = Array.from(root.querySelectorAll('[data-card-action^="weekgroup|"]')).find(el => el.dataset.cardAction === action);
+        toggleGroup(card?.closest('.ds-week-session-group'));
+        return;
+      }
       if (!action.startsWith('weeksession|')) return;
       const rest = action.slice('weeksession|'.length);
       const sep = rest.indexOf('|');
