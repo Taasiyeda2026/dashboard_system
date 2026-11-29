@@ -35,7 +35,7 @@ function isApiLikeUrl(url) {
 
 function isBlockedCachePath(url) {
   const p = url.pathname.toLowerCase();
-  if (p.endsWith('/inspiration-bridge.html') || p.endsWith('/spin-off-bridge.html')) return true;
+  if (p.endsWith('/inspiration-bridge.html') || p.endsWith('/spin-off-bridge.html') || p.endsWith('/central-poster-bridge.html')) return true;
   if (p.includes('/attached_assets/')) return true;
   if (p.includes('/dist/')) return true;
   if (p.includes('/tests/')) return true;
