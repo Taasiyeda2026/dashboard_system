@@ -45,6 +45,12 @@ import {
   ensureYaelCommissionsLoaded,
   yaelCommissionsViewHtml
 } from './yael-commissions/finance-yael-commissions.js';
+import {
+  bindIsraaCommissions,
+  createIsraaCommissionsState,
+  ensureIsraaCommissionsLoaded,
+  israaCommissionsViewHtml
+} from './israa-commissions/finance-israa-commissions.js';
 
 export const FINANCE_COLLECTION_ACTIVITY_PERIOD = 'school_2027';
 
@@ -148,7 +154,8 @@ export function createFinanceVisitState(now = new Date()) {
     transactionActionMessage: '',
     transactionRunning: false,
     pendingTransactionApproval: null,
-    yaelCommissions: createYaelCommissionsState(now)
+    yaelCommissions: createYaelCommissionsState(now),
+    israaCommissions: createIsraaCommissionsState(now)
   };
 }
 
@@ -157,7 +164,8 @@ const FINANCE_VIEW_PERMISSIONS = Object.freeze({
   attendance: 'view_finance_payroll',
   collection: 'view_finance_collection',
   transactions: 'manage_finance_transactions',
-  yael_commissions: 'view_finance_yael_commissions'
+  yael_commissions: 'view_finance_yael_commissions',
+  israa_commissions: 'view_finance_israa_commissions'
 });
 
 function canOpenFinanceView(user, view) {
@@ -190,6 +198,12 @@ function hubCardsHtml(user) {
       icon: 'yael_commissions',
       title: 'עמלות יעל',
       description: 'חישוב עמלות והפקת אישור ביצוע חודשי'
+    },
+    {
+      view: 'israa_commissions',
+      icon: 'israa_commissions',
+      title: 'עמלות איסראא',
+      description: 'ריכוז גבייה והפקת אישור ביצוע חודשי'
     }
   ];
   return `<div class="ds-fin-hub" dir="rtl">
@@ -578,6 +592,9 @@ export const financeScreen = {
     if (view === 'yael_commissions') {
       return dsScreenStack(yaelCommissionsViewHtml(backBarHtml, data.yaelCommissions || createYaelCommissionsState()));
     }
+    if (view === 'israa_commissions') {
+      return dsScreenStack(israaCommissionsViewHtml(backBarHtml, data.israaCommissions || createIsraaCommissionsState()));
+    }
     return hubViewHtml(state?.user);
   },
 
@@ -920,6 +937,13 @@ export const financeScreen = {
           refresh();
           try { await ensureYaelCommissionsLoaded(visit, api, { force: true }); }
           catch { /* shown via yaelCommissions.loadError */ }
+          refresh();
+          return;
+        }
+        if (nextView === 'israa_commissions') {
+          refresh();
+          try { await ensureIsraaCommissionsLoaded(visit, api, { force: true }); }
+          catch { /* shown via israaCommissions.loadError */ }
           refresh();
           return;
         }
@@ -1401,6 +1425,9 @@ export const financeScreen = {
     bindInvoiceRevisions({root,data:visit,api,refresh,reload:()=>ensureCollectionLoaded(visit,api,{force:true})});
     if (visit.view === 'yael_commissions') {
       bindYaelCommissions({ root, data: visit, api, refresh });
+    }
+    if (visit.view === 'israa_commissions') {
+      bindIsraaCommissions({ root, data: visit, api, refresh });
     }
     root.addEventListener('click', onClick);
     root.addEventListener('change', onChange);

@@ -150,31 +150,30 @@ function normalizeDomain(value) {
   return domain || null;
 }
 
-function isEligibleDomain(domain) {
-  return YAEL_ELIGIBLE_DOMAINS.includes(domain);
-}
-
 /**
- * Build Yael collection rows from payment context without inventing splits.
- * Never double-counts receipt amount when allocations exist.
+ * Shared marketer collection builder. Never double-counts receipt + allocations.
+ * Pass eligibleDomains (e.g. Y/EY or E/EY) and excludedDomains (known non-qualifying).
  */
-export function buildYaelCollectionFromReceipts({
+export function buildCommissionCollectionFromReceipts({
   receipts = [],
   allocations = [],
   activityDomainByRowId = new Map(),
-  monthKey
+  monthKey,
+  eligibilityStart = YAEL_COMMISSION_ELIGIBILITY_START,
+  eligibleDomains = YAEL_ELIGIBLE_DOMAINS,
+  excludedDomains = YAEL_EXCLUDED_DOMAINS
 } = {}) {
+  const eligible = new Set([...(eligibleDomains || [])].map((d) => String(d).toUpperCase()));
+  const excluded = new Set([...(excludedDomains || [])].map((d) => String(d).toUpperCase()));
   const range = monthDateRange(monthKey);
   if (!range) {
     return { rows: [], reviewItems: [], sourceLines: [], error: 'invalid_month' };
   }
-  if (range.end < YAEL_COMMISSION_ELIGIBILITY_START) {
+  if (range.end < eligibilityStart) {
     return { rows: [], reviewItems: [], sourceLines: [], error: null };
   }
 
-  const fromDate = range.start < YAEL_COMMISSION_ELIGIBILITY_START
-    ? YAEL_COMMISSION_ELIGIBILITY_START
-    : range.start;
+  const fromDate = range.start < eligibilityStart ? eligibilityStart : range.start;
   const toDate = range.end;
 
   const allocByReceipt = new Map();
@@ -205,6 +204,23 @@ export function buildYaelCollectionFromReceipts({
     sourceLines.push({ payerKey: key, payerName: name, amount: money, ...meta });
   };
 
+  const classifyAmount = (payerKey, payerName, amount, baseMeta) => {
+    const domain = baseMeta.activityDomain;
+    if (eligible.has(domain)) {
+      pushEligible(payerKey, payerName, amount, baseMeta);
+    } else if (excluded.has(domain)) {
+      // Known non-qualifying domain for this marketer.
+    } else {
+      reviewItems.push({
+        ...baseMeta,
+        payerKey,
+        payerName,
+        amount,
+        reason: domain ? 'unknown_domain' : 'missing_domain'
+      });
+    }
+  };
+
   for (const receipt of receipts) {
     if (!receipt || receipt.voided_at) continue;
     const receivedDate = String(receipt.received_date || '').slice(0, 10);
@@ -222,28 +238,14 @@ export function buildYaelCollectionFromReceipts({
           allocation.activity_domain
           ?? activityDomainByRowId.get(activityRowId)
         );
-        const amount = roundMoney(allocation.amount);
-        const baseMeta = {
+        classifyAmount(payerKey, payerName, roundMoney(allocation.amount), {
           receiptId,
           allocationId: allocation.id || null,
           activityRowId: activityRowId || null,
           activityDomain: domain,
           receivedDate,
           kind: 'allocation'
-        };
-        if (isEligibleDomain(domain)) {
-          pushEligible(payerKey, payerName, amount, baseMeta);
-        } else if (domain === 'E') {
-          // Explicitly excluded for Yael.
-        } else {
-          reviewItems.push({
-            ...baseMeta,
-            payerKey,
-            payerName,
-            amount,
-            reason: domain ? 'unknown_domain' : 'missing_domain'
-          });
-        }
+        });
       }
       continue;
     }
@@ -253,28 +255,14 @@ export function buildYaelCollectionFromReceipts({
       const domain = normalizeDomain(
         receipt.activity_domain ?? activityDomainByRowId.get(activityRowId)
       );
-      const amount = roundMoney(receipt.amount);
-      const baseMeta = {
+      classifyAmount(payerKey, payerName, roundMoney(receipt.amount), {
         receiptId,
         allocationId: null,
         activityRowId,
         activityDomain: domain,
         receivedDate,
         kind: 'receipt'
-      };
-      if (isEligibleDomain(domain)) {
-        pushEligible(payerKey, payerName, amount, baseMeta);
-      } else if (domain === 'E') {
-        // excluded
-      } else {
-        reviewItems.push({
-          ...baseMeta,
-          payerKey,
-          payerName,
-          amount,
-          reason: domain ? 'unknown_domain' : 'missing_domain'
-        });
-      }
+      });
       continue;
     }
 
@@ -301,6 +289,16 @@ export function buildYaelCollectionFromReceipts({
     .sort((a, b) => String(a.payerName).localeCompare(String(b.payerName), 'he'));
 
   return { rows, reviewItems, sourceLines, error: null, fromDate, toDate };
+}
+
+/** Yael-specific wrapper around the shared collection builder. */
+export function buildYaelCollectionFromReceipts(options = {}) {
+  return buildCommissionCollectionFromReceipts({
+    ...options,
+    eligibilityStart: YAEL_COMMISSION_ELIGIBILITY_START,
+    eligibleDomains: YAEL_ELIGIBLE_DOMAINS,
+    excludedDomains: YAEL_EXCLUDED_DOMAINS
+  });
 }
 
 export function collectionsTotalFromRows(rows = []) {

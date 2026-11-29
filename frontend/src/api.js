@@ -7363,6 +7363,33 @@ export const api = {
     if (error) throw new Error(error.message || 'finance_yael_save_commission_document_failed');
     return data;
   },
+  financeIsraaCommissionContext: async (monthDate) => {
+    assertPermission('view_finance_israa_commissions', 'finance_israa_commissions_forbidden');
+    const { data, error } = await supabase.rpc('finance_israa_commission_context', {
+      p_month: String(monthDate || '').slice(0, 10)
+    });
+    if (error) throw new Error(error.message || 'finance_israa_commission_context_failed');
+    if (!data || !Array.isArray(data.receipts) || !Array.isArray(data.allocations)) {
+      throw new Error('נתוני עמלות איסראא אינם זמינים');
+    }
+    return data;
+  },
+  financeIsraaCommissionDocuments: async (monthDate = null) => {
+    assertPermission('view_finance_israa_commissions', 'finance_israa_commissions_forbidden');
+    const { data, error } = await supabase.rpc('finance_israa_commission_documents', {
+      p_month: monthDate ? String(monthDate).slice(0, 10) : null
+    });
+    if (error) throw new Error(error.message || 'finance_israa_commission_documents_failed');
+    return Array.isArray(data) ? data : [];
+  },
+  financeIsraaSaveCommissionDocument: async (payload) => {
+    assertPermission('view_finance_israa_commissions', 'finance_israa_commissions_forbidden');
+    const { data, error } = await supabase.rpc('finance_israa_save_commission_document', {
+      p_payload: payload
+    });
+    if (error) throw new Error(error.message || 'finance_israa_save_commission_document_failed');
+    return data;
+  },
   recordFinanceReceipt: async (receipt, allocations = [], idempotencyKey) => {
     assertPermission('view_finance_collection', 'finance_collection_forbidden');
     const { data, error } = await supabase.rpc('finance_record_receipt', { p_idempotency_key: idempotencyKey, p_receipt: receipt, p_allocations: allocations }); if (error) throw error; return data;

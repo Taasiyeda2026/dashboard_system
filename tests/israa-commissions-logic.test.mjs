@@ -1,0 +1,80 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  buildIsraaCollectionFromReceipts,
+  calculateIsraaCommissionTotals,
+  collectionsTotalFromRows
+} from '../frontend/src/screens/israa-commissions/israa-commissions-logic.js';
+import {
+  buildYaelCollectionFromReceipts,
+  calculateYaelPaymentTotals,
+  collectionsTotalFromRows as yaelCollectionsTotal
+} from '../frontend/src/screens/yael-commissions/yael-commissions-logic.js';
+
+test('israa commission formulas use 10% with no salary or VAT path', () => {
+  const totals = calculateIsraaCommissionTotals({ collectionsTotal: 100000 });
+  assert.equal(totals.commission, 10000);
+  assert.equal(totals.commissionRate, 0.1);
+  assert.equal(Object.prototype.hasOwnProperty.call(totals, 'baseSalary'), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(totals, 'vat'), false);
+});
+
+test('E and EY are fully included for Israa while Y is excluded', () => {
+  const built = buildIsraaCollectionFromReceipts({
+    monthKey: '2026-11',
+    receipts: [
+      { id: 'r1', payer_key: 'p1', payer_name: 'E', amount: 40000, received_date: '2026-11-10', voided_at: null },
+      { id: 'r2', payer_key: 'p2', payer_name: 'Y', amount: 30000, received_date: '2026-11-10', voided_at: null },
+      { id: 'r3', payer_key: 'p3', payer_name: 'EY', amount: 60000, received_date: '2026-11-10', voided_at: null }
+    ],
+    allocations: [
+      { id: 'a1', receipt_id: 'r1', activity_row_id: 'e', amount: 40000, released_at: null },
+      { id: 'a2', receipt_id: 'r2', activity_row_id: 'y', amount: 30000, released_at: null },
+      { id: 'a3', receipt_id: 'r3', activity_row_id: 'ey', amount: 60000, released_at: null }
+    ],
+    activityDomainByRowId: new Map([['e', 'E'], ['y', 'Y'], ['ey', 'EY']])
+  });
+  assert.equal(collectionsTotalFromRows(built.rows), 100000);
+  assert.equal(calculateIsraaCommissionTotals({ collectionsTotal: 100000 }).commission, 10000);
+  assert.deepEqual(built.rows.map((row) => row.payerKey).sort(), ['p1', 'p3']);
+});
+
+test('EY remains fully included independently for Yael and Israa', () => {
+  const shared = {
+    monthKey: '2026-11',
+    receipts: [
+      { id: 'r1', payer_key: 'p1', payer_name: 'משותף', amount: 50000, received_date: '2026-11-05', voided_at: null }
+    ],
+    allocations: [
+      { id: 'a1', receipt_id: 'r1', activity_row_id: 'ey', amount: 50000, released_at: null }
+    ],
+    activityDomainByRowId: new Map([['ey', 'EY']])
+  };
+  const israa = buildIsraaCollectionFromReceipts(shared);
+  const yael = buildYaelCollectionFromReceipts(shared);
+  assert.equal(collectionsTotalFromRows(israa.rows), 50000);
+  assert.equal(yaelCollectionsTotal(yael.rows), 50000);
+  assert.equal(calculateIsraaCommissionTotals({ collectionsTotal: 50000 }).commission, 5000);
+  assert.equal(calculateYaelPaymentTotals({ collectionsTotal: 50000 }).commission, 3000);
+});
+
+test('voided and released amounts are ignored for Israa', () => {
+  const built = buildIsraaCollectionFromReceipts({
+    monthKey: '2026-11',
+    receipts: [
+      { id: 'r1', payer_key: 'p1', payer_name: 'A', amount: 1000, received_date: '2026-11-01', voided_at: '2026-11-02' },
+      { id: 'r2', payer_key: 'p2', payer_name: 'B', amount: 2000, received_date: '2026-11-01', voided_at: null }
+    ],
+    allocations: [
+      { id: 'a1', receipt_id: 'r2', activity_row_id: 'e', amount: 2000, released_at: '2026-11-03' }
+    ],
+    activityDomainByRowId: new Map([['e', 'E']])
+  });
+  assert.equal(built.rows.length, 0);
+});
+
+test('empty qualifying month yields zero collection and commission', () => {
+  const totals = calculateIsraaCommissionTotals({ collectionsTotal: 0 });
+  assert.equal(totals.totalCollections, 0);
+  assert.equal(totals.commission, 0);
+});

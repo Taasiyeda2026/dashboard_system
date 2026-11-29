@@ -52,7 +52,8 @@ const financeSource = readFileSync(new URL('../frontend/src/screens/finance.js',
 const financeUser = {
   display_role: 'finance', role: 'finance', finance_access: true,
   view_finance_payroll: true, view_finance_collection: true, manage_finance_transactions: true,
-  view_finance_yael_commissions: true
+  view_finance_yael_commissions: true,
+  view_finance_israa_commissions: true
 };
 const blockedUser = { display_role: 'authorized_user', role: 'authorized_user', finance_access: false };
 
@@ -201,7 +202,9 @@ test('finance hub shows only explicitly granted business tools and no KPI or act
   assert.match(html, /חשבונות עסקה/);
   assert.match(html, /עמלות יעל/);
   assert.match(html, /חישוב עמלות והפקת אישור ביצוע חודשי/);
-  assert.equal([...html.matchAll(/data-finance-open="(attendance|collection|transactions|yael_commissions)"/g)].length, 4);
+  assert.match(html, /עמלות איסראא/);
+  assert.match(html, /ריכוז גבייה והפקת אישור ביצוע חודשי/);
+  assert.equal([...html.matchAll(/data-finance-open="(attendance|collection|transactions|yael_commissions|israa_commissions)"/g)].length, 5);
   assert.doesNotMatch(html, /חריגות כספיות|סה״כ פעילויות|אישורי בקרת נוכחות|data-finance-filter/);
 });
 
@@ -225,6 +228,20 @@ test('yael commissions card requires its own permission and is hidden from colle
   );
   assert.doesNotMatch(blockedView, /יעל אביב - אישור ביצוע/);
   assert.match(blockedView, /data-finance-open="attendance"/);
+});
+
+test('israa commissions card is separate from yael permission and omits salary settlement fields', () => {
+  const withoutIsraa = { ...financeUser, view_finance_israa_commissions: false };
+  const html = financeScreen.render(createFinanceVisitState(), { state: { user: withoutIsraa } });
+  assert.doesNotMatch(html, /data-finance-open="israa_commissions"/);
+  assert.match(html, /data-finance-open="yael_commissions"/);
+  const viewHtml = financeScreen.render(
+    { ...createFinanceVisitState(), view: 'israa_commissions' },
+    { state: { user: financeUser } }
+  );
+  assert.match(viewHtml, /איסראא – אישור ביצוע/);
+  assert.match(viewHtml, /סה"כ עמלת גבייה \(10%\)/);
+  assert.doesNotMatch(viewHtml, /שכר בסיס|מע"מ|תיבת תשלום נוספת|סה"כ לתשלום|חשבונית מס/);
 });
 
 test('entering finance does not load activities, attendance, or payroll approvals', async () => {
