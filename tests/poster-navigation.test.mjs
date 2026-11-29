@@ -40,11 +40,12 @@ test('dashboard navigation uses distinct placements and rechecks role on click',
   const main = readFileSync(new URL('../frontend/src/main.js', import.meta.url), 'utf8');
   const admin = readFileSync(new URL('../frontend/src/screens/admin-home.js', import.meta.url), 'utf8');
   assert.ok(main.includes("posterNavigationPlacement(state.user) === 'manager-sidebar'"));
-  assert.equal(admin.split("posterNavigationPlacement(state.user) === 'admin-management'").length - 1, 2);
+  assert.equal(admin.split("posterNavigationPlacement(state.user) === 'admin-management'").length - 1, 1);
   assert.ok(main.includes('data-poster-manager-nav="true"'));
   assert.ok(main.includes('data-spacetech-central-nav="true"'));
   assert.ok(main.includes('SPACETECH_CENTRAL_MANAGEMENT_URL'));
-  assert.ok(admin.includes("title: 'פוסטרים'"));
+  assert.ok(!admin.includes("title: 'פוסטרים'"));
+  assert.ok(admin.includes("title: 'ניהול קורסים'"));
 });
 
  test('explicit poster capability grants only poster placement and can be revoked', () => {
