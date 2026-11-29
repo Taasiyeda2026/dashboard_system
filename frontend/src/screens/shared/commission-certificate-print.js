@@ -222,9 +222,9 @@ export function printCommissionCertificate(options) {
 }
 
 /**
- * Ensure commission PDF HTML has a public base so relative assets resolve under
- * server-side Chromium. Styles and logo are already inlined by the commission
- * template; signature should preferably be a data URL before calling this.
+ * Ensure commission HTML snapshots keep a public base href for relative assets.
+ * Server PDF rendering uses the structured certificate payload (pdf-lib); HTML
+ * remains for on-screen/browser print and DB snapshots.
  */
 export function ensureCommissionPdfDocumentHtml(fullHtml, publicBaseUrl = '') {
   const html = String(fullHtml || '');
@@ -240,12 +240,12 @@ export function ensureCommissionPdfDocumentHtml(fullHtml, publicBaseUrl = '') {
 
 /**
  * Client-side canvas/SVG rasterization was removed: cross-origin images (logo /
- * signature) taint the canvas and `toBlob` fails. Signed PDFs are produced by
- * the server Chromium engine (`commission-final-pdf`), same Browserless path as
- * proposals — only the commission HTML template is sent.
+ * signature) taint the canvas and `toBlob` fails. Commission PDFs are produced by
+ * the server pdf-lib engine (`commission-final-pdf`) from a structured certificate
+ * payload — the HTML print template stays for on-screen / browser print only.
  */
 export async function commissionCertificateHtmlToPdfBlob() {
-  throw new Error('commission_pdf_use_server_chromium');
+  throw new Error('commission_pdf_use_server_pdf_lib');
 }
 
 export const COMMISSION_PLUS_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';

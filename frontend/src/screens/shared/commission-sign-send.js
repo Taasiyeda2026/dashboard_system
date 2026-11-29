@@ -256,7 +256,9 @@ export async function buildSignedCertificateArtifacts({
   rootClass,
   styles,
   noPrintSelector,
-  title
+  title,
+  kind = 'yael',
+  certificate = null
 }) {
   const signatureImageUrl = await resolveCommissionSignatureImageUrl(COMMISSION_SIGNATURE_IMAGE);
   const rawHtml = buildCommissionCertificateHtml({
@@ -268,10 +270,23 @@ export async function buildSignedCertificateArtifacts({
     signatureImageUrl
   });
   const html = ensureCommissionPdfDocumentHtml(rawHtml, dashboardPublicBaseUrl());
-  // Server Chromium only — never canvas/toBlob (tainted canvases).
+  // Server pdf-lib only — never canvas/toBlob (tainted canvases).
   // On failure callers must not mark the document signed or ready-to-send.
+  const { extractCommissionCertificatePayloadFromDom } = await import('./commission-certificate-pdf-payload.js');
+  const resolvedCertificate = certificate && typeof certificate === 'object'
+    ? { ...certificate, signatureImageDataUrl: signatureImageUrl }
+    : extractCommissionCertificatePayloadFromDom(documentEl, {
+      kind,
+      title,
+      signatureImageDataUrl: signatureImageUrl
+    });
   const { api } = await import('../../api.js');
-  const pdfBlob = await api.requestCommissionFinalPdf({ documentHtml: html });
+  const pdfBlob = await api.requestCommissionFinalPdf({
+    kind,
+    certificate: resolvedCertificate,
+    signatureImageDataUrl: signatureImageUrl,
+    documentHtml: html
+  });
   if (!(pdfBlob instanceof Blob) || pdfBlob.size < 5) {
     throw new Error('commission_pdf_empty');
   }
