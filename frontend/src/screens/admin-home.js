@@ -22,6 +22,7 @@ function iconSvg(name) {
     israa: `<svg ${common}><circle cx="12" cy="8" r="3"/><path d="M5.5 19c.7-3.5 3-5.5 6.5-5.5s5.8 2 6.5 5.5"/><path d="M18 4v4M16 6h4"/></svg>`,
     workshops: `<svg ${common}><path d="M12 3l9 5-9 5-9-5zM3 8v8l9 5 9-5V8M12 13v8"/></svg>`,
     posters: `<svg ${common}><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 17h8M8 10h8v4H8z"/></svg>`,
+    back: `<svg ${common}><path d="M4 12h15m-6-6 6 6-6 6"/></svg>`,
     reports: `<svg ${common}><path d="M7 3h7l4 4v14H7z"/><path d="M14 3v5h5"/><path d="M10 12h5M10 16h5"/></svg>`,
     finance: `<svg ${common}><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M16 15h2"/><path d="M7 6V4h10v2"/></svg>`,
     pricing: `<svg ${common}><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 11h2M12 11h2M16 11h0M8 15h2M12 15h2M16 15h0M8 18h8"/></svg>`,
@@ -246,14 +247,16 @@ function stylesHtml() {
       .admin-course-square small{font-weight:400;font-size:.72em}
       .admin-course-square:focus-visible{outline:3px solid #007d87;outline-offset:3px}
       .admin-course-square:hover{box-shadow:0 5px 15px #15274330}
-      [data-course-management-section] h2{text-align:center}
-      [data-course-manage-modules]{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;max-width:820px;margin:12px auto;direction:rtl}
+      [data-course-manage-title]{margin:0 0 6px;text-align:center}
+      .admin-course-management-nav{display:flex;align-items:center;gap:8px;direction:rtl}
+      .admin-course-management-nav .admin-course-results-back{display:inline-flex;align-items:center;gap:4px;box-sizing:border-box;width:auto;height:30px;margin:0;padding:0 8px;border-radius:8px;font-size:12px;line-height:1;white-space:nowrap}
+      .admin-course-management-nav svg{width:13px;height:13px;flex:none}
+      .admin-course-module-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;width:min(100%,720px);margin:8px auto 0;direction:rtl}
       [data-course-manage-modules] .admin-management-tile{min-height:72px;padding:10px 6px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;text-align:center;font-weight:600;line-height:1.2}
       [data-course-manage-modules] svg{width:24px;height:24px;color:#168ba5;flex:none}
       [data-course-manage-modules] .admin-management-tile:disabled{opacity:.45;cursor:not-allowed}
-      [data-course-management-detail] h2{margin:12px 0 8px}
-      @media(max-width:700px){[data-course-manage-modules]{grid-template-columns:repeat(3,minmax(0,1fr))}}
-      @media(max-width:420px){[data-course-manage-modules]{grid-template-columns:repeat(2,minmax(0,1fr))}}
+      @media(max-width:700px){.admin-course-module-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+      @media(max-width:420px){.admin-course-module-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
       [data-course-manage-content]{max-width:720px;margin:18px auto;padding:16px;border:1px solid #dbe3ec;border-radius:12px}
       @media(max-width:620px){.admin-course-square-grid{grid-template-columns:repeat(2,minmax(0,1fr));max-width:360px}}
       .premium-role-list { display:grid; gap:5px; min-width:230px; }
@@ -370,12 +373,14 @@ export const adminHomeScreen = {
         </div>
         ${canViewAdminOnlyTools() ? `
           <section data-course-management-section hidden aria-label="ניהול קורסים">
-            <button type="button" class="admin-course-results-back" data-course-management-back>חזרה לניהול</button>
+            <h2 data-course-manage-title hidden></h2>
+            <nav class="admin-course-management-nav" aria-label="ניווט בניהול קורסים">
+              <button type="button" class="admin-course-results-back" data-course-management-back>${iconSvg('back')}חזרה לניהול</button>
+              <button type="button" class="admin-course-results-back" data-course-management-catalog-back hidden>${iconSvg('back')}חזרה לקורסים</button>
+            </nav>
             <div data-course-management-catalog><div class="admin-course-square-grid"><button type="button" class="admin-course-square" data-course-manage="spacetech"><img src="https://taasiyeda.work/pictures/courses/space.webp" alt=""><span>טכנולוגיות החלל</span></button><button type="button" class="admin-course-square" data-course-manage="portzot-derech"><img src="https://taasiyeda.work/pictures/courses/portzot.webp" alt=""><span>פורצות דרך</span></button><button type="button" class="admin-course-square" data-course-manage="premium"><img src="https://taasiyeda.work/pictures/courses/premium.webp" alt=""><span>יזמות פרימיום</span></button><button type="button" class="admin-course-square" data-course-manage="rokhim-olam"><img src="https://taasiyeda.work/pictures/courses/pharma.webp" alt=""><span>רוקחים עולם</span></button><button type="button" class="admin-course-square" data-course-manage="artificial-intelligence"><img src="https://taasiyeda.work/pictures/courses/bina.webp" alt=""><span>בינה מלאכותית</span></button><button type="button" class="admin-course-square" data-course-manage="applied-ai"><img src="https://taasiyeda.work/pictures/courses/ai.webp" alt=""><span>יישומי AI</span></button><button type="button" class="admin-course-square" data-course-manage="biomimicry-elementary"><img src="https://taasiyeda.work/pictures/courses/biomimicri6089.webp" alt=""><span>ביומימיקרי<small>(יסודי)</small></span></button><button type="button" class="admin-course-square" data-course-manage="biomimicry-middle"><img src="https://taasiyeda.work/pictures/courses/biomimicri53828.webp" alt=""><span>ביומימיקרי<small>(חט״ב)</small></span></button></div></div>
             <div data-course-management-detail hidden>
-              <button type="button" class="admin-course-results-back" data-course-management-catalog-back>חזרה לקורסים</button>
-              <h2 data-course-manage-title></h2>
-              <div class="admin-management-grid" data-course-manage-modules>
+              <div class="admin-course-module-grid" data-course-manage-modules>
                 <button type="button" class="admin-management-tile" data-course-module="groups">${iconSvg('team')}<span>קבוצות</span></button>
                 <button type="button" class="admin-management-tile" data-course-module="research">${iconSvg('control')}<span>שאלות חקר</span></button>
                 <button type="button" class="admin-management-tile" data-course-module="poster">${iconSvg('posters')}<span>פוסטרים</span></button>
@@ -429,16 +434,17 @@ export const adminHomeScreen = {
         const detail = courseSection.querySelector('[data-course-management-detail]');
         const content = courseSection.querySelector('[data-course-manage-content]');
         const title = courseSection.querySelector('[data-course-manage-title]');
+        const catalogBack = courseSection.querySelector('[data-course-management-catalog-back]');
         let selected = null;
         const names = {"spacetech":"טכנולוגיות החלל","portzot-derech":"פורצות דרך","premium":"יזמות פרימיום","rokhim-olam":"רוקחים עולם","artificial-intelligence":"בינה מלאכותית","applied-ai":"יישומי AI","biomimicry-elementary":"ביומימיקרי (יסודי)","biomimicry-middle":"ביומימיקרי (חט״ב)"};
         const isAllowed = () => canViewAdminOnlyTools() && posterNavigationPlacement(state.user) === 'admin-management';
-        function reset() { selected=null; detail.hidden=true; catalog.hidden=false; content.hidden=true; content.replaceChildren(); }
+        function reset() { selected=null; title.hidden=true; catalogBack.hidden=true; detail.hidden=true; catalog.hidden=false; content.hidden=true; content.replaceChildren(); }
         root.querySelectorAll('[data-course-management-open]').forEach(button=>button.addEventListener('click',()=>{if(!isAllowed())return;reset();main.hidden=true;courseSection.hidden=false;}));
         courseSection.querySelector('[data-course-management-back]').addEventListener('click',()=>{reset();courseSection.hidden=true;main.hidden=false;});
-        courseSection.querySelector('[data-course-management-catalog-back]').addEventListener('click',reset);
+        catalogBack.addEventListener('click',reset);
         courseSection.querySelectorAll('[data-course-manage]').forEach(button=>button.addEventListener('click',()=>{
           if(!isAllowed()||!Object.hasOwn(names,button.dataset.courseManage))return;
-          selected=button.dataset.courseManage; title.textContent=names[selected];catalog.hidden=true;detail.hidden=false;content.hidden=true;content.replaceChildren();
+          selected=button.dataset.courseManage; title.textContent=names[selected];title.hidden=false;catalogBack.hidden=false;catalog.hidden=true;detail.hidden=false;content.hidden=true;content.replaceChildren();
            courseSection.querySelectorAll('[data-course-module]').forEach(tile=>{tile.disabled=selected!=='spacetech';});
            if(selected!=='spacetech'){content.hidden=false;content.textContent='טרם חובר למערכת הניהול המרכזית';}
         }));
