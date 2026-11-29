@@ -147,3 +147,50 @@ test('empty qualifying month yields zero commission with base salary path', () =
   assert.equal(totals.totalWithVat, 16520);
   assert.equal(roundMoney(1.005 + 1.005), 2.01);
 });
+
+test('eligible allocations unify by transaction account, not allocation rows', () => {
+  const built = buildYaelCollectionFromReceipts({
+    monthKey: '2026-11',
+    receipts: [
+      { id: 'r1', payer_key: 'school:1', payer_name: 'בית ספר', amount: 10000, received_date: '2026-11-10', voided_at: null },
+      { id: 'r2', payer_key: 'school:1', payer_name: 'בית ספר', amount: 4000, received_date: '2026-11-20', voided_at: null }
+    ],
+    allocations: [
+      { id: 'a1', receipt_id: 'r1', account_id: 'acc-1', activity_row_id: 'y1', amount: 6000, released_at: null },
+      { id: 'a2', receipt_id: 'r1', account_id: 'acc-1', activity_row_id: 'y2', amount: 4000, released_at: null },
+      { id: 'a3', receipt_id: 'r2', account_id: 'acc-2', activity_row_id: 'y3', amount: 4000, released_at: null }
+    ],
+    accounts: [
+      { id: 'acc-1', transaction_account_number: 'Pl1', customer_name: 'חשבון א', payer_key: 'school:1' },
+      { id: 'acc-2', transaction_account_number: 'Pl2', customer_name: 'חשבון ב', payer_key: 'school:1' }
+    ],
+    activityDomainByRowId: new Map([['y1', 'Y'], ['y2', 'Y'], ['y3', 'EY']])
+  });
+  assert.equal(built.rows.length, 2);
+  assert.equal(collectionsTotalFromRows(built.rows), 14000);
+  assert.deepEqual(
+    built.rows.map((row) => ({ accountId: row.accountId, amount: row.amount, clientName: row.clientName })),
+    [
+      { accountId: 'acc-1', amount: 10000, clientName: 'חשבון א' },
+      { accountId: 'acc-2', amount: 4000, clientName: 'חשבון ב' }
+    ]
+  );
+});
+
+test('unassigned and voided receipts stay out of auto-generated certificate totals', () => {
+  const built = buildYaelCollectionFromReceipts({
+    monthKey: '2026-11',
+    receipts: [
+      { id: 'r1', payer_key: null, payer_name: 'גפן', amount: 4680, received_date: '2026-11-18', voided_at: null },
+      { id: 'r2', payer_key: 'school:9', payer_name: 'שולם', amount: 1000, received_date: '2026-11-18', voided_at: null }
+    ],
+    allocations: [
+      { id: 'a1', receipt_id: 'r2', account_id: 'acc-9', activity_row_id: 'y', amount: 1000, released_at: null }
+    ],
+    accounts: [{ id: 'acc-9', customer_name: 'שולם', payer_key: 'school:9' }],
+    activityDomainByRowId: new Map([['y', 'Y']])
+  });
+  assert.equal(collectionsTotalFromRows(built.rows), 1000);
+  assert.equal(built.reviewItems.length, 1);
+  assert.equal(built.reviewItems[0].reason, 'unassigned_receipt');
+});

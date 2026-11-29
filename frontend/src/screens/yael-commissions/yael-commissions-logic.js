@@ -159,14 +159,28 @@ function normalizeDomain(value) {
   return domain || null;
 }
 
+function buildAccountsMap(accounts = [], accountById = null) {
+  if (accountById instanceof Map && accountById.size) return accountById;
+  const map = new Map();
+  for (const account of accounts || []) {
+    const id = String(account?.id || account?.accountId || '').trim();
+    if (id) map.set(id, account);
+  }
+  return map;
+}
+
 /**
  * Shared marketer collection builder. Never double-counts receipt + allocations.
+ * Eligible allocated amounts are unified by transaction account (one row per account).
  * Pass eligibleDomains (e.g. Y/EY or E/EY) and excludedDomains (known non-qualifying).
  */
 export function buildCommissionCollectionFromReceipts({
   receipts = [],
   allocations = [],
+  activities = [],
+  accounts = [],
   activityDomainByRowId = new Map(),
+  accountById = null,
   monthKey,
   eligibilityStart = YAEL_COMMISSION_ELIGIBILITY_START,
   eligibleDomains = YAEL_ELIGIBLE_DOMAINS,
@@ -184,6 +198,13 @@ export function buildCommissionCollectionFromReceipts({
 
   const fromDate = range.start < eligibilityStart ? eligibilityStart : range.start;
   const toDate = range.end;
+  const domainMap = activityDomainByRowId instanceof Map && activityDomainByRowId.size
+    ? activityDomainByRowId
+    : new Map((activities || []).map((activity) => [
+      String(activity?.row_id || '').trim(),
+      activity?.activity_domain
+    ]).filter(([rowId]) => rowId));
+  const accountsMap = buildAccountsMap(accounts, accountById);
 
   const allocByReceipt = new Map();
   for (const allocation of allocations) {
@@ -194,29 +215,44 @@ export function buildCommissionCollectionFromReceipts({
     allocByReceipt.get(receiptId).push(allocation);
   }
 
-  const payerBuckets = new Map();
+  const accountBuckets = new Map();
   const reviewItems = [];
   const sourceLines = [];
 
-  const pushEligible = (payerKey, payerName, amount, meta) => {
-    const key = String(payerKey || '').trim() || `name:${String(payerName || '').trim()}`;
+  const pushEligible = (bucketKey, payerKey, payerName, amount, meta) => {
+    const key = String(bucketKey || payerKey || '').trim() || `name:${String(payerName || '').trim()}`;
     const name = String(payerName || '').trim() || key;
     const money = roundMoney(amount);
     if (!(money > 0)) return;
-    if (!payerBuckets.has(key)) {
-      payerBuckets.set(key, { payerKey: key, payerName: name, amount: 0, details: [] });
+    if (!accountBuckets.has(key)) {
+      accountBuckets.set(key, {
+        bucketKey: key,
+        payerKey: String(payerKey || key).trim() || key,
+        payerName: name,
+        accountId: meta.accountId || null,
+        accountNumber: meta.accountNumber || '',
+        amount: 0,
+        details: []
+      });
     }
-    const bucket = payerBuckets.get(key);
+    const bucket = accountBuckets.get(key);
     if (!bucket.payerName && name) bucket.payerName = name;
+    if (!bucket.accountId && meta.accountId) bucket.accountId = meta.accountId;
+    if (!bucket.accountNumber && meta.accountNumber) bucket.accountNumber = meta.accountNumber;
     bucket.amount = roundMoney(bucket.amount + money);
     bucket.details.push({ ...meta, amount: money });
-    sourceLines.push({ payerKey: key, payerName: name, amount: money, ...meta });
+    sourceLines.push({
+      payerKey: bucket.payerKey,
+      payerName: bucket.payerName,
+      amount: money,
+      ...meta
+    });
   };
 
-  const classifyAmount = (payerKey, payerName, amount, baseMeta) => {
+  const classifyAmount = (bucketKey, payerKey, payerName, amount, baseMeta) => {
     const domain = baseMeta.activityDomain;
     if (eligible.has(domain)) {
-      pushEligible(payerKey, payerName, amount, baseMeta);
+      pushEligible(bucketKey, payerKey, payerName, amount, baseMeta);
     } else if (excluded.has(domain)) {
       // Known non-qualifying domain for this marketer.
     } else {
@@ -236,20 +272,46 @@ export function buildCommissionCollectionFromReceipts({
     if (!receivedDate || receivedDate < fromDate || receivedDate > toDate) continue;
 
     const receiptId = String(receipt.id || '');
-    const payerKey = String(receipt.payer_key || '').trim();
-    const payerName = String(receipt.payer_name || '').trim();
+    const receiptPayerKey = String(receipt.payer_key || '').trim();
+    const receiptPayerName = String(receipt.payer_name || '').trim();
     const activeAllocs = allocByReceipt.get(receiptId) || [];
 
     if (activeAllocs.length > 0) {
       for (const allocation of activeAllocs) {
         const activityRowId = String(allocation.activity_row_id || '').trim();
+        const accountId = String(allocation.account_id || '').trim();
+        const account = accountId ? accountsMap.get(accountId) : null;
+        const accountNumber = String(
+          account?.transaction_account_number
+          || account?.transactionAccountNumber
+          || allocation.transaction_account_number
+          || ''
+        ).trim();
+        const payerKey = String(
+          account?.payer_key
+          || account?.payerKey
+          || receiptPayerKey
+          || (accountId ? `account:${accountId}` : '')
+        ).trim();
+        const payerName = String(
+          account?.customer_name
+          || account?.customerName
+          || account?.payer_identity_snapshot
+          || account?.customer_name_snapshot
+          || receiptPayerName
+          || accountNumber
+          || payerKey
+        ).trim();
+        const bucketKey = accountId ? `account:${accountId}` : (payerKey || `receipt:${receiptId}`);
         const domain = normalizeDomain(
           allocation.activity_domain
-          ?? activityDomainByRowId.get(activityRowId)
+          ?? domainMap.get(activityRowId)
         );
-        classifyAmount(payerKey, payerName, roundMoney(allocation.amount), {
+        classifyAmount(bucketKey, payerKey, payerName, roundMoney(allocation.amount), {
           receiptId,
           allocationId: allocation.id || null,
+          accountId: accountId || null,
+          accountNumber,
           activityRowId: activityRowId || null,
           activityDomain: domain,
           receivedDate,
@@ -262,40 +324,50 @@ export function buildCommissionCollectionFromReceipts({
     const activityRowId = String(receipt.activity_row_id || '').trim();
     if (activityRowId) {
       const domain = normalizeDomain(
-        receipt.activity_domain ?? activityDomainByRowId.get(activityRowId)
+        receipt.activity_domain ?? domainMap.get(activityRowId)
       );
-      classifyAmount(payerKey, payerName, roundMoney(receipt.amount), {
-        receiptId,
-        allocationId: null,
-        activityRowId,
-        activityDomain: domain,
-        receivedDate,
-        kind: 'receipt'
-      });
+      classifyAmount(
+        receiptPayerKey || `receipt:${receiptId}`,
+        receiptPayerKey,
+        receiptPayerName,
+        roundMoney(receipt.amount),
+        {
+          receiptId,
+          allocationId: null,
+          accountId: null,
+          accountNumber: '',
+          activityRowId,
+          activityDomain: domain,
+          receivedDate,
+          kind: 'receipt'
+        }
+      );
       continue;
     }
 
     reviewItems.push({
       receiptId,
       allocationId: null,
+      accountId: null,
       activityRowId: null,
       activityDomain: null,
       receivedDate,
       kind: 'unassigned',
-      payerKey,
-      payerName,
+      payerKey: receiptPayerKey,
+      payerName: receiptPayerName,
       amount: roundMoney(receipt.amount),
       reason: 'unassigned_receipt'
     });
   }
 
-  const rows = [...payerBuckets.values()]
+  const rows = [...accountBuckets.values()]
     .map((row) => ({
       ...row,
       amount: roundMoney(row.amount),
       clientName: row.payerName
     }))
-    .sort((a, b) => String(a.payerName).localeCompare(String(b.payerName), 'he'));
+    .sort((a, b) => String(a.payerName).localeCompare(String(b.payerName), 'he')
+      || String(a.accountNumber || a.accountId || '').localeCompare(String(b.accountNumber || b.accountId || ''), 'en', { numeric: true }));
 
   return { rows, reviewItems, sourceLines, error: null, fromDate, toDate };
 }

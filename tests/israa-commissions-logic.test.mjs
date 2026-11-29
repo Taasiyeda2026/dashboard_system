@@ -78,3 +78,23 @@ test('empty qualifying month yields zero collection and commission', () => {
   assert.equal(totals.totalCollections, 0);
   assert.equal(totals.commission, 0);
 });
+
+test('israa unifies partial account payments into one row per transaction account', () => {
+  const built = buildIsraaCollectionFromReceipts({
+    monthKey: '2026-11',
+    receipts: [
+      { id: 'r1', payer_key: 'school:2', payer_name: 'לקוח', amount: 3000, received_date: '2026-11-05', voided_at: null },
+      { id: 'r2', payer_key: 'school:2', payer_name: 'לקוח', amount: 2000, received_date: '2026-11-25', voided_at: null }
+    ],
+    allocations: [
+      { id: 'a1', receipt_id: 'r1', account_id: 'acc-e', activity_row_id: 'e1', amount: 3000, released_at: null },
+      { id: 'a2', receipt_id: 'r2', account_id: 'acc-e', activity_row_id: 'e1', amount: 2000, released_at: null }
+    ],
+    accounts: [{ id: 'acc-e', customer_name: 'לקוח E', payer_key: 'school:2', transaction_account_number: 'Pl9' }],
+    activityDomainByRowId: new Map([['e1', 'E']])
+  });
+  assert.equal(built.rows.length, 1);
+  assert.equal(built.rows[0].amount, 5000);
+  assert.equal(built.rows[0].accountId, 'acc-e');
+  assert.equal(built.rows[0].clientName, 'לקוח E');
+});
