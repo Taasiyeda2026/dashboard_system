@@ -443,9 +443,11 @@ async function buildPdf(account: any) {
       thickness: 1.2, color: rgb(0.83, 0.88, 0.92)
     });
 
+    const donationKind = String(account.account_kind || account.accountKind || '').toLowerCase() === 'donation';
+    const donationMarker = donationKind ? ' | תרומה' : '';
     drawRight(targetPage, bold, draft
-      ? (continuation ? 'טיוטת חשבון עסקה | המשך' : 'טיוטת חשבון עסקה | לבדיקה בלבד')
-      : `חשבון עסקה מס׳ ${account.transaction_account_number} | ${continuation ? 'המשך' : 'מקור'}`, 687, 17);
+      ? (continuation ? `טיוטת חשבון עסקה${donationMarker} | המשך` : `טיוטת חשבון עסקה${donationMarker} | לבדיקה בלבד`)
+      : `חשבון עסקה מס׳ ${account.transaction_account_number}${donationMarker} | ${continuation ? 'המשך' : 'מקור'}`, 687, 17);
     drawRight(targetPage, regular, `תאריך הפקה: ${date(account.issue_date)}`, 659, 10);
     // Recipient/customer information belongs to the first page ONLY.
     // Do not repeat "לכבוד" above bank details on a continuation page.

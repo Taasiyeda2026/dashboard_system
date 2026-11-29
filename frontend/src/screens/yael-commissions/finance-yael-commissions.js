@@ -21,6 +21,10 @@ import {
   shouldShowCommissionSignatureOnDocument
 } from '../shared/commission-sign-send.js';
 import {
+  mergeManualCommissionRows,
+  yaelLiveGap
+} from '../shared/commission-receipt-sync.js';
+import {
   YAEL_BASE_SALARY,
   YAEL_COMMISSION_RATE,
   YAEL_VAT_RATE,
@@ -480,6 +484,28 @@ async function loadYaelMonth(api, yaelState, { forceConfirm = false, root } = {}
     if (active && (active.status === 'pending_signature' || active.status === 'final')) {
       applySavedDocument(yaelState, active);
       yaelState.loadedMonthKey = yaelState.monthKey;
+      try {
+        if (typeof api.financeYaelCommissionContext === 'function') {
+          const context = await api.financeYaelCommissionContext(monthDate);
+          const gap = yaelLiveGap(active, context, yaelState.monthKey);
+          if (gap) {
+            yaelState.message = `יש תקבולים מזכים חדשים (${gap.liveTotal.toLocaleString('he-IL')} ₪ חי vs ${gap.lockedTotal.toLocaleString('he-IL')} ₪ במסמך). המסמך הנעול לא שונה אוטומטית.`;
+          }
+        }
+      } catch {
+        /* gap check is best-effort */
+      }
+      return true;
+    }
+    if (active && active.status === 'draft' && typeof api.financeYaelCommissionContext === 'function') {
+      applySavedDocument(yaelState, active);
+      const context = await api.financeYaelCommissionContext(monthDate);
+      applyYaelContextToState(yaelState, context, { preserveManual: true });
+      yaelState.rows = mergeManualCommissionRows(active.collection_rows || [], yaelState.autoRows || []);
+      yaelState.activeDocument = active;
+      yaelState.workflow = 'editable';
+      yaelState.loadedMonthKey = yaelState.monthKey;
+      yaelState.message = 'טיוטת אישור הביצוע עודכנה אוטומטית מתקבולי הגבייה.';
       return true;
     }
     resetYaelDocumentState(yaelState);

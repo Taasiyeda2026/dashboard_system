@@ -21,6 +21,10 @@ import {
   shouldShowCommissionSignatureOnDocument
 } from '../shared/commission-sign-send.js';
 import {
+  israaLiveGap,
+  mergeManualCommissionRows
+} from '../shared/commission-receipt-sync.js';
+import {
   ISRAA_COMMISSION_RATE,
   buildIsraaCollectionFromReceipts,
   calculateIsraaCommissionTotals,
@@ -100,7 +104,7 @@ function fingerprintRows(rows = []) {
   })));
 }
 
-export function applyIsraaContextToState(israaState, context) {
+export function applyIsraaContextToState(israaState, context, { preserveManual = false } = {}) {
   const built = buildIsraaCollectionFromReceipts({
     receipts: context?.receipts || [],
     allocations: context?.allocations || [],
@@ -118,6 +122,14 @@ export function applyIsraaContextToState(israaState, context) {
     accountNumber: row.accountNumber || '',
     details: row.details || []
   }));
+  if (preserveManual && israaState.dirty) {
+    israaState.autoRows = autoRows;
+    israaState.reviewItems = built.reviewItems || [];
+    israaState.sourceLines = built.sourceLines || [];
+    israaState.documentReady = true;
+    israaState.message = 'נטענו נתונים חדשים מהמערכת. השינויים הידניים נשמרו — בדקו לפני העברה לחתימה.';
+    return israaState;
+  }
   israaState.rows = autoRows.length
     ? autoRows
     : [{ payerKey: '', clientName: '', amount: 0, source: true, details: [] }];
@@ -364,6 +376,28 @@ async function loadIsraaMonth(api, israaState, { forceConfirm = false } = {}) {
     if (active && (active.status === 'pending_signature' || active.status === 'final')) {
       applySavedDocument(israaState, active);
       israaState.loadedMonthKey = israaState.monthKey;
+      try {
+        if (typeof api.financeIsraaCommissionContext === 'function') {
+          const context = await api.financeIsraaCommissionContext(monthDate);
+          const gap = israaLiveGap(active, context, israaState.monthKey);
+          if (gap) {
+            israaState.message = `יש תקבולים מזכים חדשים (${gap.liveTotal.toLocaleString('he-IL')} ₪ חי vs ${gap.lockedTotal.toLocaleString('he-IL')} ₪ במסמך). המסמך הנעול לא שונה אוטומטית.`;
+          }
+        }
+      } catch {
+        /* gap check is best-effort */
+      }
+      return true;
+    }
+    if (active && active.status === 'draft' && typeof api.financeIsraaCommissionContext === 'function') {
+      applySavedDocument(israaState, active);
+      const context = await api.financeIsraaCommissionContext(monthDate);
+      applyIsraaContextToState(israaState, context, { preserveManual: true });
+      israaState.rows = mergeManualCommissionRows(active.collection_rows || [], israaState.autoRows || []);
+      israaState.activeDocument = active;
+      israaState.workflow = 'editable';
+      israaState.loadedMonthKey = israaState.monthKey;
+      israaState.message = 'טיוטת אישור הביצוע עודכנה אוטומטית מתקבולי הגבייה.';
       return true;
     }
     resetIsraaDocumentState(israaState);

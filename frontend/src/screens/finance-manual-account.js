@@ -411,6 +411,9 @@ export async function runSelectedManualAccounts(data, api) {
     });
     let sent;
     try {
+      if (String(data.transactionAccountKind || '') === 'donation' && typeof api.setFinanceTransactionAccountKind === 'function') {
+        await api.setFinanceTransactionAccountKind(reserved.id, 'donation');
+      }
       sent = await api.dispatchFinanceTransactionAccount({ accountId: reserved.id });
     } catch (error) {
       if (!['finance_pdf_upload_outcome_unknown','finance_pdf_connection_failed'].includes(error.message)) await api.cancelFinanceTransactionReservation?.(reserved.id).catch(() => {});
@@ -429,7 +432,12 @@ export async function runSelectedManualAccounts(data, api) {
       const reserved = p.items ? await api.reserveFinanceFunderBatchAccount({items:p.items,revision:p.quote.revision,idempotencyKey:p.idempotencyKey})
         : await api.reserveFinanceManualAccount({...p.request, revision:p.quote.revision,idempotencyKey:p.idempotencyKey});
       let sent;
-      try { sent = await api.dispatchFinanceTransactionAccount({ accountId:reserved.id }); }
+      try {
+        if (String(data.transactionAccountKind || '') === 'donation' && typeof api.setFinanceTransactionAccountKind === 'function') {
+          await api.setFinanceTransactionAccountKind(reserved.id, 'donation');
+        }
+        sent = await api.dispatchFinanceTransactionAccount({ accountId:reserved.id });
+      }
       catch(error) { if (!['finance_pdf_upload_outcome_unknown','finance_pdf_connection_failed'].includes(error.message)) await api.cancelFinanceTransactionReservation?.(reserved.id).catch(()=>{});throw error; }
       const result = { reserved, sent };
       data.manualBatchIssued[p.idempotencyKey] = result;
@@ -781,7 +789,12 @@ export async function runManualAccount(data,api) {
   if(!data.manualQuote?.revision)throw Error('יש לפתוח תצוגה מקדימה עדכנית');
   data.manualRequestId ||= crypto.randomUUID();
   const account=await api.reserveFinanceManualAccount({...manualRequest(data),revision:data.manualQuote.revision,idempotencyKey:data.manualRequestId});
-  try{return await api.dispatchFinanceTransactionAccount({accountId:account.id});}
+  try{
+    if (String(data.transactionAccountKind || '') === 'donation' && typeof api.setFinanceTransactionAccountKind === 'function') {
+      await api.setFinanceTransactionAccountKind(account.id, 'donation');
+    }
+    return await api.dispatchFinanceTransactionAccount({accountId:account.id});
+  }
   catch(error){
     if(api.cancelFinanceTransactionReservation && !['finance_pdf_upload_outcome_unknown','finance_pdf_connection_failed'].includes(error.message)) {
       try { await api.cancelFinanceTransactionReservation(account.id);data.manualRequestId=crypto.randomUUID(); }

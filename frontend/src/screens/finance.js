@@ -23,6 +23,7 @@ import {
 import { activityRowId, normalizeFinanceCollectionTab } from './finance-collection.js';
 import { financeError } from './finance-errors.js';
 import { financeAccountBalances, paymentsBodyHtml, receiptsHtml, accountPaymentAllocation } from './finance-payments.js';
+import { commissionSyncMessageAfterReceipt } from './shared/commission-receipt-sync.js';
 import { setManualBillingScope, prepareManualAccount, updateManualDraft, manualFilteredActivities, selectedManualActivityIds, toggleManualActivity, toggleAllVisibleManualActivities, syncManualActivitySelectionUi, normalizeManualRecipientEmails, updateManualConsolidatedField, focusManualActivity, saveActiveManualDraft, manualDraftPayload, openSavedManualDraft, previewSelectedManualAccounts, runSelectedManualAccounts, syncManualPdfPreviewDom, activateManualPdfPreview } from './finance-manual-account.js';
 import { financeToday, financeCycleCutoff } from './finance-transaction-accounts.js';
 import {
@@ -140,6 +141,11 @@ export function createFinanceVisitState(now = new Date()) {
     collectionLoading: false,
     collectionError: '',
     collectionSaveState: {},
+    collectionExpandedAccountId: '',
+    collectionShowUnassignedReceipts: false,
+    paymentAccountId: '',
+    paymentPartialMode: false,
+    paymentMessage: '',
     transactionTab: 'automatic',
     billingCompletionSearch: '',
     manualFunderFilter: '',
@@ -151,6 +157,7 @@ export function createFinanceVisitState(now = new Date()) {
     manualFunderRecipientEmail: '',
     manualSelectionExpanded: false,
     transactionManualSelected: {},
+    transactionAccountKind: 'regular',
     transactionActionMessage: '',
     transactionRunning: false,
     pendingTransactionApproval: null,
@@ -384,9 +391,9 @@ function collectionMoney(value) {
 
 function collectionSummaryCardsHtml(totals = {}) {
   const cards = [
-    { label: 'סכום חשבונות שהופקו', value: collectionMoney(totals.totalAmount) },
-    { label: 'חשבונות פתוחים למעקב', value: collectionMoney(totals.openAmount) },
-    { label: 'תקבולים שתועדו', value: collectionMoney(totals.closedAmount) },
+    { label: 'חשבונות שהופקו', value: collectionMoney(totals.totalAmount) },
+    { label: 'יתרה לגבייה', value: collectionMoney(totals.openAmount) },
+    { label: 'תקבולים', value: collectionMoney(totals.closedAmount) },
     { label: 'מועד גבייה חלף', value: String(totals.overdueCount || 0) }
   ];
   return `<div class="ds-fin-collect-summary" dir="rtl">
@@ -418,16 +425,22 @@ function updateFinanceCollectionBody(root, visit) {
 
 function collectionViewHtml(data) {
   const accounts = financeAccountBalances(data);
-  const totals = { totalAmount: accounts.reduce((sum,a)=>sum+Number(a.total_amount),0), openAmount: accounts.reduce((sum,a)=>sum+a.balance,0),
-    closedAmount: accounts.reduce((sum,a)=>sum+a.paidAmount,0), overdueCount: accounts.filter(a=>a.balance>0&&a.payment_due_date<financeToday()).length };
-  return dsScreenStack(`<div class="ds-fin-collect-shell" data-finance-account-collection dir="rtl">${backBarHtml('מעקב גבייה')}
-    ${data.paymentMessage ? `<p role="status">${escapeHtml(data.paymentMessage)}</p>` : ''}
+  const totals = {
+    totalAmount: accounts.reduce((sum, a) => sum + Number(a.total_amount), 0),
+    openAmount: accounts.reduce((sum, a) => sum + a.balance, 0),
+    closedAmount: accounts.reduce((sum, a) => sum + a.paidAmount, 0),
+    overdueCount: accounts.filter((a) => a.balance > 0 && a.payment_due_date < financeToday()).length
+  };
+  return dsScreenStack(`<div class="ds-fin-collect-shell ds-fin-collect-shell--compact" data-finance-account-collection dir="rtl">${backBarHtml('מעקב גבייה')}
+    ${data.paymentMessage ? `<p class="ds-fin-collect-status" role="status">${escapeHtml(data.paymentMessage)}</p>` : ''}
     ${collectionSummaryCardsHtml(totals)}
-    <div class="ds-fin-collect-toolbar"><label>חיפוש<input class="ds-input" type="search" data-finance-collection-search value="${escapeHtml(data.collectionSearch || '')}" placeholder="מספר חשבון או גורם משלם"></label>
-      <div class="ds-fin-tabs" role="tablist">${[['open','פתוחים'],['closed','ארכיון חשבונות ששולמו']].map(([tab,label])=>`<button class="ds-fin-tab${data.collectionTab===tab?' is-active':''}" data-finance-collection-tab="${tab}">${label}</button>`).join('')}</div></div>
+    <div class="ds-fin-collect-toolbar">
+      <label class="ds-fin-collect-search">חיפוש<input class="ds-input" type="search" data-finance-collection-search value="${escapeHtml(data.collectionSearch || '')}" placeholder="מספר חשבון או גורם משלם"></label>
+      <div class="ds-fin-tabs" role="tablist">${[['open', 'פתוחים'], ['closed', 'ארכיון']].map(([tab, label]) => `<button class="ds-fin-tab${data.collectionTab === tab ? ' is-active' : ''}" data-finance-collection-tab="${tab}">${label}</button>`).join('')}</div>
+      <button type="button" class="ds-btn ds-btn--ghost ds-btn--sm" data-finance-collection-unassigned>${data.collectionShowUnassignedReceipts ? 'הסתרת תקבולים ללא שיוך' : 'תקבולים ללא שיוך'}</button>
+    </div>
     <div data-finance-collection-body>${buildFinanceCollectionBodyHtml(data)}</div>
     ${receiptsHtml(data)}
-
   </div>`);
 }
 
@@ -533,6 +546,13 @@ async function ensureCollectionLoaded(data, api, { force = false } = {}) {
     const visibleReceiptIds = new Set(visibleReceipts.map((receipt) => receipt.id));
     data.collectionPeriod = FINANCE_COLLECTION_ACTIVITY_PERIOD;
     data.collectionActivities = currentActivities;
+    if (typeof api.financeAccountNumberingSeriesStatus === 'function') {
+      try {
+        data.accountNumberingSeries = await api.financeAccountNumberingSeriesStatus();
+      } catch {
+        data.accountNumberingSeries = data.accountNumberingSeries || [];
+      }
+    }
     data.paymentContext = {
       ...paymentContext,
       balances: paymentContext.balances.filter((balance) => visibleAccountIds.has(balance.accountId)),
@@ -768,13 +788,72 @@ export const financeScreen = {
         }
         return;
       }
+      const accountToggle = ev.target.closest('[data-finance-account-toggle]');
+      if (accountToggle) {
+        const id = accountToggle.dataset.financeAccountToggle;
+        visit.collectionExpandedAccountId = visit.collectionExpandedAccountId === id ? '' : id;
+        if (visit.collectionExpandedAccountId !== visit.paymentAccountId) {
+          visit.paymentAccountId = '';
+          visit.paymentPartialMode = false;
+        }
+        refresh();
+        return;
+      }
       const paymentOpen = ev.target.closest('[data-finance-payment-open]');
-      if (paymentOpen) { visit.paymentAccountId = paymentOpen.dataset.financePaymentOpen; refresh(); return; }
+      if (paymentOpen) {
+        visit.paymentAccountId = paymentOpen.dataset.financePaymentOpen;
+        visit.collectionExpandedAccountId = visit.paymentAccountId;
+        visit.paymentPartialMode = false;
+        refresh();
+        return;
+      }
+      const paymentPartial = ev.target.closest('[data-finance-payment-partial]');
+      if (paymentPartial) {
+        visit.paymentAccountId = paymentPartial.dataset.financePaymentPartial;
+        visit.collectionExpandedAccountId = visit.paymentAccountId;
+        visit.paymentPartialMode = true;
+        refresh();
+        return;
+      }
+      const paymentCancel = ev.target.closest('[data-finance-payment-cancel]');
+      if (paymentCancel) {
+        visit.paymentAccountId = '';
+        visit.paymentPartialMode = false;
+        refresh();
+        return;
+      }
+      const unassignedToggle = ev.target.closest('[data-finance-collection-unassigned]');
+      if (unassignedToggle) {
+        visit.collectionShowUnassignedReceipts = !visit.collectionShowUnassignedReceipts;
+        refresh();
+        return;
+      }
       const receiptSave = ev.target.closest('[data-finance-receipt-save]');
       if (receiptSave) {
-        const form = receiptSave.closest('form'); if (!form.checkValidity()) { form.reportValidity(); return; }
-        const payload = formValues(form); const accountId = payload.account_id; delete payload.account_id;
-        await financeAction(receiptSave, async () => { const allocations = accountId ? accountPaymentAllocation(visit, accountId, payload.amount) : []; await api.recordFinanceReceipt(payload, allocations, crypto.randomUUID()); visit.paymentAccountId = ''; }); return;
+        if (visit.financeBusy) return;
+        const form = receiptSave.closest('form');
+        if (!form.checkValidity()) { form.reportValidity(); return; }
+        const payload = formValues(form);
+        const accountId = payload.account_id;
+        delete payload.account_id;
+        payload.amount = Number(payload.amount);
+        await financeAction(receiptSave, async () => {
+          const allocations = accountId ? accountPaymentAllocation(visit, accountId, payload.amount) : [];
+          await api.recordFinanceReceipt(payload, allocations, crypto.randomUUID());
+          visit.paymentAccountId = '';
+          visit.paymentPartialMode = false;
+          visit.collectionExpandedAccountId = accountId || visit.collectionExpandedAccountId;
+          visit._commissionSyncNote = commissionSyncMessageAfterReceipt({
+            allocated: allocations.length > 0,
+            allocationCount: allocations.length
+          });
+        });
+        if (visit._commissionSyncNote && visit.paymentMessage === 'נשמר') {
+          visit.paymentMessage = `נשמר. ${visit._commissionSyncNote}`;
+          visit._commissionSyncNote = '';
+          refresh();
+        }
+        return;
       }
       const allocation = ev.target.closest('[data-finance-allocate]');
       if (allocation) {
@@ -1210,6 +1289,21 @@ export const financeScreen = {
     };
 
     const onChange = async (ev) => {
+      const accountKindSelect = ev.target.closest('[data-finance-account-kind]');
+      if (accountKindSelect) {
+        const next = String(accountKindSelect.value || 'regular') === 'donation' ? 'donation' : 'regular';
+        const donationEnabled = (visit.accountNumberingSeries || []).some((s) => s.seriesKey === 'donation' && s.enabled);
+        if (next === 'donation' && !donationEnabled) {
+          visit.transactionActionMessage = 'סדרת חשבונות התרומה עדיין אינה פעילה — ממתין לאישור קידומת סופית.';
+          accountKindSelect.value = 'regular';
+          visit.transactionAccountKind = 'regular';
+          refresh();
+          return;
+        }
+        visit.transactionAccountKind = next;
+        refresh();
+        return;
+      }
       if (ev.target.matches('[data-finance-history-month], [data-finance-history-status]')) {
         const key = ev.target.matches('[data-finance-history-month]') ? 'transactionHistoryMonth' : 'transactionHistoryStatus';
         visit[key] = ev.target.value;
