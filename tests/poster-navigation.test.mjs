@@ -40,11 +40,12 @@ test('dashboard navigation uses distinct placements and rechecks role on click',
   const main = readFileSync(new URL('../frontend/src/main.js', import.meta.url), 'utf8');
   const admin = readFileSync(new URL('../frontend/src/screens/admin-home.js', import.meta.url), 'utf8');
   assert.ok(main.includes("posterNavigationPlacement(state.user) === 'manager-sidebar'"));
-  assert.equal(admin.split("posterNavigationPlacement(state.user) === 'admin-management'").length - 1, 2);
+  assert.equal(admin.split("posterNavigationPlacement(state.user) === 'admin-management'").length - 1, 1);
   assert.ok(main.includes('data-poster-manager-nav="true"'));
   assert.ok(main.includes('data-spacetech-central-nav="true"'));
   assert.ok(main.includes('SPACETECH_CENTRAL_MANAGEMENT_URL'));
-  assert.ok(admin.includes("title: 'פוסטרים'"));
+  assert.ok(!admin.includes("title: 'פוסטרים'"));
+  assert.ok(admin.includes("title: 'ניהול קורסים'"));
 });
 
  test('explicit poster capability grants only poster placement and can be revoked', () => {
@@ -63,3 +64,19 @@ test('dashboard navigation uses distinct placements and rechecks role on click',
   assert.ok(source.includes("manage_all_posters: 'no'"));
   assert.ok(source.includes("k.startsWith('can_') || k === 'manage_all_posters'"));
  });
+
+
+test('admin SpaceTech course cards use central module destinations directly', () => {
+  const admin = readFileSync(new URL('../frontend/src/screens/admin-home.js', import.meta.url), 'utf8');
+  assert.ok(admin.includes("const CENTRAL_POSTER_APP = 'https://taasiyeda2026.github.io/poster-prompt-pitch/app/';"));
+  for (const [id, suffix] of Object.entries({ research: 'spacetech/research/', poster: 'spacetech/', prompt: 'spacetech/prompt/', pitch: 'spacetech/pitch/' })) {
+    assert.ok(admin.includes(id + ": CENTRAL_POSTER_APP + '" + suffix + "'"));
+    assert.ok(admin.includes('data-course-module="' + id + '"'));
+  }
+  assert.ok(admin.includes('groups: SPACETECH_CENTRAL_MANAGEMENT_URL'));
+  assert.ok(admin.includes('data-course-module="groups"'));
+  assert.ok(admin.includes("window.open(SPACETECH_ADMIN_MODULES[module], '_blank', 'noopener,noreferrer')"));
+  assert.ok(admin.includes("if(selected!=='spacetech'||!Object.hasOwn(SPACETECH_ADMIN_MODULES,module))return;"));
+  assert.ok(!admin.includes('פתיחת ניהול הפוסטרים הקיים'));
+  assert.ok(!admin.includes('spin-off/poster.html'));
+});
