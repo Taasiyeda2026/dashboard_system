@@ -3,6 +3,11 @@
  * Opens a dedicated print window so dashboard chrome/sidebar/viewport never affect page size.
  */
 
+/** 1.5× previous commission signature box (was 160×64). Shared by screen + print/PDF. */
+export const COMMISSION_SIGNATURE_MAX_WIDTH_PX = 240;
+export const COMMISSION_SIGNATURE_MAX_HEIGHT_PX = 96;
+export const COMMISSION_SIGNATURE_IMAGE_STYLE = `display:block;margin:0 auto 6px;max-width:${COMMISSION_SIGNATURE_MAX_WIDTH_PX}px;max-height:${COMMISSION_SIGNATURE_MAX_HEIGHT_PX}px;`;
+
 function escapeHtml(value) {
   return String(value ?? '')
     .replace(/&/g, '&amp;')
@@ -172,7 +177,7 @@ export function buildCommissionCertificateHtml({
       img.setAttribute('data-commission-signature', '1');
       img.src = signatureImageUrl;
       img.alt = 'חתימה';
-      img.style.cssText = 'display:block;margin:0 auto 6px;max-width:160px;max-height:64px;';
+      img.style.cssText = COMMISSION_SIGNATURE_IMAGE_STYLE;
       block.insertBefore(img, block.firstChild);
     }
   }
