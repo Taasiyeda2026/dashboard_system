@@ -504,7 +504,6 @@ export function transactionAccountsViewHtml(data, backBarHtml) {
             <option value="donation"${accountKind === 'donation' ? ' selected' : ''}${donationEnabled ? '' : ' disabled'}>חשבון עסקה – תרומה${donationEnabled ? '' : ' (סדרה לא פעילה)'}</option>
           </select>
         </label>
-        ${accountKind === 'donation' && donationEnabled ? '<small>מספור תרומות בסדרה נפרדת (RC266s…), ללא השפעה על מספור Pl הרגיל.</small>' : ''}
         ${accountKind === 'donation' && !donationEnabled ? '<small>סדרת מספור התרומות אינה פעילה כרגע.</small>' : ''}
       </div>`}
       <div class="ds-fin-transaction-nav">
