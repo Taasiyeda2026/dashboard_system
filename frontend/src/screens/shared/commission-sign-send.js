@@ -8,7 +8,20 @@ import { escapeHtml } from './html.js';
 
 export const COMMISSION_SIGNATURE_IMAGE = 'proposals/signature-idan-nahum.png';
 export const COMMISSION_FINAL_PDF_BUCKET = 'commission-final-pdfs';
+/** Same Site9 path used by commission-sharepoint Edge Function (עידן - טוני / עמלות - תשפז). */
+export const COMMISSION_SHAREPOINT_FOLDER_URL =
+  'https://think365orgil.sharepoint.com/Site9/Shared%20Documents/%D7%A2%D7%99%D7%93%D7%9F%20-%20%D7%98%D7%95%D7%A0%D7%99/%D7%A2%D7%9E%D7%9C%D7%95%D7%AA%20-%20%D7%AA%D7%A9%D7%A4%D7%96';
 const COMMISSION_PUBLIC_BASE_FALLBACK = 'https://taasiyeda2026.github.io/dashboard_system/';
+
+/** Orange folder shortcut identical to transaction accounts (`ds-fin-transaction-folder-link`). */
+export function commissionFolderLinkHtml() {
+  return `<a class="ds-fin-transaction-folder-link"
+           href="${COMMISSION_SHAREPOINT_FOLDER_URL}" target="_blank" rel="noopener noreferrer"
+           title="תיקיית עמלות ב-SharePoint"
+           aria-label="פתיחת תיקיית עמלות ב-SharePoint">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false"><path d="M3.5 6.75A1.75 1.75 0 0 1 5.25 5h4.1c.46 0 .9.18 1.22.5l1.18 1.18c.33.33.77.52 1.24.52h5.76a1.75 1.75 0 0 1 1.75 1.75v7.8a2.25 2.25 0 0 1-2.25 2.25H5.75a2.25 2.25 0 0 1-2.25-2.25v-10Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M3.75 10h16.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        </a>`;
+}
 
 function dashboardPublicBaseUrl() {
   try {
@@ -90,6 +103,13 @@ export function shouldShowCommissionSignatureOnDocument(doc, { showInPreview = f
 
 export function pickActiveCommissionDocument(docs = []) {
   const list = (Array.isArray(docs) ? docs : [])
+    .filter((d) => {
+      const status = String(d?.status || '');
+      if (status === 'superseded') return false;
+      // Failed generation attempts are archived from the working set.
+      if (status === 'draft' && String(d?.sharepoint_status || '') === 'failed') return false;
+      return true;
+    })
     .slice()
     .sort((a, b) => Number(b?.version || 0) - Number(a?.version || 0));
   return list.find((d) => d.status === 'pending_signature')
@@ -119,23 +139,27 @@ export function commissionToolbarActionsHtml({
     parts.push(`<button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-${prefix}-save-draft>שמור טיוטה</button>`);
     parts.push(`<button type="button" class="ds-btn ds-btn--sm ds-btn--primary" data-${prefix}-transfer-sign>העברה לחתימה</button>`);
   }
+  if (workflow === 'returned_for_changes' && !canSign) {
+    parts.push(`<button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-${prefix}-save-draft>שמור טיוטה</button>`);
+    parts.push(`<button type="button" class="ds-btn ds-btn--sm ds-btn--primary" data-${prefix}-transfer-sign>הגשה מחדש לחתימה</button>`);
+  }
   if (canSign && (workflow === 'editable' || workflow === 'pending_signature')) {
     parts.push(`<button type="button" class="ds-btn ds-btn--sm ds-btn--primary" data-${prefix}-approve-sign>אישור וחתימה</button>`);
   }
   if (canSign && workflow === 'pending_signature') {
     parts.push(`<button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-${prefix}-return-revision>החזרה לתיקון</button>`);
   }
+  if (workflow === 'signed' && hasPdf && !canSign) {
+    parts.push(`<button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-${prefix}-open-pdf>פתיחת PDF חתום</button>`);
+    parts.push(`<button type="button" class="ds-btn ds-btn--sm ds-btn--primary" data-${prefix}-send-mail>שליחה במייל</button>`);
+  }
+  // Folder immediately left of approve/transfer/send (RTL: after those actions in DOM).
+  parts.push(commissionFolderLinkHtml());
   if (workflow === 'pending_signature' && !canSign) {
     parts.push('<span class="commission-waiting-hint" data-commission-waiting>המסמך ממתין לחתימה</span>');
   }
   if (workflow === 'returned_for_changes' && !canSign) {
-    parts.push(`<button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-${prefix}-save-draft>שמור טיוטה</button>`);
-    parts.push(`<button type="button" class="ds-btn ds-btn--sm ds-btn--primary" data-${prefix}-transfer-sign>הגשה מחדש לחתימה</button>`);
     parts.push('<span class="commission-waiting-hint" data-commission-returned>הוחזר לתיקון — ניתן לערוך ולהגיש מחדש</span>');
-  }
-  if (workflow === 'signed' && hasPdf && !canSign) {
-    parts.push(`<button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-${prefix}-open-pdf>פתיחת PDF חתום</button>`);
-    parts.push(`<button type="button" class="ds-btn ds-btn--sm ds-btn--primary" data-${prefix}-send-mail>שליחה במייל</button>`);
   }
   if (locked) {
     parts.push('<span class="commission-locked-hint" hidden></span>');

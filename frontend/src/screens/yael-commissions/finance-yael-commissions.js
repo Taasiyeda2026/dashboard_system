@@ -10,6 +10,7 @@ import {
   applySignatureImageToDocument,
   buildSignedCertificateArtifacts,
   canSignCommissionDocuments,
+  commissionFolderLinkHtml,
   commissionStatusHint,
   commissionToolbarActionsHtml,
   commissionWorkflowFromDoc,
@@ -295,7 +296,7 @@ export function yaelCommissionsViewHtml(backBarHtml, yaelState = createYaelCommi
         </select>
       </label>
       <button type="button" class="ds-btn ds-btn--primary ds-commission-generate-btn" data-yael-generate-certificate ${yaelState.loading ? 'disabled' : ''}>הפקת אישור ביצוע</button>
-      ${showDocument ? commissionToolbarActionsHtml({ prefix: 'yael', workflow, canSign, hasPdf, locked }) : ''}
+      ${showDocument ? commissionToolbarActionsHtml({ prefix: 'yael', workflow, canSign, hasPdf, locked }) : commissionFolderLinkHtml()}
       <span class="yael-status ${yaelState.loadError ? 'is-error' : ''}" data-yael-status>${escapeHtmlText(statusText)}</span>
     </div>
     ${commissionHistoryHtml({

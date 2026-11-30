@@ -10,6 +10,7 @@ import {
   applySignatureImageToDocument,
   buildSignedCertificateArtifacts,
   canSignCommissionDocuments,
+  commissionFolderLinkHtml,
   commissionStatusHint,
   commissionToolbarActionsHtml,
   commissionWorkflowFromDoc,
@@ -258,7 +259,7 @@ export function israaCommissionsViewHtml(backBarHtml, israaState = createIsraaCo
         </select>
       </label>
       <button type="button" class="ds-btn ds-btn--primary ds-commission-generate-btn" data-israa-generate-certificate ${israaState.loading ? 'disabled' : ''}>הפקת אישור ביצוע</button>
-      ${showDocument ? commissionToolbarActionsHtml({ prefix: 'israa', workflow, canSign, hasPdf, locked }) : ''}
+      ${showDocument ? commissionToolbarActionsHtml({ prefix: 'israa', workflow, canSign, hasPdf, locked }) : commissionFolderLinkHtml()}
       <span class="israa-status ${israaState.loadError ? 'is-error' : ''}" data-israa-status>${escapeHtmlText(statusText)}</span>
     </div>
     ${commissionHistoryHtml({

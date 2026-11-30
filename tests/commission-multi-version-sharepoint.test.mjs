@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import {
   buildCommissionPdfFileName,
+  commissionHistoryDocs,
   commissionHistoryHtml,
   commissionMarketerCode,
   commissionMonthCode
@@ -94,6 +95,29 @@ test('history panel renders for selected month and redundant generate message is
   assert.doesNotMatch(yaelJs, /אישור הביצוע הופק מנתוני הגבייה העדכניים/);
   assert.doesNotMatch(israaJs, /אישור הביצוע הופק מנתוני הגבייה העדכניים/);
   assert.match(commissionHistoryHtml({ prefix: 'yael', docs: state.history }), /data-yael-history-open/);
+});
+
+test('history hides superseded and failed attempts; folder link is present', () => {
+  const docs = [
+    { id: 'ok', version: 4, status: 'final', sharepoint_status: 'stored', final_pdf_file_name: 'ESRAA-NOV2026-4.pdf', total_collections: 1, commission_amount: 1 },
+    { id: 'fail', version: 3, status: 'draft', sharepoint_status: 'failed', final_pdf_file_name: 'ESRAA-NOV2026-3.pdf', total_collections: 1, commission_amount: 1 },
+    { id: 'old', version: 1, status: 'superseded', sharepoint_status: 'none', final_pdf_file_name: 'ESRAA-NOV2026-1.pdf', total_collections: 1, commission_amount: 1 }
+  ];
+  assert.deepEqual(commissionHistoryDocs(docs).map((d) => d.id), ['ok']);
+  const historyHtml = commissionHistoryHtml({ prefix: 'israa', docs });
+  assert.match(historyHtml, /ESRAA-NOV2026-4\.pdf/);
+  assert.doesNotMatch(historyHtml, /ESRAA-NOV2026-3\.pdf|ESRAA-NOV2026-1\.pdf/);
+  assert.doesNotMatch(historyHtml, /data-israa-history-sign="old"|data-israa-history-sign="fail"/);
+
+  const state = createIsraaCommissionsState(new Date('2026-11-15T12:00:00Z'));
+  state.documentReady = true;
+  state.workflow = 'signed';
+  state.activeDocument = docs[0];
+  state.history = docs;
+  state.rows = [{ payerKey: 'a', clientName: 'לקוח', amount: 100, source: true }];
+  const view = israaCommissionsViewHtml(backBar, state, { user: { role: 'finance' } });
+  assert.match(view, /ds-fin-transaction-folder-link/);
+  assert.match(view, /עמלות%20-%20%D7%AA%D7%A9%D7%A4%D7%96|%D7%A2%D7%9E%D7%9C%D7%95%D7%AA%20-%20%D7%AA%D7%A9%D7%A4%D7%96/);
 });
 
 test('migration and SharePoint function enforce versioning and SharePoint-only storage', () => {
