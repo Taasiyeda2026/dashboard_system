@@ -233,7 +233,7 @@ export async function mountGefenTender(root) {
   let autosaveTimer = null;
   let filterAdmin = '';
   let searchAdmin = '';
-  let filterProgram = '';
+  let filterProgram = '__required';
   let filterValidity = '';
   let searchProgram = '';
   let filterOperator = '';
@@ -598,11 +598,13 @@ export async function mountGefenTender(root) {
 
   function programList() {
     let items = rows.filter((r) => r.kind === 'program');
+    const allPrograms = items;
+    if (filterProgram === '__required') items = items.filter(r => activeAssociations(r).length > 0);
     if (searchProgram) {
       const q = searchProgram.trim().toLowerCase();
       items = items.filter((r) => `${r.title} ${r.payload?.number || ''}`.toLowerCase().includes(q));
     }
-    if (filterProgram) {
+    if (filterProgram && filterProgram !== '__required') {
       items = items.filter((r) => (r.payload?.associations || []).some((a) => String(a.status || '').includes(filterProgram)));
     }
     if (filterValidity) {
@@ -612,29 +614,30 @@ export async function mountGefenTender(root) {
     const validities = [...new Set(rows.flatMap((r) => (r.payload?.associations || []).map((a) => a.validity).filter(Boolean)))];
     return `<div class="gt-toolbar">
       <input type="search" data-search-program placeholder="חיפוש תוכנית" value="${esc(searchProgram)}">
-      <select data-filter-program><option value="">כל הסטטוסים</option>${statuses.map((s) =>
+      <select data-filter-program><option value="__required"${filterProgram === '__required' ? ' selected' : ''}>נדרשות להגשה</option><option value=""${!filterProgram ? ' selected' : ''}>כל הסטטוסים</option>${statuses.map((s) =>
         `<option value="${esc(s)}"${filterProgram === s ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select>
       <select data-filter-validity><option value="">כל התוקפים</option>${validities.map((s) =>
         `<option value="${esc(s)}"${filterValidity === s ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select>
-      <strong>${items.length} תוכניות</strong>
+      <strong>${items.length} תוכניות מתוך ${allPrograms.length} · ${allPrograms.filter(r => activeAssociations(r).length).length} נדרשות להגשה</strong>
     </div>
     <div class="gt-overflow"><table class="gt-table"><thead><tr>
       <th>מס׳</th><th>שם התוכנית</th><th>שיוך</th><th>תוקף</th><th>סטטוס הגשה</th><th>התקדמות תשובות</th><th>פעולות</th>
-    </tr></thead><tbody>${items.flatMap(r => (r.payload?.associations || []).filter(a => (!filterProgram || a.status === filterProgram) && (!filterValidity || a.validity === filterValidity)).map(a => {
-      const active = needsSubmission(a);
-      const questions = a.questions || [];
-      const filled = questions.filter(q => answerText(q.answer).trim()).length;
-      return `<tr>
-        <td>${esc(r.payload?.number ?? '—')}</td>
-        <td>${esc(r.title)}</td>
-        <td>${esc(a.code)} · ${esc(BASKETS[a.code] || '')}</td>
-        <td>${esc(a.validity || '—')}</td>
-        <td>${statusBadge(a.status || '—', active ? 'info' : 'ok')}</td>
-        <td>${active ? (questions.length ? `${filled}/${questions.length}` : 'שאלון טרם מופה') : 'לא נדרשת הגשה'}</td>
-        <td><button type="button" class="gt-btn--sm" data-select="${esc(r.id)}">פרטי תוכנית</button>
-        ${active ? `<button type="button" class="gt-btn--sm" data-goto-submission="${esc(r.id)}" data-submission-code="${Number(a.code)}">שאלון הגשה</button>` : ''}</td>
-      </tr>`;
-    })).join('') || '<tr><td colspan="7"><div class="gt-empty">אין תוכניות להצגה</div></td></tr>'}</tbody></table></div>`;
+    </tr></thead><tbody>${items.map(r => {
+      const associations = r.payload?.associations || [];
+      const lines = (render) => associations.map(a => `<div style="padding:4px 0;min-height:28px">${render(a)}</div>`).join('') || '—';
+      const progress = a => {
+        const questions = a.questions || [];
+        const filled = questions.filter(q => answerText(q.answer).trim()).length;
+        return needsSubmission(a) ? (questions.length ? `${filled}/${questions.length}` : 'שאלון טרם מופה') : 'לא נדרשת הגשה';
+      };
+      return `<tr><td>${esc(r.payload?.number ?? '—')}</td><td>${esc(r.title)}</td>
+        <td>${lines(a => esc(a.code) + ' · ' + esc(BASKETS[a.code] || ''))}</td>
+        <td>${lines(a => esc(a.validity || '—'))}</td>
+        <td>${lines(a => statusBadge(a.status || '—', needsSubmission(a) ? 'info' : 'ok'))}</td>
+        <td>${lines(progress)}</td>
+        <td><button type="button" class="gt-btn--sm" data-select="${esc(r.id)}">תיק תוכנית</button>${lines(a => needsSubmission(a) ? `<button type="button" class="gt-btn--sm" data-goto-submission="${esc(r.id)}" data-submission-code="${Number(a.code)}">שאלון ${esc(a.code)}</button>` : '')}</td></tr>`;
+    
+    }).join('') || '<tr><td colspan="7"><div class="gt-empty">אין תוכניות להצגה</div></td></tr>'}</tbody></table></div>`;
   }
 
   function knowledgePanel(p) {
