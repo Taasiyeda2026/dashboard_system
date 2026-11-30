@@ -22,6 +22,8 @@ function validOpener() {
       // SpaceTech posters cut over to the central engine; keep challenge paths
       // and the legacy spin-off poster redirect entry for old bookmarks.
       return path === '/spin-off/poster.html' ||
+        path === '/poster-prompt-pitch/app/' ||
+        path === '/poster-prompt-pitch/app/index.html' ||
         path === '/poster-prompt-pitch/app/spacetech/' ||
         path === '/poster-prompt-pitch/app/spacetech/index.html' ||
         /^\/spin-off\/challenge\/(?:groupchallenge\.html|challenges\.html|ar\/challenges\.html)$/.test(path);
