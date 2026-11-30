@@ -2,6 +2,7 @@ import { hasPermission } from '../../permission-policy.js';
 import {
   COMMISSION_SIGNATURE_IMAGE_STYLE,
   buildCommissionCertificateHtml,
+  commissionCertificateHtmlToPdfBlob,
   ensureCommissionPdfDocumentHtml
 } from './commission-certificate-print.js';
 import { escapeHtml } from './html.js';
@@ -305,10 +306,9 @@ export async function buildSignedCertificateArtifacts({
     signatureImageUrl
   });
   const html = ensureCommissionPdfDocumentHtml(rawHtml, dashboardPublicBaseUrl());
-  // Server Chromium (same engine as proposals) — never canvas/toBlob.
-  // On failure callers must not mark the document signed or ready-to-send.
-  const { api } = await import('../../api.js');
-  const pdfBlob = await api.requestCommissionFinalPdf({ documentHtml: html });
+  // Same Acrobat-safe proposal raster pipeline (JPEG pages). On failure callers
+  // must not mark the document signed or ready-to-send.
+  const pdfBlob = await commissionCertificateHtmlToPdfBlob(html, { contextId: 'commission-sign' });
   if (!(pdfBlob instanceof Blob) || pdfBlob.size < 5) {
     throw new Error('commission_pdf_empty');
   }

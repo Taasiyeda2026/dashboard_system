@@ -1,29 +1,28 @@
-# Commission final PDF (Chromium / Browserless)
+# commission-final-pdf
 
-Authenticated Edge Function that renders a finance commission certificate
-(Yael / Israa) to a real A4 `%PDF-` using the same Browserless Chromium `/pdf`
-engine as `proposal-final-pdf`.
+Server fallback that turns commission certificate HTML into an Acrobat-safe
+**image-only** A4 PDF (same structure as proposal final PDFs).
 
-The client supplies the already-built **commission** HTML (existing template,
-styles, logo, and signature image). CSS `dir=rtl` handles Hebrew correctly —
-no manual string reversal. This function does **not** use the proposal
-document template — only the Chromium print engine is reused.
+## Mechanism
 
-Required secrets (shared with proposal PDF) — set in Supabase Edge Function Secrets:
+1. Browserless Chromium **screenshot** (JPEG, A4 viewport × 2 DPR)
+2. Assemble JPEG page(s) into `%PDF-1.4` with `/Subtype /Image` XObjects
 
-- `BROWSERLESS_URL` — Browserless base URL only (no `/pdf` path). Required.
-- `BROWSERLESS_TOKEN` — Browserless access token. Required.
-- `DASHBOARD_PUBLIC_BASE_URL` — deployed dashboard base URL, ending in `/`
+This avoids Chromium text PDFs that embed Hebrew with encodings Adobe Acrobat
+shows reversed. Primary generate/sign in the dashboard uses the shared client
+rasterizer `frontend/src/screens/shared/html-raster-pdf.js` (SVG foreignObject →
+canvas JPEG → same PDF assembler).
 
-The function validates these before calling Chromium. Missing values return
-`browserless_not_configured:...` (HTTP 503) instead of a generic 500.
+## Auth
 
-`SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `SUPABASE_SERVICE_ROLE_KEY` are supplied
-by Supabase. Deploy with `supabase functions deploy commission-final-pdf`.
+JWT required. Caller needs one of:
 
-On failure the function returns an error and does not upload or sign anything;
-the client must keep the document unsigned / not ready-to-send and allow retry.
-Failed generate rows stay at `sharepoint_status=failed`; the next generate
-allocates a new version and does not reuse the failed filename.
+- `approve_proposals_agreements`
+- `view_finance_yael_commissions`
+- `view_finance_israa_commissions`
 
-PDFs are uploaded to SharePoint only (never Supabase Storage).
+## Secrets
+
+- `BROWSERLESS_URL`
+- `BROWSERLESS_TOKEN`
+- optional `DASHBOARD_PUBLIC_BASE_URL`
