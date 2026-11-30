@@ -223,8 +223,7 @@ export function printCommissionCertificate(options) {
 
 /**
  * Ensure commission HTML snapshots keep a public base href for relative assets.
- * Server PDF rendering uses the structured certificate payload (pdf-lib); HTML
- * remains for on-screen/browser print and DB snapshots.
+ * Final PDF uses the shared proposal JPEG-raster pipeline (`html-raster-pdf.js`).
  */
 export function ensureCommissionPdfDocumentHtml(fullHtml, publicBaseUrl = '') {
   const html = String(fullHtml || '');
@@ -239,13 +238,17 @@ export function ensureCommissionPdfDocumentHtml(fullHtml, publicBaseUrl = '') {
 }
 
 /**
- * Client-side canvas/SVG rasterization was removed: cross-origin images (logo /
- * signature) taint the canvas and `toBlob` fails. Commission PDFs are produced by
- * the same server Chromium engine as proposals (`commission-final-pdf`) from the
- * commission HTML template (RTL/Hebrew via CSS).
+ * Same Acrobat-safe mechanism as proposal final PDFs: browser HTML → SVG
+ * foreignObject → JPEG pages → image-only PDF (no PDF text /ReversedChars).
+ * Logos/signatures must already be data URLs (commission templates embed them).
  */
-export async function commissionCertificateHtmlToPdfBlob() {
-  throw new Error('commission_pdf_use_server_chromium');
+export async function commissionCertificateHtmlToPdfBlob(fullHtml, options = {}) {
+  const { htmlDocumentToRasterPdfBlob } = await import('./html-raster-pdf.js');
+  const html = ensureCommissionPdfDocumentHtml(fullHtml);
+  return htmlDocumentToRasterPdfBlob(html, {
+    contextId: options.contextId || 'commission',
+    onStage: options.onStage
+  });
 }
 
 export const COMMISSION_PLUS_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';

@@ -1,5 +1,6 @@
 import {
   buildCommissionCertificateHtml,
+  commissionCertificateHtmlToPdfBlob,
   ensureCommissionPdfDocumentHtml
 } from './commission-certificate-print.js';
 
@@ -7,6 +8,9 @@ import {
 export function formatCommissionGenerateError(error) {
   const raw = String(error?.message || error || '').trim();
   if (!raw) return 'הפקת אישור הביצוע נכשלה.';
+  if (/html_raster_pdf_|tainted-canvas|SecurityError/i.test(raw)) {
+    return 'יצירת ה-PDF נכשלה במנגנון הרסטריזציה (כמו הצעות מחיר). בדקו לוגו/חתימה כ־data URL.';
+  }
   if (raw.startsWith('browserless_not_configured')) {
     return 'יצירת ה-PDF נכשלה: שירות Browserless אינו מוגדר בשרת (חסר BROWSERLESS_URL או BROWSERLESS_TOKEN).';
   }
@@ -16,10 +20,10 @@ export function formatCommissionGenerateError(error) {
   if (/chromium_pdf_http_/i.test(raw)) {
     return `יצירת ה-PDF נכשלה בשרת Chromium (${raw.replace(/^chromium_pdf_http_/, 'HTTP ')}).`;
   }
-  if (/chromium_pdf_invalid|commission_pdf_invalid/i.test(raw)) {
+  if (/chromium_pdf_invalid|commission_pdf_invalid|html_raster_pdf_signature_invalid/i.test(raw)) {
     return 'יצירת ה-PDF נכשלה: התקבל קובץ שאינו PDF תקין.';
   }
-  if (/commission_pdf_missing_html/i.test(raw)) {
+  if (/commission_pdf_missing_html|html_raster_pdf_missing_html/i.test(raw)) {
     return 'יצירת ה-PDF נכשלה: חסר מסמך HTML להדפסה.';
   }
   if (/commission_pdf_connection_failed|Failed to send a request to the Edge Function/i.test(raw)) {
@@ -51,7 +55,10 @@ export async function finalizeCommissionGeneration({
   const html = ensureCommissionPdfDocumentHtml(documentHtml);
   let pdfBlob;
   try {
-    pdfBlob = await api.requestCommissionFinalPdf({ documentHtml: html });
+    // Same Acrobat-safe JPEG-page pipeline as proposal final PDFs (not Chromium text PDF).
+    pdfBlob = await commissionCertificateHtmlToPdfBlob(html, {
+      contextId: `${kind || 'commission'}-${fileName}`
+    });
   } catch (error) {
     await completeRpc({
       id: beginDoc.id,

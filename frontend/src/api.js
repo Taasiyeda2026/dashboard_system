@@ -7424,9 +7424,9 @@ export const api = {
     return data;
   },
   /**
-   * Render commission certificate HTML to a real A4 PDF via the same Browserless
-   * Chromium engine as proposal-final-pdf (CSS RTL / Hebrew). SharePoint upload
-   * remains separate. Available to commission viewers and signers.
+   * Server fallback: Browserless screenshot → JPEG-page PDF (Acrobat-safe, same
+   * structure as proposal final PDFs). Primary generate/sign path uses the shared
+   * client rasterizer in html-raster-pdf.js. SharePoint upload remains separate.
    */
   requestCommissionFinalPdf: async ({ documentHtml } = {}) => {
     assertAnyPermission(
