@@ -81,6 +81,7 @@ export function normalizeImportedQuestion(raw, index, questionnaire) {
   const id = String(raw.id || raw.question_id || `${questionnaire}.${index + 1}`).trim();
   if (!id) throw new Error('לכל שאלה נדרש מזהה קבוע');
   return {
+    ...raw,
     id,
     number: Number(raw.number ?? index + 1),
     order: Number(raw.order ?? raw.number ?? index + 1),
@@ -202,6 +203,7 @@ export function buildSubmissionAnswers(row) {
         extra_text: enriched.extra_text,
         answer: enriched.answer ?? '',
         answer_extra: enriched.answer_extra || '',
+        required_documents: Array.isArray(enriched.required_documents) ? enriched.required_documents : [],
         mapping_verified: enriched.mapping_verified === true,
         code: a.code,
         requirements: enriched.requirements,

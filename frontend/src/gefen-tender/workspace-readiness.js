@@ -1,0 +1,83 @@
+import { PROGRAM_DETAIL_FIELDS, ADMIN_SECTIONS } from './constants.js';
+import { administrativeCompleted } from './readiness.js';
+import { answerText } from './final-answers.js';
+import { limitedAnswerText, countWords } from './questionnaire-112.js';
+import { syllabusFilled, experienceFilled, recommendationsFilled, documentsFilled } from './program-records.js';
+import { stemAssessment } from './stem-criteria.js';
+
+const filled = (value) => Boolean(answerText(value).trim());
+export const requiresSubmission = (association) => ['תוכנית חדשה', 'חידוש / תוכנית חדשה', 'להגיש'].includes(association.status);
+
+export function questionnaireAssessment(association = {}, payload = {}) {
+  const questions = association.questions || [];
+  const rows = questions.map((question) => {
+    const value = limitedAnswerText({ ...question, code: association.code });
+    const has = filled(question.answer);
+    const partial = has && (question.answer_type === 'yes_no_text' || question.extra_text) && !filled(question.answer_extra);
+    const over = Boolean((question.limit && value.length > question.limit)
+      || (question.limit_words && countWords(value) > question.limit_words));
+    // Only explicitly mapped requirements are machine-checkable. A prose
+    // attachment instruction stays visible but is never guessed into a rule.
+    const required = Array.isArray(question.required_documents) ? question.required_documents : [];
+    const docs = (Array.isArray(payload.documents) ? payload.documents : []).filter((doc) => doc && typeof doc === 'object');
+    const missingDocuments = required.some((id) => !docs.some((doc) => doc.id === id || doc.requirement_id === id));
+    return { has, partial, over, missingDocuments, complete: has && !partial && !over && !missingDocuments };
+  });
+  return { total: rows.length, filled: rows.filter((r) => r.has).length,
+    partial: rows.filter((r) => r.partial).length, over: rows.filter((r) => r.over).length,
+    missingDocuments: rows.filter((r) => r.missingDocuments).length,
+    complete: rows.length > 0 && rows.every((r) => r.complete),
+    mappingVerified: association.mapping_verified === true, rows };
+}
+
+export function workspaceReadiness(row, allRows = []) {
+  const p = row.payload || {};
+  const associations = (p.associations || []).filter(requiresSubmission);
+  const questions = associations.map((a) => questionnaireAssessment(a, p));
+  const total = questions.reduce((n, q) => n + q.total, 0);
+  const answered = questions.reduce((n, q) => n + q.filled, 0);
+  const over = questions.reduce((n, q) => n + q.over, 0);
+  const detailCount = PROGRAM_DETAIL_FIELDS.filter(([key]) => filled(p.details?.[key])).length;
+  const people = allRows.filter((item) => item.kind === 'operator');
+  const developers = (p.developer_ids || []).filter((id) => people.some((person) => person.id === id));
+  const operators = (p.operator_ids || []).filter((id) => people.some((person) => person.id === id));
+  const hasStem = (p.associations || []).some((a) => Number(a.code) === 706);
+  const stem = hasStem ? stemAssessment(p) : null;
+  const admin = allRows.find((item) => item.kind === 'administrative');
+  const forms = hasStem ? [151, 159, 160, 174] : [159, 160, 174];
+  const formsVerified = forms.every((code) => {
+    const template = admin?.payload?.excel_templates?.[code];
+    return template?.mapping_verified === true && Boolean(template.base64 || template.storage_path);
+  });
+  const thresholdVerified = associations.length > 0 && associations.every((a) => a.eligibility_verified === true);
+  const completeOrMissing = (has) => has ? 'הושלם' : 'חסר';
+  const areas = [
+    { id: 'details', label: 'פרטי התוכנית', state: detailCount === PROGRAM_DETAIL_FIELDS.length ? 'הושלם' : detailCount ? 'חלקי' : 'חסר', field: 'summary' },
+    { id: 'questionnaires', label: 'תשובות לשאלונים', state: !associations.length ? 'לא רלוונטי' : over ? 'חריגה' : questions.every((q) => q.complete) ? 'הושלם' : answered ? 'חלקי' : 'חסר', field: 'questionnaires' },
+    { id: 'syllabus', label: 'סילבוס', state: completeOrMissing(syllabusFilled(p)) },
+    { id: 'people', label: 'מפתחים ומפעילים', state: developers.length && operators.length ? 'הושלם' : developers.length || operators.length ? 'חלקי' : 'חסר' },
+    { id: 'experience', label: 'ניסיון והמלצות', state: experienceFilled(p) && recommendationsFilled(p) ? 'הושלם' : experienceFilled(p) || recommendationsFilled(p) ? 'חלקי' : 'חסר' },
+    { id: 'documents', label: 'מסמכים ואסמכתאות', state: completeOrMissing(documentsFilled(p)) }
+  ];
+  const checks = [
+    { id: 'questionnaires', label: 'מיפוי שאלונים ותנאי סף', verified: thresholdVerified && questions.every((q) => q.mappingVerified) },
+    ...(hasStem ? [{ id: 'questionnaires', label: 'מיפוי ומכסות STEM', verified: stem.mappingVerified && stem.quotaMet }] : []),
+    { id: 'documents', label: 'תבניות רשמיות ומיפוי הפקה', verified: formsVerified },
+    { id: 'administrative', label: 'הגשה מנהלית', verified: administrativeCompleted(admin) === ADMIN_SECTIONS.length }
+  ];
+  const gaps = [...areas.filter((area) => !['הושלם', 'לא רלוונטי'].includes(area.state)),
+    ...checks.filter((check) => !check.verified).map((check) => ({ ...check, state: 'טרם אומת' }))];
+  return { areas, checks, gaps, stem, total, answered, over,
+    contentPct: total ? Math.round(answered / total * 100) : 0,
+    complianceVerified: checks.every((check) => check.verified) && areas.every((area) => ['הושלם', 'לא רלוונטי'].includes(area.state)) };
+}
+
+export function workspaceMetrics(rows) {
+  const programs = rows.filter((row) => row.kind === 'program');
+  const required = programs.flatMap((row) => (row.payload?.associations || []).filter(requiresSubmission).map((association) => ({ row, association })));
+  const completed = required.filter(({ association }) => Boolean(association.submitted_at)).length;
+  return { programs: programs.length, requiredPrograms: programs.filter((row) => (row.payload?.associations || []).some(requiresSubmission)).length,
+    required: required.length, completed,
+    inProgress: required.filter(({ association }) => !association.submitted_at && questionnaireAssessment(association).filled > 0).length,
+    gaps: required.filter(({ row, association }) => !questionnaireAssessment(association, row.payload).complete || !workspaceReadiness(row, rows).complianceVerified).length };
+}

@@ -10,7 +10,7 @@ function associationStats(association) {
     Boolean(String(answerText(q.answer) || '').trim())
   ).length;
   const over = questions.filter((q) => {
-    const value = limitedAnswerText(q);
+    const value = limitedAnswerText({ ...q, code: association.code });
     return (Number(q.limit) > 0 && value.length > Number(q.limit))
       || (Number(q.limit_words) > 0 && value.trim().split(/\s+/).filter(Boolean).length > Number(q.limit_words));
   }).length;

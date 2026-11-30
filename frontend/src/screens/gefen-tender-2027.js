@@ -2,6 +2,8 @@ import './../styles/gefen-tender-2027.css';
 import { supabase, waitForSupabaseAuthSession } from '../supabase-client.js';
 import { state } from '../state.js';
 import { createSaveCoordinator, mergeEditedRecords, compareDraft } from '../gefen-tender/save-coordinator.js';
+import { collectStemCriteria, renderStemCriteria } from '../gefen-tender/stem-criteria.js';
+import { workspaceReadiness, workspaceMetrics, questionnaireAssessment } from '../gefen-tender/workspace-readiness.js';
 import {
   ADMIN_SECTIONS, ADMIN_STATUSES, BASKETS, EXCEL_FORMS, GOOGLE_DRIVE_PROGRAMS,
   KNOWLEDGE_TYPES, PROGRAM_DETAIL_FIELDS, RECOMMENDATION_FOLDER_BY_PROGRAM,
@@ -120,12 +122,13 @@ function answerState(row, a) {
     || (a.limit_words && !withinWordLimit(limited, a.limit_words));
   if (over) return 'over';
   if (has && (a.answer_type === 'yes_no_text' || a.extra_text) && !String(a.answer_extra || '').trim()) return 'draft';
+  if (has && a.missing_documents) return 'missing-document';
   if (has) return 'ok';
   return 'empty';
 }
 
 function answerStateLabel(s) {
-  return { ok: 'מולאה', draft: 'מולאה חלקית', over: 'חריגה', empty: 'טרם הוזן' }[s] || s;
+  return { ok: 'מולאה', draft: 'מולאה חלקית', over: 'חריגה', empty: 'טרם הוזן', 'missing-document': 'מסמך חסר' }[s] || s;
 }
 
 function shortUrlLabel(url) {
@@ -227,13 +230,23 @@ export async function mountGefenTender(root) {
   let programSub = 'details';
   let renderProgramSectionOnly = false;
   let openDossierSections = new Set(['details']);
+  const dossierOpenByProgram = new Map();
   let programReadinessFilter = '';
   let questionView = 'single';
+  let searchTimer = null;
+  let pendingSearch = null;
+  let rendering = false;
   let submissionId = '';
   let submissionCode = 112;
   const needsSubmission = a => ['תוכנית חדשה','חידוש / תוכנית חדשה','להגיש'].includes(a.status);
   const activeAssociations = row => (row?.payload?.associations || []).filter(needsSubmission);
-  const activeAnswers = row => buildSubmissionAnswers(row || {}).filter(a => Number(a.code) === submissionCode && !a.unmapped);
+  const questionnaireAssociations = row => (row?.payload?.associations || []).filter((a) => Array.isArray(a.questions) && a.questions.length);
+  const activeAnswers = row => {
+    const association = row?.payload?.associations?.find((a) => Number(a.code) === submissionCode);
+    const assessment = questionnaireAssessment(association, row?.payload);
+    return buildSubmissionAnswers(row || {}).filter(a => Number(a.code) === submissionCode && !a.unmapped)
+      .map((a, i) => ({ ...a, missing_documents: assessment.rows[i]?.missingDocuments === true }));
+  };
   let questionIndex = 0;
   let busy = false;
   let dirty = false;
@@ -246,7 +259,8 @@ export async function mountGefenTender(root) {
   let autosaveTimer = null;
   let filterAdmin = '';
   let searchAdmin = '';
-  let filterProgram = '__required';
+  let filterProgram = '';
+  let requiredProgramsOnly = true;
   let filterValidity = '';
   let filterBasket = '';
   let searchProgram = '';
@@ -398,12 +412,25 @@ export async function mountGefenTender(root) {
       v[x.dataset.multi] = [...x.querySelectorAll(':checked')].map((c) => c.value);
     });
     const p = { ...row.payload };
+    if (root.querySelector('[data-stem-field]')) p.stem_criteria = collectStemCriteria(p, root.querySelectorAll('[data-stem-field]'));
+    const knowledgeDraftForm = root.querySelector('[data-add-knowledge-form]');
+    if (knowledgeDraftForm && !knowledgeDraftForm.hidden) {
+      p.knowledge_entry_draft = { ...p.knowledge_entry_draft };
+      knowledgeDraftForm.querySelectorAll('input,select,textarea').forEach((element) => {
+        const name = [...element.attributes].find((attribute) => attribute.name.startsWith('data-k-'))?.name;
+        if (name) p.knowledge_entry_draft[name] = element.value;
+      });
+    }
+    if (!showUnassigned && root.querySelector('[data-k-related]')) {
+      const edits = new Map([...root.querySelectorAll('[data-k-related]')].map((element) => [element.dataset.kRelated, element.value.split(/[,\s]+/).filter(Boolean)]));
+      p.knowledge_items = (p.knowledge_items || []).map((item) => edits.has(item.id) ? { ...item, related_questions: edits.get(item.id) } : item);
+    }
     p.details = { ...p.details };
     PROGRAM_DETAIL_FIELDS.forEach(([k]) => {
       if (k in v) p.details[k] = v[k];
     });
     p.associations = (p.associations || []).map((a, i) => {
-      const ensured = ensureAssociationQuestions(a);
+      const ensured = { ...a };
       // Do not re-apply catalog on every save — preserves production template limits.
       if (Array.isArray(ensured.questions) && ensured.questions.length) {
         return {
@@ -487,7 +514,7 @@ export async function mountGefenTender(root) {
 
   function headerHtml() {
     const programs = rows.filter(r => r.kind === 'program');
-    const inProgress = programs.reduce((n,r) => n + activeAssociations(r).length, 0);
+    const metrics = workspaceMetrics(rows);
     const latest = rows.reduce((m, r) => Math.max(m, new Date(r.updated_at || 0).getTime()), 0);
     return `<header class="gt-header">
       <div>
@@ -496,7 +523,11 @@ export async function mountGefenTender(root) {
       </div>
       <div class="gt-header__meta">
         <span>${programs.length} תוכניות</span>
-        <span>${inProgress} הגשות בטיפול</span>
+        <span>${metrics.requiredPrograms} תוכניות נדרשות להגשה</span>
+        <span>${metrics.required} הגשות נדרשות</span>
+        <span>${metrics.completed} הגשות שהושלמו</span>
+        <span>${metrics.inProgress} הגשות בתהליך</span>
+        <span>${metrics.gaps} הגשות עם פערים או בדיקות חסרות</span>
         <span>עדכון אחרון: ${latest ? fmtDate(new Date(latest).toISOString()) : '—'}</span>
       </div>
     </header>`;
@@ -586,12 +617,12 @@ export async function mountGefenTender(root) {
   function programList() {
     let items = rows.filter((r) => r.kind === 'program');
     const allPrograms = items;
-    if (filterProgram === '__required') items = items.filter(r => activeAssociations(r).length > 0);
+    if (requiredProgramsOnly) items = items.filter(r => activeAssociations(r).length > 0);
     if (searchProgram) {
       const q = searchProgram.trim().toLowerCase();
       items = items.filter((r) => `${r.title} ${r.payload?.number || ''}`.toLowerCase().includes(q));
     }
-    if (filterProgram && filterProgram !== '__required') {
+    if (filterProgram) {
       items = items.filter((r) => (r.payload?.associations || []).some((a) => String(a.status || '').includes(filterProgram)));
     }
     if (filterValidity) {
@@ -603,7 +634,8 @@ export async function mountGefenTender(root) {
     const validities = [...new Set(rows.flatMap((r) => (r.payload?.associations || []).map((a) => a.validity).filter(Boolean)))];
     return `<div class="gt-toolbar">
       <input type="search" data-search-program placeholder="חיפוש תוכנית" value="${esc(searchProgram)}">
-      <select data-filter-program><option value="__required"${filterProgram === '__required' ? ' selected' : ''}>נדרשות להגשה</option><option value=""${!filterProgram ? ' selected' : ''}>כל הסטטוסים</option>${statuses.map((s) =>
+      <label><input type="checkbox" data-required-only${requiredProgramsOnly ? ' checked' : ''}>נדרשות להגשה בלבד</label>
+      <select data-filter-program><option value=""${!filterProgram ? ' selected' : ''}>כל הסטטוסים</option>${statuses.map((s) =>
         `<option value="${esc(s)}"${filterProgram === s ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select>
       <select data-filter-validity><option value="">כל התוקפים</option>${validities.map((s) =>
         `<option value="${esc(s)}"${filterValidity === s ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select>
@@ -624,7 +656,7 @@ export async function mountGefenTender(root) {
     </tr></thead><tbody>${items.map(r => {
       const associations = r.payload?.associations || [];
       const aggregate = programWorkspaceStats(r);
-      const lines = (render) => associations.map(a => `<div style="padding:4px 0;min-height:28px">${render(a)}</div>`).join('') || '—';
+      const lines = (render) => associations.map(a => `<div class="gt-association-line">${render(a)}</div>`).join('') || '—';
       const progress = a => {
         const questions = a.questions || [];
         const filled = questions.filter(q => answerText(q.answer).trim()).length;
@@ -640,7 +672,8 @@ export async function mountGefenTender(root) {
         <td>${lines(a => esc(a.validity || '—'))}</td>
         <td>${lines(a => statusBadge(a.status || '—', needsSubmission(a) ? 'info' : 'ok'))}</td>
         <td>${lines(progress)}</td>
-        <td>${statusBadge(readinessLabel, readinessTone)}<div class="gt-header__sub">${aggregate.hasDocuments ? 'מסמכים קיימים' : 'מסמכים חסרים'} · תנאי סף ${aggregate.verifiedEvidence ? 'אומתו' : 'לא אומתו'}</div></td>
+        <td>${statusBadge(readinessLabel, readinessTone)}<div class="gt-header__sub">${aggregate.hasDocuments ? 'מסמכים קיימים' : 'מסמכים חסרים'} · תנאי סף ${aggregate.verifiedEvidence ? 'אומתו' : 'לא אומתו'}</div>
+          <button type="button" class="gt-btn--sm" data-gap-area="${esc(workspaceReadiness(r, rows).gaps[0]?.id || 'details')}" data-program-id="${esc(r.id)}">פערים להשלמה</button></td>
         <td><button type="button" class="gt-btn--sm" data-select="${esc(r.id)}">תיק תוכנית</button>${lines(a => needsSubmission(a) ? `<button type="button" class="gt-btn--sm" data-goto-submission="${esc(r.id)}" data-submission-code="${Number(a.code)}">שאלון ${esc(a.code)}</button>` : '')}</td></tr>`;
 
     }).join('') || `<tr><td colspan="8"><div class="gt-empty">אין תוכניות התואמות למסננים. <button type="button" class="gt-btn--sm" data-clear-program-filters>ניקוי מסננים</button></div></td></tr>`}</tbody></table></div>`;
@@ -817,6 +850,7 @@ export async function mountGefenTender(root) {
         return html;
       };
       const stats = programWorkspaceStats(row);
+      const readiness = workspaceReadiness(row, rows);
       const questionnaireRecords = (p.associations || []).map((rawAssociation) => {
         const association = ensureAssociationQuestions(rawAssociation);
         const questions = association.questions || [];
@@ -838,14 +872,15 @@ export async function mountGefenTender(root) {
           <div class="gt-details__body">
             ${association.mapping_verified === true ? statusBadge('מיפוי אומת', 'ok') : statusBadge('נוסח/מיפוי טרם אומת', 'muted')}
             ${questions.length ? mappedRows : `<p>לא יוצגו שאלות משוערות. ${esc(association.mapping_note || 'יש לייבא מיפוי ממקור רשמי.')}</p>`}
-            ${needsSubmission(association) ? `<button type="button" class="gt-btn--sm gt-btn--primary" data-goto-submission="${esc(row.id)}" data-submission-code="${Number(association.code)}">עריכת תשובות לשאלון</button>` : ''}
+            ${questions.length ? `<button type="button" class="gt-btn--sm gt-btn--primary" data-goto-submission="${esc(row.id)}" data-submission-code="${Number(association.code)}">עריכת תשובות לשאלון</button>` : ''}
           </div>
         </details>`;
       }).join('') || '<div class="gt-empty">אין שאלונים משויכים לתוכנית.</div>';
       const sections = [
         ['details', 'פרטי התוכנית והשיוכים', renderExistingPanel('details')],
         ['questionnaires', 'שאלוני הגשה וקריטריונים', `<div class="gt-toolbar"><strong>${stats.filled} תשובות מולאו</strong><span class="gt-header__sub">${stats.questionTotal ? `${stats.missing} חסרות · ${stats.over} חריגות` : 'מיפוי השאלון אינו זמין או טרם אומת'}</span></div>
-          <p class="gt-readiness-note">תצוגת הקריטריונים מבוססת על נוסח קיים ברשומה בלבד. מספר תשובות אינו מעיד על עמידה בתנאי סף או במכסה; STEM לא יושלם מניחוש.</p>${questionnaireRecords}`],
+          <p class="gt-readiness-note">תצוגת הקריטריונים מבוססת על נוסח קיים ברשומה בלבד. מספר תשובות אינו מעיד על עמידה בתנאי סף או במכסה; STEM לא יושלם מניחוש.</p>${questionnaireRecords}
+          ${(p.associations || []).some((a) => Number(a.code) === 706) ? renderStemCriteria(p, esc) : ''}`],
         ['syllabus', 'סילבוס', renderExistingPanel('syllabus')],
         ['people', 'מפתחים ומפעילים', renderExistingPanel('people')],
         ['experience', 'ניסיון והמלצות', renderExistingPanel('experience')],
@@ -864,11 +899,15 @@ export async function mountGefenTender(root) {
         <button type="button" class="gt-btn--sm" data-dossier-close-all>סגירת כל האזורים</button>
       </div>
       <p class="gt-readiness-note">מילוי תוכן: ${stats.questionTotal ? `${Math.round(100 * stats.filled / stats.questionTotal)}%` : 'לא זמין'} · עמידה בדרישות: ${stats.verifiedEvidence ? 'תנאי סף סומנו כאומתו' : 'לא מאומתת'} · שינוי אחרון ברשומה: ${lastSaved}</p>
+      <details class="gt-details"><summary>פערים להשלמה ובדיקות דרישות (${readiness.gaps.length})</summary>
+        <p>מצב מילוי התוכן נפרד מאימות עמידה בדרישות. קיום טקסט, שיוך או מסמך אינו אישור עמידה.</p>
+        <ul class="gt-compact-list">${readiness.gaps.map((gap) => `<li>${esc(gap.label)} — ${esc(gap.state)} <button type="button" class="gt-btn--sm" data-gap-area="${esc(gap.id)}" data-gap-field="${esc(gap.field || '')}" data-program-id="${esc(row.id)}">מעבר להשלמה</button></li>`).join('') || '<li>לא נמצאו פערים בבדיקות הממופות.</li>'}</ul>
+      </details>
       <div class="gt-dossier-sections">${sections.map(([id, title, content]) => {
         const isOpen = openDossierSections.has(id);
         return `<section class="gt-dossier-section" data-dossier-section="${id}">
           <button type="button" class="gt-dossier-section__toggle" data-dossier-toggle="${id}" aria-expanded="${isOpen}">
-            <span>${title}</span><span class="gt-dossier-section__chevron" aria-hidden="true">${isOpen ? '−' : '+'}</span>
+            <span>${title} · ${readiness.areas.find((area) => area.id === id)?.state || 'טרם נבדק'}</span><span class="gt-dossier-section__chevron" aria-hidden="true">${isOpen ? '−' : '+'}</span>
           </button>
           <div class="gt-dossier-section__body"${isOpen ? '' : ' hidden'}>${content}</div>
         </section>`;
@@ -1177,8 +1216,20 @@ export async function mountGefenTender(root) {
         <div class="gt-grid-2">
           ${field('training', 'הכשרות', p.training || '')}
           ${field('training_hours', 'שעות הכשרה', p.training_hours ?? '')}
+          ${field('training_certificate_url', 'קישור לתעודת הכשרה', p.training_certificate_url || '')}
+          ${field('training_certificate_period', 'תקופת ההכשרה', p.training_certificate_period || '')}
+          ${field('training_certificate_date', 'תאריך תעודת הכשרה', p.training_certificate_date || '')}
+          ${field('training_certificate_review', 'בדיקת תעודת הכשרה', p.training_certificate_review || '')}
+          ${field('training_hours_source', 'מקור דיווח שעות ההכשרה', p.training_hours_source || '')}
         </div>
       </div>
+      <details class="gt-details"><summary>ניסיון מקצועי נוסף ופערי אסמכתאות</summary>
+        ${field('development_experience', 'ניסיון בפיתוח', p.development_experience || '')}
+        ${field('teaching_experience', 'ניסיון בהוראה', p.teaching_experience || '')}
+        ${field('experience_domain', 'תחום ניסיון', p.experience_domain || '')}
+        ${field('experience', 'ניסיון קיים', p.experience || '')}
+        <p>קורות חיים: ${p.cv_url ? 'קיים קישור' : 'חסר קישור'} · השכלה: ${p.education || p.degrees ? 'הוזן מידע' : 'חסר מידע'} · עמידה בתנאי הסף דורשת בדיקה נפרדת.</p>
+      </details>
       <div class="gt-panel"><div class="gt-panel__title">ניסיון מקצועי (טפסים 159/160)</div>
         <div class="gt-toolbar"><button type="button" class="gt-btn--sm gt-btn--primary" data-pexp-add>הוספת רשומת ניסיון</button></div>
         <div class="gt-overflow"><table class="gt-table"><thead><tr>
@@ -1391,21 +1442,21 @@ export async function mountGefenTender(root) {
   }
 
   function submissionTab() {
-    const items = rows.filter(r => r.kind === 'program' && activeAssociations(r).length);
+    const items = rows.filter(r => r.kind === 'program' && questionnaireAssociations(r).length);
     const row = items.find((r) => r.id === submissionId) || items[0];
-    if (row) { submissionId = row.id; if (!activeAssociations(row).some(a => Number(a.code) === submissionCode)) submissionCode = Number(activeAssociations(row)[0]?.code); }
+    if (row) { submissionId = row.id; if (!questionnaireAssociations(row).some(a => Number(a.code) === submissionCode)) submissionCode = Number(questionnaireAssociations(row)[0]?.code); }
 
     let h = `<div class="gt-toolbar">
       <label>תוכנית <select data-submission-select>
         <option value="">בחרו תוכנית</option>
         ${items.map((r) => `<option value="${esc(r.id)}"${r.id === (row?.id || '') ? ' selected' : ''}>${esc(r.payload?.number || '')} · ${esc(r.title)}</option>`).join('')}
       </select></label>`;
-    if (!row) return `${h}</div><div class="gt-empty">אין תוכניות עם שיוך 112</div>`;
+    if (!row) return `${h}</div><div class="gt-empty">אין שאלונים ממופים בתוכניות.</div>`;
 
     const index = (row.payload?.associations || []).findIndex(a => Number(a.code) === submissionCode);
     const association = row.payload?.associations?.[index];
     const questions = (association?.questions || []).map((q, j) => submissionCode === 112 ? enrichQuestion112({ ...q, number: q.number ?? j + 1 }) : q);
-    h += `<label>מסלול <select data-submission-code-select>${activeAssociations(row).map(a => `<option value="${Number(a.code)}"${Number(a.code) === submissionCode ? ' selected' : ''}>${esc(a.code)} · ${esc(BASKETS[a.code] || '')}</option>`).join('')}</select></label><button type="button" data-open-program-sub="details" data-program-id="${esc(row.id)}">חזרה לתיק התוכנית</button>`;
+    h += `<label>מסלול <select data-submission-code-select>${questionnaireAssociations(row).map(a => `<option value="${Number(a.code)}"${Number(a.code) === submissionCode ? ' selected' : ''}>${esc(a.code)} · ${esc(BASKETS[a.code] || '')}</option>`).join('')}</select></label><button type="button" data-open-program-sub="details" data-program-id="${esc(row.id)}">חזרה לתיק התוכנית</button>`;
     if (!questions.length) return `${h}</div><div class="gt-empty">שאלון ${submissionCode} טרם מופה ממקור רשמי.</div>`;
     const answers = activeAnswers(row);
     const approved = answers.filter(a => String(a.value || '').trim()).length;
@@ -1415,6 +1466,7 @@ export async function mountGefenTender(root) {
     if (filterQ === 'draft') filtered = filtered.filter(({ a }) => answerState(row, a) === 'draft');
     if (filterQ === 'ok') filtered = filtered.filter(({ a }) => answerState(row, a) === 'ok');
     if (filterQ === 'over') filtered = filtered.filter(({ a }) => answerState(row, a) === 'over');
+    if (filterQ === 'missing-document') filtered = filtered.filter(({ a }) => a.missing_documents);
     if (searchQ) {
       const q = searchQ.trim().toLowerCase();
       filtered = filtered.filter(({ a }) => `${a.number || ''} ${a.label}`.toLowerCase().includes(q));
@@ -1435,6 +1487,7 @@ export async function mountGefenTender(root) {
         <option value="">כל המצבים</option>
         <option value="empty"${filterQ === 'empty' ? ' selected' : ''}>ריקות</option>
         <option value="draft"${filterQ === 'draft' ? ' selected' : ''}>מולאו חלקית</option>
+        <option value="missing-document"${filterQ === 'missing-document' ? ' selected' : ''}>מסמך חסר</option>
         <option value="ok"${filterQ === 'ok' ? ' selected' : ''}>מולאו</option>
         <option value="over"${filterQ === 'over' ? ' selected' : ''}>חריגה</option>
       </select>
@@ -1453,12 +1506,20 @@ export async function mountGefenTender(root) {
         const question = questions[i] || enrichQuestion112({ label: a.label, number: a.number });
         const q = { ...question, answer: a.answer ?? a.value ?? '', answer_extra: a.answer_extra || '' };
         const state = answerState(row, a);
+        const history = historicalForQuestion(row.payload?.historical_answers, a.question_id, a.label);
+        const knowledge = relevantKnowledge(row.payload?.knowledge_items, a, row);
+        const limited = limitedAnswerText({ ...q, code: submissionCode });
         return `<details class="gt-question-card" data-question-card="${i}">
           <summary><span>${esc(a.number || i + 1)}. ${esc(a.label)}</span>${statusBadge(answerStateLabel(state), answerTone(state))}</summary>
           <div class="gt-question-card__body">
             ${requirementsBlockHtml(question, a)}
+            <p class="gt-header__sub">סוג תשובה: ${esc(question.answer_type || 'טקסט')} · ${question.limit ? `עד ${Number(question.limit)} תווים` : 'ללא מגבלת תווים ממופה'}${question.limit_words ? ` · עד ${Number(question.limit_words)} מילים` : ''}</p>
+            <details class="gt-details"><summary>ידע ותשובות היסטוריות</summary>
+              ${[...(knowledge.linked_to_question || []), ...(knowledge.additional_program_knowledge || [])].map((item) => `<p>${esc(item.content || '')}</p>`).join('') || '<p>לא אותרו פריטי ידע מקושרים.</p>'}
+              ${history.map((item) => `<div class="gt-hist"><span class="gt-hist__tag">היסטורית ${esc(item.tender_year || '')} — אינה תשובה עדכנית</span><p>${esc(item.answer)}</p></div>`).join('') || '<p>אין תשובה היסטורית ישירה.</p>'}
+            </details>
             <div class="gt-answer-area" data-answer-block="${i}" data-question-index="${i}">${renderQuestionInput(a, q, i)}</div>
-            <div class="gt-toolbar"><span class="gt-count" data-answer-count="${i}"></span><span data-gt-save-hint="${i}" class="gt-header__sub"></span></div>
+            <div class="gt-toolbar"><span class="gt-count" data-answer-count="${i}">${limited.length}${question.limit ? ` / ${Number(question.limit)}` : ''} תווים · ${countWords(limited)}${question.limit_words ? ` / ${Number(question.limit_words)}` : ''} מילים</span><span data-gt-save-hint="${i}" class="gt-header__sub"></span></div>
             <div class="gt-q-actions">
               <button type="button" class="gt-btn--sm" data-save-answer="${i}">${icon('save')}שמירה</button>
               <button type="button" class="gt-btn--sm" data-context-preview="${i}">${icon('copy')}הקשר</button>
@@ -1467,7 +1528,7 @@ export async function mountGefenTender(root) {
           </div>
         </details>`;
       }).join('');
-      return `${h}<p class="gt-readiness-note">התשובות נערכות על אותה רשומת שאלון ומשתמשות באותם מגבלות ושמירה כמו בתצוגת השאלה הבודדת.</p>
+      return `${h}<div class="gt-toolbar"><button type="button" data-questions-toggle="open">פתיחת כל השאלות</button><button type="button" data-questions-toggle="close">סגירת כל השאלות</button></div><p class="gt-readiness-note">התשובות נערכות על אותה רשומת שאלון ומשתמשות באותם מגבלות ושמירה כמו בתצוגת השאלה הבודדת.</p>
         <div class="gt-question-list">${cards || '<div class="gt-empty">אין שאלות התואמות לסינון.</div>'}</div>`;
     }
 
@@ -1577,6 +1638,12 @@ export async function mountGefenTender(root) {
 
   function draw() {
     if (!isAdmin() || !root.isConnected) return;
+    if (pendingSearch) { pendingSearch(); pendingSearch = null; clearTimeout(searchTimer); }
+    const active = document.activeElement;
+    const searchAttribute = active && root.contains(active)
+      ? ['data-search-program', 'data-search-admin', 'data-search-operator', 'data-search-knowledge', 'data-search-q', 'data-people-picker-q']
+        .find((name) => active.hasAttribute(name)) : null;
+    const selection = searchAttribute ? [active.selectionStart, active.selectionEnd] : null;
     let body = '';
     if (tab === 'administrative') body = adminTab();
     else if (tab === 'program') body = programDetail();
@@ -1585,6 +1652,8 @@ export async function mountGefenTender(root) {
     else if (tab === 'readiness') body = readinessTab();
     else if (tab === 'submission') body = submissionTab();
 
+    rendering = true;
+    try {
     root.innerHTML = `<div class="gt" dir="rtl">
       ${headerHtml()}
       ${tabsHtml()}
@@ -1592,7 +1661,24 @@ export async function mountGefenTender(root) {
       ${body}
       ${tab === 'program' && !selected ? `<details class="gt-details"><summary>בקרת מוכנות להגשות</summary>${readinessTab()}</details>` : ''}
     </div>`;
+    } finally {
+      rendering = false;
+    }
     setStatus(statusMessage, statusTone);
+    const draft = get()?.payload?.knowledge_entry_draft;
+    if (draft && root.querySelector('[data-add-knowledge-form]')) {
+      const form = root.querySelector('[data-add-knowledge-form]');
+      for (const [name, value] of Object.entries(draft)) {
+        if (!/^data-k-[a-z-]+$/.test(name)) continue;
+        const element = form.querySelector(`[${name}]`);
+        if (element) element.value = value;
+      }
+    }
+    if (searchAttribute) {
+      const input = root.querySelector(`[${searchAttribute}]`);
+      input?.focus({ preventScroll: true });
+      if (input && selection[0] != null) input.setSelectionRange(...selection);
+    }
     if (saveConflict) showConflictNotice();
     if (dirty && !saveConflict) scheduleAutosave();
   }
@@ -1757,7 +1843,7 @@ export async function mountGefenTender(root) {
     const qi = Number(parts[2]);
     const p = structuredClone(row.payload || {});
     p.associations = p.associations || [];
-    p.associations[ai] = ensureAssociationQuestions(p.associations[ai] || { code: submissionCode });
+    p.associations[ai] = { ...p.associations[ai], questions: [...(p.associations[ai]?.questions || [])] };
     const q = { ...p.associations[ai].questions[qi] };
     if (valueObj) {
       q.answer = valueObj.answer;
@@ -1775,7 +1861,12 @@ export async function mountGefenTender(root) {
     if (!dirty) return await saves.flush();
     if (tab !== 'submission') {
       const row = get();
-      if (row?.kind === 'program') return await saveViaRpc(row, collectProgramPayload(row));
+      if (row?.kind === 'program') {
+        if (!(await saveViaRpc(row, collectProgramPayload(row)))) return false;
+        const admin = administrative();
+        if (showUnassigned && admin && root.querySelector('[data-k-related]')) return saveViaRpc(admin, collectAdministrativePayload(admin));
+        return true;
+      }
       if (row?.kind === 'operator') return await saveViaRpc(row, collectOperatorPayload(row));
       if (tab === 'administrative') {
         const admin = administrative();
@@ -1823,7 +1914,12 @@ export async function mountGefenTender(root) {
       panel.querySelectorAll('[data-a]').forEach((el) => { section[el.dataset.a] = el.value; });
       sections[n] = section;
     });
-    return { ...row.payload, sections };
+    const payload = { ...row.payload, sections };
+    if (showUnassigned && root.querySelector('[data-k-related]')) {
+      const edits = new Map([...root.querySelectorAll('[data-k-related]')].map((element) => [element.dataset.kRelated, element.value.split(/[,\s]+/).filter(Boolean)]));
+      payload.unassigned_knowledge_items = (payload.unassigned_knowledge_items || []).map((item) => edits.has(item.id) ? { ...item, related_questions: edits.get(item.id) } : item);
+    }
+    return payload;
   }
 
   function openWorkDialog(title, body) {
@@ -1993,7 +2089,44 @@ export async function mountGefenTender(root) {
     };
   }
 
+  function rememberDossier() {
+    if (selected) dossierOpenByProgram.set(selected, new Set(openDossierSections));
+  }
+
+  function refreshDossierVisibility() {
+    rememberDossier();
+    root.querySelectorAll('[data-dossier-section]').forEach((section) => {
+      const open = openDossierSections.has(section.dataset.dossierSection);
+      section.querySelector('.gt-dossier-section__body').hidden = !open;
+      section.querySelector('[data-dossier-toggle]').setAttribute('aria-expanded', String(open));
+      section.querySelector('.gt-dossier-section__chevron').textContent = open ? '−' : '+';
+    });
+  }
+
   root.onclick = async (ev) => {
+    const gap = ev.target.closest('[data-gap-area]');
+    if (gap) {
+      if (!(await saveQuestionBeforeNavigation())) return;
+      rememberDossier();
+      if (gap.dataset.gapArea === 'administrative') { tab = 'administrative'; draw(); return; }
+      selected = gap.dataset.programId;
+      openDossierSections = new Set(dossierOpenByProgram.get(selected) || ['details']);
+      openDossierSections.add(gap.dataset.gapArea);
+      rememberDossier();
+      tab = 'program';
+      draw();
+      const section = root.querySelector(`[data-dossier-section="${CSS.escape(gap.dataset.gapArea)}"]`);
+      const target = gap.dataset.gapField === 'summary' ? section?.querySelector('[data-field="summary"]') : section;
+      target?.scrollIntoView({ block: 'center' });
+      target?.focus({ preventScroll: true });
+      return;
+    }
+    const questionToggle = ev.target.closest('[data-questions-toggle]');
+    if (questionToggle) {
+      if (!(await saveQuestionBeforeNavigation())) return;
+      root.querySelectorAll('[data-question-card]').forEach((card) => { card.open = questionToggle.dataset.questionsToggle === 'open'; });
+      return;
+    }
     if (ev.target.closest('[data-compare-conflict]')) { await compareConflict(); return; }
     if (ev.target.closest('[data-change-history]')) { await openHistory(); return; }
     if (ev.target.closest('[data-export-dialog]')) { await openExportDialog(); return; }
@@ -2015,7 +2148,7 @@ export async function mountGefenTender(root) {
       const key = t.dataset.dossierToggle;
       if (openDossierSections.has(key)) openDossierSections.delete(key);
       else openDossierSections.add(key);
-      draw();
+      refreshDossierVisibility();
       return;
     }
     if (t.matches('[data-dossier-open-all],[data-dossier-close-all]')) {
@@ -2023,11 +2156,12 @@ export async function mountGefenTender(root) {
       openDossierSections = t.matches('[data-dossier-open-all]')
         ? new Set(['details', 'questionnaires', 'syllabus', 'people', 'experience', 'documents'])
         : new Set();
-      draw();
+      refreshDossierVisibility();
       return;
     }
     if (t.matches('[data-clear-program-filters]')) {
       filterProgram = '';
+      requiredProgramsOnly = true;
       filterValidity = '';
       filterBasket = '';
       programReadinessFilter = '';
@@ -2043,12 +2177,13 @@ export async function mountGefenTender(root) {
     }
     if (t.matches('[data-select]')) {
       if (!(await saveQuestionBeforeNavigation())) return;
+      rememberDossier();
       selected = t.dataset.select;
       const picked = rows.find((r) => r.id === selected);
       const hasSyl = picked?.kind === 'program'
         && normalizeSyllabusSessions(picked.payload?.syllabus_sessions).some((s) => s.topic || s.content);
       programSub = hasSyl ? 'syllabus' : 'details';
-      openDossierSections.add(programSub);
+      openDossierSections = new Set(dossierOpenByProgram.get(selected) || [programSub]);
       syllabusEditMode = false;
       syllabusSourceOpen = false;
       knowledgeFillProposals = null;
@@ -2057,18 +2192,22 @@ export async function mountGefenTender(root) {
     }
     if (t.matches('[data-list-back]')) {
       if (!(await saveQuestionBeforeNavigation())) return;
+      rememberDossier();
       selected = '';
       draw();
       return;
     }
     if (t.matches('[data-open-program-sub]')) {
       if (!(await saveQuestionBeforeNavigation())) return;
+      rememberDossier();
       const pid = t.dataset.programId || selected;
       const sub = t.dataset.openProgramSub;
       if (pid) selected = pid;
+      openDossierSections = new Set(dossierOpenByProgram.get(selected) || ['details']);
       if (sub) programSub = sub;
       const section = ['knowledge', 'historical'].includes(sub) ? 'documents' : sub;
       if (section) openDossierSections.add(section);
+      rememberDossier();
       tab = 'program';
       draw();
       root.querySelector(`[data-dossier-section="${CSS.escape(section || 'details')}"]`)?.scrollIntoView({ block: 'start' });
@@ -2299,7 +2438,7 @@ export async function mountGefenTender(root) {
         intake_at: new Date().toISOString()
       });
       if (!item.content) { setStatus('נדרש תוכן', 'warn'); return; }
-      if (await saveViaRpc(row, { knowledge_items: [item] }, 'append_knowledge')) {
+      if (await saveViaRpc(row, { knowledge_items: [item], knowledge_entry_draft: null }, 'append_knowledge')) {
         toast('נשמר');
         draw();
       }
@@ -2663,9 +2802,28 @@ export async function mountGefenTender(root) {
   };
 
   root.onchange = async (ev) => {
+    if (rendering) return;
     const t = ev.target;
     if (t.closest('dialog')) return;
-    const editingField = t.matches('[data-field],[data-a],[data-q-text],[data-q-extra],[data-q-choice],[data-q-multi],[data-dev-id],[data-op-id],[data-exp-field],[data-rec-field],[data-syl-field],[data-pexp-field],[data-prec-field]') || t.closest('[data-multi]');
+    const liveSearch = [
+      ['[data-search-program]', (value) => { searchProgram = value; }],
+      ['[data-search-admin]', (value) => { searchAdmin = value; }],
+      ['[data-search-operator]', (value) => { searchOperator = value; }],
+      ['[data-search-knowledge]', (value) => { searchKnowledge = value; }],
+      ['[data-search-q]', (value) => { searchQ = value; questionIndex = 0; }],
+      ['[data-people-picker-q]', (value) => { peoplePickerQ = value; }]
+    ].find(([selector]) => t.matches(selector));
+    if (ev.type === 'input' && liveSearch) {
+      const value = t.value;
+      pendingSearch = () => liveSearch[1](value);
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(async () => {
+        if (!t.isConnected || (dirty && !(await saveQuestionBeforeNavigation()))) return;
+        draw();
+      }, 180);
+      return;
+    }
+    const editingField = t.matches('[data-field],[data-a],[data-q-text],[data-q-extra],[data-q-choice],[data-q-multi],[data-dev-id],[data-op-id],[data-exp-field],[data-rec-field],[data-syl-field],[data-pexp-field],[data-prec-field],[data-stem-field],[data-k-related]') || t.closest('[data-multi]') || t.closest('[data-add-knowledge-form]');
     if (!editingField && dirty && !(await saveQuestionBeforeNavigation())) return;
     if (t.matches('[data-filter-basket]')) { filterBasket = t.value; draw(); return; }
     if (t.matches('[data-doc-file]') && t.files?.length) {
@@ -2681,6 +2839,7 @@ export async function mountGefenTender(root) {
     if (t.matches('[data-filter-admin]')) { filterAdmin = t.value; draw(); return; }
     if (t.matches('[data-search-admin]')) { searchAdmin = t.value; draw(); return; }
     if (t.matches('[data-filter-program]')) { filterProgram = t.value; draw(); return; }
+    if (t.matches('[data-required-only]')) { requiredProgramsOnly = t.checked; draw(); return; }
     if (t.matches('[data-filter-validity]')) { filterValidity = t.value; draw(); return; }
     if (t.matches('[data-filter-readiness]')) { programReadinessFilter = t.value; draw(); return; }
     if (t.matches('[data-search-program]')) { searchProgram = t.value; draw(); return; }
@@ -2866,6 +3025,15 @@ export async function mountGefenTender(root) {
   };
 
   root.oninput = root.onchange;
+  root.addEventListener('click', async (event) => {
+    const summary = event.target.closest('summary');
+    if (!summary || !dirty || !root.contains(summary)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    const details = summary.parentElement;
+    const open = !details.open;
+    if (await saveQuestionBeforeNavigation()) details.open = open;
+  }, { capture: true });
 
   const lifecycle = new AbortController();
   window.addEventListener('beforeunload', (event) => {
@@ -2893,6 +3061,7 @@ export async function mountGefenTender(root) {
       lifecycle.abort();
       disconnect.disconnect();
       clearTimeout(autosaveTimer);
+      clearTimeout(searchTimer);
       sessionDrafts.clear();
     }
   });

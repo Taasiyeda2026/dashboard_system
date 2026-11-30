@@ -1,0 +1,59 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { questionnaireAssessment, workspaceMetrics, workspaceReadiness } from '../frontend/src/gefen-tender/workspace-readiness.js';
+import { normalizeExperienceRecords, normalizeRecommendationRecords, normalizeSyllabusSessions,
+  normalizePersonExperienceRecords, normalizePersonRecommenders } from '../frontend/src/gefen-tender/program-records.js';
+import { ensureAssociationQuestions } from '../frontend/src/gefen-tender/questionnaires.js';
+
+test('readiness separates content, mapped documents and verified tender compliance without approvals', () => {
+  const association = { code: 106, status: 'להגיש', mapping_verified: true,
+    questions: [{ id: 'test-1', answer_type: 'text', answer: 'filled', required_documents: ['e1'] }] };
+  assert.equal(questionnaireAssessment(association).missingDocuments, 1);
+  assert.equal(questionnaireAssessment(association, { documents: [{ id: 'e1' }] }).complete, true);
+  const program = { id: 'p1', kind: 'program', payload: { associations: [association], documents: [{ id: 'e1' }], final_answers: {} } };
+  const result = workspaceReadiness(program, [program]);
+  assert.equal(result.contentPct, 100);
+  assert.equal(result.complianceVerified, false);
+  assert.ok(result.gaps.some((gap) => gap.label.includes('תנאי סף')));
+  assert.ok(result.gaps.some((gap) => gap.id === 'administrative'));
+});
+
+test('limits for non-112 question 2 do not accidentally inspect an unrelated complementary answer', () => {
+  const association = { code: 706, questions: [{ number: 2, answer: 'long answer', answer_type: 'text', limit: 3 }] };
+  assert.equal(questionnaireAssessment(association).over, 1);
+  const extra = { code: 112, questions: [{ number: 2, answer: 'כן', answer_extra: 'long answer', answer_type: 'yes_no_text', limit: 3 }] };
+  assert.equal(questionnaireAssessment(extra).over, 1);
+  extra.questions[0].answer_extra = '';
+  assert.equal(questionnaireAssessment(extra).partial, 1);
+});
+
+test('workspace metrics count unique programs separately from required basket submissions', () => {
+  const rows = [
+    { id: 'p1', kind: 'program', payload: { associations: [
+      { code: 106, status: 'להגיש', questions: [{ answer: 'filled' }] },
+      { code: 706, status: 'להגיש', questions: [{ answer: '' }] }
+    ] } },
+    { id: 'p2', kind: 'program', payload: { associations: [{ code: 112, status: 'בתוקף' }] } },
+    { id: 'p3', kind: 'program', payload: {} },
+    { id: 'person', kind: 'operator', payload: {} }
+  ];
+  const result = workspaceMetrics(rows);
+  assert.deepEqual({ programs: result.programs, requiredPrograms: result.requiredPrograms, required: result.required,
+    completed: result.completed, inProgress: result.inProgress, gaps: result.gaps },
+  { programs: 3, requiredPrograms: 1, required: 2, completed: 0, inProgress: 1, gaps: 2 });
+});
+
+test('all structured editors and non-112 question normalization retain unrecognized source fields', () => {
+  for (const normalize of [normalizeExperienceRecords, normalizeRecommendationRecords, normalizeSyllabusSessions,
+    normalizePersonExperienceRecords, normalizePersonRecommenders]) {
+    const result = normalize([{ id: 'existing-id', original_source_metadata: { preserve: true } }]);
+    assert.equal(result[0].id, 'existing-id');
+    assert.deepEqual(result[0].original_source_metadata, { preserve: true });
+  }
+  const question = { id: '706.existing', label: 'fixture only', answer: 'existing answer', required_documents: ['doc1'],
+    original_source_metadata: { preserve: true } };
+  const normalized = ensureAssociationQuestions({ code: 706, questions: [question] }).questions[0];
+  assert.equal(normalized.answer, 'existing answer');
+  assert.deepEqual(normalized.required_documents, ['doc1']);
+  assert.deepEqual(normalized.original_source_metadata, { preserve: true });
+});

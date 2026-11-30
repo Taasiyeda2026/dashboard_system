@@ -10,6 +10,7 @@
   background: var(--gt-bg, #fff);
 }
 .gt-work-dialog::backdrop { background: rgb(15 23 42 / 45%); }
+.gt-association-line { height: 52px; min-width: 80px; display: flex; align-items: center; gap: 4px; overflow: auto; padding-block: 4px; box-sizing: border-box; }
 .gt-work-dialog pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 40vh; overflow: auto; font: inherit; }
 /* Gefen tender 2027 — unified workspace design system (scoped to .gt). */
 

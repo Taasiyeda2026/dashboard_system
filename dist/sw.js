@@ -4,7 +4,7 @@
  * API-like requests: network only, never cached. Bump CACHE_VERSION after deploy to drop old caches.
  * CACHE_VERSION is the single manual SW/cache version source; /sw.js imports this file without its own version.
  */
-const CACHE_VERSION = 2207;
+const CACHE_VERSION = 2208;
 const CACHE_PREFIX = 'dashboard-static-v';
 const CACHE_NAME = `${CACHE_PREFIX}${CACHE_VERSION}`;
 
@@ -12,10 +12,10 @@ const CACHE_NAME = `${CACHE_PREFIX}${CACHE_VERSION}`;
 const PRECACHE_URLS = [
   "./assets/central-poster-bridge-D9D-iqB0.js",
   "./assets/feedback-domain-DHmXNEsp.js",
-  "./assets/index-BmV_dSZ-.js",
+  "./assets/index-DMHtrAAG.js",
   "./assets/inspiration-session-bridge-2cOcm3kk.js",
   "./assets/spin-off-session-bridge-DtjXBhmX.js",
-  "./assets/style-DcbthKuk.css",
+  "./assets/style-CD5qAy2w.css",
   "./assets/supabase-client-CeDrP8y4.js",
   "./index.html",
   "./manifest.json"
