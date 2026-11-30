@@ -8,7 +8,8 @@ import {
 import { extractCommissionCertificatePayloadFromDom } from './commission-certificate-pdf-payload.js';
 import { escapeHtml } from './html.js';
 
-export const COMMISSION_SIGNATURE_IMAGE = 'proposals/signature-idan-nahum.png';
+/** Pre-trimmed stamp (ink near edges) so pdf-lib need not scan pixels on the Edge CPU budget. */
+export const COMMISSION_SIGNATURE_IMAGE = 'proposals/signature-idan-nahum-commission.png';
 export const COMMISSION_FINAL_PDF_BUCKET = 'commission-final-pdfs';
 /** Same Site9 path used by commission-sharepoint Edge Function (עידן - טוני / עמלות - תשפז). */
 export const COMMISSION_SHAREPOINT_FOLDER_URL =

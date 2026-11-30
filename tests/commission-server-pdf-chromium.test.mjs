@@ -37,6 +37,10 @@ const israaJs = await readFile(
   new URL('../frontend/src/screens/israa-commissions/finance-israa-commissions.js', import.meta.url),
   'utf8'
 );
+const embeddedAssets = await readFile(
+  new URL('../supabase/functions/_shared/commission-pdf-embedded-assets.ts', import.meta.url),
+  'utf8'
+);
 const sharedLayout = await readFile(
   new URL('../supabase/functions/_shared/commission-native-pdf.ts', import.meta.url),
   'utf8'
@@ -45,8 +49,12 @@ const workerIndex = await readFile(
   new URL('../supabase/functions/commission-final-pdf/index.ts', import.meta.url),
   'utf8'
 );
-const worker = `${sharedLayout}\n${workerIndex.replace(
-  /import\s*\{[\s\S]*?\}\s*from\s*"\.\.\/_shared\/commission-native-pdf\.ts";\s*/,
+const sharedWithoutAssetImport = sharedLayout.replace(
+  /import\s*\{\s*ALEF_BOLD_BASE64[\s\S]*?\}\s*from\s*"\.\/commission-pdf-embedded-assets\.ts";\s*/,
+  ''
+);
+const worker = `${embeddedAssets}\n${sharedWithoutAssetImport}\n${workerIndex.replace(
+  /import\s*\{\s*buildCommissionNativePdf[\s\S]*?\}\s*from\s*"\.\.\/_shared\/commission-native-pdf\.ts";\s*/,
   ''
 )}`;
 const repairWorker = await readFile(
@@ -102,9 +110,10 @@ test('commission server edge uses pdf-lib + Alef + drawLogicalRight like transac
   assert.match(worker, /\[\^\(\)\]\{0,80\}/);
   assert.match(worker, /TABLE_CONTENT_W = \(RIGHT - LEFT\) \* 0\.5/);
   assert.match(worker, /SIGNATURE_LINE_GAP_PT/);
-  assert.match(worker, /trimImageMargins/);
-  assert.match(worker, /Alef-Regular\.ttf/);
-  assert.match(worker, /Alef-Bold\.ttf/);
+  assert.match(worker, /signatureLooksPadded|SIGNATURE_CONTENT_BOX/);
+  assert.match(worker, /ALEF_REGULAR_BASE64|commission-pdf-embedded-assets/);
+  assert.match(worker, /ALEF_BOLD_BASE64/);
+  assert.doesNotMatch(worker, /npm:pngjs|trimImageMargins|raw\.githubusercontent\.com.*Alef/);
   assert.match(worker, /mode:\s*"pdf-lib-native"/);
   assert.match(worker, /missing_certificate_payload/);
   assert.match(workerIndex, /_shared\/commission-native-pdf/);
@@ -117,6 +126,7 @@ test('commission server edge uses pdf-lib + Alef + drawLogicalRight like transac
   assert.match(transactionWorker, /function drawLogicalRight/);
   assert.match(apiJs, /requestCommissionFinalPdf/);
   assert.match(apiJs, /pdf-lib|drawLogicalRight|native vector/i);
+  assert.match(signJs, /signature-idan-nahum-commission\.png/);
 });
 
 test('return-for-revision and Tony draft/save toolbar actions', () => {
@@ -233,7 +243,8 @@ test('generate UI maps native PDF failures; SW/hotfix bumped for native vector P
     formatCommissionGenerateError({ message: 'browserless_not_configured:BROWSERLESS_URL' }),
     /Browserless אינו מוגדר/
   );
-  assert.match(swJs, /CACHE_VERSION = 2207/);
+  assert.match(swJs, /CACHE_VERSION = 2208/);
+  assert.match(configJs, /commission-pdf-cpu-fix-20261130-v1/);
   assert.match(configJs, /commission-pdf-layout-rtl-20261130-v1/);
   assert.match(configJs, /commission-signed-pdf-open-20261130-v1/);
   assert.match(configJs, /commission-pdf-native-vector-20261130-v1/);
@@ -244,32 +255,20 @@ test('native commission PDF embeds fonts, has selectable Hebrew text, no full-pa
     worker.replace(/^import .*;\n/gm, ''),
     { mode: 'transform' }
   );
-  globalThis.__commissionPngJs = PNG;
-  const regularBytes = await readFile(
-    new URL('../frontend/assets/fonts/Alef-Regular.ttf', import.meta.url)
-  );
-  const boldBytes = await readFile(
-    new URL('../frontend/assets/fonts/Alef-Bold.ttf', import.meta.url)
-  );
-  const logoBytes = await readFile(new URL('../frontend/assets/logo1.png', import.meta.url));
+  const logoBytes = await readFile(
+    new URL('../frontend/src/screens/yael-commissions/logo-data-url.js', import.meta.url),
+    'utf8'
+  ).then((src) => {
+    const b64 = src.match(/data:image\/png;base64,([^']+)/)[1];
+    return Buffer.from(b64, 'base64');
+  });
+  // Valid PNG required — corrupt logo data URLs hang pdf-lib embedPng (Edge CPU 546).
+  assert.doesNotThrow(() => PNG.sync.read(logoBytes));
   const signatureBytes = await readFile(
-    new URL('../frontend/public/proposals/signature-idan-nahum.png', import.meta.url)
+    new URL('../frontend/public/proposals/signature-idan-nahum-commission.png', import.meta.url)
   );
 
   let handler;
-  const fetchMock = async (url) => {
-    if (String(url).includes('Alef-Regular')) {
-      return new Response(regularBytes, { headers: { 'Content-Type': 'font/ttf' } });
-    }
-    if (String(url).includes('Alef-Bold')) {
-      return new Response(boldBytes, { headers: { 'Content-Type': 'font/ttf' } });
-    }
-    if (String(url).includes('logo1.png')) {
-      return new Response(logoBytes, { headers: { 'Content-Type': 'image/png' } });
-    }
-    throw new Error(`unexpected_fetch:${url}`);
-  };
-
   globalThis.__commissionPdfTestDeps = {
     PDFDocument,
     PDFFont: class {},
@@ -282,7 +281,9 @@ test('native commission PDF embeds fonts, has selectable Hebrew text, no full-pa
       auth: { getUser: async () => ({ data: { user: { id: 'u1' } }, error: null }) },
       rpc: async () => ({ data: true, error: null })
     }),
-    fetch: fetchMock,
+    fetch: async (url) => {
+      throw new Error(`unexpected_fetch:${url}`);
+    },
     Response,
     Request,
     btoa: (s) => Buffer.from(s, 'binary').toString('base64'),
@@ -370,5 +371,4 @@ test('native commission PDF embeds fonts, has selectable Hebrew text, no full-pa
 
   const loaded = await PDFDocument.load(pdf);
   assert.equal(loaded.getPageCount(), 1);
-  delete globalThis.__commissionPngJs;
 });
