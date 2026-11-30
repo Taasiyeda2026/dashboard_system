@@ -43,26 +43,27 @@ export function collectStemCriteria(payload, elements) {
 export function renderStemCriteria(payload, escape) {
   const groups = Array.isArray(payload.stem_criteria) ? payload.stem_criteria : [];
   const stats = stemAssessment(payload);
-  if (!groups.length) return '<div class="gt-empty" data-stem-empty>מבנה הקריטריונים טרם מופה ממקור רשמי מאומת. לא יועתקו תשובות מתוכנית אחרת.</div>';
-  return `<div data-stem-workspace><h3>קריטריוני STEM — טופס 151</h3>
-    <p class="gt-readiness-note">${stats.mappingVerified ? 'מיפוי ומכסות אומתו מול המקור המתועד.' : 'נוסח הקריטריונים והמכסות מוצגים כפי שנשמרו. המיפוי טרם אומת מול המקור הרשמי.'}
-      מולאו ${stats.filled}/${stats.total}; קיום מענה אינו מעיד על עמידה בדרישה.</p>
+  if (!groups.length) return '<div class="gt-empty" data-stem-empty>קריטריוני STEM טרם הוזנו.</div>';
+  return `<div data-stem-workspace>
     ${groups.map((group, gi) => {
       const stat = stats.groups[gi];
-      return `<details class="gt-details" data-stem-group-panel="${gi}"><summary>${escape(group.group || 'קבוצה ללא שם')} · ${stat.total} קריטריונים · ${stat.filled} מולאו · ${stat.compliant} נבדקו עם אסמכתא · מכסה ${Number.isFinite(stat.minimum) ? stat.minimum : 'לא זמינה'} ${stat.mappingVerified ? stat.quotaMet ? '— הושלמה' : '— חסרה' : '(טרם אומתה)'}</summary>
-        ${group.source ? `<p class="gt-header__sub">מקור רשמי מתועד: ${escape(group.source)}</p>` : ''}
+      const title = /[א-ת]/.test(group.group || '') ? group.group : `תחום ${gi + 1}`;
+      return `<details class="gt-details" data-stem-group-panel="${gi}"><summary>
+        <strong>${escape(title)}</strong> · ${stat.filled}/${stat.total} מולאו
+        · ${stat.mappingVerified ? `מינימום ${stat.minimum} · ${stat.quotaMet ? 'עומד בדרישה' : 'מתחת למינימום'}` : 'נדרשת בדיקה'}
+      </summary>
         ${(group.criteria || []).map((criterion, ci) => {
           const attrs = (field) => `data-stem-group="${gi}" data-stem-criterion="${ci}" data-stem-field="${field}"`;
           const hasAnswer = Boolean(String(criterion.students || '').trim() || String(criterion.educators || '').trim());
           const evidenceChecked = criterion.verified === true && Boolean(String(criterion.evidence || '').trim());
-          return `<details class="gt-details"><summary>${escape(criterion.id ?? ci + 1)}. ${escape(criterion.label || 'נוסח חסר — אין להשלים מניחוש')} · ${hasAnswer ? 'מולא תוכן' : 'ללא מענה'} · ${evidenceChecked ? 'בדיקה מתועדת עם אסמכתא' : 'עמידה טרם אומתה'}</summary>
+          return `<details class="gt-details"><summary>${escape(criterion.label || 'נוסח הקריטריון חסר')} · ${hasAnswer ? 'מולא' : 'חסר'} · ${evidenceChecked ? 'עומד בדרישה' : 'נדרשת בדיקה'}</summary>
             <div class="gt-grid-2">
               <label>מענה לתלמידים<textarea rows="4" ${attrs('students')}>${escape(criterion.students || '')}</textarea></label>
               <label>מענה לצוותי חינוך<textarea rows="4" ${attrs('educators')}>${escape(criterion.educators || '')}</textarea></label>
               <label>אסמכתאות לתוכנית<textarea rows="3" ${attrs('evidence')}>${escape(criterion.evidence || '')}</textarea></label>
-              <label>בדיקת עמידה בדרישה<select ${attrs('verified')}><option value="false"${criterion.verified !== true ? ' selected' : ''}>לא אומתה / דורש בדיקה</option><option value="true"${criterion.verified === true ? ' selected' : ''}>נבדקה ונמצאה עמידה</option></select></label>
+              <label>בדיקת עמידה בדרישה<select ${attrs('verified')}><option value="false"${criterion.verified !== true ? ' selected' : ''}>נדרשת בדיקה</option><option value="true"${criterion.verified === true ? ' selected' : ''}>עומד בדרישה</option></select></label>
               <label>הערות<textarea rows="2" ${attrs('notes')}>${escape(criterion.notes || '')}</textarea></label>
-            </div><p class="gt-header__sub">לצורך עמידה במכסה נדרשים גם אסמכתא לתוכנית וגם מיפוי רשמי מאומת.</p>
+            </div>
           </details>`;
         }).join('')}</details>`;
     }).join('')}</div>`;

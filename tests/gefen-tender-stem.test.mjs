@@ -40,7 +40,7 @@ test('STEM edits preserve every existing group, identifier, answer, source and u
 
 test('STEM renderer never fabricates missing groups or treats stored minima as officially verified', () => {
   const escape = (s) => String(s).replace(/</g, '&lt;');
-  assert.match(renderStemCriteria({}, escape), /טרם מופה/);
+  assert.match(renderStemCriteria({}, escape), /טרם הוזנו/);
   assert.doesNotMatch(renderStemCriteria({}, escape), /data-stem-field/);
-  assert.match(renderStemCriteria(fixture(), escape), /המיפוי טרם אומת/);
+  assert.match(renderStemCriteria(fixture(), escape), /נדרשת בדיקה/);
 });

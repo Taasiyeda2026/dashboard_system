@@ -1067,3 +1067,62 @@ html.dark .gt,
 .gt-people-list li + li { border-top: 1px solid var(--gt-border); }
 .gt-dossier-content .gt-upload { padding: 4px 0; border: 0; }
 .gt-dossier-content .gt-upload__drop { padding: 4px 8px; min-height: 32px; }
+
+.gt-question-references,
+.gt-upload-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  gap: 8px;
+}
+.gt-question-reference > summary,
+.gt-doc-link-editor > summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--gt-control-h);
+  padding: 3px 10px;
+  border: 1px solid var(--gt-border);
+  border-radius: var(--gt-radius);
+  background: var(--gt-surface);
+  font-size: 13px;
+  cursor: pointer;
+  list-style: none;
+}
+.gt-question-reference[open] { flex-basis: 100%; }
+.gt-question-reference[open] > div,
+.gt-doc-link-editor[open] > div {
+  padding: 8px;
+  margin-block-start: 4px;
+  border: 1px solid var(--gt-border);
+  border-radius: var(--gt-radius);
+  overflow-wrap: anywhere;
+}
+.gt-question-reference p { margin: 4px 0; white-space: pre-wrap; }
+.gt-upload { padding: 0; border: 0; }
+.gt-upload-actions.is-dragover { outline: 2px solid var(--gt-accent); }
+.gt-upload__link { flex-wrap: wrap; }
+.gt-history-table { min-width: 640px; }
+.gt-history-table th[scope="row"] { width: 18%; background: transparent; }
+.gt-history-table td:nth-last-child(2), .gt-history-table td:nth-last-child(3) { min-width: 120px; }
+.gt-history-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.gt-history-values { margin: 0; padding-inline-start: 14px; }
+.gt-history-values dd { margin: 0 0 6px; }
+.gt-history-values dt { font-weight: 600; }
+.gt-export-table { min-width: 380px; }
+.gt-export-table td:last-child { width: 37%; }
+.gt-export-help { display: inline-block; margin-inline-start: 4px; }
+.gt-export-help[open] { display: block; margin-block-start: 4px; }
+.gt-export-help p { margin: 4px 0; }
+.gt-toast {
+  position: fixed;
+  inset: auto 16px 16px auto;
+  z-index: 1000;
+  max-width: calc(100vw - 32px);
+  padding: 8px 12px;
+  border-radius: 6px;
+  color: white;
+  background: #164e47;
+  font: inherit;
+  font-size: 13px;
+  direction: rtl;
+}

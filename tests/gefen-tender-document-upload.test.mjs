@@ -79,7 +79,7 @@ test('renderDocumentUploader is compact and exposes open/replace/unlink hooks', 
   assert.match(html, /הורדה/);
   assert.match(html, /החלפה/);
   assert.match(html, /הסרת שיוך/);
-  assert.match(html, /קישור SharePoint/);
+  assert.match(html, /<summary>צירוף קישור<\/summary>/);
   assert.match(html, /accept="\.pdf"/);
   assert.doesNotMatch(html, /הושלם אוטומטית/);
 });
@@ -106,7 +106,6 @@ test('screen wires upload zones across admin program operator and documents tabs
   assert.match(src, /recommendations_documents/);
   assert.match(src, /scopeKey: `operator:\$\{row\.id\}`/);
   assert.match(src, /data-doc-drop/);
-  assert.match(src, /העלאת מסמך אינה מסמנת את הסעיף כהושלם/);
   assert.match(src, /section\.documents = normalizeDocuments/);
   assert.doesNotMatch(src, /section\.status\s*=\s*['"]הושלם['"]/);
 });

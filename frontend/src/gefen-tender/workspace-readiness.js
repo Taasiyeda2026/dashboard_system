@@ -55,27 +55,27 @@ export function workspaceReadiness(row, allRows = []) {
     || Boolean(String(p.syllabus || '').trim());
   // Check content completeness only. Acceptance of form 174 is a separate check.
   const syllabusState = sessions.length && sessions.every((session) => session.topic.trim() && session.content.trim())
-    ? 'הושלם' : hasSyllabusContent ? 'חלקי' : 'חסר';
-  const completeOrMissing = (has) => has ? 'הושלם' : 'חסר';
+    ? 'מולא' : hasSyllabusContent ? 'חלקי' : 'חסר';
+  const completeOrMissing = (has) => has ? 'מולא' : 'חסר';
   const areas = [
-    { id: 'details', label: 'פרטי התוכנית', state: detailCount === PROGRAM_DETAIL_FIELDS.length ? 'הושלם' : detailCount ? 'חלקי' : 'חסר', field: 'summary' },
-    { id: 'questionnaires', label: 'תשובות לשאלונים', state: !associations.length ? 'לא רלוונטי' : over ? 'חריגה' : questions.every((q) => q.complete) ? 'הושלם' : answered ? 'חלקי' : 'חסר', field: 'questionnaires' },
+    { id: 'details', label: 'פרטי התוכנית', state: detailCount === PROGRAM_DETAIL_FIELDS.length ? 'מולא' : detailCount ? 'חלקי' : 'חסר', field: 'summary' },
+    { id: 'questionnaires', label: 'תשובות לשאלונים', state: !associations.length ? 'לא רלוונטי' : over ? 'חריגה' : questions.every((q) => q.complete) ? 'מולא' : answered ? 'חלקי' : 'חסר', field: 'questionnaires' },
     { id: 'syllabus', label: 'סילבוס', state: syllabusState },
-    { id: 'people', label: 'מפתחים ומפעילים', state: developers.length && operators.length ? 'הושלם' : developers.length || operators.length ? 'חלקי' : 'חסר' },
-    { id: 'experience', label: 'ניסיון והמלצות', state: experienceFilled(p) && recommendationsFilled(p) ? 'הושלם' : experienceFilled(p) || recommendationsFilled(p) ? 'חלקי' : 'חסר' },
+    { id: 'people', label: 'מפתחים ומפעילים', state: developers.length && operators.length ? 'מולא' : developers.length || operators.length ? 'חלקי' : 'חסר' },
+    { id: 'experience', label: 'ניסיון והמלצות', state: experienceFilled(p) && recommendationsFilled(p) ? 'מולא' : experienceFilled(p) || recommendationsFilled(p) ? 'חלקי' : 'חסר' },
     { id: 'documents', label: 'מסמכים ואסמכתאות', state: completeOrMissing(documentsFilled(p)) }
   ];
   const checks = [
-    { id: 'questionnaires', label: 'מיפוי שאלונים ותנאי סף', verified: thresholdVerified && questions.every((q) => q.mappingVerified) },
-    ...(hasStem ? [{ id: 'questionnaires', label: 'מיפוי ומכסות STEM', verified: stem.mappingVerified && stem.quotaMet }] : []),
-    { id: 'documents', label: 'תבניות רשמיות ומיפוי הפקה', verified: formsVerified },
+    { id: 'questionnaires', label: 'נוסח השאלונים ותנאי הסף', verified: thresholdVerified && questions.every((q) => q.mappingVerified) },
+    ...(hasStem ? [{ id: 'questionnaires', label: 'דרישות STEM', field: 'stem', verified: stem.mappingVerified && stem.quotaMet }] : []),
+    { id: 'documents', label: 'הכנת טפסים להגשה', field: 'forms', verified: formsVerified },
     { id: 'administrative', label: 'הגשה מנהלית', verified: administrativeCompleted(admin) === ADMIN_SECTIONS.length }
   ];
-  const gaps = [...areas.filter((area) => !['הושלם', 'לא רלוונטי'].includes(area.state)),
-    ...checks.filter((check) => !check.verified).map((check) => ({ ...check, state: 'טרם אומת' }))];
+  const gaps = [...areas.filter((area) => !['מולא', 'לא רלוונטי'].includes(area.state)),
+    ...checks.filter((check) => !check.verified).map((check) => ({ ...check, state: 'נדרשת בדיקה' }))];
   return { areas, checks, gaps, stem, total, answered, over,
     contentPct: total ? Math.round(answered / total * 100) : 0,
-    complianceVerified: checks.every((check) => check.verified) && areas.every((area) => ['הושלם', 'לא רלוונטי'].includes(area.state)) };
+    complianceVerified: checks.every((check) => check.verified) && areas.every((area) => ['מולא', 'לא רלוונטי'].includes(area.state)) };
 }
 
 export function workspaceMetrics(rows) {

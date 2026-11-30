@@ -176,17 +176,18 @@ export function renderDocumentUploader({
     : '<div class="gt-docs__empty">טרם שויך מסמך</div>';
 
   return `<div class="gt-upload" data-doc-scope="${esc(scopeKey)}" data-doc-area="${esc(area)}" data-doc-section="${sectionNumber ?? ''}">
-    <div class="gt-upload__drop" data-doc-drop="${esc(scopeKey)}" tabindex="0" aria-label="העלאת מסמך">
-      <span>גררו קובץ לכאן או</span>
-      <button type="button" class="gt-btn--sm gt-btn--primary" data-doc-pick="${esc(scopeKey)}" ${disabled ? 'disabled' : ''}>בחירת קובץ</button>
-      <small>${esc(rule.label || '')}</small>
+    <div class="gt-upload-actions" data-doc-drop="${esc(scopeKey)}">
+      <button type="button" class="gt-btn--sm" data-doc-pick="${esc(scopeKey)}" ${disabled ? 'disabled' : ''}>העלאת מסמך</button>
+      <input type="file" hidden data-doc-file="${esc(scopeKey)}" accept="${esc(accept)}"${multiple ? ' multiple' : ''}>
+      ${allowLink && !disabled ? `<details class="gt-doc-link-editor">
+        <summary>צירוף קישור</summary>
+        <div class="gt-upload__link">
+          <input type="url" data-doc-link-url="${esc(scopeKey)}" aria-label="כתובת המסמך" placeholder="כתובת המסמך">
+          <input type="text" data-doc-link-name="${esc(scopeKey)}" aria-label="שם המסמך" placeholder="שם המסמך (רשות)">
+          <button type="button" class="gt-btn--sm" data-doc-link-add="${esc(scopeKey)}">שמירת קישור</button>
+        </div>
+      </details>` : ''}
     </div>
-    <input type="file" hidden data-doc-file="${esc(scopeKey)}" accept="${esc(accept)}"${multiple ? ' multiple' : ''}>
-    ${allowLink ? `<div class="gt-upload__link">
-      <input type="url" data-doc-link-url="${esc(scopeKey)}" placeholder="או קישור SharePoint קיים" ${disabled ? 'disabled' : ''}>
-      <input type="text" data-doc-link-name="${esc(scopeKey)}" placeholder="שם לתצוגה (רשות)" ${disabled ? 'disabled' : ''}>
-      <button type="button" class="gt-btn--sm" data-doc-link-add="${esc(scopeKey)}" ${disabled ? 'disabled' : ''}>צירוף קישור</button>
-    </div>` : ''}
     ${rows}
   </div>`;
 }

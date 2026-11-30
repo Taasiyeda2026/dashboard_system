@@ -2,6 +2,7 @@ import './../styles/gefen-tender-2027.css';
 import { supabase, waitForSupabaseAuthSession } from '../supabase-client.js';
 import { state } from '../state.js';
 import { createSaveCoordinator, mergeEditedRecords, compareDraft } from '../gefen-tender/save-coordinator.js';
+import { historyAreaLabel, historyChanges, historyValue } from '../gefen-tender/history-display.js';
 import { collectStemCriteria, renderStemCriteria } from '../gefen-tender/stem-criteria.js';
 import { workspaceReadiness, workspaceMetrics, questionnaireAssessment } from '../gefen-tender/workspace-readiness.js';
 import {
@@ -16,8 +17,7 @@ import {
   revokeAnswer, withinLimit
 } from '../gefen-tender/final-answers.js';
 import {
-  appendKnowledgeItems, assignKnowledgeToProgram, createKnowledgeItem, knowledgeFromCatalog,
-  isFactualKnowledgeItem
+  appendKnowledgeItems, assignKnowledgeToProgram, createKnowledgeItem, knowledgeFromCatalog
 } from '../gefen-tender/knowledge.js';
 import {
   appendHistoricalAnswers, historicalForQuestion, parseHistoricalImport
@@ -56,13 +56,15 @@ import {
   proposeProgramDetailFills, applyDetailProposals,
   countSyllabusMeetings, uniformSessionDuration, catalogRefForExport
 } from '../gefen-tender/knowledge-fill.js';
-import { programWorkspaceStats, filterProgramRows } from '../gefen-tender/workspace-ui.js';
+import { filterProgramRows } from '../gefen-tender/workspace-ui.js';
 
 const SP_ROOT = 'ניהול/מכרז גפן 2027';
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => (
   { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
 ));
+const verificationOptions = (current) => VERIFICATION_STATUSES.map((value) =>
+  `<option value="${esc(value)}"${value === current ? ' selected' : ''}>${esc(value === 'אומת' ? 'נבדק' : value === 'לא אומת' ? 'נדרשת בדיקה' : value)}</option>`).join('');
 const isAdmin = () => String(state?.user?.role || state?.user?.display_role || '').trim() === 'admin';
 const link = (folder, label) =>
   `<a class="gt-doc-link" target="_blank" rel="noopener noreferrer" href="${SHAREPOINT_BASE}/${folder.split('/').map(encodeURIComponent).join('/')}">${icon('folder')}${esc(label)}</a>`;
@@ -127,7 +129,7 @@ function answerState(row, a) {
 }
 
 function answerStateLabel(s) {
-  return { ok: 'מולאה', draft: 'מולאה חלקית', over: 'חריגה', empty: 'טרם הוזן', 'missing-document': 'מסמך חסר' }[s] || s;
+  return { ok: 'מולא', draft: 'חלקי', over: 'חריגה', empty: 'חסר', 'missing-document': 'מסמך חסר' }[s] || s;
 }
 
 function shortUrlLabel(url) {
@@ -165,28 +167,17 @@ function requirementsBlockHtml(qObj, current) {
   const conditions = qObj?.threshold_conditions || current?.conditions || '';
   const criteria = qObj?.professional_criteria || current?.criteria || '';
   const attachments = qObj?.attachments || current?.attachments || '';
-  const source = qObj?.source || current?.source || '';
-  const verified = qObj?.mapping_verified === true || current?.mapping_verified === true;
+  const seen = new Set();
   const lines = [];
-  if (reqInfo.kind === 'professional') {
-    lines.push(`<p><strong>דרישות מקצועיות:</strong> ${esc(reqInfo.text)}</p>`);
-  } else if (reqInfo.kind === 'format_only') {
-    lines.push(`<p><strong>פורמט מענה:</strong> ${esc(reqInfo.format)} <span class="gt-badge gt-badge--muted">אינו דרישה מקצועית</span></p>`);
-    lines.push('<p class="gt-header__sub">דרישה מקצועית מפורטת ממסמכי המכרז — טרם אומתה או לא צוינה במקור.</p>');
-  } else {
-    lines.push('<p><strong>דרישות מקצועיות:</strong> <span class="gt-badge gt-badge--muted">לא צוינו / טרם אומתו</span></p>');
-  }
-  if (conditions && String(conditions).trim() && String(conditions).trim() !== '—') {
-    lines.push(`<p><strong>תנאי סף:</strong> ${esc(conditions)}</p>`);
-  }
-  if (criteria && String(criteria).trim() && String(criteria).trim() !== '—') {
-    lines.push(`<p><strong>קריטריונים:</strong> ${esc(criteria)}</p>`);
-  }
-  if (attachments && String(attachments).trim() && String(attachments).trim() !== '—') {
-    lines.push(`<p><strong>מסמכים:</strong> ${esc(attachments)}</p>`);
-  }
-  if (source) {
-    lines.push(`<p><strong>מקור:</strong> ${sourceLinkHtml(source)} ${verified ? statusBadge('מיפוי אומת', 'ok') : statusBadge('מיפוי טרם אומת', 'muted')}</p>`);
+  for (const [label, value] of [
+    ['דרישות מקצועיות', reqInfo.kind === 'professional' ? reqInfo.text : ''],
+    ['תנאי סף', conditions], ['קריטריונים', criteria], ['מסמכים נדרשים', attachments],
+    ['פורמט מענה', reqInfo.kind === 'format_only' ? reqInfo.format : '']
+  ]) {
+    const normalized = String(value ?? '').trim();
+    if (!normalized || normalized === '—' || seen.has(normalized)) continue;
+    seen.add(normalized);
+    lines.push(`<p><strong>${label}</strong> ${esc(normalized)}</p>`);
   }
   return lines.join('');
 }
@@ -199,7 +190,7 @@ function relatedQuestionLabel(id, answers = []) {
   const m = raw.match(/112\.(\d+)/);
   if (m) return m[1];
   if (/^\d+$/.test(raw)) return raw;
-  return raw.replace(/^112\./, '');
+  return '';
 }
 
 function fmtDate(iso) {
@@ -272,7 +263,7 @@ export async function mountGefenTender(root) {
   let searchQ = '';
   let toastTimer = null;
   let docsListing = null;
-  let docsFolderPath = '';
+  let exportProgramId = '';
   let syllabusAge = '';
   let syllabusEditMode = false;
   let syllabusSourceOpen = false;
@@ -354,9 +345,8 @@ export async function mountGefenTender(root) {
         dirty = false;
         sessionDrafts.delete(row.id);
       }
-      savedMessage = `נשמר בהצלחה · ${fmtDate(row.updated_at)}`;
+      savedMessage = 'נשמר';
       setStatus(dirty ? 'שינויים נוספים טרם נשמרו' : savedMessage, dirty ? 'warn' : 'ok');
-      root.querySelectorAll('[data-gt-save-hint]').forEach((el) => { el.textContent = savedMessage; });
       return version === editVersion;
     } catch (e) {
       dirty = true;
@@ -369,7 +359,7 @@ export async function mountGefenTender(root) {
         saveConflict = { id: row.id, base, local };
         showConflictNotice();
       } else {
-        setStatus(`שגיאת שמירה — הטיוטה נשמרה במסך: ${e.message}`, 'err');
+        setStatus('שגיאת שמירה. הטיוטה נשארה פתוחה. אפשר לנסות שוב.', 'err');
       }
       return false;
     } finally {
@@ -389,6 +379,24 @@ export async function mountGefenTender(root) {
     notice.innerHTML = '<button type="button" data-compare-conflict>השוואת הטיוטה לגרסה העדכנית</button>';
   }
 
+  function relatedEdits(items = []) {
+    const byId = new Map(items.map((item) => [item.id, item]));
+    const answers = buildSubmissionAnswers(get() || {});
+    return new Map([...root.querySelectorAll('[data-k-related]')]
+      .filter((input) => input.value !== input.defaultValue)
+      .map((input) => {
+        const id = input.dataset.kRelated;
+        const old = byId.get(id)?.related_questions || [];
+        const selectedNumbers = new Set(input.value.split(/[,\s]+/).filter(Boolean));
+        const retained = old.filter((key) => {
+          const number = relatedQuestionLabel(key, answers);
+          return !number || selectedNumbers.has(number);
+        });
+        for (const key of retained) selectedNumbers.delete(relatedQuestionLabel(key, answers));
+        return [id, [...retained, ...selectedNumbers]];
+      }));
+  }
+
   function collectProgramPayload(row) {
     const v = {};
     root.querySelectorAll('[data-field]').forEach((x) => { v[x.dataset.field] = x.value; });
@@ -406,7 +414,7 @@ export async function mountGefenTender(root) {
       });
     }
     if (!showUnassigned && root.querySelector('[data-k-related]')) {
-      const edits = new Map([...root.querySelectorAll('[data-k-related]')].map((element) => [element.dataset.kRelated, element.value.split(/[,\s]+/).filter(Boolean)]));
+      const edits = relatedEdits(p.knowledge_items);
       p.knowledge_items = (p.knowledge_items || []).map((item) => edits.has(item.id) ? { ...item, related_questions: edits.get(item.id) } : item);
     }
     p.details = { ...p.details };
@@ -546,13 +554,13 @@ export async function mountGefenTender(root) {
       list = list.filter((x) => `${x.n} ${x.t}`.toLowerCase().includes(q));
     }
     return `<div class="gt-toolbar">
-      <strong>${done} / ${ADMIN_SECTIONS.length} הושלמו</strong>
+      <strong>${done} / ${ADMIN_SECTIONS.length} הוגשו</strong>
       <progress value="${done}" max="${ADMIN_SECTIONS.length}" aria-label="השלמת הגשה מנהלית"></progress>
       ${link('11 - טופס מנהלי והצהרות', 'תיקיית SharePoint')}
       <select data-filter-admin>
         <option value="">כל הסטטוסים</option>
         <option value="pending"${filterAdmin === 'pending' ? ' selected' : ''}>להשלמה</option>
-        <option value="done"${filterAdmin === 'done' ? ' selected' : ''}>הושלמו</option>
+        <option value="done"${filterAdmin === 'done' ? ' selected' : ''}>הוגשו</option>
       </select>
       <input type="search" data-search-admin placeholder="חיפוש סעיף" value="${esc(searchAdmin)}">
     </div>
@@ -591,7 +599,6 @@ export async function mountGefenTender(root) {
               sectionNumber: n,
               allowLink: true
             })}
-            <small class="gt-header__sub">העלאת מסמך אינה מסמנת את הסעיף כהושלם.</small>
           </div>
           <div class="gt-field"><label>הערות</label><textarea data-a="notes" rows="2">${esc(v.notes || '')}</textarea></div>
           <button type="button" class="gt-btn--primary" data-save-admin="${n}">${icon('save')}שמירה</button>
@@ -625,8 +632,8 @@ export async function mountGefenTender(root) {
         `<option value="${esc(s)}"${filterProgram === s ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select>
       <select data-filter-readiness aria-label="סינון מוכנות">
         <option value="">כל מצבי המוכנות</option>
-        <option value="missing"${programReadinessFilter === 'missing' ? ' selected' : ''}>חסרות תשובות / שאלון לא ממופה</option>
-        <option value="partial"${programReadinessFilter === 'partial' ? ' selected' : ''}>מילוי חלקי</option>
+        <option value="missing"${programReadinessFilter === 'missing' ? ' selected' : ''}>חסרות תשובות</option>
+        <option value="partial"${programReadinessFilter === 'partial' ? ' selected' : ''}>חלקי</option>
         <option value="over"${programReadinessFilter === 'over' ? ' selected' : ''}>חריגה ממגבלה</option>
         <option value="missing-documents"${programReadinessFilter === 'missing-documents' ? ' selected' : ''}>חסרים מסמכים</option>
         <option value="filled"${programReadinessFilter === 'filled' ? ' selected' : ''}>כל התשובות מולאו</option>
@@ -635,8 +642,8 @@ export async function mountGefenTender(root) {
     </div>
     <p class="gt-result-count" role="status">${items.length} תוכניות תואמות</p>
     <div class="gt-overflow gt-overflow--natural"><table class="gt-table gt-program-table">
-      <colgroup><col style="width:6%"><col style="width:22%"><col style="width:14%"><col style="width:9%"><col style="width:12%"><col style="width:14%"><col style="width:18%"><col style="width:5%"></colgroup>
-      <thead><tr><th>מס׳</th><th>שם התוכנית</th><th>שיוכים</th><th>תוקף</th><th>סטטוס הגשה</th><th>התקדמות</th><th>מוכנות</th><th>פעולות</th></tr></thead>
+      <colgroup><col style="width:6%"><col style="width:22%"><col style="width:14%"><col style="width:9%"><col style="width:12%"><col style="width:14%"><col style="width:23%"></colgroup>
+      <thead><tr><th>מס׳</th><th>שם התוכנית</th><th>תת סל</th><th>תוקף</th><th>סטטוס הגשה</th><th>התקדמות</th><th>פערים להשלמה</th></tr></thead>
       <tbody>${items.map(r => {
         const associations = r.payload?.associations || [];
         const readiness = workspaceReadiness(r, rows);
@@ -649,20 +656,18 @@ export async function mountGefenTender(root) {
             <span>${statusBadge(a.status || '—', needsSubmission(a) ? 'info' : 'muted')}</span>
             ${assessment.total || needsSubmission(a)
               ? `<button type="button" class="gt-text-action gt-association-progress" data-goto-submission="${esc(r.id)}" data-submission-code="${Number(a.code)}" aria-label="פתיחת שאלון ${esc(a.code)}">
-                ${assessment.total ? `<progress max="${assessment.total}" value="${assessment.filled}" aria-label="תשובות שמולאו"></progress><bdi>${assessment.filled}/${assessment.total}</bdi>` : 'טרם מופה'}
+                ${assessment.total ? `<progress max="${assessment.total}" value="${assessment.filled}" aria-label="תשובות שמולאו"></progress><bdi>${assessment.filled}/${assessment.total}</bdi>` : 'שאלון טרם הוזן'}
               </button>` : '<span>—</span>'}
           </div>`;
         }).join('');
-        const aggregate = programWorkspaceStats(r);
         return `<tr><td><bdi>${esc(r.payload?.number ?? '—')}</bdi></td>
           <td><button type="button" class="gt-text-action gt-program-name" data-select="${esc(r.id)}">${esc(r.title)}</button></td>
           <td colspan="4" class="gt-association-cell">${assessmentRows || '—'}</td>
           <td><button type="button" class="gt-text-action" data-program-gaps="${esc(r.id)}">
-            ${statusBadge(readiness.gaps.length ? `${readiness.gaps.length} פערים ובדיקות` : 'הבדיקות הממופות הושלמו', readiness.gaps.length ? 'warn' : 'ok')}
-          </button><div class="gt-header__sub">${[aggregate.over ? `${aggregate.over} חריגות` : '', !aggregate.hasDocuments ? 'מסמכים חסרים' : '', !aggregate.verifiedEvidence ? 'תנאי סף טרם אומתו' : ''].filter(Boolean).join(' · ')}</div></td>
-          <td><button type="button" class="gt-icon-action" data-open-program-sub="documents" data-program-id="${esc(r.id)}" title="מסמכי התוכנית" aria-label="מסמכי התוכנית">${icon('docs')}</button></td>
+            ${statusBadge(`${readiness.gaps.length} פערים`, readiness.gaps.length ? 'warn' : 'muted')}
+          </button></td>
         </tr>`;
-    }).join('') || `<tr><td colspan="8"><div class="gt-empty">אין תוכניות התואמות למסננים. <button type="button" class="gt-btn--sm" data-clear-program-filters>ניקוי מסננים</button></div></td></tr>`}</tbody></table></div>`;
+    }).join('') || `<tr><td colspan="7"><div class="gt-empty">אין תוכניות התואמות למסננים. <button type="button" class="gt-btn--sm" data-clear-program-filters>ניקוי מסננים</button></div></td></tr>`}</tbody></table></div>`;
   }
 
   function knowledgePanel(p) {
@@ -689,20 +694,21 @@ export async function mountGefenTender(root) {
       .map((r) => `<option value="${esc(r.id)}">${esc(r.title)}</option>`).join('');
 
     const hasItems = baseItems.length > 0;
+    const programAnswers = buildSubmissionAnswers(get() || {});
     return `<div class="gt-toolbar">
       ${hasItems || showUnassigned ? `<input type="search" data-search-knowledge placeholder="חיפוש במאגר" value="${esc(searchKnowledge)}">` : ''}
       ${hasItems ? `<select data-filter-k-topic><option value="">כל הנושאים</option>${
         topics.map((t) => `<option value="${esc(t)}"${filterKnowledgeTopic === t ? ' selected' : ''}>${esc(t)}</option>`).join('')
       }</select>
       <select data-filter-k-type><option value="">כל הסוגים</option>${opts(typeOptions, filterKnowledgeType)}</select>
-      <select data-filter-k-ver><option value="">כל הסטטוסים</option>${opts(VERIFICATION_STATUSES, filterKnowledgeVer)}</select>
+      <select data-filter-k-ver><option value="">כל הסטטוסים</option>${verificationOptions(filterKnowledgeVer)}</select>
       <select data-filter-k-hist>
         <option value="all"${knowledgeSourceFilter === 'all' ? ' selected' : ''}>כל המקורות</option>
         <option value="current"${knowledgeSourceFilter === 'current' ? ' selected' : ''}>נוכחי</option>
         <option value="historical"${knowledgeSourceFilter === 'historical' ? ' selected' : ''}>היסטורי</option>
       </select>` : ''}
       <button type="button" class="gt-btn--primary gt-btn--sm" data-toggle-add-knowledge title="הוספת פריט ידע ידני">${icon('edit')}הוספת מידע</button>
-      <button type="button" class="gt-btn--sm" data-import-catalog title="ייבוא ממיפוי הקטלוג הקיים">ייבוא מקטלוג</button>
+      <button type="button" class="gt-btn--sm" data-import-catalog>ייבוא מקטלוג</button>
       <button type="button" class="gt-btn--sm" data-import-knowledge-xlsx title="ייבוא מקובץ Excel">${icon('upload')}ייבוא Excel</button>
       <input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" data-knowledge-xlsx-file hidden>
       ${unassigned.length
@@ -710,9 +716,6 @@ export async function mountGefenTender(root) {
         : ''}
       <strong>${items.length} פריטים</strong>
     </div>
-    <details class="gt-details gt-details--compact"><summary>מידע משלים על מאגר הידע</summary>
-      <div class="gt-details__body"><p class="gt-header__sub">מאגר ידע מצטבר בלבד — אינו תשובה מאושרת להגשה 2027. יש להבחין בין מקור מצטבר לבין תשובה מאושרת.</p></div>
-    </details>
     ${importPreview ? `<div class="gt-panel">
       <div class="gt-panel__title">תצוגה מקדימה לייבוא</div>
       <p>גיליון: ${esc(importPreview.sheet)} · שורות: ${importPreview.total_rows} · לקליטה: ${importPreview.to_ingest}
@@ -729,26 +732,23 @@ export async function mountGefenTender(root) {
           <th>כותרת / שאלה</th><th>נושא</th><th>סוג</th><th>תקציר</th><th>מקור</th><th>שאלות</th><th>סטטוס</th><th></th>
         </tr></thead><tbody>${items.map((item) => {
           const open = knowledgeOpen === item.id;
-          const factual = isFactualKnowledgeItem(item);
           const hist = Boolean(item._historical || item.type === 'היסטורי' || item.info_kind === 'היסטורי');
-          const related = (item.related_questions || []).map((id) => relatedQuestionLabel(id)).filter(Boolean);
+          const related = (item.related_questions || []).map((id) => relatedQuestionLabel(id, programAnswers)).filter(Boolean);
           const src = String(item.source || '');
           const srcShort = src.includes('|') ? src.split('|').pop().trim() : (src.length > 36 ? `${src.slice(0, 36)}…` : src);
           return `<tr>
             <td>${esc(item.original_question || item.title || '—')}</td>
             <td>${esc(item.topic || '—')}</td>
-            <td>${esc(item.info_kind || item.type || '—')}${hist ? ` ${statusBadge('אינו מאושר ל־2027', 'warn')}` : (factual ? '' : ` ${statusBadge('לא עובדתי', 'muted')}`)}</td>
+            <td>${esc(item.info_kind || item.type || '—')}</td>
             <td title="${esc(String(item.content || ''))}">${esc(String(item.content || '').slice(0, 72))}${String(item.content || '').length > 72 ? '…' : ''}</td>
             <td title="${esc(src)}">${esc(srcShort || '—')}</td>
             <td>${esc(related.length ? related.join(', ') : '—')}</td>
-            <td>${statusBadge(item.verification_status || 'לא אומת', item.verification_status === 'אומת' ? 'ok' : 'muted')}</td>
+            <td>${statusBadge(item.verification_status === 'אומת' ? 'נבדק' : 'נדרשת בדיקה', item.verification_status === 'אומת' ? 'ok' : 'muted')}</td>
             <td><button type="button" class="gt-btn--sm" data-k-open="${esc(item.id)}">${open ? 'סגירה' : 'פתיחה'}</button></td>
           </tr>${open ? `<tr><td colspan="8"><div class="gt-panel">
-            ${hist ? '<p class="gt-header__sub">מידע היסטורי ממכרז קודם — אינו מאושר ל־2027.</p>' : ''}
             ${item.original_question ? `<p><strong>שאלה במקור:</strong> ${esc(item.original_question)}</p>` : ''}
             <pre style="white-space:pre-wrap;margin:0;font:inherit">${esc(item.content)}</pre>
             <p class="gt-header__sub">${esc(item.source || '')}</p>
-            ${item.control_notes ? `<p class="gt-header__sub">בקרה: ${esc(item.control_notes)}</p>` : ''}
             ${hist ? '' : `<div class="gt-field"><label>שיוך לשאלות 112 (מספרים)</label>
               <input data-k-related="${esc(item.id)}" value="${esc(related.join(','))}" placeholder="לדוגמה: 1,12,27">
             </div>
@@ -771,7 +771,7 @@ export async function mountGefenTender(root) {
         <div class="gt-field"><label>מקור</label><input data-k-source></div>
         <div class="gt-field"><label>קישור</label><input data-k-url type="url"></div>
         <div class="gt-field"><label>תאריך מקור</label><input data-k-date type="date"></div>
-        <div class="gt-field"><label>סטטוס אימות</label><select data-k-ver>${opts(VERIFICATION_STATUSES, 'לא אומת')}</select></div>
+        <div class="gt-field"><label>מצב בדיקה</label><select data-k-ver>${verificationOptions('לא אומת')}</select></div>
       </div>
       <div class="gt-field"><label>תוכן</label><textarea data-k-content rows="4"></textarea></div>
       <div class="gt-field"><label>הערות</label><textarea data-k-notes rows="2"></textarea></div>
@@ -799,31 +799,29 @@ export async function mountGefenTender(root) {
           </div>`
         : '<div class="gt-empty">טרם יובאו תשובות היסטוריות.</div>')
       : `<div class="gt-overflow"><table class="gt-table"><thead><tr>
-          <th>שנה</th><th>שאלה</th><th>מקור</th><th>שיוך</th><th>תשובה קודמת</th>
+          <th>שנה</th><th>שאלה</th><th>מקור</th><th>תשובה קודמת</th>
         </tr></thead><tbody>${items.map((h) => `<tr>
           <td>${esc(h.tender_year || '—')}</td>
-          <td>${esc(h.original_question || h.question_id || '—')}</td>
+          <td>${esc(h.original_question || relatedQuestionLabel(h.question_id) || '—')}</td>
           <td>${esc(h.source || '—')}</td>
-          <td>${esc(h.program_id || '—')}</td>
           <td><details class="gt-details"><summary>הצגה</summary><div class="gt-details__body">${esc(h.answer)}</div></details>
-            <span class="gt-hist__tag">היסטורית · אינה מאושרת ל־2027</span></td>
+</td>
         </tr>`).join('')}</tbody></table></div>`}
     ${field('historical_notes', 'הערות תשובות קודמות', p.historical_notes || '')}`;
   }
 
   function gapList(row, readiness = workspaceReadiness(row, rows)) {
     return `<ul class="gt-compact-list">${readiness.gaps.map((gap) => `<li><strong>${esc(gap.label)}</strong> · ${esc(gap.state)}
-      <button type="button" class="gt-btn--sm" data-gap-area="${esc(gap.id)}" data-gap-field="${esc(gap.field || '')}" data-program-id="${esc(row.id)}">מעבר להשלמה</button></li>`).join('') || '<li>לא נמצאו פערים בבדיקות הממופות.</li>'}</ul>`;
+      <button type="button" class="gt-btn--sm" data-gap-area="${esc(gap.id)}" data-gap-field="${esc(gap.field || '')}" data-program-id="${esc(row.id)}">מעבר להשלמה</button></li>`).join('') || '<li>אין פערים ברשימת הבדיקות.</li>'}</ul>`;
   }
 
   function programDetail() {
     const row = get();
     if (!row || row.kind !== 'program') return programList();
     const p = row.payload || {};
-    const stats = programWorkspaceStats(row);
     const readiness = workspaceReadiness(row, rows);
     const sections = [
-      ['details', 'פרטי התוכנית והשיוכים'],
+      ['details', 'פרטי התוכנית'],
       ['questionnaires', 'שאלוני הגשה'],
       ['syllabus', 'סילבוס'],
       ['people', 'מפתחים ומפעילים'],
@@ -848,7 +846,6 @@ export async function mountGefenTender(root) {
     return `<div class="gt-toolbar gt-dossier-head">
       <button type="button" data-list-back>${icon('chevR')}חזרה לרשימה</button>
       <div class="gt-dossier-title"><strong>${esc(row.title)}</strong><span class="gt-header__sub">${p.number != null && p.number !== '' ? `#${esc(p.number)} · ` : ''}שיוכים ${(p.associations || []).map(a => esc(a.code)).join(', ') || '—'}</span></div>
-      <span class="gt-badge gt-badge--${stats.over ? 'danger' : stats.missing ? 'warn' : 'muted'}">${stats.questionTotal ? `${stats.filled}/${stats.questionTotal} תשובות` : 'מוכנות טרם אומתה'}</span>
       <span class="gt-status" data-gt-status role="status" aria-live="polite"></span>
       <button type="button" data-program-gaps="${esc(row.id)}">פערים (${readiness.gaps.length})</button>
       <button type="button" data-change-history>היסטוריית שינויים</button>
@@ -857,9 +854,9 @@ export async function mountGefenTender(root) {
     </div>
     <div class="gt-dossier-layout">
       <nav class="gt-dossier-nav" aria-label="אזורי תיק התוכנית">${sections.map(([id, title]) => {
-        const state = readiness.areas.find((item) => item.id === id)?.state || 'טרם נבדק';
+        const state = readiness.areas.find((item) => item.id === id)?.state || 'נדרשת בדיקה';
         return `<button type="button" data-dossier-toggle="${id}" aria-current="${id === area}" aria-controls="gt-dossier-content">
-          <span>${title}</span>${statusBadge(state, state === 'הושלם' ? 'ok' : state === 'לא רלוונטי' ? 'muted' : 'warn')}</button>`;
+          <span>${title}</span>${statusBadge(state, state === 'מולא' ? 'ok' : state === 'לא רלוונטי' ? 'muted' : 'warn')}</button>`;
       }).join('')}</nav>
       <section id="gt-dossier-content" class="gt-dossier-content" data-dossier-section="${esc(area)}" tabindex="-1">${content}</section>
     </div>`;
@@ -872,7 +869,7 @@ export async function mountGefenTender(root) {
       const fillPanel = knowledgeFillProposals?.length
         ? `<div class="gt-panel gt-panel--fill" data-knowledge-fill-panel>
             <div class="gt-panel__title">הצעות ממאגר הידע</div>
-            <p class="gt-header__sub">מוצגות רק הצעות לשדות ריקים, עם מקור. אין דריסה אוטומטית.</p>
+            <p class="gt-header__sub">אפשר לבחור הצעות לשדות שטרם מולאו.</p>
             <div class="gt-overflow"><table class="gt-table"><thead><tr>
               <th></th><th>שדה</th><th>הצעה</th><th>מקור</th>
             </tr></thead><tbody>
@@ -930,7 +927,7 @@ export async function mountGefenTender(root) {
           <td><input data-exp-id="${esc(r.id)}" data-exp-field="audience" value="${esc(r.audience)}"></td>
           <td><input data-exp-id="${esc(r.id)}" data-exp-field="activity" value="${esc(r.activity)}"></td>
           <td><input data-exp-id="${esc(r.id)}" data-exp-field="contact" value="${esc(r.contact)}"></td>
-          <td><input data-exp-id="${esc(r.id)}" data-exp-field="evidence_url" value="${esc(r.evidence_url)}" placeholder="URL"></td>
+          <td><input data-exp-id="${esc(r.id)}" data-exp-field="evidence_url" value="${esc(r.evidence_url)}" placeholder="קישור"></td>
           <td><input data-exp-id="${esc(r.id)}" data-exp-field="notes" value="${esc(r.notes)}"></td>
           <td><button type="button" class="gt-btn--sm" data-exp-remove="${esc(r.id)}">הסרה</button></td>
         </tr>`).join('') || '<tr><td colspan="8"><div class="gt-empty">טרם נוספו רשומות ניסיון.</div></td></tr>'}
@@ -938,7 +935,7 @@ export async function mountGefenTender(root) {
         <div class="gt-field"><label>מסמכי ניסיון</label>${renderDocumentUploader({
           docs: p.experience_documents, area: 'experience', scopeKey: `program:${row.id}:experience_documents`
         })}</div>
-        <details class="gt-details"><summary>הערות כלליות (טקסט ישן)</summary>
+        <details class="gt-details"><summary>הערות נוספות</summary>
           <div class="gt-details__body">${field('experience', 'הערות ניסיון', p.experience || '')}</div>
         </details>
       </div>
@@ -946,7 +943,7 @@ export async function mountGefenTender(root) {
           <button type="button" class="gt-btn--sm gt-btn--primary" data-rec-add>הוספת המלצה</button>
           ${hasRecFolder
             ? `<a class="gt-btn--sm" style="display:inline-flex" target="_blank" rel="noopener noreferrer" href="${esc(recUrl)}">${icon('folder')}תיקיית המלצות</a>`
-            : '<span class="gt-badge gt-badge--muted">אין תיקיית המלצות משויכת</span>'}
+            : ''}
         </div>
         <div class="gt-overflow" data-rec-table><table class="gt-table"><thead><tr>
           <th>ארגון</th><th>ממליץ</th><th>תפקיד</th><th>יצירת קשר</th><th>תאריך</th><th>מסמך</th><th>סטטוס</th><th>הערות</th><th></th>
@@ -956,7 +953,7 @@ export async function mountGefenTender(root) {
           <td><input data-rec-id="${esc(r.id)}" data-rec-field="role" value="${esc(r.role)}"></td>
           <td><input data-rec-id="${esc(r.id)}" data-rec-field="contact" value="${esc(r.contact)}"></td>
           <td><input data-rec-id="${esc(r.id)}" data-rec-field="date" type="date" value="${esc(r.date)}"></td>
-          <td><input data-rec-id="${esc(r.id)}" data-rec-field="document_url" value="${esc(r.document_url)}" placeholder="URL"></td>
+          <td><input data-rec-id="${esc(r.id)}" data-rec-field="document_url" value="${esc(r.document_url)}" placeholder="קישור"></td>
           <td><select data-rec-id="${esc(r.id)}" data-rec-field="status">${opts(RECOMMENDATION_STATUSES, r.status)}</select></td>
           <td><input data-rec-id="${esc(r.id)}" data-rec-field="notes" value="${esc(r.notes)}"></td>
           <td><button type="button" class="gt-btn--sm" data-rec-remove="${esc(r.id)}">הסרה</button></td>
@@ -965,7 +962,7 @@ export async function mountGefenTender(root) {
         <div class="gt-field"><label>מסמכי המלצות</label>${renderDocumentUploader({
           docs: p.recommendations_documents, area: 'recommendations', scopeKey: `program:${row.id}:recommendations_documents`
         })}</div>
-        <details class="gt-details"><summary>הערות כלליות (טקסט ישן)</summary>
+        <details class="gt-details"><summary>הערות נוספות</summary>
           <div class="gt-details__body">${field('recommendations', 'הערות המלצות', p.recommendations || '')}</div>
         </details>
       </div>`;
@@ -1002,7 +999,7 @@ export async function mountGefenTender(root) {
               !detail.experience && !normalizePersonExperienceRecords(detail.person_experience_records).length ? 'ניסיון חסר' : ''
             ].filter(Boolean);
             return `<li><button type="button" class="gt-text-action" data-person-dossier="${esc(person.id)}">${esc(person.title)}</button>
-              ${statusBadge(detail.verification_status || 'טרם נבדק', detail.verification_status === 'נבדק' ? 'ok' : 'muted')}
+              ${statusBadge(detail.verification_status || 'נדרשת בדיקה', detail.verification_status === 'נבדק' ? 'ok' : 'muted')}
               <span class="gt-header__sub">${esc(gaps.join(' · '))}</span></li>`;
           }).join('')}</ul>` : '<p class="gt-empty">טרם שויכו אנשי צוות.</p>'}
         </section>`;
@@ -1030,7 +1027,6 @@ export async function mountGefenTender(root) {
       const catalogOf = (s) => catalogRefForExport(s) || 'לא צוין';
       body = `<div class="gt-syl-head">
         <div class="gt-syl-head__meta">
-          <strong>${esc(row.title)}</strong>
           <span>שכבות גיל: ${esc(grades || '—')}</span>
           <span>מפגשים: ${meetingCount}</span>
           ${uniformDur ? `<span>משך מפגש: ${uniformDur} דק׳</span>` : ''}
@@ -1107,17 +1103,17 @@ export async function mountGefenTender(root) {
         <div class="gt-details__body">${field('syllabus', 'הערות נוספות', p.syllabus || '')}</div>
       </details>` : ''}`;
     } else {
-      const recUrl = p.recommendations_folder_url || recommendationsFolderUrl(row.id, row.title);
-      body = field('drive_folder_url', 'תיקיית Google Drive', p.drive_folder_url || '')
-        + `<p><a target="_blank" rel="noopener noreferrer" href="${GOOGLE_DRIVE_PROGRAMS}">תיקיית תוכניות תעשיידע</a></p>`
-        + field('sharepoint_notes', 'הערות מסמכים', p.sharepoint_notes || '')
-        + `<div class="gt-field"><label>מסמכים ואסמכתאות</label>${renderDocumentUploader({
-          docs: p.documents, area: 'evidence', scopeKey: `program:${row.id}:documents`
-        })}</div>`
-        + field('source_notes', 'מקורות ואסמכתאות (טקסט)', p.source_notes || '')
-        + (RECOMMENDATION_FOLDER_BY_PROGRAM[row.id] || p.recommendations_folder_url
-          ? `<p><a class="gt-btn--sm" style="display:inline-flex" target="_blank" rel="noopener noreferrer" href="${esc(recUrl)}">${icon('folder')}תיקיית המלצות</a></p>`
-          : '');
+      body = `<div class="gt-field"><label>מסמכים ואסמכתאות</label>${renderDocumentUploader({
+        docs: p.documents, area: 'evidence', scopeKey: `program:${row.id}:documents`
+      })}</div>
+      <details class="gt-details"><summary>תיקיות והערות</summary>
+        <div class="gt-details__body">
+          <a target="_blank" rel="noopener noreferrer" href="${GOOGLE_DRIVE_PROGRAMS}">תיקיית תוכניות תעשיידע</a>
+          ${field('drive_folder_url', 'קישור לתיקיית התוכנית', p.drive_folder_url || '')}
+          ${field('sharepoint_notes', 'הערות למסמכים', p.sharepoint_notes || '')}
+          ${field('source_notes', 'הערות למקורות ולאסמכתאות', p.source_notes || '')}
+        </div>
+      </details>`;
     }
 
     return body;
@@ -1204,7 +1200,7 @@ export async function mountGefenTender(root) {
           <td><button type="button" class="gt-btn--sm" data-pexp-remove="${esc(r.id)}">הסרה</button></td>
         </tr>`).join('') || '<tr><td colspan="8"><div class="gt-empty">טרם הוזן ניסיון. המידע יתווסף בהמשך.</div></td></tr>'}
         </tbody></table></div>
-        <details class="gt-details"><summary>טקסט ישן (משלים)</summary>
+        <details class="gt-details"><summary>הערות ניסיון</summary>
           <div class="gt-details__body gt-grid-2">
             ${field('experience', 'ניסיון', p.experience || '')}
             ${field('teaching_experience', 'ניסיון הוראה', p.teaching_experience || '')}
@@ -1243,7 +1239,7 @@ export async function mountGefenTender(root) {
         <option value="">הכל</option>
         <option value="developers"${filterOperator === 'developers' ? ' selected' : ''}>מפתחים</option>
         <option value="operators"${filterOperator === 'operators' ? ' selected' : ''}>מפעילים</option>
-        <option value="unchecked"${filterOperator === 'unchecked' ? ' selected' : ''}>טרם נבדקו</option>
+        <option value="unchecked"${filterOperator === 'unchecked' ? ' selected' : ''}>נדרשת בדיקה</option>
         <option value="missing"${filterOperator === 'missing' ? ' selected' : ''}>חסרות אסמכתאות</option>
         <option value="checked"${filterOperator === 'checked' ? ' selected' : ''}>נבדקו</option>
       </select>
@@ -1257,48 +1253,40 @@ export async function mountGefenTender(root) {
       <td class="gt-cell--wrap">${esc(r.payload?.education || '—')}</td>
       <td class="gt-cell--wrap">${esc(r.payload?.experience || '—')}</td>
       <td>${esc(r.payload?.training_hours ?? '—')}</td>
-      <td>${statusBadge(r.payload?.verification_status || 'טרם נבדק',
+      <td>${statusBadge(r.payload?.verification_status || 'נדרשת בדיקה',
         r.payload?.verification_status === 'נבדק' ? 'ok' : 'muted')}</td>
       <td><button type="button" class="gt-icon-action" data-select="${esc(r.id)}" aria-label="פתיחת תיק ${esc(r.title)}" title="פתיחת תיק">${icon('people')}</button></td>
     </tr>`).join('') || '<tr><td colspan="7"><div class="gt-empty">אין רשומות</div></td></tr>'}</tbody></table></div>`;
   }
 
+  function formPreparation(stored) {
+    if (stored?.base64 && stored.mapping_verified === true) return { ready: true, status: 'זמין להפקה' };
+    if (!stored?.base64) return { status: 'חסר קובץ מקור', action: 'יש להעלות את קובץ הטופס במסמכים ותבניות.' };
+    return { status: 'טרם הוכן להגשה', action: 'נדרשת בדיקה של הטופס לפני הפקתו.' };
+  }
+
   function documentsTab() {
-    const program = get()?.kind === 'program' ? get() : programsWith112(rows)[0];
     const listedPath = docsListing?.folder_path || '';
     const listedOk = Boolean(docsListing && Array.isArray(docsListing.items));
     return `<div class="gt-toolbar"><strong>מנהל מסמכים</strong>
       <a class="gt-doc-link" target="_blank" rel="noopener noreferrer" href="${SHAREPOINT_BASE}">${icon('folder')}שורש SharePoint</a>
       <button type="button" class="gt-btn--sm" data-docs-root>${icon('search')}עיון בשורש</button>
-      ${docsFolderPath ? `<span class="gt-header__sub">${esc(docsFolderPath)}</span>` : ''}
+
     </div>
-      ${program ? `<div class="gt-panel">
-        <div class="gt-panel__title">אסמכתאות תוכנית · ${esc(program.title)}</div>
-        ${renderDocumentUploader({
-          docs: program.payload?.documents,
-          area: 'evidence',
-          scopeKey: `program:${program.id}:documents`
-        })}
-        <p class="gt-header__sub">נשמר בתיקיית «08 - אישורים ואסמכתאות».</p>
-      </div>` : ''}
-      <div class="gt-panel">
-        <div class="gt-panel__title">תיקיות SharePoint</div>
+      <details class="gt-details"><summary>תיקיות מסמכים</summary>
         <div class="gt-overflow"><table class="gt-table"><thead><tr>
-          <th>קטגוריה / שם</th><th>סוג</th><th>עודכן</th><th>פעולות</th>
+          <th>תיקייה</th><th>פעולות</th>
         </tr></thead><tbody>${SHAREPOINT_FOLDERS.map((f) => {
           const full = `${SP_ROOT}/${f}`;
-          const isListed = listedOk && (listedPath === full || listedPath.endsWith(`/${f}`));
           return `<tr>
             <td>${esc(f)}</td>
-            <td>תיקייה</td>
-            <td>${isListed ? 'נבדק' : '—'}</td>
             <td>
               ${link(f, 'פתיחה')}
               <button type="button" class="gt-btn--sm" data-docs-browse="${esc(full)}">עיון</button>
             </td>
           </tr>`;
         }).join('')}</tbody></table></div>
-      </div>
+      </details>
       ${listedOk ? `<div class="gt-panel">
         <div class="gt-panel__title">תוכן תיקייה · ${esc(listedPath.replace(SP_ROOT + '/', '') || 'שורש')}</div>
         <div class="gt-overflow"><table class="gt-table"><thead><tr>
@@ -1319,29 +1307,27 @@ export async function mountGefenTender(root) {
         </tbody></table></div>
       </div>` : ''}
       <div class="gt-panel">
-        <div class="gt-panel__title">תבניות וטפסים</div>
+        <div class="gt-toolbar"><strong>תבניות וטפסים</strong>
+          <label>תוכנית להפקה <select data-export-program><option value="">בחירה</option>${rows.filter((item) => item.kind === 'program').map((item) =>
+            `<option value="${esc(item.id)}"${item.id === exportProgramId ? ' selected' : ''}>${esc(item.title)}</option>`).join('')}</select></label>
+          <button type="button" data-export-dialog${exportProgramId ? '' : ' disabled'}>הפקת מסמכים</button>
+        </div>
         <div class="gt-overflow"><table class="gt-table"><thead><tr>
-          <th>מס׳ טופס</th><th>שם טופס</th><th>מצב מיפוי</th><th>מסמך מקור</th><th>פעולות</th>
+          <th>מס׳ טופס</th><th>שם טופס</th><th>מצב</th><th>פעולות</th>
         </tr></thead><tbody>${EXCEL_FORMS.map((f) => {
           const stored = (administrative()?.payload?.excel_templates || {})[f.code] || {};
-          const meta = templateMeta(f.code, stored);
-          const ready = Boolean(meta.uploaded_at || meta.storage_path || stored.base64);
-          const verified = stored.mapping_verified === true;
+          const availability = formPreparation(stored);
           return `<tr>
             <td>${f.code}</td>
             <td>${esc(f.title)}</td>
-            <td>${statusBadge(verified ? 'מיפוי אומת' : 'מיפוי טרם אומת', verified ? 'ok' : 'muted')}</td>
-            <td>${ready ? 'הועלתה תבנית' : 'טרם הועלתה תבנית'}</td>
+            <td>${statusBadge(availability.status, availability.ready ? 'ok' : 'muted')}</td>
             <td>
               <a class="gt-btn--sm" style="display:inline-flex" target="_blank" rel="noopener noreferrer" href="${officialTemplateLink(f)}">${icon('link')}תבנית מקור</a>
               <button type="button" class="gt-btn--sm" data-upload-template="${f.code}">${icon('upload')}העלאת תבנית</button>
               <input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" data-template-file="${f.code}" hidden>
-              <button type="button" class="gt-btn--sm" data-fill-template="${f.code}" ${verified && stored.base64 ? '' : 'disabled title="נדרשים תבנית ומיפוי מאומתים"'}>${icon('download')}הפקת קובץ</button>
-              <button type="button" class="gt-btn--sm" data-export-form-global="${f.code}">${icon('download')}חבילת נתונים</button>
             </td>
           </tr>`;
         }).join('')}</tbody></table></div>
-        <p class="gt-header__sub">העלאת תבנית מקור ואז הפקה — ללא יצירת קבצים רשמיים במקום התבנית.</p>
       </div>`;
   }
 
@@ -1377,6 +1363,28 @@ export async function mountGefenTender(root) {
     return `<textarea data-q-text class="${long ? 'gt-ta--long' : ''}" rows="${long ? 6 : 3}">${esc(typeof q.answer === 'string' ? q.answer : answerText(q.answer))}</textarea>`;
   }
 
+  function questionReferences(row, answer, question) {
+    const knowledge = relevantKnowledge(row.payload?.knowledge_items, answer, row);
+    const history = historicalForQuestion(row.payload?.historical_answers, answer.question_id, answer.label);
+    const source = question?.source || answer.source;
+    const required = new Set(Array.isArray(question?.required_documents) ? question.required_documents : []);
+    const docs = normalizeDocuments(row.payload?.documents).filter((doc) =>
+      required.has(doc.id) || required.has(doc.requirement_id));
+    const extras = [
+      ['מקורות ידע', `${source ? `<p>${sourceLinkHtml(source)}</p>` : ''}
+        ${[...(knowledge.linked_to_question || []), ...(knowledge.additional_program_knowledge || [])].map((item) =>
+          `<p>${item.title ? `<strong>${esc(item.title)}</strong> ` : ''}${esc(item.content)}</p>`).join('') || (source ? '' : '<p>אין מקורות משויכים.</p>')}`],
+      ['תשובות קודמות', history.map((item) => `<div class="gt-hist">
+        <strong>מכרז ${esc(item.tender_year || 'קודם')}</strong><p>${esc(item.answer)}</p>
+        <button type="button" data-import-hist-text="${esc(item.answer)}">העתקה לשדה התשובה</button></div>`).join('') || '<p>אין תשובות קודמות לשאלה.</p>'],
+      ['אסמכתאות', `${docs.map((doc) => `<p>${sourceLinkHtml(doc.url)}</p>`).join('')}
+        ${answer.missing_documents ? '<p>חסר מסמך נדרש.</p>' : !docs.length ? '<p>אין אסמכתאות משויכות לשאלה.</p>' : ''}
+        <button type="button" data-open-program-sub="documents">מסמכי התוכנית</button>`]
+    ];
+    return `<div class="gt-question-references">${extras.map(([label, body]) =>
+      `<details class="gt-question-reference"><summary>${label}</summary><div>${body}</div></details>`).join('')}</div>`;
+  }
+
   function submissionTab(row) {
     const associations = row.payload?.associations || [];
     const association = associations.find((a) => Number(a.code) === submissionCode);
@@ -1384,7 +1392,7 @@ export async function mountGefenTender(root) {
     let h = `<div class="gt-toolbar gt-question-tools">
       <label>תת סל <select data-submission-code-select>${associations.map(a => `<option value="${Number(a.code)}"${Number(a.code) === submissionCode ? ' selected' : ''}>${esc(a.code)} · ${esc(BASKETS[a.code] || '')}</option>`).join('')}</select></label>`;
     if (!questions.length) return `${h}</div><div class="gt-empty">${association
-      ? `מיפוי שאלון ${esc(submissionCode)} אינו זמין. ${esc(association.mapping_note || '')}`
+      ? 'שאלון טרם הוזן.'
       : 'אין שאלונים משויכים לתוכנית.'}</div>`;
     const answers = activeAnswers(row);
     const approved = answers.filter(a => String(a.value || '').trim()).length;
@@ -1426,19 +1434,18 @@ export async function mountGefenTender(root) {
     </div><div class="gt-toolbar gt-question-filters">
       <select data-filter-q aria-label="מצב השאלה">
         <option value="">כל המצבים</option>
-        <option value="empty"${filterQ === 'empty' ? ' selected' : ''}>ריקות</option>
-        <option value="draft"${filterQ === 'draft' ? ' selected' : ''}>מולאו חלקית</option>
+        <option value="empty"${filterQ === 'empty' ? ' selected' : ''}>חסר</option>
+        <option value="draft"${filterQ === 'draft' ? ' selected' : ''}>חלקי</option>
         <option value="missing-document"${filterQ === 'missing-document' ? ' selected' : ''}>מסמך חסר</option>
-        <option value="ok"${filterQ === 'ok' ? ' selected' : ''}>מולאו</option>
+        <option value="ok"${filterQ === 'ok' ? ' selected' : ''}>מולא</option>
         <option value="over"${filterQ === 'over' ? ' selected' : ''}>חריגה</option>
       </select>
       <input type="search" data-search-q aria-label="חיפוש שאלה" placeholder="חיפוש שאלה" value="${esc(searchQ)}">
-      <button type="button" data-export-answers>יצוא תשובות שמורות</button>
       <button type="button" data-question-view="single"${questionView === 'single' ? ' disabled' : ''}>שאלה בודדת</button>
       <button type="button" data-question-view="all"${questionView === 'all' ? ' disabled' : ''}>כל השאלות</button>
     </div>`;
 
-    if (!filtered.length) return `${h}<p class="gt-empty">אין שאלות התואמות לסינון.</p>`;
+    if (!filtered.length) return `${h}<p class="gt-empty">${answers.length ? 'אין שאלות התואמות לסינון.' : 'שאלון טרם הוזן.'}</p>`;
     if (questionView === 'all') {
       let previousChapter = null;
       const cards = filtered.map(({ a, i }, position) => {
@@ -1448,25 +1455,18 @@ export async function mountGefenTender(root) {
         previousChapter = chapter;
         const q = { ...question, answer: a.answer ?? a.value ?? '', answer_extra: a.answer_extra || '' };
         const state = answerState(row, a);
-        const history = historicalForQuestion(row.payload?.historical_answers, a.question_id, a.label);
-        const knowledge = relevantKnowledge(row.payload?.knowledge_items, a, row);
         const limited = limitedAnswerText({ ...q, code: submissionCode });
         return `${chapterHeading}<details class="gt-question-card" data-question-card="${i}"${openQuestionCards.get(questionKey())?.has(i) ? ' open' : ''}>
           <summary><span>${esc(a.number || i + 1)}. ${esc(a.label)}</span>${statusBadge(answerStateLabel(state), answerTone(state))}</summary>
           <div class="gt-question-card__body">
             ${requirementsBlockHtml(question, a)}
-            <p class="gt-header__sub">סוג תשובה: ${esc(question.answer_type || 'טקסט')} · ${question.limit ? `עד ${Number(question.limit)} תווים` : 'ללא מגבלת תווים ממופה'}${question.limit_words ? ` · עד ${Number(question.limit_words)} מילים` : ''}</p>
             <div class="gt-answer-area" data-answer-block="${i}" data-question-index="${i}">${renderQuestionInput(a, q, i)}</div>
-            <div class="gt-toolbar"><span class="gt-count" data-answer-count="${i}">${limited.length}${question.limit ? ` / ${Number(question.limit)}` : ''} תווים · ${countWords(limited)}${question.limit_words ? ` / ${Number(question.limit_words)}` : ''} מילים</span><span data-gt-save-hint="${i}" class="gt-header__sub"></span></div>
-            <details class="gt-details"><summary>ידע ותשובות היסטוריות</summary>
-              ${[...(knowledge.linked_to_question || []), ...(knowledge.additional_program_knowledge || [])].map((item) => `<p>${esc(item.content || '')}</p>`).join('') || '<p>לא אותרו פריטי ידע מקושרים.</p>'}
-              ${history.map((item) => `<div class="gt-hist"><span class="gt-hist__tag">היסטורית ${esc(item.tender_year || '')} — אינה תשובה עדכנית</span><p>${esc(item.answer)}</p>
-                <button type="button" class="gt-btn--sm" data-import-hist-text="${esc(item.answer)}">העתקה לשדה התשובה</button></div>`).join('') || '<p>אין תשובה היסטורית ישירה.</p>'}
-            </details>
+            <div class="gt-toolbar"><span class="gt-count" data-answer-count="${i}">${limited.length}${question.limit ? ` / ${Number(question.limit)}` : ''} תווים · ${countWords(limited)}${question.limit_words ? ` / ${Number(question.limit_words)}` : ''} מילים</span></div>
+            ${questionReferences(row, a, question)}
             <div class="gt-q-actions">
               <button type="button" class="gt-btn--sm" data-save-answer="${i}">${icon('save')}שמירה</button>
               <button type="button" class="gt-btn--sm" data-final-copy="${i}" ${String(a.value || '').trim() ? '' : 'disabled'}>${icon('copy')}העתקת תשובה</button>
-              <button type="button" class="gt-btn--sm" data-context-preview="${i}">${icon('copy')}חבילת הקשר ל־ChatGPT</button>
+              <button type="button" class="gt-btn--sm" data-context-preview="${i}">${icon('copy')}סיוע בניסוח באמצעות ChatGPT</button>
               ${stepButton(filtered[position - 1], false)}
               ${stepButton(filtered[position + 1], true)}
             </div>
@@ -1483,7 +1483,6 @@ export async function mountGefenTender(root) {
     const chars = String(limited || '').length;
     const overChars = current.limit && !withinLimit(limited, current.limit);
     const overWords = current.limit_words && !withinWordLimit(limited, current.limit_words);
-    const hist = historicalForQuestion(row.payload?.historical_answers, current.question_id, current.label);
     const limitTarget = limitAppliesToExtra(current) ? 'טקסט משלים' : 'תשובה';
 
     const type = current.answer_type || qObj.answer_type || 'text';
@@ -1521,57 +1520,26 @@ export async function mountGefenTender(root) {
         <div class="gt-qwork__head">
           <div>
             <h2 class="gt-qwork__title">${current.number}. ${esc(current.label)}</h2>
-            <div class="gt-qwork__meta">${esc(current.chapter_label || '')}${current.limit || current.limit_words
-              ? ` · מגבלה: ${[
-                current.limit ? `${current.limit} תווים` : null,
-                current.limit_words ? `${current.limit_words} מילים` : null,
-                limitAppliesToExtra(current) ? 'על טקסט משלים' : null
-              ].filter(Boolean).join(' · ')}` : ''}</div>
           </div>
           ${statusBadge(answerStateLabel(st), answerTone(st))}
         </div>
-        <div class="gt-question-requirements">${requirementsBlockHtml(qObj, current)}</div>
+        ${requirementsBlockHtml(qObj, current) ? `<div class="gt-question-requirements">${requirementsBlockHtml(qObj, current)}</div>` : ''}
         <div class="gt-answer-area" data-answer-block="${currentIdx}" data-question-index="${currentIdx}">
           ${renderQuestionInput(current, qObj, currentIdx)}
         </div>
         <div class="gt-toolbar">
           ${showCount ? `<span class="gt-count${overChars || overWords ? ' is-over' : ''}" data-answer-count>${limitLabel}${overChars || overWords ? ' · חריגה מהמגבלה' : ''}</span>` : '<span></span>'}
-          <span data-gt-save-hint class="gt-header__sub"></span>
         </div>
-        <details class="gt-details gt-details--compact">
-          <summary>ידע ותשובות היסטוריות</summary>
-          <div class="gt-details__body">
-            ${(() => {
-              const rk = relevantKnowledge(row.payload?.knowledge_items, current, row);
-              const linkedN = rk.linked_to_question?.length || 0;
-              const addN = rk.additional_program_knowledge?.length || 0;
-              if (!linkedN && !addN) {
-                return hist.length ? '' : '<p class="gt-header__sub">אין תשובה היסטורית ישירה ואין פריטי ידע רלוונטיים שזוהו לשאלה זו.</p>';
-              }
-              return `<p><strong>ידע רלוונטי במאגר:</strong> ${linkedN} משויכים ישירות · ${addN} נוספים לפי תוכן
-                <span class="gt-badge gt-badge--muted">אינו תשובה מאושרת</span></p>
-                <ul class="gt-compact-list">${[...(rk.linked_to_question || []), ...(rk.additional_program_knowledge || [])]
-                  .slice(0, 6)
-                  .map((k) => `<li><strong>${esc(k.title || k.type || '')}</strong> — ${esc(String(k.content || '').slice(0, 120))}${String(k.content || '').length > 120 ? '…' : ''}</li>`)
-                  .join('')}</ul>`;
-            })()}
-            ${hist.length ? hist.map((x) => `<div class="gt-hist"><span class="gt-hist__tag">היסטורית ${esc(x.tender_year || '')} · אינה מאושרת ל־2027</span>
-              <div>${esc(x.answer)}</div>
-              <button type="button" class="gt-btn--sm" data-import-hist-text="${esc(x.answer)}">העתקה לשדה התשובה</button>
-            </div>`).join('') : '<p class="gt-header__sub">אין תשובה היסטורית ישירה לשאלה זו.</p>'}
-          </div>
-        </details>
+        ${questionReferences(row, current, qObj)}
         <div class="gt-q-actions">
           <button type="button" class="gt-btn--primary" data-save-answer="${currentIdx}">${icon('save')}שמירה</button>
           <button type="button" data-final-copy="${currentIdx}" ${String(current.value || '').trim() ? '' : 'disabled'}>${icon('copy')}העתקת תשובה</button>
-          <button type="button" data-context-preview="${currentIdx}">${icon('copy')}חבילת הקשר ל־ChatGPT</button>
+          <button type="button" data-context-preview="${currentIdx}">${icon('copy')}סיוע בניסוח באמצעות ChatGPT</button>
           ${stepButton(previous, false)}
           ${stepButton(next, true)}
         </div>
         ${contextPreview && contextPreview.idx === currentIdx ? `<div class="gt-panel gt-panel--preview" data-context-packet>
-          <div class="gt-panel__title">תצוגה מקדימה — חבילת נתונים ל־ChatGPT</div>
-          <p>התצוגה משקפת את מועד יצירתה; ההעתקה תשתמש בנתונים העדכניים לאחר שמירתם.</p>
-          <pre class="gt-preview-text">${esc(contextPreview.text.slice(0, 12000))}${contextPreview.text.length > 12000 ? '\n…' : ''}</pre>
+          <div class="gt-panel__title">סיוע בניסוח באמצעות ChatGPT</div>
           <div class="gt-toolbar">
             <button type="button" class="gt-btn--primary" data-context-copy="${currentIdx}">${icon('copy')}העתקה ללוח</button>
             <button type="button" data-context-preview-close>סגירה</button>
@@ -1609,7 +1577,7 @@ export async function mountGefenTender(root) {
     } finally {
       rendering = false;
     }
-    setStatus(statusMessage || (get()?.kind === 'program' ? 'כל השינויים נשמרו' : ''), statusTone);
+    setStatus(statusMessage || (get()?.kind === 'program' ? 'נשמר' : ''), statusTone);
     root.querySelectorAll('[data-question-card]').forEach((card) => {
       const key = questionKey();
       card.ontoggle = () => {
@@ -1786,7 +1754,7 @@ export async function mountGefenTender(root) {
         draw();
       }
     } catch (e) {
-      setStatus(`העלאה נכשלה: ${e.message}`, 'err');
+      setStatus(`העלאת המסמך נכשלה. אפשר לנסות שוב.`, 'err');
     }
   }
 
@@ -1877,7 +1845,7 @@ export async function mountGefenTender(root) {
     });
     const payload = { ...row.payload, sections };
     if (showUnassigned && root.querySelector('[data-k-related]')) {
-      const edits = new Map([...root.querySelectorAll('[data-k-related]')].map((element) => [element.dataset.kRelated, element.value.split(/[,\s]+/).filter(Boolean)]));
+      const edits = relatedEdits(payload.unassigned_knowledge_items);
       payload.unassigned_knowledge_items = (payload.unassigned_knowledge_items || []).map((item) => edits.has(item.id) ? { ...item, related_questions: edits.get(item.id) } : item);
     }
     return payload;
@@ -1902,7 +1870,7 @@ export async function mountGefenTender(root) {
     const row = rows.find((item) => item.id === saveConflict.id);
     if (!row) return;
     const { data: remote, error } = await supabase.from(TABLE).select('*').eq('id', row.id).single();
-    if (error) { setStatus(`לא ניתן להשוות כרגע: ${error.message}`, 'err'); return; }
+    if (error) { setStatus(`לא ניתן לטעון את הגרסה העדכנית.`, 'err'); return; }
     // Capture the latest visible draft, including typing after the failing request.
     const visibleDraft = tab === 'submission'
       ? collectAnswerEdits(row)
@@ -1915,9 +1883,9 @@ export async function mountGefenTender(root) {
     const comparison = compareDraft(saveConflict.base, local, remote.payload);
     const dialog = openWorkDialog('השוואת שינויים מקבילים',
       `<p>הטיוטה נשמרת במסך. אזורים שונים יתמזגו; לכל אזור שמתנגש יש לבחור איזו גרסה לשמור.</p>
-      ${comparison.conflicts.map((entry, i) => `<fieldset><legend>${esc(entry.key)}</legend><div class="gt-grid-2">
-        <div><strong>הטיוטה שלי</strong><pre>${esc(JSON.stringify(entry.local, null, 2))}</pre></div>
-        <div><strong>הגרסה העדכנית</strong><pre>${esc(JSON.stringify(entry.remote, null, 2))}</pre></div></div>
+      ${comparison.conflicts.map((entry, i) => `<fieldset><legend>${historyAreaLabel(entry.key)}</legend><div class="gt-grid-2">
+        <div><strong>הטיוטה שלי</strong>${historyValue(entry.local, entry.key, esc, personNames())}</div>
+        <div><strong>הגרסה העדכנית</strong>${historyValue(entry.remote, entry.key, esc, personNames())}</div></div>
         <label>בחירה <select data-conflict-choice="${i}"><option value="">יש לבחור</option><option value="local">הטיוטה שלי</option><option value="remote">הגרסה העדכנית</option></select></label></fieldset>`).join('') || '<p>לא נמצאו אזורים מתנגשים. אפשר למזג את שני העדכונים.</p>'}
       <button type="button" data-conflict-apply>שמירת הגרסה המשולבת</button>`);
     dialog.querySelector('[data-conflict-apply]').onclick = async () => {
@@ -1943,19 +1911,24 @@ export async function mountGefenTender(root) {
     };
   }
 
+  function personNames() {
+    return new Map(rows.filter((item) => item.kind === 'operator').map((item) => [item.id, item.title]));
+  }
+
   async function openHistory() {
     if (!(await saveQuestionBeforeNavigation())) return;
     const row = get();
     if (!row) return;
     const dialog = openWorkDialog('היסטוריית שינויים ושחזור', `<div class="gt-toolbar">
-      <input data-history-area placeholder="אזור או שדה" aria-label="אזור או שדה">
+      <label>אזור <select data-history-area><option value="">כל האזורים</option>${['details', 'associations', 'syllabus_sessions', 'stem_criteria', 'developer_ids', 'operator_ids', 'experience_records', 'recommendation_records', 'documents', 'knowledge_items'].map((key) =>
+        `<option value="${key}">${historyAreaLabel(key)}</option>`).join('')}</select></label>
       <label>מתאריך <input type="date" data-history-date></label>
       <button type="button" data-history-search>סינון</button></div><div data-history-rows role="status">טוען…</div>`);
     const load = async () => {
       const holder = dialog.querySelector('[data-history-rows]');
       holder.textContent = 'טוען…';
       let query = supabase.from('gefen_tender_2027_history')
-        .select('id,area,previous_value,next_value,changed_at,changed_by,revision')
+        .select('id,area,previous_value,next_value,changed_at,changed_by')
         .eq('record_id', row.id).order('changed_at', { ascending: false }).limit(100);
       const area = dialog.querySelector('[data-history-area]').value.trim();
       const date = dialog.querySelector('[data-history-date]').value;
@@ -1963,22 +1936,48 @@ export async function mountGefenTender(root) {
       if (date) query = query.gte('changed_at', `${date}T00:00:00Z`);
       const { data, error } = await query;
       if (error) {
-        holder.textContent = `לא ניתן לטעון היסטוריה. ייתכן שהתוספת למסד טרם הותקנה: ${error.message}`;
+        holder.textContent = 'טעינת ההיסטוריה נכשלה. אפשר לנסות שוב.';
         return;
       }
-      holder.innerHTML = `<p>מוצגים עד 100 שינויים אחרונים בהתאם לסינון. שחזור ייצור גרסה חדשה.</p>${data.map((entry) =>
-        `<details class="gt-details"><summary>${esc(entry.area)} · ${esc(fmtDate(entry.changed_at))} · גרסה ${entry.revision}</summary>
-          <div class="gt-grid-2"><div><strong>לפני</strong><pre>${esc(JSON.stringify(entry.previous_value, null, 2))}</pre></div><div><strong>אחרי</strong><pre>${esc(JSON.stringify(entry.next_value, null, 2))}</pre></div></div>
-          <p>משתמש מבצע: ${esc(entry.changed_by || 'לא זמין')}</p><button type="button" data-restore-history="${entry.id}">שחזור הערך הקודם</button></details>`).join('') || '<p>אין שינויים מתועדים התואמים לסינון.</p>'}`;
+      const actorIds = [...new Set(data.map((entry) => entry.changed_by).filter(Boolean))];
+      const actors = new Map();
+      if (actorIds.length && actorIds.every((id) => /^[\da-f-]{36}$/i.test(id))) {
+        try {
+          const { data: users } = await supabase.from('users').select('auth_user_id,full_name,name').in('auth_user_id', actorIds);
+          for (const user of users || []) actors.set(user.auth_user_id, user.full_name || user.name);
+        } catch {
+          // History remains available if the directory cannot be loaded.
+        }
+      }
+      const names = personNames();
+      const display = (value, area) => {
+        if (Array.isArray(value) && !value.length) return '—';
+        const full = historyValue(value, area, esc, names);
+        return typeof value === 'object' && value !== null || typeof value === 'string' && value.length > 90
+          ? `<details><summary>הצגת הערך</summary><div class="gt-history-text">${full}</div></details>`
+          : `<span class="gt-history-text">${full}</span>`;
+      };
+      holder.innerHTML = data.length ? `<div class="gt-overflow"><table class="gt-table gt-history-table">
+        <thead><tr><th>תאריך</th><th>משתמש</th><th>שדה</th><th>ערך קודם</th><th>ערך חדש</th><th>פעולה</th></tr></thead>
+        <tbody>${data.map((entry) => {
+          const changes = historyChanges(entry.area, entry.previous_value, entry.next_value);
+          const actor = actors.get(entry.changed_by) || (state.user?.auth_user_id && state.user.auth_user_id === entry.changed_by
+            ? state.user.full_name || state.user.name : '') || 'שם לא זמין';
+          return changes.map(({ label, previous, next }, i) => `<tr>
+            ${i === 0 ? `<td rowspan="${changes.length}">${esc(fmtDate(entry.changed_at))}</td><td rowspan="${changes.length}">${esc(actor)}</td>` : ''}
+            <th scope="row">${esc(label)}</th><td>${display(previous, entry.area)}</td><td>${display(next, entry.area)}</td>
+            ${i === 0 ? `<td rowspan="${changes.length}"><button type="button" data-restore-history="${esc(entry.id)}" data-history-label="${esc(historyAreaLabel(entry.area))}">שחזור</button></td>` : ''}
+          </tr>`).join('');
+        }).join('')}</tbody></table></div>` : '<p>אין שינויים להצגה.</p>';
       holder.querySelectorAll('[data-restore-history]').forEach((button) => {
         button.onclick = async () => {
-          if (!window.confirm('לשחזר את הערך הקודם באזור זה? תיווצר גרסה חדשה וההיסטוריה תישמר.')) return;
+          if (!window.confirm(`לשחזר את הערכים הקודמים באזור ״${button.dataset.historyLabel}״?`)) return;
           button.disabled = true;
           const result = await supabase.rpc('gefen_tender_2027_restore_history', {
             p_history_id: button.dataset.restoreHistory, p_expected_revision: row.revision
           });
           if (result.error) {
-            holder.prepend(Object.assign(document.createElement('p'), { textContent: `השחזור נכשל ללא שינוי בטיוטה: ${result.error.message}` }));
+            holder.prepend(Object.assign(document.createElement('p'), { textContent: 'השחזור נכשל. אפשר לרענן ולנסות שוב.' }));
             button.disabled = false;
             return;
           }
@@ -1995,23 +1994,27 @@ export async function mountGefenTender(root) {
 
   async function openExportDialog() {
     if (!(await saveQuestionBeforeNavigation())) return;
-    const row = get() || (tab === 'documents' ? programsWith112(rows)[0] : null);
-    if (!row || row.kind !== 'program') { setStatus('יש לפתוח תיק תוכנית להפקה', 'warn'); return; }
+    const row = get() || (tab === 'documents' ? rows.find((item) => item.kind === 'program' && item.id === exportProgramId) : null);
+    if (!row || row.kind !== 'program') { setStatus('יש לבחור תוכנית להפקה.', 'warn'); return; }
     const forms = EXCEL_FORMS.filter((form) => Number(form.code) !== 151
       || (row.payload.associations || []).some((association) => Number(association.code) === 706));
-    const dialog = openWorkDialog('הפקת מסמכים', `<p>${esc(row.title)} · הפקה מהגרסה השמורה בלבד.</p>
+    const questionnaires = questionnaireAssociations(row);
+    const dialog = openWorkDialog('הפקת מסמכים', `<div class="gt-overflow"><table class="gt-table gt-export-table">
+      <thead><tr><th>טופס</th><th>מצב</th><th>פעולה</th></tr></thead><tbody>
       ${forms.map((form) => {
-        const stored = administrative()?.payload?.excel_templates?.[form.code];
-        const ready = stored?.base64 && stored.mapping_verified === true;
-        return `<div class="gt-toolbar"><strong>${esc(form.code)} · ${esc(form.title)}</strong>
-          <a href="${esc(officialTemplateLink(form))}" target="_blank" rel="noopener noreferrer">תבנית מקור</a>
-          <button type="button" data-export-official="${form.code}"${ready ? '' : ' disabled'}>מילוי תבנית מאומתת</button>
-          ${ready ? '' : '<span>תבנית או מיפוי טרם אומתו; אין טופס רשמי מוכן להגשה.</span>'}</div>`;
+        const availability = formPreparation(administrative()?.payload?.excel_templates?.[form.code]);
+        return `<tr><th scope="row">${form.code} · ${esc(form.title)}</th><td>${availability.status}</td><td>
+          <button type="button" data-export-official="${form.code}"${availability.ready ? '' : ' disabled'}>הפקת טופס</button>
+          ${availability.ready ? '' : `<details class="gt-export-help"><summary>מה נדרש?</summary>
+            <p>${availability.action}</p><button type="button" data-tab="documents">מסמכים ותבניות</button>
+            <a href="${esc(officialTemplateLink(form))}" target="_blank" rel="noopener noreferrer">טופס מקור</a>
+          </details>`}
+        </td></tr>`;
       }).join('')}
-      <div class="gt-toolbar"><label>שאלון <select data-export-code>${(row.payload.associations || []).map((a) => `<option value="${Number(a.code)}">${esc(a.code)}</option>`).join('')}</select></label>
-      <button type="button" data-export-selected-answers>תשובות לשאלון</button>
-      <button type="button" data-export-data-package>חבילת נתונים לתוכנית</button></div>
-      <p>חבילת הנתונים אינה תבנית רשמית ואינה מהווה אישור עמידה בדרישות.</p><p data-export-error role="alert"></p>`);
+      <tr><th scope="row">תשובות לשאלון</th><td>${questionnaires.length ? `<label>תת סל <select data-export-code>${questionnaires.map((item) => `<option value="${Number(item.code)}"${Number(item.code) === submissionCode ? ' selected' : ''}>${esc(item.code)}</option>`).join('')}</select></label>` : 'שאלון טרם הוזן'}</td>
+        <td><button type="button" data-export-selected-answers${questionnaires.length ? '' : ' disabled'}>הורדה</button></td></tr>
+      </tbody></table></div><details class="gt-details"><summary>גיליון עזר לעבודה</summary>
+        <button type="button" data-export-data-package>הורדת גיליון עזר</button></details><p data-export-error role="alert"></p>`);
     dialog.onclick = async (event) => {
       const button = event.target.closest('[data-export-official],[data-export-selected-answers],[data-export-data-package]');
       if (!button) return;
@@ -2036,7 +2039,7 @@ export async function mountGefenTender(root) {
           downloadWorkbook(XLSX, wb, `gefen-data-package-${row.id}.xlsx`);
         }
       } catch (error) {
-        dialog.querySelector('[data-export-error]').textContent = `ההפקה נכשלה: ${error.message}`;
+        dialog.querySelector('[data-export-error]').textContent = 'ההפקה נכשלה. יש לבדוק את קובץ הטופס ולנסות שוב.';
       } finally {
         button.disabled = false;
       }
@@ -2082,14 +2085,14 @@ export async function mountGefenTender(root) {
     if (gap) {
       if (!(await saveQuestionBeforeNavigation())) return;
       gap.closest('dialog')?.close();
-      if (gap.dataset.gapArea === 'administrative') {
+      if (gap.dataset.gapArea === 'administrative' || gap.dataset.gapField === 'forms') {
         rememberDossier();
         selected = '';
-        tab = 'administrative';
+        tab = gap.dataset.gapField === 'forms' ? 'documents' : 'administrative';
         draw();
         return;
       }
-      showDossier(gap.dataset.programId, gap.dataset.gapArea);
+      showDossier(gap.dataset.programId, gap.dataset.gapArea, undefined, gap.dataset.gapField === 'stem');
       const section = root.querySelector('[data-dossier-section]');
       const target = gap.dataset.gapField === 'summary' ? section?.querySelector('[data-field="summary"]') : section;
       target?.focus();
@@ -2115,8 +2118,8 @@ export async function mountGefenTender(root) {
     if (ev.target.closest('[data-compare-conflict]')) { await compareConflict(); return; }
     if (ev.target.closest('[data-change-history]')) { await openHistory(); return; }
     if (ev.target.closest('[data-export-dialog]')) { await openExportDialog(); return; }
-    if (ev.target.closest('dialog')) return;
-    const t = ev.target.closest('[data-tab],[data-select],[data-person-dossier],[data-list-back],[data-admin-edit],[data-save-admin],[data-program-sub],[data-save-program],[data-save-operator],[data-goto-submission],[data-add-knowledge],[data-toggle-add-knowledge],[data-import-catalog],[data-import-historical],[data-import-knowledge-xlsx],[data-confirm-knowledge-import],[data-cancel-knowledge-import],[data-toggle-unassigned],[data-assign-knowledge],[data-save-k-related],[data-k-open],[data-context-preview],[data-context-preview-close],[data-context-copy],[data-final-copy],[data-final-toggle],[data-save-answer],[data-q-goto],[data-q-missing],[data-export-answers],[data-export-form-global],[data-upload-template],[data-fill-template],[data-apply-catalog-112],[data-import-hist-text],[data-filter-admin],[data-filter-program],[data-filter-readiness],[data-clear-program-filters],[data-doc-pick],[data-doc-link-add],[data-doc-unlink],[data-doc-replace],[data-exp-add],[data-exp-remove],[data-rec-add],[data-rec-remove],[data-syl-add],[data-syl-remove],[data-syl-move],[data-syl-toggle-edit],[data-syl-source-toggle],[data-knowledge-fill],[data-fill-apply-all],[data-fill-apply-selected],[data-fill-cancel],[data-pexp-add],[data-pexp-remove],[data-prec-add],[data-prec-remove],[data-docs-browse],[data-docs-root],[data-open-program-sub],[data-people-add],[data-filter-k-hist],[data-dossier-toggle],[data-stem-mode],[data-questionnaire-mode],[data-question-view]');
+    if (ev.target.closest('dialog') && !ev.target.closest('[data-tab]')) return;
+    const t = ev.target.closest('[data-tab],[data-select],[data-person-dossier],[data-list-back],[data-admin-edit],[data-save-admin],[data-program-sub],[data-save-program],[data-save-operator],[data-goto-submission],[data-add-knowledge],[data-toggle-add-knowledge],[data-import-catalog],[data-import-historical],[data-import-knowledge-xlsx],[data-confirm-knowledge-import],[data-cancel-knowledge-import],[data-toggle-unassigned],[data-assign-knowledge],[data-save-k-related],[data-k-open],[data-context-preview],[data-context-preview-close],[data-context-copy],[data-final-copy],[data-final-toggle],[data-save-answer],[data-q-goto],[data-q-missing],[data-upload-template],[data-apply-catalog-112],[data-import-hist-text],[data-filter-admin],[data-filter-program],[data-filter-readiness],[data-clear-program-filters],[data-doc-pick],[data-doc-link-add],[data-doc-unlink],[data-doc-replace],[data-exp-add],[data-exp-remove],[data-rec-add],[data-rec-remove],[data-syl-add],[data-syl-remove],[data-syl-move],[data-syl-toggle-edit],[data-syl-source-toggle],[data-knowledge-fill],[data-fill-apply-all],[data-fill-apply-selected],[data-fill-cancel],[data-pexp-add],[data-pexp-remove],[data-prec-add],[data-prec-remove],[data-docs-browse],[data-docs-root],[data-open-program-sub],[data-people-add],[data-filter-k-hist],[data-dossier-toggle],[data-stem-mode],[data-questionnaire-mode],[data-question-view]');
     if (!t) return;
     if (dirty && !(await saveQuestionBeforeNavigation())) return;
 
@@ -2484,30 +2487,9 @@ export async function mountGefenTender(root) {
       return;
     }
     if (t.matches('[data-save-k-related]')) {
-      const itemId = t.dataset.saveKRelated;
-      const raw = root.querySelector(`[data-k-related="${itemId}"]`)?.value || '';
-      const related = raw.split(/[,\s]+/).map((x) => x.trim()).filter(Boolean);
-      if (showUnassigned) {
-        const admin = administrative();
-        if (!admin) return;
-        const list = (admin.payload?.unassigned_knowledge_items || []).map((x) =>
-          x.id === itemId ? { ...x, related_questions: related, updated_at: new Date().toISOString() } : x
-        );
-        if (await saveViaRpc(admin, { ...admin.payload, unassigned_knowledge_items: list }, 'save_payload')) {
-          toast('נשמר');
-          draw();
-        }
-        return;
-      }
-      const row = get();
-      if (!row) return;
-      const list = (row.payload?.knowledge_items || []).map((x) =>
-        x.id === itemId ? { ...x, related_questions: related, updated_at: new Date().toISOString() } : x
-      );
-      if (await saveViaRpc(row, { ...row.payload, knowledge_items: list }, 'save_payload')) {
-        toast('נשמר');
-        draw();
-      }
+      if (!(await saveQuestionBeforeNavigation())) return;
+      toast('נשמר');
+      draw();
       return;
     }
     if (t.matches('[data-import-historical]')) {
@@ -2543,8 +2525,8 @@ export async function mountGefenTender(root) {
       if (!a) return;
       contextPreview = { idx, recordId: row.id, code: submissionCode, text: buildContextPacket(row, a, rows) };
       if (questionView === 'all') {
-        const dialog = openWorkDialog('חבילת הקשר ל־ChatGPT',
-          `<pre>${esc(contextPreview.text)}</pre><button type="button" data-context-modal-copy>העתקה ללוח</button>`);
+        const dialog = openWorkDialog('סיוע בניסוח באמצעות ChatGPT',
+          '<button type="button" data-context-modal-copy>העתקת השאלה, הדרישות והתשובה</button>');
         dialog.querySelector('[data-context-modal-copy]').onclick = async () => {
           await navigator.clipboard.writeText(contextPreview.text);
           toast('הועתק ללוח');
@@ -2599,26 +2581,9 @@ export async function mountGefenTender(root) {
       }
       return;
     }
-    if (t.matches('[data-export-answers]')) {
-      if (!(await saveQuestionBeforeNavigation())) return;
-      const row = rows.find((r) => r.id === submissionId);
-      if (!row) return;
-      const XLSX = await import('xlsx');
-      const wb = await exportApprovedAnswersWorkbook(XLSX, row, submissionCode);
-      downloadWorkbook(XLSX, wb, `gefen-${submissionCode}-${row.payload?.number || row.id}.xlsx`);
-      return;
-    }
-    if (t.matches('[data-export-form-global]')) {
-      await openExportDialog();
-      return;
-    }
     if (t.matches('[data-upload-template]')) {
       const code = t.dataset.uploadTemplate;
       root.querySelector(`[data-template-file="${code}"]`)?.click();
-      return;
-    }
-    if (t.matches('[data-fill-template]')) {
-      await openExportDialog();
       return;
     }
     if (t.matches('[data-exp-add]')) {
@@ -2723,11 +2688,10 @@ export async function mountGefenTender(root) {
       try {
         const data = await gefenSharePointInvoke('list_root', {});
         docsListing = data;
-        docsFolderPath = data?.folder_path || SP_ROOT;
         setStatus('הרשימה עודכנה', 'ok');
         draw();
       } catch (e) {
-        setStatus(`עיון נכשל: ${e.message}`, 'err');
+        setStatus(`פתיחת התיקייה נכשלה.`, 'err');
       }
       return;
     }
@@ -2737,11 +2701,10 @@ export async function mountGefenTender(root) {
       try {
         const data = await gefenSharePointInvoke('list', { folder_path: folderPath });
         docsListing = data;
-        docsFolderPath = data?.folder_path || folderPath;
         setStatus('הרשימה עודכנה', 'ok');
         draw();
       } catch (e) {
-        setStatus(`עיון נכשל: ${e.message}`, 'err');
+        setStatus(`פתיחת התיקייה נכשלה.`, 'err');
       }
       return;
     }
@@ -2846,7 +2809,7 @@ export async function mountGefenTender(root) {
           setStatus(`תצוגה מקדימה: ${importPreview.to_ingest} לקליטה`, 'ok');
           draw();
         } catch (e) {
-          setStatus(`ייבוא נכשל: ${e.message}`, 'err');
+          setStatus(`הייבוא נכשל. יש לבדוק את הקובץ.`, 'err');
         }
       };
       reader.readAsArrayBuffer(file);
@@ -2885,12 +2848,13 @@ export async function mountGefenTender(root) {
             draw();
           }
         } catch (e) {
-          setStatus(`העלאת תבנית נכשלה: ${e.message}`, 'err');
+          setStatus(`העלאת קובץ הטופס נכשלה.`, 'err');
         }
       };
       reader.readAsArrayBuffer(file);
       return;
     }
+    if (t.matches('[data-export-program]')) { exportProgramId = t.value; draw(); return; }
     if (t.matches('[data-submission-code-select]')) {
       if (!(await saveQuestionBeforeNavigation())) return;
       showDossier(selected, 'questionnaires', Number(t.value));
@@ -2933,7 +2897,7 @@ export async function mountGefenTender(root) {
             if (await saveViaRpc(row, payload)) draw();
           }
         } catch (e) {
-          setStatus(`ייבוא נכשל: ${e.message}`, 'err');
+          setStatus(`הייבוא נכשל. יש לבדוק את הקובץ.`, 'err');
         }
       };
       reader.readAsText(t.files[0]);
@@ -3051,7 +3015,7 @@ export async function mountGefenTender(root) {
   await waitForSupabaseAuthSession();
   const { data, error } = await supabase.from(TABLE).select('*').order('kind').order('title');
   if (error) {
-    root.innerHTML = `<p role="alert">טעינה נכשלה: ${esc(error.message)}</p>`;
+    root.innerHTML = `<p role="alert">טעינת המכרז נכשלה. אפשר לנסות שוב.</p>`;
     return;
   }
   rows = data || [];
