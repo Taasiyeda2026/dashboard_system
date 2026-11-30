@@ -7,9 +7,11 @@ Native vector A4 PDF for Yael / Israa commission certificates.
 Uses the same Hebrew technique as `finance-transaction-accounts`:
 
 1. Embed Alef Regular/Bold via pdf-lib + fontkit
-2. Draw live selectable text with `drawLogicalRight` (glyph-by-glyph RTL, Latin/number runs LTR)
-3. Draw table rules and frames as vector lines/rects
-4. Embed logo and signature as PNG/JPEG images only
+2. Draw live selectable text with `drawLogicalRight` (glyph-by-glyph RTL; Latin/number and `(…)` islands LTR)
+3. Draw a centered half-width collections table + matching summary box (vector rules)
+4. Embed logo unchanged; trim transparent signature margins and place ink ≤3 mm above the line
+
+Shared implementation: `supabase/functions/_shared/commission-native-pdf.ts` (also used by `commission-pdf-hebrew-repair`).
 
 No screenshot, canvas, html2canvas, or full-page JPEG rasterization.
 

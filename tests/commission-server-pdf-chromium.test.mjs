@@ -10,6 +10,7 @@ import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 const require = createRequire(import.meta.url);
 const { PDFDocument, rgb } = require('pdf-lib');
 const fontkit = require('@pdf-lib/fontkit');
+const { PNG } = require('pngjs');
 
 const printJs = await readFile(
   new URL('../frontend/src/screens/shared/commission-certificate-print.js', import.meta.url),
@@ -36,8 +37,20 @@ const israaJs = await readFile(
   new URL('../frontend/src/screens/israa-commissions/finance-israa-commissions.js', import.meta.url),
   'utf8'
 );
-const worker = await readFile(
+const sharedLayout = await readFile(
+  new URL('../supabase/functions/_shared/commission-native-pdf.ts', import.meta.url),
+  'utf8'
+);
+const workerIndex = await readFile(
   new URL('../supabase/functions/commission-final-pdf/index.ts', import.meta.url),
+  'utf8'
+);
+const worker = `${sharedLayout}\n${workerIndex.replace(
+  /import\s*\{[\s\S]*?\}\s*from\s*"\.\.\/_shared\/commission-native-pdf\.ts";\s*/,
+  ''
+)}`;
+const repairWorker = await readFile(
+  new URL('../supabase/functions/commission-pdf-hebrew-repair/index.ts', import.meta.url),
   'utf8'
 );
 const transactionWorker = await readFile(
@@ -86,10 +99,17 @@ test('commission server edge uses pdf-lib + Alef + drawLogicalRight like transac
   assert.match(worker, /npm:@pdf-lib\/fontkit/);
   assert.match(worker, /function drawLogicalRight/);
   assert.match(worker, /function logicalRuns/);
+  assert.match(worker, /\[\^\(\)\]\{0,80\}/);
+  assert.match(worker, /TABLE_CONTENT_W = \(RIGHT - LEFT\) \* 0\.5/);
+  assert.match(worker, /SIGNATURE_LINE_GAP_PT/);
+  assert.match(worker, /trimImageMargins/);
   assert.match(worker, /Alef-Regular\.ttf/);
   assert.match(worker, /Alef-Bold\.ttf/);
   assert.match(worker, /mode:\s*"pdf-lib-native"/);
   assert.match(worker, /missing_certificate_payload/);
+  assert.match(workerIndex, /_shared\/commission-native-pdf/);
+  assert.match(repairWorker, /_shared\/commission-native-pdf/);
+  assert.match(repairWorker, /buildCommissionNativePdf/);
   assert.doesNotMatch(worker, /\/screenshot\?token=/);
   assert.doesNotMatch(worker, /assembleJpegPagesToPdf|jpeg-raster|html2canvas/);
   assert.doesNotMatch(worker, /\/pdf\?token=/);
@@ -213,7 +233,8 @@ test('generate UI maps native PDF failures; SW/hotfix bumped for native vector P
     formatCommissionGenerateError({ message: 'browserless_not_configured:BROWSERLESS_URL' }),
     /Browserless אינו מוגדר/
   );
-  assert.match(swJs, /CACHE_VERSION = 2205/);
+  assert.match(swJs, /CACHE_VERSION = 2207/);
+  assert.match(configJs, /commission-pdf-layout-rtl-20261130-v1/);
   assert.match(configJs, /commission-signed-pdf-open-20261130-v1/);
   assert.match(configJs, /commission-pdf-native-vector-20261130-v1/);
 });
@@ -223,6 +244,7 @@ test('native commission PDF embeds fonts, has selectable Hebrew text, no full-pa
     worker.replace(/^import .*;\n/gm, ''),
     { mode: 'transform' }
   );
+  globalThis.__commissionPngJs = PNG;
   const regularBytes = await readFile(
     new URL('../frontend/assets/fonts/Alef-Regular.ttf', import.meta.url)
   );
@@ -255,6 +277,7 @@ test('native commission PDF embeds fonts, has selectable Hebrew text, no full-pa
     rgb,
     RGB: class {},
     fontkit,
+    Buffer,
     createClient: () => ({
       auth: { getUser: async () => ({ data: { user: { id: 'u1' } }, error: null }) },
       rpc: async () => ({ data: true, error: null })
@@ -277,7 +300,7 @@ test('native commission PDF embeds fonts, has selectable Hebrew text, no full-pa
   };
 
   const injected =
-    'const { PDFDocument, PDFFont, PDFPage, rgb, RGB, fontkit, createClient, fetch, Response, Request, btoa, atob, TextDecoder, TextEncoder, Uint8Array, console, Deno } = globalThis.__commissionPdfTestDeps;\n'
+    'const { PDFDocument, PDFFont, PDFPage, rgb, RGB, fontkit, Buffer, createClient, fetch, Response, Request, btoa, atob, TextDecoder, TextEncoder, Uint8Array, console, Deno } = globalThis.__commissionPdfTestDeps;\n'
     + script;
   await import(
     `data:text/javascript;base64,${Buffer.from(injected).toString('base64')}#${crypto.randomUUID()}`
@@ -335,6 +358,10 @@ test('native commission PDF embeds fonts, has selectable Hebrew text, no full-pa
   assert.match(compact, /אחווה|סלמאן|פלאח/);
   assert.match(pageText, /139.?040|26.?364|8.?342/);
   assert.match(compact, /עידןנחום/);
+  assert.match(compact, /סכוםגבייה\(₪\)|סכוםגבייה\s*\(₪\)/);
+  assert.match(compact, /עמלה\(6%\)|עמלה\s*\(6%\)/);
+  assert.doesNotMatch(compact, /\)₪\(/);
+  assert.doesNotMatch(compact, /\)%\(?6|\)6%\(/);
 
   const outDir = join(tmpdir(), `commission-native-pdf-${Date.now()}`);
   await mkdir(outDir, { recursive: true });
@@ -343,4 +370,5 @@ test('native commission PDF embeds fonts, has selectable Hebrew text, no full-pa
 
   const loaded = await PDFDocument.load(pdf);
   assert.equal(loaded.getPageCount(), 1);
+  delete globalThis.__commissionPngJs;
 });
