@@ -1,18 +1,18 @@
 /**
  * Shared native vector PDF builder for Yael / Israa commission certificates.
  * Live Alef text via drawLogicalRight, vector tables, embedded logo/signature only.
+ *
+ * CPU note: Edge Functions have a hard CPU budget (HTTP 546). This module avoids
+ * pngjs pixel scans and GitHub font fetches — fonts/logo are embedded locally and
+ * signature padding is handled geometrically.
  */
-import { Buffer } from "node:buffer";
 import { PDFDocument, PDFFont, PDFPage, rgb, RGB } from "npm:pdf-lib@1.17.1";
 import fontkit from "npm:@pdf-lib/fontkit@1.1.1";
-import { PNG } from "npm:pngjs@5.0.0";
-
-export const ALEF_REGULAR_URL =
-  "https://raw.githubusercontent.com/Taasiyeda2026/dashboard_system/main/frontend/assets/fonts/Alef-Regular.ttf";
-export const ALEF_BOLD_URL =
-  "https://raw.githubusercontent.com/Taasiyeda2026/dashboard_system/main/frontend/assets/fonts/Alef-Bold.ttf";
-export const LOGO_URL =
-  "https://raw.githubusercontent.com/Taasiyeda2026/dashboard_system/main/frontend/assets/logo1.png";
+import {
+  ALEF_BOLD_BASE64,
+  ALEF_REGULAR_BASE64,
+  LOGO_PNG_BASE64,
+} from "./commission-pdf-embedded-assets.ts";
 
 export const PAGE_W = 595.28;
 export const PAGE_H = 841.89;
@@ -25,6 +25,23 @@ export const TABLE_LEFT = (PAGE_W - TABLE_CONTENT_W) / 2;
 export const TABLE_RIGHT = TABLE_LEFT + TABLE_CONTENT_W;
 /** Max gap between trimmed signature ink and the signature line (~2.5 mm). */
 export const SIGNATURE_LINE_GAP_PT = 2.5 * (72 / 25.4);
+/**
+ * Transparent padding ratios for `signature-idan-nahum.png`.
+ * Used only when the client still sends the uncropped stamp.
+ */
+export const SIGNATURE_CONTENT_BOX = {
+  left: 0.0963,
+  top: 0.1693,
+  right: 0.9069,
+  bottom: 0.7941,
+};
+
+type AssetCache = {
+  regular?: Uint8Array;
+  bold?: Uint8Array;
+  logo?: Uint8Array;
+};
+const assetCache: AssetCache = ((globalThis as any).__commissionPdfAssetCache ||= {});
 
 export const OFFICIAL = rgb(0.05, 0.21, 0.29);
 export const ACCENT = rgb(0, 0.65, 0.79);
@@ -71,10 +88,26 @@ export function dataUrlToBytes(dataUrl: string): Uint8Array | null {
   return bytes;
 }
 
-async function fetchBytes(url: string, label: string) {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`${label}_load_failed_${response.status}`);
-  return new Uint8Array(await response.arrayBuffer());
+function base64ToBytes(b64: string): Uint8Array {
+  const binary = atob(b64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+function embeddedRegularFont(): Uint8Array {
+  if (!assetCache.regular) assetCache.regular = base64ToBytes(ALEF_REGULAR_BASE64);
+  return assetCache.regular;
+}
+
+function embeddedBoldFont(): Uint8Array {
+  if (!assetCache.bold) assetCache.bold = base64ToBytes(ALEF_BOLD_BASE64);
+  return assetCache.bold;
+}
+
+function embeddedLogoPng(): Uint8Array {
+  if (!assetCache.logo) assetCache.logo = base64ToBytes(LOGO_PNG_BASE64);
+  return assetCache.logo;
 }
 
 /**
@@ -212,79 +245,38 @@ async function embedImage(doc: PDFDocument, bytes: Uint8Array | null) {
   }
 }
 
-/** Strip transparent / near-white margins so the ink sits close to the signature line. */
-export function trimImageMargins(bytes: Uint8Array | null): Uint8Array | null {
-  if (!bytes?.length) return null;
-  if (!(bytes[0] === 0x89 && bytes[1] === 0x50)) return bytes;
-  // Tests may inject PNG via global when npm: specifiers are stripped.
-  const PngCtor: any = (globalThis as any).__commissionPngJs || PNG;
-  if (!PngCtor?.sync?.read) return bytes;
-
-  try {
-    const png = PngCtor.sync.read(Buffer.from(bytes));
-    const { width, height, data } = png;
-    let minX = width;
-    let minY = height;
-    let maxX = 0;
-    let maxY = 0;
-    for (let y = 0; y < height; y += 1) {
-      for (let x = 0; x < width; x += 1) {
-        const i = (width * y + x) << 2;
-        const r = data[i];
-        const g = data[i + 1];
-        const b = data[i + 2];
-        const a = data[i + 3];
-        if (a < 12) continue;
-        if (r > 245 && g > 245 && b > 245) continue;
-        if (x < minX) minX = x;
-        if (y < minY) minY = y;
-        if (x > maxX) maxX = x;
-        if (y > maxY) maxY = y;
-      }
-    }
-    if (maxX <= minX || maxY <= minY) return bytes;
-    const pad = 2;
-    minX = Math.max(0, minX - pad);
-    minY = Math.max(0, minY - pad);
-    maxX = Math.min(width - 1, maxX + pad);
-    maxY = Math.min(height - 1, maxY + pad);
-    const cropW = maxX - minX + 1;
-    const cropH = maxY - minY + 1;
-    if (cropW >= width - 4 && cropH >= height - 4) return bytes;
-    const out = new PngCtor({ width: cropW, height: cropH });
-    for (let y = 0; y < cropH; y += 1) {
-      for (let x = 0; x < cropW; x += 1) {
-        const src = ((minY + y) * width + (minX + x)) << 2;
-        const dst = (y * cropW + x) << 2;
-        out.data[dst] = data[src];
-        out.data[dst + 1] = data[src + 1];
-        out.data[dst + 2] = data[src + 2];
-        out.data[dst + 3] = data[src + 3];
-      }
-    }
-    return new Uint8Array(PngCtor.sync.write(out));
-  } catch {
-    return bytes;
-  }
+/**
+ * Detect likely uncropped Idan stamp (large with transparent padding).
+ * Prefer client-trimmed assets; this only adjusts placement geometry.
+ */
+export function signatureLooksPadded(bytes: Uint8Array | null): boolean {
+  if (!bytes?.length) return false;
+  // Original stamp is 945×709 (~209KB). Trimmed commission asset is ~99KB / 480×278.
+  return bytes.length > 150_000;
 }
 
 export async function buildCommissionNativePdf(certificate: CertificatePayload) {
-  const [regularBytes, boldBytes, defaultLogoBytes] = await Promise.all([
-    fetchBytes(ALEF_REGULAR_URL, "pdf_font_regular"),
-    fetchBytes(ALEF_BOLD_URL, "pdf_font_bold"),
-    fetchBytes(LOGO_URL, "pdf_logo"),
-  ]);
+  const started = Date.now();
+  const mark = (stage: string) => {
+    console.info("[commission-final-pdf]", { stage, ms: Date.now() - started });
+  };
+
+  const regularBytes = embeddedRegularFont();
+  const boldBytes = embeddedBoldFont();
+  mark("fonts-ready");
 
   const doc = await PDFDocument.create();
   doc.registerFontkit(fontkit);
   const regular = await doc.embedFont(regularBytes, { subset: false });
   const bold = await doc.embedFont(boldBytes, { subset: false });
+  mark("fonts-embedded");
 
-  const logoBytes = dataUrlToBytes(clean(certificate.logoDataUrl)) || defaultLogoBytes;
+  const logoBytes = dataUrlToBytes(clean(certificate.logoDataUrl)) || embeddedLogoPng();
   const logo = await embedImage(doc, logoBytes);
   const rawSignatureBytes = dataUrlToBytes(clean(certificate.signatureImageDataUrl));
-  const signatureBytes = trimImageMargins(rawSignatureBytes);
-  const signature = await embedImage(doc, signatureBytes);
+  const paddedSignature = signatureLooksPadded(rawSignatureBytes);
+  const signature = await embedImage(doc, rawSignatureBytes);
+  mark("images-embedded");
 
   const page = doc.addPage([PAGE_W, PAGE_H]);
   const kind = clean(certificate.kind).toLowerCase() === "israa" ? "israa" : "yael";
@@ -515,9 +507,12 @@ export async function buildCommissionNativePdf(certificate: CertificatePayload) 
     const scale = Math.min(240 / signature.width, 96 / signature.height);
     const sigW = signature.width * scale;
     const sigH = signature.height * scale;
+    // Pull visual ink down to the line when the PNG still has bottom padding.
+    const bottomPadRatio = paddedSignature ? (1 - SIGNATURE_CONTENT_BOX.bottom) : 0;
+    const drawY = lineY + SIGNATURE_LINE_GAP_PT - bottomPadRatio * sigH;
     page.drawImage(signature, {
       x: (PAGE_W - sigW) / 2,
-      y: lineY + SIGNATURE_LINE_GAP_PT,
+      y: drawY,
       width: sigW,
       height: sigH,
     });
@@ -531,5 +526,6 @@ export async function buildCommissionNativePdf(certificate: CertificatePayload) 
   drawCentered(page, regular, sigLabel, lineY - 16, 10, TEXT);
 
   const pdf = await doc.save({ useObjectStreams: false });
+  mark("pdf-saved");
   return new Uint8Array(pdf);
 }
