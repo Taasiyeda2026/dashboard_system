@@ -246,6 +246,34 @@ async function embedImage(doc: PDFDocument, bytes: Uint8Array | null) {
 }
 
 /**
+ * Corrupt/truncated PNGs can make pdf-lib embedPng spin until Edge CPU 546.
+ * Bound embed time and fall back to a known-good asset.
+ */
+async function embedImageBounded(
+  doc: PDFDocument,
+  bytes: Uint8Array | null,
+  fallback: Uint8Array | null = null,
+  timeoutMs = 2500,
+) {
+  const attempt = async (candidate: Uint8Array | null) => {
+    if (!candidate?.length) return null;
+    return await Promise.race([
+      embedImage(doc, candidate),
+      new Promise<null>((resolve) => {
+        setTimeout(() => resolve(null), timeoutMs);
+      }),
+    ]);
+  };
+  const primary = await attempt(bytes);
+  if (primary) return primary;
+  if (fallback && fallback !== bytes) {
+    console.warn("[commission-final-pdf]", { stage: "image-embed-fallback" });
+    return await attempt(fallback);
+  }
+  return null;
+}
+
+/**
  * Detect likely uncropped Idan stamp (large with transparent padding).
  * Prefer client-trimmed assets; this only adjusts placement geometry.
  */
@@ -271,11 +299,15 @@ export async function buildCommissionNativePdf(certificate: CertificatePayload) 
   const bold = await doc.embedFont(boldBytes, { subset: false });
   mark("fonts-embedded");
 
-  const logoBytes = dataUrlToBytes(clean(certificate.logoDataUrl)) || embeddedLogoPng();
-  const logo = await embedImage(doc, logoBytes);
+  const defaultLogo = embeddedLogoPng();
+  const logoBytes = dataUrlToBytes(clean(certificate.logoDataUrl));
+  // Prefer the local valid logo; client data URLs may still be the truncated PNG
+  // that previously caused Edge HTTP 546.
+  const logo = (await embedImageBounded(doc, defaultLogo, null, 2500))
+    || (await embedImageBounded(doc, logoBytes, null, 2500));
   const rawSignatureBytes = dataUrlToBytes(clean(certificate.signatureImageDataUrl));
   const paddedSignature = signatureLooksPadded(rawSignatureBytes);
-  const signature = await embedImage(doc, rawSignatureBytes);
+  const signature = await embedImageBounded(doc, rawSignatureBytes, null, 4000);
   mark("images-embedded");
 
   const page = doc.addPage([PAGE_W, PAGE_H]);
