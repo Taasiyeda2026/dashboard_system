@@ -166,10 +166,10 @@ test('signed toolbar keeps folder only; PDF opens from history SharePoint link',
 });
 
 test('commission signature box is 1.5x the previous 160x64 size for screen and print', () => {
-  assert.equal(COMMISSION_SIGNATURE_MAX_WIDTH_PX, 240);
-  assert.equal(COMMISSION_SIGNATURE_MAX_HEIGHT_PX, 96);
-  assert.match(COMMISSION_SIGNATURE_IMAGE_STYLE, /max-width:240px/);
-  assert.match(COMMISSION_SIGNATURE_IMAGE_STYLE, /max-height:96px/);
+  assert.equal(COMMISSION_SIGNATURE_MAX_WIDTH_PX, 192);
+  assert.equal(COMMISSION_SIGNATURE_MAX_HEIGHT_PX, 77);
+  assert.match(COMMISSION_SIGNATURE_IMAGE_STYLE, /max-width:192px/);
+  assert.match(COMMISSION_SIGNATURE_IMAGE_STYLE, /max-height:77px/);
 });
 
 test('signature image on document only after saved final approval, never while pending', () => {

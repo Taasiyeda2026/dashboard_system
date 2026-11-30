@@ -3,9 +3,9 @@
  * Opens a dedicated print window so dashboard chrome/sidebar/viewport never affect page size.
  */
 
-/** 1.5× previous commission signature box (was 160×64). Shared by screen + print/PDF. */
-export const COMMISSION_SIGNATURE_MAX_WIDTH_PX = 240;
-export const COMMISSION_SIGNATURE_MAX_HEIGHT_PX = 96;
+/** PDF/native signature box reduced ~20% from 240×96 while keeping aspect ratio. */
+export const COMMISSION_SIGNATURE_MAX_WIDTH_PX = 192;
+export const COMMISSION_SIGNATURE_MAX_HEIGHT_PX = 77;
 export const COMMISSION_SIGNATURE_IMAGE_STYLE = `display:block;margin:0 auto 6px;max-width:${COMMISSION_SIGNATURE_MAX_WIDTH_PX}px;max-height:${COMMISSION_SIGNATURE_MAX_HEIGHT_PX}px;`;
 
 function escapeHtml(value) {

@@ -9,8 +9,9 @@ Uses the same Hebrew technique as `finance-transaction-accounts`:
 1. Embed Alef Regular/Bold from local base64 assets (no GitHub fetch) via pdf-lib + fontkit
 2. Draw live selectable text with `drawLogicalRight` (glyph-by-glyph RTL; Latin/number and `(…)` islands LTR)
 3. Draw a centered half-width collections table + matching summary box (vector rules)
-4. Embed the commission logo (must be a valid PNG — corrupt data URLs hang `embedPng` and trip Edge CPU 546)
-5. Place the signature with geometric padding compensation (no pngjs pixel scan on the Edge CPU budget)
+4. Name column / summary labels right-aligned; amount columns centered (`drawLogicalCenteredInColumn`)
+5. Embed the commission logo (must be a valid PNG — corrupt data URLs hang `embedPng` and trip Edge CPU 546)
+6. Place a ~20%-smaller signature with geometric padding compensation (≤3 mm above the line; no pngjs)
 
 Shared implementation: `supabase/functions/_shared/commission-native-pdf.ts` (also used by `commission-pdf-hebrew-repair`).
 Fonts/logo fallbacks: `supabase/functions/_shared/commission-pdf-embedded-assets.ts`.
