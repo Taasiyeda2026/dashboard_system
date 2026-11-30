@@ -32,17 +32,24 @@ test('workflow maps pending and signed/unsigned final statuses', () => {
   assert.equal(commissionWorkflowFromDoc(null), 'editable');
 });
 
-test('pickActiveCommissionDocument prefers pending then final then draft', () => {
+test('pickActiveCommissionDocument prefers pending then returned then final then draft', () => {
   const docs = [
     { id: 'd', status: 'draft' },
     { id: 'f', status: 'final' },
+    { id: 'r', status: 'returned_for_changes' },
     { id: 'p', status: 'pending_signature' }
   ];
   assert.equal(pickActiveCommissionDocument(docs).id, 'p');
-  assert.equal(pickActiveCommissionDocument([{ id: 'f', status: 'final' }, { id: 'd', status: 'draft' }]).id, 'f');
+  assert.equal(pickActiveCommissionDocument([
+    { id: 'f', status: 'final' },
+    { id: 'r', status: 'returned_for_changes' },
+    { id: 'd', status: 'draft' }
+  ]).id, 'r');
+  assert.equal(pickActiveCommissionDocument([{ id: 'f', status: 'final' }, { id: 'd', status: 'draft' }]).id, 'd');
+  assert.equal(pickActiveCommissionDocument([{ id: 'f', status: 'final' }]).id, 'f');
 });
 
-test('Tony toolbar before transfer includes transfer and excludes sign/history/import', () => {
+test('Tony toolbar before transfer includes save draft + transfer and excludes sign/history/import', () => {
   const html = commissionToolbarActionsHtml({
     prefix: 'yael',
     workflow: 'editable',
@@ -51,13 +58,14 @@ test('Tony toolbar before transfer includes transfer and excludes sign/history/i
     locked: false
   });
   assert.match(html, /data-yael-transfer-sign/);
+  assert.match(html, /data-yael-save-draft/);
   assert.match(html, /data-yael-export-excel/);
   assert.match(html, /data-yael-print/);
   assert.doesNotMatch(html, /data-yael-approve-sign/);
-  assert.doesNotMatch(html, /היסטוריה|ייבוא|טיוטה|פירוט|עדכון נתוני גבייה/);
+  assert.doesNotMatch(html, /היסטוריה|ייבוא|פירוט|עדכון נתוני גבייה/);
 });
 
-test('Tony sees waiting hint while pending; Idan sees approve button', () => {
+test('Tony sees waiting hint while pending; Idan sees approve and return', () => {
   const tony = commissionToolbarActionsHtml({
     prefix: 'israa',
     workflow: 'pending_signature',
@@ -68,6 +76,7 @@ test('Tony sees waiting hint while pending; Idan sees approve button', () => {
   assert.match(tony, /המסמך ממתין לחתימה/);
   assert.doesNotMatch(tony, /data-israa-approve-sign/);
   assert.doesNotMatch(tony, /data-israa-transfer-sign/);
+  assert.doesNotMatch(tony, /data-israa-return-revision/);
 
   const idan = commissionToolbarActionsHtml({
     prefix: 'israa',
@@ -77,6 +86,7 @@ test('Tony sees waiting hint while pending; Idan sees approve button', () => {
     locked: true
   });
   assert.match(idan, /data-israa-approve-sign/);
+  assert.match(idan, /data-israa-return-revision/);
   assert.doesNotMatch(idan, /המסמך ממתין לחתימה/);
 });
 

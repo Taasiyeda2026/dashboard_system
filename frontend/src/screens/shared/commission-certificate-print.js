@@ -241,11 +241,11 @@ export function ensureCommissionPdfDocumentHtml(fullHtml, publicBaseUrl = '') {
 /**
  * Client-side canvas/SVG rasterization was removed: cross-origin images (logo /
  * signature) taint the canvas and `toBlob` fails. Commission PDFs are produced by
- * the server pdf-lib engine (`commission-final-pdf`) from a structured certificate
- * payload — the HTML print template stays for on-screen / browser print only.
+ * the same server Chromium engine as proposals (`commission-final-pdf`) from the
+ * commission HTML template (RTL/Hebrew via CSS).
  */
 export async function commissionCertificateHtmlToPdfBlob() {
-  throw new Error('commission_pdf_use_server_pdf_lib');
+  throw new Error('commission_pdf_use_server_chromium');
 }
 
 export const COMMISSION_PLUS_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';

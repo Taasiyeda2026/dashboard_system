@@ -71,6 +71,7 @@ export function hasSavedCommissionSignature(doc) {
 export function commissionWorkflowFromDoc(doc) {
   const status = String(doc?.status || '').trim();
   if (status === 'pending_signature') return 'pending_signature';
+  if (status === 'returned_for_changes') return 'returned_for_changes';
   if (status === 'final' && hasSavedCommissionSignature(doc)) return 'signed';
   return 'editable';
 }
@@ -92,6 +93,7 @@ export function pickActiveCommissionDocument(docs = []) {
     .slice()
     .sort((a, b) => Number(b?.version || 0) - Number(a?.version || 0));
   return list.find((d) => d.status === 'pending_signature')
+    || list.find((d) => d.status === 'returned_for_changes')
     || list.find((d) => d.status === 'draft' && d.sharepoint_status === 'stored')
     || list.find((d) => d.status === 'draft')
     || list.find((d) => d.status === 'final')
@@ -114,13 +116,22 @@ export function commissionToolbarActionsHtml({
   parts.push(`<button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-${prefix}-print>הדפסה A4</button>`);
 
   if (workflow === 'editable' && !canSign) {
+    parts.push(`<button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-${prefix}-save-draft>שמור טיוטה</button>`);
     parts.push(`<button type="button" class="ds-btn ds-btn--sm ds-btn--primary" data-${prefix}-transfer-sign>העברה לחתימה</button>`);
   }
   if (canSign && (workflow === 'editable' || workflow === 'pending_signature')) {
     parts.push(`<button type="button" class="ds-btn ds-btn--sm ds-btn--primary" data-${prefix}-approve-sign>אישור וחתימה</button>`);
   }
+  if (canSign && workflow === 'pending_signature') {
+    parts.push(`<button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-${prefix}-return-revision>החזרה לתיקון</button>`);
+  }
   if (workflow === 'pending_signature' && !canSign) {
     parts.push('<span class="commission-waiting-hint" data-commission-waiting>המסמך ממתין לחתימה</span>');
+  }
+  if (workflow === 'returned_for_changes' && !canSign) {
+    parts.push(`<button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-${prefix}-save-draft>שמור טיוטה</button>`);
+    parts.push(`<button type="button" class="ds-btn ds-btn--sm ds-btn--primary" data-${prefix}-transfer-sign>הגשה מחדש לחתימה</button>`);
+    parts.push('<span class="commission-waiting-hint" data-commission-returned>הוחזר לתיקון — ניתן לערוך ולהגיש מחדש</span>');
   }
   if (workflow === 'signed' && hasPdf && !canSign) {
     parts.push(`<button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-${prefix}-open-pdf>פתיחת PDF חתום</button>`);
@@ -142,6 +153,8 @@ export function commissionStatusHint(workflow, { canSign = false, loadError = ''
   if (loadError) return loadError;
   if (loading) return 'טוען…';
   if (workflow === 'pending_signature' && !canSign) return 'המסמך ממתין לחתימה';
+  if (workflow === 'returned_for_changes' && !canSign) return 'הוחזר לתיקון — ניתן לערוך ולהגיש מחדש';
+  if (workflow === 'returned_for_changes' && canSign) return 'המסמך הוחזר לתיקון';
   if (workflow === 'signed') return '';
   return '';
 }
@@ -256,9 +269,7 @@ export async function buildSignedCertificateArtifacts({
   rootClass,
   styles,
   noPrintSelector,
-  title,
-  kind = 'yael',
-  certificate = null
+  title
 }) {
   const signatureImageUrl = await resolveCommissionSignatureImageUrl(COMMISSION_SIGNATURE_IMAGE);
   const rawHtml = buildCommissionCertificateHtml({
@@ -270,23 +281,10 @@ export async function buildSignedCertificateArtifacts({
     signatureImageUrl
   });
   const html = ensureCommissionPdfDocumentHtml(rawHtml, dashboardPublicBaseUrl());
-  // Server pdf-lib only — never canvas/toBlob (tainted canvases).
+  // Server Chromium (same engine as proposals) — never canvas/toBlob.
   // On failure callers must not mark the document signed or ready-to-send.
-  const { extractCommissionCertificatePayloadFromDom } = await import('./commission-certificate-pdf-payload.js');
-  const resolvedCertificate = certificate && typeof certificate === 'object'
-    ? { ...certificate, signatureImageDataUrl: signatureImageUrl }
-    : extractCommissionCertificatePayloadFromDom(documentEl, {
-      kind,
-      title,
-      signatureImageDataUrl: signatureImageUrl
-    });
   const { api } = await import('../../api.js');
-  const pdfBlob = await api.requestCommissionFinalPdf({
-    kind,
-    certificate: resolvedCertificate,
-    signatureImageDataUrl: signatureImageUrl,
-    documentHtml: html
-  });
+  const pdfBlob = await api.requestCommissionFinalPdf({ documentHtml: html });
   if (!(pdfBlob instanceof Blob) || pdfBlob.size < 5) {
     throw new Error('commission_pdf_empty');
   }
