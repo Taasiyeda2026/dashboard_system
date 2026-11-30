@@ -25,7 +25,7 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
     }]
   });
   const browser = await chromium.launch({
-    headless: true, executablePath: existsSync('/repl/tools/bin/chromium') ? '/repl/tools/bin/chromium' : undefined,
+    headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || (existsSync('/repl/tools/bin/chromium') ? '/repl/tools/bin/chromium' : undefined),
     args: ['--no-sandbox']
   });
   const page = await browser.newPage({ viewport: { width: 1366, height: 900 } });
@@ -39,6 +39,7 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
         number: 123, details: { name: 'תוכנית בדיקה', summary: 'תקציר שמור' },
         experience_records: [{ id: 'exp1', organization: 'ארגון קיים', period: '2026', unknown_source_field: 'preserve' }],
         knowledge_items: [], developer_ids: ['test-person'], operator_ids: ['test-person'],
+        syllabus_sessions: [{ id: 'session-1', topic: 'שאלת חקר', content: 'ניסוח שאלה ותכנון תהליך חקר', age_stage: 'כללי' }],
         stem_criteria: [4, 4, 5, 2, 3].map((count, gi) => ({
           group: `fixture group ${gi}`, minimum: 1, source: 'https://example.test/official', criteria: Array.from({ length: count }, (_, ci) => ({
             id: `criterion-${gi}-${ci}`, label: `fixture criterion ${gi}-${ci}`, source: 'https://example.test/official',
@@ -47,8 +48,12 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
         })),
         associations: [{ code: 106, status: 'להגיש', mapping_verified: true, questions: [
           { id: '106.1', number: 1, label: 'שאלה ראשונה לבדיקה', answer: 'תשובה שמורה', answer_type: 'text', mapping_verified: true },
-          { id: '106.2', number: 2, label: 'שאלה שנייה לבדיקה', answer: '', answer_type: 'text', mapping_verified: true }
+          { id: '106.2', number: 2, label: 'שאלה שנייה לבדיקה', answer: '', answer_type: 'text', mapping_verified: true },
+          { id: '106.3', number: 3, label: 'בחירה קיימת', answer: 0, answer_type: 'number' }
         ] }, { code: 706, status: 'בתוקף', questions: [{ id: '706.fixture', number: 1, label: 'STEM fixture question', answer: 'stored STEM response' }] }]
+      } },
+      { id: 'single-program', kind: 'program', title: 'תוכנית בשיוך אחד', payload: {
+        number: 456, associations: [{ code: 114, status: 'להגיש', validity: '2027', questions: [] }]
       } },
       { id: 'test-person', kind: 'operator', title: 'איש צוות בדיקה', revision: 1, payload: {
         person_experience_records: [{ id: 'pexp1', domain: 'תחום קיים', detail: 'פירוט', archived_evidence: 'preserve' }],
@@ -107,6 +112,14 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
     await page.addScriptTag({ content: bundle.outputFiles[0].text });
     await page.evaluate(() => window.TenderFixture.mountGefenTender(document.querySelector('#fixture')));
     await expect(page.locator('.gt-nav [data-tab]')).toHaveCount(4);
+    await expect(page.locator('.gt-metrics > div')).toHaveCount(6);
+    await expect(page.locator('.gt-program-table tbody > tr')).toHaveCount(2);
+    await expect(page.locator('.gt-program-table tbody > tr').first().locator('.gt-association-line')).toHaveCount(2);
+    await page.locator('[data-program-gaps="single-program"]').click();
+    await expect(page.locator('dialog')).toContainText('פערים להשלמה');
+    await page.locator('dialog [data-gap-area="details"]').click();
+    await expect(page.locator('.gt-dossier-title')).toContainText('תוכנית בשיוך אחד');
+    await page.locator('[data-list-back]').click();
     await page.locator('[data-search-program]').pressSequentially('בדיקה');
     await expect(page.locator('[data-search-program]')).toHaveValue('בדיקה');
     await page.locator('[data-filter-program]').selectOption('להגיש');
@@ -115,16 +128,31 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
     await expect(page.locator('[data-search-program]')).toHaveValue('בדיקה');
     await page.locator('[data-required-only]').check();
     await page.locator('[data-select="test-program"]').click();
-    await expect(page.locator('[data-dossier-section]')).toHaveCount(6);
+    await expect(page.locator('.gt-dossier-nav [data-dossier-toggle]')).toHaveCount(6);
+    await expect(page.locator('[data-dossier-section]')).toHaveCount(1);
     await page.locator('[data-field="summary"]').fill('תקציר חדש שנשמר לפני סגירה');
-    await page.locator('[data-dossier-toggle="details"]').click();
+    await page.locator('[data-dossier-toggle="experience"]').click();
+    await expect(page.locator('[data-dossier-section="experience"]')).toBeVisible();
+    await expect(page.locator('[data-field="summary"]')).toHaveCount(0);
     await expect.poll(() => page.evaluate(() => window.fixtureRows[0].payload.details.summary)).toBe('תקציר חדש שנשמר לפני סגירה');
     await page.locator('[data-dossier-toggle="details"]').click();
     await expect(page.locator('[data-field="summary"]')).toHaveValue('תקציר חדש שנשמר לפני סגירה');
 
+    await page.locator('[data-dossier-toggle="syllabus"]').click();
+    await expect(page.locator('.gt-table--syllabus')).toContainText('ניסוח שאלה ותכנון תהליך חקר');
+    await page.locator('[data-dossier-toggle="people"]').click();
+    await expect(page.locator('[data-person-dossier]')).toHaveCount(2);
+    await page.locator('[data-person-dossier]').first().click();
+    await expect(page.locator('[data-save-operator]')).toBeVisible();
+    await page.locator('[data-list-back]').click();
+    await expect(page.locator('[data-dossier-section="people"]')).toBeVisible();
+    await page.locator('[data-dossier-toggle="documents"]').click();
+    await page.locator('[data-program-sub="knowledge"]').click();
+    await expect(page.locator('[data-toggle-add-knowledge]')).toBeVisible();
     await page.locator('[data-dossier-toggle="questionnaires"]').click();
-    await page.locator('.gt-dossier-questionnaire > summary').first().click();
-    await page.locator('[data-goto-submission="test-program"][data-submission-code="106"]').click();
+    await expect(page.locator('[data-dossier-section="questionnaires"]')).toBeVisible();
+    await expect(page.locator('[data-submission-code-select]')).toHaveValue('106');
+    await expect(page.locator('.gt-qwork__title')).toContainText('שאלה ראשונה לבדיקה');
     await page.locator('[data-question-view="all"]').click();
     await expect(page.locator('[data-question-chapter]')).toHaveCount(1);
     await page.locator('[data-questions-toggle="open"]').click();
@@ -138,8 +166,8 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
     await page.locator('[data-answer-block="0"] [data-q-text]').fill('תשובה א מעודכנת');
     await page.locator('[data-answer-block="1"] [data-q-text]').fill('תשובה ב מעודכנת');
     await page.locator('[data-save-answer="1"]').click();
-    await expect.poll(() => page.evaluate(() => window.fixtureRows[0].payload.associations[0].questions.map((q) => q.answer))).toEqual(['תשובה א מעודכנת', 'תשובה ב מעודכנת']);
-    await page.locator('[data-filter-q]').selectOption('empty');
+    await expect.poll(() => page.evaluate(() => window.fixtureRows[0].payload.associations[0].questions.map((q) => q.answer))).toEqual(['תשובה א מעודכנת', 'תשובה ב מעודכנת', 0]);
+    await page.locator('[data-filter-q]').selectOption('over');
     await expect(page.locator('.gt-empty')).toContainText('אין שאלות התואמות');
     await expect(page.locator('[data-filter-q]')).toBeVisible();
     await page.locator('[data-filter-q]').selectOption('');
@@ -152,23 +180,27 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
     await expect.poll(() => page.evaluate(() => window.fixtureRows[0].payload.associations[0].questions[0].answer)).toBe('תשובה עדכנית לאחר יצירת התצוגה');
 
     await page.locator('[data-tab="administrative"]').click();
-    await page.locator('[data-admin-edit="1"]').click();
+    await page.locator('button[data-admin-edit="1"]').first().click();
     await page.locator('[data-admin-panel="1"] [data-a="notes"]').fill('הערה מנהלית שנשמרת אוטומטית');
     await expect.poll(() => page.evaluate(() => window.fixtureRows.find((r) => r.kind === 'administrative').payload.sections[1].notes)).toBe('הערה מנהלית שנשמרת אוטומטית');
     await page.locator('[data-tab="operator"]').click();
-    await page.locator('button[data-select="test-person"]').click();
+    await page.locator('button[data-select="test-person"]').first().click();
     await page.locator('[data-pexp-id="pexp1"][data-pexp-field="detail"]').fill('ניסיון מקצועי מעודכן לבדיקה');
-    await expect.poll(() => page.evaluate(() => window.fixtureRows[1].payload.person_experience_records[0].detail)).toBe('ניסיון מקצועי מעודכן לבדיקה');
-    assert.equal(await page.evaluate(() => window.fixtureRows[1].payload.person_experience_records[0].archived_evidence), 'preserve');
+    await expect.poll(() => page.evaluate(() => window.fixtureRows.find((row) => row.id === "test-person").payload.person_experience_records[0].detail)).toBe('ניסיון מקצועי מעודכן לבדיקה');
+    assert.equal(await page.evaluate(() => window.fixtureRows.find((row) => row.id === "test-person").payload.person_experience_records[0].archived_evidence), 'preserve');
     await page.locator('[data-tab="program"]').click();
     await page.locator('[data-select="test-program"]').click();
+    await expect(page.locator('[data-dossier-section="questionnaires"]')).toBeVisible();
+    await expect(page.locator('[data-question-view="single"]')).toBeDisabled();
+    await page.locator('[data-dossier-toggle="details"]').click();
     await page.locator('[data-field="summary"]').fill('טיוטה בזמן כשל תקשורת');
     await page.evaluate(() => { window.fixtureFailure = { message: 'network unavailable' }; });
     await page.locator('[data-save-program]').click();
     await expect(page.locator('[data-gt-status]')).toContainText('שגיאת שמירה');
     await expect(page.locator('[data-field="summary"]')).toHaveValue('טיוטה בזמן כשל תקשורת');
     await page.locator('[data-list-back]').click();
-    await expect(page.locator('[data-dossier-section]')).toHaveCount(6);
+    await expect(page.locator('.gt-dossier-nav [data-dossier-toggle]')).toHaveCount(6);
+    await expect(page.locator('[data-dossier-section]')).toHaveCount(1);
     await page.evaluate(() => { window.fixtureFailure = null; });
     await page.locator('[data-save-program]').click();
     await expect.poll(() => page.evaluate(() => window.fixtureRows[0].payload.details.summary)).toBe('טיוטה בזמן כשל תקשורת');
@@ -193,6 +225,11 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
     await expect(page.locator('dialog')).toBeVisible();
     await expect(page.locator('[data-export-selected-answers]')).toBeVisible();
     await expect(page.locator('[data-export-official="151"]')).toBeDisabled();
+    const downloadPromise = page.waitForEvent('download');
+    await page.locator('[data-export-data-package]').click();
+    const download = await downloadPromise;
+    assert.match(download.suggestedFilename(), /^gefen-data-package-test-program[.]xlsx$/);
+    assert.equal(await download.failure(), null);
     await page.locator('[data-dialog-close]').click();
     const previousSummary = await page.evaluate(() => window.fixtureHistory.filter((entry) => entry.record_id === 'test-program' && entry.area === 'details').at(-1).previous_value.summary);
     const revisionBeforeRestore = await page.evaluate(() => window.fixtureRows[0].revision);
@@ -204,9 +241,8 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
     await expect(page.locator('dialog')).toHaveCount(0);
     await expect.poll(() => page.evaluate(() => window.fixtureRows[0].payload.details.summary)).toBe(previousSummary);
     assert.equal(await page.evaluate(() => window.fixtureRows[0].revision), revisionBeforeRestore + 1);
-    if (await page.locator('[data-dossier-toggle="questionnaires"]').getAttribute('aria-expanded') !== 'true') {
-      await page.locator('[data-dossier-toggle="questionnaires"]').click();
-    }
+    await page.locator('[data-dossier-toggle="questionnaires"]').click();
+    await page.locator('[data-stem-mode]').click();
     await page.locator('[data-stem-group-panel="0"] > summary').click();
     await page.locator('[data-stem-group-panel="0"] > details > summary').first().click();
     await page.locator('[data-stem-group="0"][data-stem-criterion="0"][data-stem-field="students"]').fill('מענה STEM מעודכן לבדיקה');
@@ -215,7 +251,22 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
     assert.equal(await page.evaluate(() => window.fixtureRows[0].payload.stem_criteria.flatMap((g) => g.criteria).length), 18);
     assert.equal(await page.evaluate(() => window.fixtureRows[0].payload.stem_criteria[0].criteria[0].source_metadata), 'keep');
     assert.equal(await page.evaluate(() => window.fixtureRows[0].payload.stem_criteria[0].criteria[0].educators), 'לא רלוונטי לבדיקה');
-    await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator('[data-tab="documents"]').click();
+    await expect(page.getByText('תבניות וטפסים', { exact: true })).toBeVisible();
+    await expect(page.locator('[data-fill-template="151"]')).toBeDisabled();
+    await page.locator('[data-tab="program"]').click();
+    for (const [width, height] of [[1366, 768], [1600, 900], [1920, 1080], [390, 844]]) {
+      await page.setViewportSize({ width, height });
+      const grid = await page.locator('.gt-program-filters').evaluate((node) =>
+        getComputedStyle(node).gridTemplateColumns.split(' ').length);
+      assert.equal(grid, width > 768 ? 6 : 2);
+      const frame = await page.locator('#fixture > .gt').boundingBox();
+      assert.ok(frame.width <= 1280);
+      assert.ok(Math.abs(frame.x + frame.width / 2 - width / 2) < 1);
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
+      assert.equal(overflow, false, `page must fit viewport ${width}`);
+    }
+    await page.locator('[data-select="test-program"]').click();
     await expect(page.locator('[data-dossier-toggle="details"]')).toBeVisible();
     assert.deepEqual(errors, []);
   } finally {

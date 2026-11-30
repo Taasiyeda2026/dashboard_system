@@ -2,7 +2,7 @@ import { PROGRAM_DETAIL_FIELDS, ADMIN_SECTIONS } from './constants.js';
 import { administrativeCompleted } from './readiness.js';
 import { answerText } from './final-answers.js';
 import { limitedAnswerText, countWords } from './questionnaire-112.js';
-import { syllabusFilled, experienceFilled, recommendationsFilled, documentsFilled } from './program-records.js';
+import { normalizeSyllabusSessions, experienceFilled, recommendationsFilled, documentsFilled } from './program-records.js';
 import { stemAssessment } from './stem-criteria.js';
 
 const filled = (value) => Boolean(answerText(value).trim());
@@ -50,11 +50,17 @@ export function workspaceReadiness(row, allRows = []) {
     return template?.mapping_verified === true && Boolean(template.base64 || template.storage_path);
   });
   const thresholdVerified = associations.length > 0 && associations.every((a) => a.eligibility_verified === true);
+  const sessions = normalizeSyllabusSessions(p.syllabus_sessions).filter((session) => !session.optional);
+  const hasSyllabusContent = sessions.some((session) => session.topic.trim() || session.content.trim())
+    || Boolean(String(p.syllabus || '').trim());
+  // Check content completeness only. Acceptance of form 174 is a separate check.
+  const syllabusState = sessions.length && sessions.every((session) => session.topic.trim() && session.content.trim())
+    ? 'הושלם' : hasSyllabusContent ? 'חלקי' : 'חסר';
   const completeOrMissing = (has) => has ? 'הושלם' : 'חסר';
   const areas = [
     { id: 'details', label: 'פרטי התוכנית', state: detailCount === PROGRAM_DETAIL_FIELDS.length ? 'הושלם' : detailCount ? 'חלקי' : 'חסר', field: 'summary' },
     { id: 'questionnaires', label: 'תשובות לשאלונים', state: !associations.length ? 'לא רלוונטי' : over ? 'חריגה' : questions.every((q) => q.complete) ? 'הושלם' : answered ? 'חלקי' : 'חסר', field: 'questionnaires' },
-    { id: 'syllabus', label: 'סילבוס', state: completeOrMissing(syllabusFilled(p)) },
+    { id: 'syllabus', label: 'סילבוס', state: syllabusState },
     { id: 'people', label: 'מפתחים ומפעילים', state: developers.length && operators.length ? 'הושלם' : developers.length || operators.length ? 'חלקי' : 'חסר' },
     { id: 'experience', label: 'ניסיון והמלצות', state: experienceFilled(p) && recommendationsFilled(p) ? 'הושלם' : experienceFilled(p) || recommendationsFilled(p) ? 'חלקי' : 'חסר' },
     { id: 'documents', label: 'מסמכים ואסמכתאות', state: completeOrMissing(documentsFilled(p)) }
