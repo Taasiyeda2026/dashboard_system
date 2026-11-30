@@ -117,7 +117,20 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
     await expect(page.locator('.gt-program-table tbody > tr')).toHaveCount(2);
     await expect(page.locator('.gt-program-table tbody > tr').first().locator('.gt-association-line')).toHaveCount(2);
     await page.locator('[data-program-gaps="single-program"]').click();
-    await expect(page.locator('dialog')).toContainText('פערים להשלמה');
+    const gapsDialog = page.getByRole('dialog', { name: 'תוכנית בשיוך אחד' });
+    await expect(gapsDialog).toContainText('נושאים לטיפול');
+    await expect(gapsDialog).toContainText('בדיקה מקצועית');
+    await expect(gapsDialog).not.toContainText('הכנת טפסים להגשה');
+    assert.ok((await gapsDialog.boundingBox()).width <= 480);
+    const gapRow = gapsDialog.locator('.gt-gap-row').first();
+    assert.equal((await gapRow.boundingBox()).height, 37);
+    assert.equal((await gapRow.locator('.gt-badge').boundingBox()).width, 76);
+    await expect(gapsDialog.getByRole('button', { name: 'סגירה', exact: true })).toHaveText('×');
+    await page.setViewportSize({ width: 390, height: 844 });
+    const narrow = await gapsDialog.boundingBox();
+    assert.ok(narrow.width <= 366);
+    assert.ok(Math.abs(narrow.x + narrow.width / 2 - 195) < 1);
+    await page.setViewportSize({ width: 1366, height: 900 });
     await page.locator('dialog [data-gap-area="details"]').click();
     await expect(page.locator('.gt-dossier-title')).toContainText('תוכנית בשיוך אחד');
     await page.locator('[data-list-back]').click();
@@ -148,11 +161,11 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
     await page.locator('[data-list-back]').click();
     await expect(page.locator('[data-dossier-section="people"]')).toBeVisible();
     await page.locator('[data-dossier-toggle="documents"]').click();
-    await expect(page.locator('[data-doc-link-url]')).not.toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
     await page.getByText('צירוף קישור', { exact: true }).click();
-    await expect(page.locator('[data-doc-link-url]')).toBeVisible();
-    await page.locator('[data-doc-link-url]').fill('https://example.test/document.pdf');
-    await page.locator('[data-doc-link-add]').click();
+    const evidenceDialog = page.getByRole('dialog', { name: 'צירוף אסמכתא' });
+    await evidenceDialog.getByLabel('כתובת המסמך').fill('https://example.test/document.pdf');
+    await evidenceDialog.getByRole('button', { name: 'צירוף קישור' }).click();
     await expect(page.getByRole('link', { name: 'פתיחה', exact: true })).toHaveAttribute('href', 'https://example.test/document.pdf');
 
     await page.locator('[data-program-sub="knowledge"]').click();

@@ -664,7 +664,7 @@ export async function mountGefenTender(root) {
           <td><button type="button" class="gt-text-action gt-program-name" data-select="${esc(r.id)}">${esc(r.title)}</button></td>
           <td colspan="4" class="gt-association-cell">${assessmentRows || '—'}</td>
           <td><button type="button" class="gt-text-action" data-program-gaps="${esc(r.id)}">
-            ${statusBadge(`${readiness.gaps.length} פערים`, readiness.gaps.length ? 'warn' : 'muted')}
+            ${statusBadge(gapSummary(readiness), readiness.gaps.length ? 'warn' : readiness.reviews.length ? 'info' : 'muted')}
           </button></td>
         </tr>`;
     }).join('') || `<tr><td colspan="7"><div class="gt-empty">אין תוכניות התואמות למסננים. <button type="button" class="gt-btn--sm" data-clear-program-filters>ניקוי מסננים</button></div></td></tr>`}</tbody></table></div>`;
@@ -810,9 +810,20 @@ export async function mountGefenTender(root) {
     ${field('historical_notes', 'הערות תשובות קודמות', p.historical_notes || '')}`;
   }
 
-  function gapList(row, readiness = workspaceReadiness(row, rows)) {
-    return `<ul class="gt-compact-list">${readiness.gaps.map((gap) => `<li><strong>${esc(gap.label)}</strong> · ${esc(gap.state)}
-      <button type="button" class="gt-btn--sm" data-gap-area="${esc(gap.id)}" data-gap-field="${esc(gap.field || '')}" data-program-id="${esc(row.id)}">מעבר להשלמה</button></li>`).join('') || '<li>אין פערים ברשימת הבדיקות.</li>'}</ul>`;
+  function gapSummary({ gaps, reviews }) {
+    return [gaps.length ? `${gaps.length} להשלמה` : '', reviews.length ? `${reviews.length} לבדיקה` : '']
+      .filter(Boolean).join(' · ') || 'אין נושאים לטיפול';
+  }
+
+  function gapList(row, { gaps, reviews }) {
+    const group = (items, label, tone) => items.length ? `<section class="gt-gap-group" aria-label="${label}">
+      <h3>${label}</h3>
+      ${items.map((item) => `<button type="button" class="gt-gap-row" data-gap-area="${esc(item.id)}" data-gap-field="${esc(item.field || '')}" data-program-id="${esc(row.id)}">
+        <span>${esc(item.label)}</span>${statusBadge(item.state, tone)}<span aria-hidden="true">${icon('chevL')}</span>
+      </button>`).join('')}
+    </section>` : '';
+    return group(gaps, 'להשלמה', 'warn') + group(reviews, 'בדיקה מקצועית', 'info')
+      || '<p class="gt-gap-empty">אין נושאים לטיפול.</p>';
   }
 
   function programDetail() {
@@ -847,7 +858,7 @@ export async function mountGefenTender(root) {
       <button type="button" data-list-back>${icon('chevR')}חזרה לרשימה</button>
       <div class="gt-dossier-title"><strong>${esc(row.title)}</strong><span class="gt-header__sub">${p.number != null && p.number !== '' ? `#${esc(p.number)} · ` : ''}שיוכים ${(p.associations || []).map(a => esc(a.code)).join(', ') || '—'}</span></div>
       <span class="gt-status" data-gt-status role="status" aria-live="polite"></span>
-      <button type="button" data-program-gaps="${esc(row.id)}">פערים (${readiness.gaps.length})</button>
+      <button type="button" data-program-gaps="${esc(row.id)}">${gapSummary(readiness)}</button>
       <button type="button" data-change-history>היסטוריית שינויים</button>
       <button type="button" class="gt-btn--primary" data-export-dialog>הפקת מסמכים</button>
       ${tab === 'submission' ? '' : `<button type="button" data-save-program>${icon('save')}שמירה</button>`}
@@ -1851,13 +1862,16 @@ export async function mountGefenTender(root) {
     return payload;
   }
 
-  function openWorkDialog(title, body) {
+  function openWorkDialog(title, body, { variant = '', subtitle = '' } = {}) {
     root.querySelectorAll('dialog.gt-work-dialog').forEach((dialog) => dialog.remove());
     const dialog = document.createElement('dialog');
     dialog.className = 'gt-work-dialog gt';
+    if (variant) dialog.dataset.dialogVariant = variant;
     dialog.dir = 'rtl';
     dialog.setAttribute('aria-label', title);
-    dialog.innerHTML = `<div class="gt-toolbar"><strong>${esc(title)}</strong><button type="button" data-dialog-close>סגירה</button></div>${body}`;
+    dialog.innerHTML = `<header class="gt-dialog-header"><div><h2>${esc(title)}</h2>${subtitle ? `<p>${esc(subtitle)}</p>` : ''}</div>
+      <button type="button" data-dialog-close aria-label="סגירה" title="סגירה">×</button></header>
+      <div class="gt-dialog-body">${body}</div>`;
     root.appendChild(dialog);
     dialog.querySelector('[data-dialog-close]').onclick = () => dialog.close();
     dialog.addEventListener('close', () => dialog.remove(), { once: true });
@@ -2014,7 +2028,7 @@ export async function mountGefenTender(root) {
       <tr><th scope="row">תשובות לשאלון</th><td>${questionnaires.length ? `<label>תת סל <select data-export-code>${questionnaires.map((item) => `<option value="${Number(item.code)}"${Number(item.code) === submissionCode ? ' selected' : ''}>${esc(item.code)}</option>`).join('')}</select></label>` : 'שאלון טרם הוזן'}</td>
         <td><button type="button" data-export-selected-answers${questionnaires.length ? '' : ' disabled'}>הורדה</button></td></tr>
       </tbody></table></div><details class="gt-details"><summary>גיליון עזר לעבודה</summary>
-        <button type="button" data-export-data-package>הורדת גיליון עזר</button></details><p data-export-error role="alert"></p>`);
+        <button type="button" data-export-data-package>הורדת גיליון עזר</button></details><p data-export-error role="alert"></p>`, { variant: 'export' });
     dialog.onclick = async (event) => {
       const button = event.target.closest('[data-export-official],[data-export-selected-answers],[data-export-data-package]');
       if (!button) return;
@@ -2085,10 +2099,10 @@ export async function mountGefenTender(root) {
     if (gap) {
       if (!(await saveQuestionBeforeNavigation())) return;
       gap.closest('dialog')?.close();
-      if (gap.dataset.gapArea === 'administrative' || gap.dataset.gapField === 'forms') {
+      if (gap.dataset.gapArea === 'administrative') {
         rememberDossier();
         selected = '';
-        tab = gap.dataset.gapField === 'forms' ? 'documents' : 'administrative';
+        tab = 'administrative';
         draw();
         return;
       }
@@ -2102,7 +2116,13 @@ export async function mountGefenTender(root) {
     if (gapButton) {
       if (!(await saveQuestionBeforeNavigation())) return;
       const row = rows.find((item) => item.id === gapButton.dataset.programGaps);
-      if (row) openWorkDialog(`פערים להשלמה · ${row.title}`, gapList(row));
+      if (row) {
+        const readiness = workspaceReadiness(row, rows);
+        const total = readiness.gaps.length + readiness.reviews.length;
+        openWorkDialog(row.title, gapList(row, readiness), {
+          variant: 'gaps', subtitle: total === 1 ? 'נושא אחד לטיפול' : `${total} נושאים לטיפול`
+        });
+      }
       return;
     }
     if (ev.target.closest('[data-return-to-admin]')) {
@@ -2119,7 +2139,7 @@ export async function mountGefenTender(root) {
     if (ev.target.closest('[data-change-history]')) { await openHistory(); return; }
     if (ev.target.closest('[data-export-dialog]')) { await openExportDialog(); return; }
     if (ev.target.closest('dialog') && !ev.target.closest('[data-tab]')) return;
-    const t = ev.target.closest('[data-tab],[data-select],[data-person-dossier],[data-list-back],[data-admin-edit],[data-save-admin],[data-program-sub],[data-save-program],[data-save-operator],[data-goto-submission],[data-add-knowledge],[data-toggle-add-knowledge],[data-import-catalog],[data-import-historical],[data-import-knowledge-xlsx],[data-confirm-knowledge-import],[data-cancel-knowledge-import],[data-toggle-unassigned],[data-assign-knowledge],[data-save-k-related],[data-k-open],[data-context-preview],[data-context-preview-close],[data-context-copy],[data-final-copy],[data-final-toggle],[data-save-answer],[data-q-goto],[data-q-missing],[data-upload-template],[data-apply-catalog-112],[data-import-hist-text],[data-filter-admin],[data-filter-program],[data-filter-readiness],[data-clear-program-filters],[data-doc-pick],[data-doc-link-add],[data-doc-unlink],[data-doc-replace],[data-exp-add],[data-exp-remove],[data-rec-add],[data-rec-remove],[data-syl-add],[data-syl-remove],[data-syl-move],[data-syl-toggle-edit],[data-syl-source-toggle],[data-knowledge-fill],[data-fill-apply-all],[data-fill-apply-selected],[data-fill-cancel],[data-pexp-add],[data-pexp-remove],[data-prec-add],[data-prec-remove],[data-docs-browse],[data-docs-root],[data-open-program-sub],[data-people-add],[data-filter-k-hist],[data-dossier-toggle],[data-stem-mode],[data-questionnaire-mode],[data-question-view]');
+    const t = ev.target.closest('[data-tab],[data-select],[data-person-dossier],[data-list-back],[data-admin-edit],[data-save-admin],[data-program-sub],[data-save-program],[data-save-operator],[data-goto-submission],[data-add-knowledge],[data-toggle-add-knowledge],[data-import-catalog],[data-import-historical],[data-import-knowledge-xlsx],[data-confirm-knowledge-import],[data-cancel-knowledge-import],[data-toggle-unassigned],[data-assign-knowledge],[data-save-k-related],[data-k-open],[data-context-preview],[data-context-preview-close],[data-context-copy],[data-final-copy],[data-final-toggle],[data-save-answer],[data-q-goto],[data-q-missing],[data-upload-template],[data-apply-catalog-112],[data-import-hist-text],[data-filter-admin],[data-filter-program],[data-filter-readiness],[data-clear-program-filters],[data-doc-pick],[data-doc-link-open],[data-doc-unlink],[data-doc-replace],[data-exp-add],[data-exp-remove],[data-rec-add],[data-rec-remove],[data-syl-add],[data-syl-remove],[data-syl-move],[data-syl-toggle-edit],[data-syl-source-toggle],[data-knowledge-fill],[data-fill-apply-all],[data-fill-apply-selected],[data-fill-cancel],[data-pexp-add],[data-pexp-remove],[data-prec-add],[data-prec-remove],[data-docs-browse],[data-docs-root],[data-open-program-sub],[data-people-add],[data-filter-k-hist],[data-dossier-toggle],[data-stem-mode],[data-questionnaire-mode],[data-question-view]');
     if (!t) return;
     if (dirty && !(await saveQuestionBeforeNavigation())) return;
 
@@ -2240,20 +2260,39 @@ export async function mountGefenTender(root) {
       }
       return;
     }
-    if (t.matches('[data-doc-link-add]')) {
-      const scope = t.dataset.docLinkAdd;
-      const url = root.querySelector(`[data-doc-link-url="${scope}"]`)?.value;
-      const name = root.querySelector(`[data-doc-link-name="${scope}"]`)?.value;
-      try {
-        const linked = makeLinkedDocument(url, name);
-        const docs = currentDocsForScope(scope).concat([linked]);
-        if (await saveDocumentsForScope(scope, docs)) {
-          toast('הקישור שויך');
-          draw();
+    if (t.matches('[data-doc-link-open]')) {
+      const scope = t.dataset.docLinkOpen;
+      const dialog = openWorkDialog('צירוף אסמכתא', `<form class="gt-evidence-form">
+        <label>כתובת המסמך<input type="url" name="url" required autofocus></label>
+        <label>שם המסמך (רשות)<input name="name"></label>
+        <p data-link-error role="alert" hidden></p>
+        <button type="submit" class="gt-btn--primary">צירוף קישור</button>
+      </form>`, { variant: 'evidence' });
+      dialog.querySelector('form').onsubmit = async (event) => {
+        event.preventDefault();
+        const form = event.currentTarget;
+        const button = form.querySelector('button');
+        const error = form.querySelector('[data-link-error]');
+        button.disabled = true;
+        error.hidden = true;
+        try {
+          const fields = new FormData(form);
+          const linked = makeLinkedDocument(fields.get('url'), fields.get('name'));
+          const docs = currentDocsForScope(scope).concat([linked]);
+          if (await saveDocumentsForScope(scope, docs)) {
+            dialog.close();
+            toast('הקישור שויך');
+            draw();
+            return;
+          }
+          error.textContent = 'לא ניתן לשמור את הקישור. אפשר לנסות שוב.';
+        } catch (e) {
+          error.textContent = e.message;
+        } finally {
+          button.disabled = false;
         }
-      } catch (e) {
-        setStatus(e.message, 'warn');
-      }
+        error.hidden = false;
+      };
       return;
     }
     if (t.matches('[data-save-admin]')) {
