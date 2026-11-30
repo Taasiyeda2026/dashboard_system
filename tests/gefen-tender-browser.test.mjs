@@ -53,7 +53,10 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
         ] }, { code: 706, status: 'בתוקף', questions: [{ id: '706.fixture', number: 1, label: 'STEM fixture question', answer: 'stored STEM response' }] }]
       } },
       { id: 'single-program', kind: 'program', title: 'תוכנית בשיוך אחד', payload: {
-        number: 456, associations: [{ code: 114, status: 'להגיש', validity: '2027', questions: [] }]
+        number: 456, associations: [
+          { code: 106, status: 'בתוקף', questions: [{ id: '106.example', label: 'שאלה משיוך קיים', answer: 'תשובה קיימת' }] },
+          { code: 114, status: 'להגיש', validity: '2027', questions: [] }
+        ]
       } },
       { id: 'test-person', kind: 'operator', title: 'איש צוות בדיקה', revision: 1, payload: {
         person_experience_records: [{ id: 'pexp1', domain: 'תחום קיים', detail: 'פירוט', archived_evidence: 'preserve' }],
@@ -133,6 +136,17 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
     await page.setViewportSize({ width: 1366, height: 900 });
     await page.locator('dialog [data-gap-area="details"]').click();
     await expect(page.locator('.gt-dossier-title')).toContainText('תוכנית בשיוך אחד');
+    await page.locator('[data-list-back]').click();
+    await page.locator('[data-select="single-program"]').click();
+    await page.locator('[data-dossier-toggle="questionnaires"]').click();
+    await expect(page.locator('[data-submission-code-select]')).toHaveValue('114');
+    await expect(page.locator('[data-submission-code-select] optgroup')).toHaveCount(2);
+    await expect(page.locator('.gt-empty')).toHaveText('שאלון טרם הוזן.');
+    await page.locator('[data-submission-code-select]').selectOption('106');
+    await expect(page.locator('[data-q-text]')).toHaveValue('תשובה קיימת');
+    await page.locator('[data-program-gaps="single-program"]').click();
+    await page.locator('dialog [data-gap-field="questionnaires"]').click();
+    await expect(page.locator('[data-submission-code-select]')).toHaveValue('114');
     await page.locator('[data-list-back]').click();
     await page.locator('[data-search-program]').pressSequentially('בדיקה');
     await expect(page.locator('[data-search-program]')).toHaveValue('בדיקה');
