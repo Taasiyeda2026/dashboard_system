@@ -36,7 +36,7 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
   await page.evaluate(() => {
     window.fixtureRows = [
       { id: 'test-program', kind: 'program', title: 'תוכנית בדיקה', revision: 1, updated_at: '2026-11-30T08:00:00Z', payload: {
-        number: 123, details: { name: 'תוכנית בדיקה', summary: 'תקציר שמור' },
+        number: 123, details: { name: 'תוכנית בדיקה', summary: 'תקציר שמור', skills: 'חשיבה ביקורתית ויצירתית, עבודת צוות', mode: ['פרונטלי'] },
         experience_records: [{ id: 'exp1', organization: 'ארגון קיים', period: '2026', unknown_source_field: 'preserve' }],
         knowledge_items: [], developer_ids: ['test-person'], operator_ids: ['test-person'],
         syllabus_sessions: Array.from({ length: 11 }, (_, i) => ({ id: `session-${i + 1}`, meeting_number: i + 1, topic: 'שאלת חקר', content: 'ניסוח שאלה ותכנון תהליך חקר', age_stage: 'כללי' })),
@@ -144,12 +144,35 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
     await page.locator('[data-select="test-program"]').click();
     await expect(page.locator('.gt-dossier-nav [data-dossier-toggle]')).toHaveCount(6);
     await expect(page.locator('[data-dossier-section]')).toHaveCount(1);
+    const editor = page.locator('.gt-program-editor');
+    await expect(editor.getByRole('heading', { level: 3 })).toHaveText([
+      'פרטים כלליים', 'תוכן פדגוגי', 'התאמה למערכת החינוך', 'מיומנויות', 'שיוכים'
+    ]);
+    await expect(editor.locator('[data-multi="mode"]').getByRole('checkbox', { name: 'פרונטלי' })).toBeChecked();
+    await expect(editor.locator('.gt-saved-choice-text')).toContainText('חשיבה ביקורתית ויצירתית, עבודת צוות');
+    await expect(editor.locator('[data-multi="skills"] input:checked')).toHaveCount(0);
+    for (const [selector, columns] of [['.gt-edit-grid--3', 3], ['.gt-edit-grid--2', 2], ['[data-multi="skills"]', 3]]) {
+      const widths = await editor.locator(selector).first().evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').map(parseFloat));
+      assert.equal(widths.length, columns);
+      assert.ok(Math.max(...widths) - Math.min(...widths) < 1);
+    }
+    assert.equal((await editor.locator('select[data-field="domain"]').boundingBox()).height, 32);
+    assert.equal((await editor.locator('[data-knowledge-fill]').boundingBox()).height, 32);
+    await page.setViewportSize({ width: 1366, height: 560 });
+    await page.evaluate(() => window.scrollTo(0, 500));
+    await expect.poll(() => page.locator('.gt-dossier-nav').evaluate((el) => Math.round(el.getBoundingClientRect().top))).toBe(8);
+    await page.setViewportSize({ width: 1366, height: 900 });
     await page.locator('[data-field="summary"]').fill('תקציר חדש שנשמר לפני סגירה');
     await page.locator('[data-dossier-toggle="experience"]').click();
     await expect(page.locator('[data-dossier-section="experience"]')).toBeVisible();
     await expect(page.locator('[data-field="summary"]')).toHaveCount(0);
     await expect.poll(() => page.evaluate(() => window.fixtureRows[0].payload.details.summary)).toBe('תקציר חדש שנשמר לפני סגירה');
     await page.locator('[data-dossier-toggle="details"]').click();
+    assert.equal(await page.evaluate(() => window.fixtureRows[0].payload.details.skills), 'חשיבה ביקורתית ויצירתית, עבודת צוות');
+    await page.locator('[data-multi="skills"]').getByRole('checkbox', { name: 'חשיבה יצירתית', exact: true }).check();
+    await expect.poll(() => page.evaluate(() => window.fixtureRows[0].payload.details.skills)).toEqual([
+      'חשיבה ביקורתית ויצירתית, עבודת צוות', 'חשיבה יצירתית'
+    ]);
     await expect(page.locator('[data-field="summary"]')).toHaveValue('תקציר חדש שנשמר לפני סגירה');
 
     await page.locator('[data-dossier-toggle="syllabus"]').click();
