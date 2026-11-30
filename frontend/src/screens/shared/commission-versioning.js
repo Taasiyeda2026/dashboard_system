@@ -110,14 +110,13 @@ export function commissionHistoryHtml({
     const pending = status === 'pending_signature';
     const editable = (status === 'draft' || status === 'returned_for_changes') && !signed;
     const superseded = status === 'superseded';
-    const signedStored = signed && hasSp && status === 'final';
-    const canInternalView = !signedStored && (
+    // צפייה: drafts / unsigned only. Signed SharePoint finals open via PDF only.
+    const canInternalView = !signed && (
       status === 'draft'
       || status === 'pending_signature'
       || status === 'returned_for_changes'
     );
     const actions = [];
-    // Signed SharePoint finals: PDF only (no internal preview / regenerate).
     if (canInternalView) {
       actions.push(`<button type="button" class="ds-btn ds-btn--xs ds-btn--ghost" data-${prefix}-history-open="${escapeAttr(id)}">צפייה</button>`);
     }

@@ -110,6 +110,9 @@ test('commission server edge uses pdf-lib + Alef + drawLogicalRight like transac
   assert.match(worker, /\[\^\(\)\]\{0,80\}/);
   assert.match(worker, /TABLE_CONTENT_W = \(RIGHT - LEFT\) \* 0\.5/);
   assert.match(worker, /SIGNATURE_LINE_GAP_PT/);
+  assert.match(worker, /SIGNATURE_MAX_W = 240 \* 0\.8/);
+  assert.match(worker, /drawLogicalCenteredInColumn/);
+  assert.match(worker, /CELL_PAD = 8/);
   assert.match(worker, /signatureLooksPadded|SIGNATURE_CONTENT_BOX/);
   assert.match(worker, /ALEF_REGULAR_BASE64|commission-pdf-embedded-assets/);
   assert.match(worker, /ALEF_BOLD_BASE64/);
@@ -243,7 +246,8 @@ test('generate UI maps native PDF failures; SW/hotfix bumped for native vector P
     formatCommissionGenerateError({ message: 'browserless_not_configured:BROWSERLESS_URL' }),
     /Browserless אינו מוגדר/
   );
-  assert.match(swJs, /CACHE_VERSION = 2208/);
+  assert.match(swJs, /CACHE_VERSION = 2209/);
+  assert.match(configJs, /commission-pdf-align-sign-20261130-v1/);
   assert.match(configJs, /commission-pdf-cpu-fix-20261130-v1/);
   assert.match(configJs, /commission-pdf-layout-rtl-20261130-v1/);
   assert.match(configJs, /commission-signed-pdf-open-20261130-v1/);

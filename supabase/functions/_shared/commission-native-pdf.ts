@@ -25,6 +25,13 @@ export const TABLE_LEFT = (PAGE_W - TABLE_CONTENT_W) / 2;
 export const TABLE_RIGHT = TABLE_LEFT + TABLE_CONTENT_W;
 /** Max gap between trimmed signature ink and the signature line (~2.5 mm). */
 export const SIGNATURE_LINE_GAP_PT = 2.5 * (72 / 25.4);
+/** Uniform inner padding from cell / summary borders. */
+export const CELL_PAD = 8;
+/**
+ * Signature draw box: previous max 240×96, reduced ~20% while keeping aspect ratio.
+ */
+export const SIGNATURE_MAX_W = 240 * 0.8;
+export const SIGNATURE_MAX_H = 96 * 0.8;
 /**
  * Transparent padding ratios for `signature-idan-nahum.png`.
  * Used only when the client still sends the uncropped stamp.
@@ -170,6 +177,23 @@ export function drawCentered(
   const width = logicalTextWidth(font, value, size);
   const startRight = (PAGE_W + width) / 2;
   drawLogicalRight(page, font, value, y, size, startRight, (PAGE_W - width) / 2, color);
+}
+
+/** Center live logical text inside a column (amounts). */
+export function drawLogicalCenteredInColumn(
+  page: PDFPage,
+  font: PDFFont,
+  value: unknown,
+  y: number,
+  size: number,
+  colLeft: number,
+  colRight: number,
+  color: RGB = TEXT,
+) {
+  const width = logicalTextWidth(font, value, size);
+  const mid = (colLeft + colRight) / 2;
+  const startRight = mid + width / 2;
+  drawLogicalRight(page, font, value, y, size, startRight, colLeft + 2, color);
 }
 
 export function drawCenteredLtr(
@@ -383,6 +407,11 @@ export async function buildCommissionNativePdf(certificate: CertificatePayload) 
   const rowH = 22;
   const nameFontSize = 9.5;
 
+  const amountColLeft = TABLE_LEFT;
+  const amountColRight = TABLE_LEFT + colAmountW;
+  const nameColLeft = amountColRight;
+  const nameColRight = TABLE_RIGHT;
+
   page.drawRectangle({
     x: TABLE_LEFT,
     y: tableTop - headerH,
@@ -392,27 +421,27 @@ export async function buildCommissionNativePdf(certificate: CertificatePayload) 
     borderWidth: 0.8,
     borderColor: BORDER,
   });
-  // Pack both headers toward the shared divider to avoid a hollow mid-table gap.
+  // Name header/cells: right-aligned with uniform CELL_PAD from the cell edge.
+  // Amount header/cells: centered in the amount column.
   const nameHeader = "שם לקוח";
-  const nameHeaderW = logicalTextWidth(bold, nameHeader, 10);
   drawLogicalRight(
     page,
     bold,
     nameHeader,
     tableTop - 18,
     10,
-    Math.min(TABLE_RIGHT - 8, TABLE_LEFT + colAmountW + 8 + nameHeaderW),
-    TABLE_LEFT + colAmountW + 8,
+    nameColRight - CELL_PAD,
+    nameColLeft + CELL_PAD,
     OFFICIAL,
   );
-  drawLogicalRight(
+  drawLogicalCenteredInColumn(
     page,
     bold,
     amountHeader,
     tableTop - 18,
     10,
-    TABLE_LEFT + colAmountW - 8,
-    TABLE_LEFT + 8,
+    amountColLeft,
+    amountColRight,
     OFFICIAL,
   );
 
@@ -421,13 +450,13 @@ export async function buildCommissionNativePdf(certificate: CertificatePayload) 
   for (const row of dataRows) {
     const name = clean(row?.clientName) || "—";
     const amount = clean(row?.amountLabel) || "0.00 ₪";
-    const nameLines = wrapLines(regular, name, colNameW - 16, nameFontSize);
+    const nameLines = wrapLines(regular, name, colNameW - CELL_PAD * 2, nameFontSize);
     const height = Math.max(rowH, 12 + nameLines.length * 12);
 
     if (y - height < 160) break;
 
     page.drawRectangle({
-      x: TABLE_LEFT + colAmountW,
+      x: nameColLeft,
       y: y - height,
       width: colNameW,
       height,
@@ -435,7 +464,7 @@ export async function buildCommissionNativePdf(certificate: CertificatePayload) 
       borderColor: BORDER,
     });
     page.drawRectangle({
-      x: TABLE_LEFT,
+      x: amountColLeft,
       y: y - height,
       width: colAmountW,
       height,
@@ -444,29 +473,26 @@ export async function buildCommissionNativePdf(certificate: CertificatePayload) 
     });
 
     const firstBaseline = y - 14;
-    const nameLeft = TABLE_LEFT + colAmountW + 8;
-    const nameRightMax = TABLE_RIGHT - 8;
     nameLines.forEach((line, index) => {
-      const lineW = logicalTextWidth(regular, line, nameFontSize);
       drawLogicalRight(
         page,
         regular,
         line,
         firstBaseline - index * 12,
         nameFontSize,
-        Math.min(nameRightMax, nameLeft + lineW),
-        nameLeft,
+        nameColRight - CELL_PAD,
+        nameColLeft + CELL_PAD,
         TEXT,
       );
     });
-    drawLogicalRight(
+    drawLogicalCenteredInColumn(
       page,
       regular,
       amount,
       y - height / 2 - 3,
       nameFontSize,
-      TABLE_LEFT + colAmountW - 8,
-      TABLE_LEFT + 8,
+      amountColLeft,
+      amountColRight,
       TEXT,
     );
     y -= height;
@@ -479,6 +505,7 @@ export async function buildCommissionNativePdf(certificate: CertificatePayload) 
   const boxTop = y;
   const boxBottom = boxTop - boxH;
 
+  // Summary box matches table width and stays centered with the table.
   page.drawRectangle({
     x: TABLE_LEFT,
     y: boxBottom,
@@ -491,6 +518,10 @@ export async function buildCommissionNativePdf(certificate: CertificatePayload) 
 
   let sy = boxTop - 16;
   const valueColW = Math.min(96, TABLE_CONTENT_W * 0.36);
+  const valueColLeft = TABLE_LEFT;
+  const valueColRight = TABLE_LEFT + valueColW;
+  const labelColLeft = valueColRight;
+  const labelColRight = TABLE_RIGHT;
   for (const item of summaryRows) {
     const label = clean(item?.label) || "—";
     const value = clean(item?.value) || "—";
@@ -508,26 +539,24 @@ export async function buildCommissionNativePdf(certificate: CertificatePayload) 
         borderColor: ACCENT,
       });
     }
-    const labelLeft = TABLE_LEFT + valueColW + 8;
-    const labelW = logicalTextWidth(labelFont, label, labelSize);
     drawLogicalRight(
       page,
       labelFont,
       label,
       sy,
       labelSize,
-      Math.min(TABLE_RIGHT - 10, labelLeft + labelW),
-      labelLeft,
+      labelColRight - CELL_PAD,
+      labelColLeft + CELL_PAD,
       OFFICIAL,
     );
-    drawLogicalRight(
+    drawLogicalCenteredInColumn(
       page,
       labelFont,
       value,
       sy,
       labelSize,
-      TABLE_LEFT + valueColW - 6,
-      TABLE_LEFT + 10,
+      valueColLeft,
+      valueColRight,
       TEXT,
     );
     sy -= summaryRowH;
@@ -536,7 +565,7 @@ export async function buildCommissionNativePdf(certificate: CertificatePayload) 
   const sigLabel = clean(certificate.signatureLabel) || 'עידן נחום, סמנכ"ל כספים';
   const lineY = 78;
   if (signature) {
-    const scale = Math.min(240 / signature.width, 96 / signature.height);
+    const scale = Math.min(SIGNATURE_MAX_W / signature.width, SIGNATURE_MAX_H / signature.height);
     const sigW = signature.width * scale;
     const sigH = signature.height * scale;
     // Pull visual ink down to the line when the PNG still has bottom padding.
