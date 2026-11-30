@@ -1,3 +1,16 @@
+.gt-work-dialog {
+  max-width: min(980px, 94vw);
+  width: 94vw;
+  max-height: 88vh;
+  overflow: auto;
+  border: 1px solid var(--gt-border, #dce3eb);
+  border-radius: 8px;
+  padding: 16px;
+  color: inherit;
+  background: var(--gt-bg, #fff);
+}
+.gt-work-dialog::backdrop { background: rgb(15 23 42 / 45%); }
+.gt-work-dialog pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 40vh; overflow: auto; font: inherit; }
 /* Gefen tender 2027 — unified workspace design system (scoped to .gt). */
 
 [data-gefen-tender-section]:not([hidden]) > h2 {
@@ -898,4 +911,86 @@ html.dark .gt,
 @media (max-width: 390px) {
   .gt-header { flex-direction: column; align-items: flex-start; }
   .gt-toolbar { gap: 6px; }
+}
+
+/* Dense dossier workspace: preserves the dashboard's existing token system. */
+.gt-readiness-note {
+  margin: 4px 0 10px;
+  color: var(--gt-text-2);
+  font-size: 12px;
+}
+.gt-dossier-head {
+  align-items: center;
+  gap: 6px 10px;
+}
+.gt-dossier-title {
+  display: grid;
+  min-width: 180px;
+  flex: 1 1 220px;
+}
+.gt-dossier-title strong { font-size: 16px; }
+.gt-dossier-sections {
+  display: grid;
+  gap: 6px;
+}
+.gt-dossier-section {
+  border: 1px solid var(--gt-border);
+  border-radius: var(--gt-radius);
+  background: var(--gt-surface);
+  overflow: clip;
+}
+.gt-dossier-section__toggle {
+  width: 100%;
+  justify-content: space-between !important;
+  min-height: 38px !important;
+  padding: 6px 12px !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: var(--gt-muted) !important;
+  color: var(--gt-text) !important;
+  font-weight: 600 !important;
+  text-align: right;
+}
+.gt-dossier-section__toggle:hover { color: var(--gt-accent) !important; }
+.gt-dossier-section__chevron {
+  color: var(--gt-accent);
+  font-size: 17px;
+  line-height: 1;
+}
+.gt-dossier-section__body {
+  padding: 10px;
+  border-top: 1px solid var(--gt-border);
+}
+.gt-dossier-section__body[hidden] { display: none; }
+.gt-question-list {
+  display: grid;
+  gap: 6px;
+}
+.gt-question-card {
+  border: 1px solid var(--gt-border);
+  border-radius: var(--gt-radius);
+  background: var(--gt-surface);
+}
+.gt-question-card > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+}
+.gt-question-card__body {
+  padding: 8px 10px;
+  border-top: 1px solid var(--gt-border);
+}
+.gt-question-card__body > p { margin: 4px 0; }
+
+@media (max-width: 768px) {
+  .gt-dossier-head { align-items: stretch; }
+  .gt-dossier-head > * { max-width: 100%; }
+  .gt-dossier-section__body { padding: 8px; }
+  .gt-question-card > summary { align-items: flex-start; }
+  .gt-question-card > summary > span:first-child { min-width: 0; }
 }

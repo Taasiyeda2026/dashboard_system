@@ -758,3 +758,4 @@ config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-week-instructor-agenda-2026112
 config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-spacetech-original-bridge-20261129-v1`;
 config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-admin-course-module-layout-20261129-v1`;
 config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-spacetech-poster-cutover-20261130-v1`;
+config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-gefen-tender-workspace-20261130-v1`;

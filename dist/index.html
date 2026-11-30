@@ -10,8 +10,8 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="Dashboard-Taasiyeda" />
   <link rel="manifest" href="./manifest.json" />
-  <link rel="icon" href="./assets/favicon-D0Y9bj5H.ico" sizes="any" />
-  <link rel="apple-touch-icon" href="./assets/apple-touch-icon-DZF9rhdV.png" />
+  <link rel="icon" href="./assets/favicon-D0Y9bj5H.ico?v=20260910-pr1776-final-fixes-v1" sizes="any" />
+  <link rel="apple-touch-icon" href="./assets/apple-touch-icon-DZF9rhdV.png?v=20260910-pr1776-final-fixes-v1" />
   <style id="client-file-row-alignment-v2">
     #app .ds-client-file.is-layout-polished {
       grid-template-columns: minmax(360px, .9fr) minmax(500px, 1.45fr) !important;
@@ -24,7 +24,7 @@
       grid-column: 1 / -1 !important;
       grid-row: 1 !important;
     }
-    #app .ds-client-file.is-layout-polished > .ds-client-file__identity,
+    #app .ds-client-file.is-layout-polished > .ds-client-file__contacts-column,
     #app .ds-client-file.is-layout-polished > .ds-client-file__proposals {
       grid-row: 2 !important;
       align-self: start !important;
@@ -34,7 +34,7 @@
         grid-template-columns: 1fr !important;
         grid-template-rows: auto auto auto !important;
       }
-      #app .ds-client-file.is-layout-polished > .ds-client-file__identity {
+      #app .ds-client-file.is-layout-polished > .ds-client-file__contacts-column {
         grid-row: 2 !important;
       }
       #app .ds-client-file.is-layout-polished > .ds-client-file__proposals {
@@ -57,10 +57,21 @@
     }
   </style>
   <title>Dashboard-Taasiyeda</title>
-  <script type="module" crossorigin src="./assets/index-DSxLMbN2.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/style-ftDIbq3x.css">
+  <script type="module" crossorigin src="./assets/index-BmV_dSZ-.js"></script>
+  <link rel="modulepreload" crossorigin href="./assets/supabase-client-CeDrP8y4.js">
+  <link rel="modulepreload" crossorigin href="./assets/feedback-domain-DHmXNEsp.js">
+  <link rel="modulepreload" crossorigin href="./assets/inspiration-session-bridge-2cOcm3kk.js">
+  <link rel="modulepreload" crossorigin href="./assets/central-poster-bridge-D9D-iqB0.js">
+  <link rel="modulepreload" crossorigin href="./assets/spin-off-session-bridge-DtjXBhmX.js">
+  <link rel="stylesheet" crossorigin href="./assets/style-DcbthKuk.css">
 </head>
 <body>
   <main id="app"></main>
+  <script>
+    window.__DASHBOARD_CONFIG__ = {
+      ...(window.__DASHBOARD_CONFIG__ || {}),
+      instructorPresentationsUrl: 'https://drive.google.com/drive/u/0/folders/1_RpFcgaQO8ADCPq9tjxIRckI-j9FJ8ee'
+    };
+  </script>
 </body>
 </html>
