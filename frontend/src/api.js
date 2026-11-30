@@ -7485,6 +7485,19 @@ export const api = {
     if (error) throw new Error(error.message || 'finance_israa_complete_commission_generation_failed');
     return data;
   },
+  /** Re-attach SharePoint metadata for an already-signed final (no re-sign). */
+  financeYaelRetryCommissionSharepoint: async (payload) => {
+    assertPermission('view_finance_yael_commissions', 'finance_yael_commissions_forbidden');
+    const { data, error } = await supabase.rpc('finance_yael_retry_commission_sharepoint', { p_payload: payload });
+    if (error) throw new Error(error.message || 'finance_yael_retry_commission_sharepoint_failed');
+    return data;
+  },
+  financeIsraaRetryCommissionSharepoint: async (payload) => {
+    assertPermission('view_finance_israa_commissions', 'finance_israa_commissions_forbidden');
+    const { data, error } = await supabase.rpc('finance_israa_retry_commission_sharepoint', { p_payload: payload });
+    if (error) throw new Error(error.message || 'finance_israa_retry_commission_sharepoint_failed');
+    return data;
+  },
   listCommissionSharepointVersions: async ({ kind, year, month } = {}) => {
     assertAnyPermission(
       ['view_finance_yael_commissions', 'view_finance_israa_commissions', 'approve_proposals_agreements'],

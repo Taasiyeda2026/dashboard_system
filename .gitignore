@@ -31,3 +31,4 @@ blob-report/
 
 # Disposable attendance QA runtime (contains local-only generated credentials)
 work/attendance-stability-qa/
+supabase/.temp/

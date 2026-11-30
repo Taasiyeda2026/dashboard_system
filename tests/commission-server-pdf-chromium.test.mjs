@@ -163,6 +163,7 @@ test('generate UI maps Browserless failures; SW/hotfix bumped', async () => {
     /לוג commission-final-pdf/
   );
   assert.match(apiJs, /error\.context\?\.json/);
-  assert.match(swJs, /CACHE_VERSION = 2200/);
+  assert.match(swJs, /CACHE_VERSION = 2201/);
+  assert.match(configJs, /commission-folder-archive-20261130-v1/);
   assert.match(configJs, /commission-pdf-hebrew-tony-perms-20261130-v1/);
 });

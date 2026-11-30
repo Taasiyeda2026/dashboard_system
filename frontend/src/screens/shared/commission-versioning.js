@@ -48,19 +48,29 @@ export function commissionDocumentStatusLabel(doc) {
   if (status === 'returned_for_changes') return 'הוחזר לתיקון';
   if (status === 'final' && signed) return 'חתום';
   if (status === 'final') return 'סופי';
-  if (status === 'superseded') return 'הוחלף';
+  if (status === 'superseded') return 'בארכיון';
   if (status === 'draft') return 'הופק';
   return status || '—';
 }
 
+/**
+ * Main history table: one official final (if any) plus current working docs.
+ * Failed / superseded / archived attempts stay in DB but are hidden here.
+ */
 export function commissionHistoryDocs(docs = []) {
-  return (Array.isArray(docs) ? docs : [])
-    .slice()
-    .sort((a, b) => {
-      const va = Number(b?.version || 0) - Number(a?.version || 0);
-      if (va !== 0) return va;
-      return String(b?.generated_at || b?.updated_at || '').localeCompare(String(a?.generated_at || a?.updated_at || ''));
-    });
+  const all = (Array.isArray(docs) ? docs : []).slice();
+  const visible = all.filter((doc) => {
+    const status = String(doc?.status || '').trim();
+    if (status === 'superseded') return false;
+    const sp = String(doc?.sharepoint_status || '').trim();
+    if (status === 'draft' && sp === 'failed') return false;
+    return true;
+  });
+  return visible.sort((a, b) => {
+    const va = Number(b?.version || 0) - Number(a?.version || 0);
+    if (va !== 0) return va;
+    return String(b?.generated_at || b?.updated_at || '').localeCompare(String(a?.generated_at || a?.updated_at || ''));
+  });
 }
 
 export function moneyCell(value) {
@@ -96,17 +106,19 @@ export function commissionHistoryHtml({
     const active = id && id === String(activeId || '');
     const signed = Boolean(doc?.signature_meta?.signed_at && doc?.signature_meta?.signature?.image);
     const hasSp = Boolean(doc?.sharepoint_web_url && doc?.sharepoint_status === 'stored');
-    const pending = String(doc?.status || '') === 'pending_signature';
-    const editable = String(doc?.status || '') === 'draft' && !signed;
+    const status = String(doc?.status || '');
+    const pending = status === 'pending_signature';
+    const editable = (status === 'draft' || status === 'returned_for_changes') && !signed;
+    const superseded = status === 'superseded';
     const actions = [];
     actions.push(`<button type="button" class="ds-btn ds-btn--xs ds-btn--ghost" data-${prefix}-history-open="${escapeAttr(id)}">צפייה</button>`);
     if (hasSp) {
       actions.push(`<button type="button" class="ds-btn ds-btn--xs ds-btn--ghost" data-${prefix}-history-pdf="${escapeAttr(id)}">PDF</button>`);
     }
-    if (!canSign && editable) {
+    if (!superseded && !canSign && editable) {
       actions.push(`<button type="button" class="ds-btn ds-btn--xs ds-btn--primary" data-${prefix}-history-transfer="${escapeAttr(id)}">העברה לחתימה</button>`);
     }
-    if (canSign && (editable || pending)) {
+    if (!superseded && canSign && (editable || pending)) {
       actions.push(`<button type="button" class="ds-btn ds-btn--xs ds-btn--primary" data-${prefix}-history-sign="${escapeAttr(id)}">אישור וחתימה</button>`);
     }
     return `<tr class="${active ? 'is-active' : ''}" data-${prefix}-history-row="${escapeAttr(id)}">

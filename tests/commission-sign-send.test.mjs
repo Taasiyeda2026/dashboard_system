@@ -6,7 +6,9 @@ import {
   COMMISSION_SIGNATURE_MAX_WIDTH_PX
 } from '../frontend/src/screens/shared/commission-certificate-print.js';
 import {
+  COMMISSION_SHAREPOINT_FOLDER_URL,
   canSignCommissionDocuments,
+  commissionFolderLinkHtml,
   commissionToolbarActionsHtml,
   commissionWorkflowFromDoc,
   hasSavedCommissionSignature,
@@ -47,6 +49,11 @@ test('pickActiveCommissionDocument prefers pending then returned then final then
   ]).id, 'r');
   assert.equal(pickActiveCommissionDocument([{ id: 'f', status: 'final' }, { id: 'd', status: 'draft' }]).id, 'd');
   assert.equal(pickActiveCommissionDocument([{ id: 'f', status: 'final' }]).id, 'f');
+  assert.equal(pickActiveCommissionDocument([
+    { id: 'old', status: 'superseded' },
+    { id: 'fail', status: 'draft', sharepoint_status: 'failed' },
+    { id: 'f', status: 'final' }
+  ]).id, 'f');
 });
 
 test('Tony toolbar before transfer includes save draft + transfer and excludes sign/history/import', () => {
@@ -63,6 +70,45 @@ test('Tony toolbar before transfer includes save draft + transfer and excludes s
   assert.match(html, /data-yael-print/);
   assert.doesNotMatch(html, /data-yael-approve-sign/);
   assert.doesNotMatch(html, /היסטוריה|ייבוא|פירוט|עדכון נתוני גבייה/);
+});
+
+test('commission toolbar includes transaction-style SharePoint folder link', () => {
+  assert.equal(
+    COMMISSION_SHAREPOINT_FOLDER_URL,
+    'https://think365orgil.sharepoint.com/Site9/Shared%20Documents/%D7%A2%D7%99%D7%93%D7%9F%20-%20%D7%98%D7%95%D7%A0%D7%99/%D7%A2%D7%9E%D7%9C%D7%95%D7%AA%20-%20%D7%AA%D7%A9%D7%A4%D7%96'
+  );
+  const folder = commissionFolderLinkHtml();
+  assert.match(folder, /ds-fin-transaction-folder-link/);
+  assert.match(folder, /target="_blank"/);
+  assert.match(folder, /noopener/);
+  assert.match(folder, /פתיחת תיקיית עמלות/);
+  assert.match(folder, /svg/);
+
+  const tony = commissionToolbarActionsHtml({
+    prefix: 'yael',
+    workflow: 'editable',
+    canSign: false,
+    hasPdf: false,
+    locked: false
+  });
+  assert.match(tony, /ds-fin-transaction-folder-link/);
+  assert.ok(
+    tony.indexOf('data-yael-transfer-sign') < tony.indexOf('ds-fin-transaction-folder-link'),
+    'folder sits after transfer (visually left in RTL)'
+  );
+
+  const idan = commissionToolbarActionsHtml({
+    prefix: 'israa',
+    workflow: 'pending_signature',
+    canSign: true,
+    hasPdf: true,
+    locked: true
+  });
+  assert.match(idan, /ds-fin-transaction-folder-link/);
+  assert.ok(
+    idan.indexOf('data-israa-approve-sign') < idan.indexOf('ds-fin-transaction-folder-link'),
+    'folder sits after approve (visually left in RTL)'
+  );
 });
 
 test('Tony sees waiting hint while pending; Idan sees approve and return', () => {
