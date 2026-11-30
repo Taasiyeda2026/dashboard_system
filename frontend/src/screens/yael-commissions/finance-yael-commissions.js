@@ -29,7 +29,6 @@ import {
   finalizeCommissionGeneration,
   formatCommissionGenerateError
 } from '../shared/commission-generate-pipeline.js';
-import { buildYaelCertificatePayload } from '../shared/commission-certificate-pdf-payload.js';
 import {
   yaelLiveGap
 } from '../shared/commission-receipt-sync.js';
@@ -620,7 +619,6 @@ async function generateYaelCertificate(api, yaelState) {
       kind: 'yael',
       beginDoc,
       documentHtml,
-      certificate: buildYaelCertificatePayload(yaelState),
       completeRpc: (payload) => api.financeYaelCompleteCommissionGeneration(payload)
     });
 
@@ -902,9 +900,7 @@ export function bindYaelCommissions({ root, data, api, refresh, state }) {
               rootClass: 'yael-commissions-root',
               styles: YAEL_COMMISSION_STYLES,
               noPrintSelector: '.yael-no-print',
-              title: 'יעל אביב - אישור ביצוע',
-              kind: 'yael',
-              certificate: buildYaelCertificatePayload(yaelState)
+              title: 'יעל אביב - אישור ביצוע'
             });
             const fileName = String(pendingDoc.final_pdf_file_name || '').trim();
             if (!fileName) throw new Error('commission_signed_filename_missing');
@@ -939,6 +935,47 @@ export function bindYaelCommissions({ root, data, api, refresh, state }) {
       return;
     }
 
+    if (event.target.closest('[data-yael-return-revision]')) {
+      if (!yaelState.canSign) return;
+      const doc = yaelState.activeDocument;
+      if (!doc?.id || doc.status !== 'pending_signature') return;
+      try {
+        const returned = await api.financeYaelReturnCommissionDocument({ id: doc.id });
+        applySavedDocument(yaelState, returned);
+        yaelState.message = 'המסמך הוחזר לתיקון.';
+        refresh?.();
+      } catch (error) {
+        yaelState.loadError = formatCommissionGenerateError(error) || 'החזרה לתיקון נכשלה';
+        refresh?.();
+      }
+      return;
+    }
+
+    if (event.target.closest('[data-yael-save-draft]')) {
+      if (yaelState.canSign) return;
+      syncStateFromDom(host, yaelState);
+      const documentEl = host.querySelector('[data-yael-document]');
+      try {
+        const htmlSnapshot = buildCommissionCertificateHtml({
+          documentEl,
+          rootClass: 'yael-commissions-root',
+          styles: YAEL_COMMISSION_STYLES,
+          noPrintSelector: '.yael-no-print',
+          title: 'יעל אביב - אישור ביצוע'
+        });
+        const saved = await api.financeYaelSaveCommissionDocument(
+          buildSavePayload(yaelState, 'draft', { documentHtmlSnapshot: htmlSnapshot })
+        );
+        applySavedDocument(yaelState, saved);
+        yaelState.message = 'הטיוטה נשמרה.';
+        refresh?.();
+      } catch (error) {
+        yaelState.loadError = formatCommissionGenerateError(error) || 'שמירת הטיוטה נכשלה';
+        refresh?.();
+      }
+      return;
+    }
+
     if (event.target.closest('[data-yael-open-pdf]')) {
       const doc = yaelState.activeDocument;
       if (!commissionHasPdf(doc)) return;
@@ -962,9 +999,7 @@ export function bindYaelCommissions({ root, data, api, refresh, state }) {
           rootClass: 'yael-commissions-root',
           styles: YAEL_COMMISSION_STYLES,
           noPrintSelector: '.yael-no-print',
-          title: 'יעל אביב - אישור ביצוע',
-          kind: 'yael',
-          certificate: buildYaelCertificatePayload(yaelState)
+          title: 'יעל אביב - אישור ביצוע'
         });
         const parsed = parseMonthKey(yaelState.monthKey);
         await createCommissionMailDraft({

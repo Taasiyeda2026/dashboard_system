@@ -56,7 +56,7 @@ export function mergeManualCommissionRows(existingRows = [], autoRows = []) {
 
 /** Compare locked/final document totals to live eligible collections. */
 export function commissionLiveGap(activeDocument, context, monthKey, eligibleDomains, excludedDomains) {
-  if (!activeDocument || !['pending_signature', 'final'].includes(String(activeDocument.status || ''))) {
+  if (!activeDocument || !['pending_signature', 'returned_for_changes', 'final'].includes(String(activeDocument.status || ''))) {
     return null;
   }
   const live = buildLiveCommissionRows(context, monthKey, eligibleDomains, excludedDomains);

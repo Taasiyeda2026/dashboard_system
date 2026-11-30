@@ -7399,6 +7399,22 @@ export const api = {
     if (error) throw new Error(error.message || 'finance_yael_sign_commission_document_failed');
     return data;
   },
+  financeYaelReturnCommissionDocument: async (payload) => {
+    if (!canApproveProposalsAgreementsApi()) throw new Error('yael_commission_return_forbidden');
+    const { data, error } = await supabase.rpc('finance_yael_return_commission_document', {
+      p_payload: payload
+    });
+    if (error) throw new Error(error.message || 'finance_yael_return_commission_document_failed');
+    return data;
+  },
+  financeIsraaReturnCommissionDocument: async (payload) => {
+    if (!canApproveProposalsAgreementsApi()) throw new Error('israa_commission_return_forbidden');
+    const { data, error } = await supabase.rpc('finance_israa_return_commission_document', {
+      p_payload: payload
+    });
+    if (error) throw new Error(error.message || 'finance_israa_return_commission_document_failed');
+    return data;
+  },
   financeIsraaSignCommissionDocument: async (payload) => {
     if (!canApproveProposalsAgreementsApi()) throw new Error('israa_commission_sign_forbidden');
     const { data, error } = await supabase.rpc('finance_israa_sign_commission_document', {
@@ -7408,34 +7424,19 @@ export const api = {
     return data;
   },
   /**
-   * Render commission certificate to a real A4 PDF via in-process pdf-lib (Alef + RTL).
-   * No Browserless. Available to commission viewers (generate) and signers.
-   * Pass structured `certificate` (preferred). `documentHtml` is ignored by the server
-   * and kept only for call-site compatibility with HTML snapshots.
+   * Render commission certificate HTML to a real A4 PDF via the same Browserless
+   * Chromium engine as proposal-final-pdf (CSS RTL / Hebrew). SharePoint upload
+   * remains separate. Available to commission viewers and signers.
    */
-  requestCommissionFinalPdf: async ({ certificate, kind, signatureImageDataUrl, documentHtml } = {}) => {
+  requestCommissionFinalPdf: async ({ documentHtml } = {}) => {
     assertAnyPermission(
       ['view_finance_yael_commissions', 'view_finance_israa_commissions', 'approve_proposals_agreements'],
       'commission_pdf_forbidden'
     );
-    const payload = certificate && typeof certificate === 'object'
-      ? { ...certificate }
-      : null;
-    if (!payload || !Array.isArray(payload.rows) || !payload.rows.length) {
-      throw new Error('commission_pdf_missing_certificate');
-    }
-    if (kind && !payload.kind) payload.kind = kind;
-    if (signatureImageDataUrl && !payload.signatureImageDataUrl) {
-      payload.signatureImageDataUrl = signatureImageDataUrl;
-    }
-    // documentHtml retained in the invoke body only for observability / older callers.
+    const html = String(documentHtml || '').trim();
+    if (!html) throw new Error('commission_pdf_missing_html');
     const { data, error } = await supabase.functions.invoke('commission-final-pdf', {
-      body: {
-        kind: payload.kind || kind || 'yael',
-        certificate: payload,
-        signatureImageDataUrl: payload.signatureImageDataUrl || undefined,
-        documentHtml: documentHtml ? String(documentHtml).slice(0, 200) : undefined
-      }
+      body: { documentHtml: html }
     });
     if (error) {
       // FunctionsHttpError otherwise hides the JSON error returned by the Edge function.

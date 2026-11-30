@@ -45,6 +45,7 @@ export function commissionDocumentStatusLabel(doc) {
   if (sp === 'failed') return 'שמירה נכשלה';
   if (sp === 'pending') return 'ממתין לשמירה';
   if (status === 'pending_signature') return 'ממתין לחתימה';
+  if (status === 'returned_for_changes') return 'הוחזר לתיקון';
   if (status === 'final' && signed) return 'חתום';
   if (status === 'final') return 'סופי';
   if (status === 'superseded') return 'הוחלף';
