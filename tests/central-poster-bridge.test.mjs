@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parsePosterBridge, rememberPosterBridge, resumeCentralPosterBridge } from '../frontend/src/central-poster-bridge.js';
+import { parsePosterBridge, rememberPosterBridge, resumeCentralPosterBridge, posterBridgePeer } from '../frontend/src/central-poster-bridge.js';
 
 const origin = 'http://127.0.0.1:8056';
 const path = '/app/premium/';
@@ -76,4 +76,32 @@ test('continuation waits for dashboard identity, consumes state once and rejects
   rememberPosterBridge(storage, { origin, path, state }, 100);
   assert.equal(await resume(151000), false);
   assert.equal(values.size, 0);
+});
+
+
+test('silent renewal permits only modules below an explicitly configured course root', () => {
+  for (const program of ['spacetech','premium','portzot-derech','rokhim-olam','biomimicry-elementary','biomimicry-middle','artificial-intelligence','applied-ai']) {
+    const root = '/poster-prompt-pitch/app/' + program + '/';
+    const paths = new Set([root]);
+    for (const module of ['research','poster','prompt','pitch','presentation','hub']) {
+      const path = root + module + '/';
+      const url = new URL('https://dashboard.test/central-poster-bridge.html');
+      url.search = new URLSearchParams({origin,return:path,state,silent:'1'});
+      assert.equal(parsePosterBridge(url,origin,paths)?.path,path);
+      url.searchParams.set('return',root + '../premium/');
+      assert.equal(parsePosterBridge(url,origin,paths),null);
+      url.searchParams.set('return',root + 'unapproved/');
+      assert.equal(parsePosterBridge(url,origin,paths),null);
+    }
+  }
+});
+test('same-origin silent bridge validates parent path and never accepts a sibling repository', () => {
+  const request={origin:'https://pages.test',path:'/poster-prompt-pitch/app/premium/',state};
+  const parent={location:{origin:request.origin,pathname:request.path},closed:false};
+  const win={parent,opener:null,location:{origin:request.origin}};
+  assert.equal(posterBridgePeer(win,request,true),parent);
+  parent.location.pathname='/other-repository/';
+  assert.equal(posterBridgePeer(win,request,true),null);
+  win.parent=win;
+  assert.equal(posterBridgePeer(win,request,true),null);
 });
