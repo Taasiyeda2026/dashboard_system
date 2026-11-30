@@ -49,6 +49,8 @@ jobs:
       - name: Build
         env:
           VITE_BASE: /dashboard_system/
+          VITE_CENTRAL_POSTER_ORIGIN: https://taasiyeda2026.github.io
+          VITE_CENTRAL_POSTER_PATHS: /poster-prompt-pitch/app/premium/,/poster-prompt-pitch/app/premium/index.html
           VITE_BUILD_SHA: ${{ github.sha }}
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
