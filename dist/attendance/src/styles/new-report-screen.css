@@ -11,29 +11,6 @@
   border-radius: var(--av2-radius-md);
 }
 .av2-report__lock-banner p { margin: 0; font-size: 0.75rem; color: var(--av2-color-warning-text); }
-.av2-report__success{
-  display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:10px 14px;
-  width:100%;max-width:100%;box-sizing:border-box;
-  margin:8px 0 0;padding:10px 12px;border:1px solid #86efac;border-radius:var(--av2-radius-md);
-  background:#f0fdf4;color:#166534;font-size:.78rem;font-weight:700;
-}
-.av2-report__form>.av2-report__actions+.av2-report__success{
-  grid-column:1 / -1;
-}
-.av2-report__success-cta{
-  border:1px solid #166534;background:#166534;color:#fff;
-  border-radius:var(--av2-radius-md);padding:8px 12px;min-height:40px;
-  font:inherit;font-weight:700;cursor:pointer;
-}
-.av2-report__success-cta:focus-visible{outline:2px solid #166534;outline-offset:2px}
-.av2-workday{
-  display:flex;align-items:baseline;justify-content:space-between;gap:10px;
-  margin:4px 0 2px;padding:8px 10px;
-  border:1px solid var(--av2-color-border);border-radius:var(--av2-radius-md);
-  background:var(--av2-color-surface);
-}
-.av2-workday__label{font-size:.78rem;font-weight:800;color:#24486f}
-.av2-workday__date{font-size:.9rem;font-weight:700;font-variant-numeric:tabular-nums;color:var(--av2-color-text)}
 
 .av2-report__dup-note,
 .av2-report__planned-note {
@@ -46,7 +23,7 @@
   border-radius: var(--av2-radius-sm);
 }
 
-/* Form layout — two balanced RTL cards on wider screens */
+/* Form layout — three RTL columns on desktop */
 .av2-report__form-area { display: flex; flex-direction: column; }
 .av2-report__form { display: flex; flex-direction: column; gap: 14px; }
 
@@ -60,12 +37,12 @@
 }
 .av2-form-section__title {
   margin: 0;
-  padding: 9px 12px;
-  font-size: 0.82rem;
-  font-weight: 800;
-  color: #24486f;
-  background: linear-gradient(90deg, rgba(47,111,237,.12) 0%, rgba(47,111,237,.055) 48%, rgba(255,255,255,.35) 100%);
-  border-bottom: 1px solid rgba(47,111,237,.15);
+  padding: 8px 12px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--av2-color-text-muted);
+  background: var(--av2-color-surface-sunken);
+  border-bottom: 1px solid var(--av2-color-border);
   border-radius: var(--av2-radius-md) var(--av2-radius-md) 0 0;
 }
 .av2-form-section__subtitle {
@@ -93,31 +70,16 @@
 }
 .av2-form-section__sub { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .av2-field--full { grid-column: 1 / -1; }
-.av2-report__times-grid,
-.av2-report__expense-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: end; }
-.av2-report__expenses { display: flex; flex-direction: column; gap: 14px; padding-top: 18px; border-top: 1px solid var(--av2-color-border); }
-.av2-report__expenses .av2-form-section__subtitle {
-  margin: 0;
-  padding: 7px 9px;
-  border-radius: 8px;
-  font-size: 0.82rem;
-  font-weight: 800;
-  color: #28506f;
-  background: linear-gradient(90deg, rgba(33,190,174,.10) 0%, rgba(47,111,237,.055) 56%, rgba(255,255,255,0) 100%);
-}
-.av2-report__expenses .av2-attach-upload-btn { width: 100%; max-width: none; min-height: 42px; justify-content: center; }
-.av2-report__expenses .av2-field__input { width: 100%; }
 
 /* Time picker */
-.av2-time-picker { display: flex; direction: ltr; align-items: stretch; justify-content: center; gap: 0; width: fit-content; max-width: 100%; border: 1px solid var(--av2-color-border); border-radius: var(--av2-radius-md); background: var(--av2-color-surface); min-height: 34px; overflow: visible; transition: border-color 0.12s; }
+.av2-time-picker { display: flex; align-items: stretch; gap: 0; border: 1px solid var(--av2-color-border); border-radius: var(--av2-radius-md); background: var(--av2-color-surface); min-height: 34px; overflow: visible; transition: border-color 0.12s; }
 .av2-time-picker:focus-within { border-color: var(--av2-color-accent); box-shadow: 0 0 0 2px rgba(47,111,237,0.12); }
-.av2-time-picker__part { flex: 0 0 64px; width: 64px; min-width: 64px; position: relative; }
-.av2-time-picker__part .av2-csel__trigger { direction: ltr; justify-content: center; border: none; border-radius: 0; min-height: 32px; padding-inline: 8px 6px; box-shadow: none; background: transparent; font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
-.av2-time-picker__part .av2-csel__trigger-text { flex: 0 0 2ch; width: 2ch; text-align: center; }
+.av2-time-picker__part { flex: 1; min-width: 0; position: relative; }
+.av2-time-picker__part .av2-csel__trigger { border: none; border-radius: 0; min-height: 32px; box-shadow: none; background: transparent; font-size: 0.8125rem; }
 .av2-time-picker__part .av2-csel__trigger.is-open, .av2-time-picker__part .av2-csel__trigger:focus { box-shadow: none; background: var(--av2-color-accent-subtle); }
 .av2-time-picker__part:first-child .av2-csel__trigger { border-end-start-radius: var(--av2-radius-md); border-start-start-radius: var(--av2-radius-md); }
 .av2-time-picker__part:last-child .av2-csel__trigger { border-end-end-radius: var(--av2-radius-md); border-start-end-radius: var(--av2-radius-md); }
-.av2-time-picker__sep { display: flex; align-items: center; justify-content: center; width: 14px; font-weight: 700; color: var(--av2-color-text); font-size: 0.875rem; flex-shrink: 0; user-select: none; padding: 0; }
+.av2-time-picker__sep { display: flex; align-items: center; font-weight: 700; color: var(--av2-color-text-muted); font-size: 0.8125rem; flex-shrink: 0; user-select: none; padding: 0 1px; }
 
 /* Hours display */
 .av2-report__hours-display { display: flex; flex-direction: column; gap: 4px; justify-content: flex-start; }
@@ -142,23 +104,11 @@
 
 .av2-report__actions {
   display: flex;
-  justify-content: center;
-  align-items: center;
-  gap: 8px;
+  justify-content: flex-end;
   padding-top: 4px;
   margin-top: 2px;
 }
-.av2-report__save,
-.av2-report__cancel {
-  min-height: 34px;
-  min-width: 92px;
-  padding-inline: 14px;
-}
-.av2-report__cancel {
-  border-color: #cbd7e5;
-  background: #fff;
-  color: #53667d;
-}
+.av2-report__save { min-height: 36px; min-width: 140px; }
 .av2-report__error { margin: 0; font-size: 0.75rem; color: #dc2626; padding: 4px 8px; background: #fef2f2; border-radius: var(--av2-radius-sm); border: 1px solid #fecaca; }
 
 /* Searchable / compact select — unchanged */
@@ -174,32 +124,8 @@
 .av2-ssel__panel { position: absolute; top: calc(100% + 3px); left: 0; right: 0; z-index: 60; background: var(--av2-color-surface); border: 1px solid var(--av2-color-border); border-radius: var(--av2-radius-md); box-shadow: 0 4px 16px rgba(15,23,42,0.1); overflow: hidden; display: flex; flex-direction: column; }
 .av2-ssel__panel[hidden] { display: none !important; }
 .av2-ssel__search-wrap { padding: 4px; border-bottom: 1px solid var(--av2-color-border); background: var(--av2-color-bg); }
-.av2-ssel__search-wrap[hidden] { display: none; }
 .av2-ssel__search { width: 100%; padding: 4px 6px; border: 1px solid var(--av2-color-border); border-radius: var(--av2-radius-sm); font-family: inherit; font-size: 0.75rem; background: var(--av2-color-surface); color: var(--av2-color-text); direction: rtl; }
 .av2-ssel__search:focus { outline: none; border-color: var(--av2-color-accent); }
-.av2-report__transport-toggle { display: inline-flex; width: max-content; align-items: center; gap: 6px; direction: rtl; white-space: nowrap; justify-self: start; }
-.av2-report__transport-toggle input { margin: 0; flex: 0 0 auto; }
-.av2-report__time-cancellation { grid-column: 1 / -1; display: grid; grid-template-columns: auto auto 1fr; gap: 8px; align-items: center; padding: 7px 9px; border-radius: 8px; background: #eff6ff; font-size: .76rem; }.av2-report__time-cancellation small{color:var(--av2-color-text-muted)}
-/* Inline before/after cancellation stays visually separate from course hours. */
-.av2-report__inline-cancellation {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-  background: var(--av2-color-surface, #fff);
-  border: 1px solid var(--av2-color-border, #dbe4ed);
-  padding: 12px;
-}
-.av2-report__inline-cancellation > .av2-field { min-width: 0; }
-.av2-report__inline-cancellation > small { grid-column: 1 / -1; }
-.av2-report__transport-toggle[hidden],
-.av2-report__form .av2-field[hidden],
-.av2-report__inline-cancellation[hidden],
-.av2-report__inline-cancellation-toggle[hidden] { display: none !important; }
-@media (max-width: 560px) {
-  .av2-report__inline-cancellation { grid-template-columns: 1fr; }
-}
-.av2-rr__travel-compensation { grid-column: 1 / -1; display: flex; align-items: center; flex-wrap: wrap; gap: 7px; padding: 6px 10px; background: #eff6ff; border-radius: 7px; font-size: .75rem; }
-.av2-rr__travel-compensation--pending { background: #fff7ed; color: #9a3412; }.av2-rr__travel-audit{color:#7c3aed}.av2-rr__travel-minutes{width:74px;padding:4px}
-.av2-rr__metric-divider{display:inline-block;width:1px;height:16px;background:var(--av2-color-border);margin-inline:8px;vertical-align:middle}.av2-rr__travel-compensation>span:first-child{display:inline-flex;align-items:center;color:var(--av2-color-accent);font-variant-numeric:tabular-nums}.av2-rr__travel-compensation small{color:var(--av2-color-text-muted)}
 .av2-ssel__options { overflow-y: auto; max-height: 180px; overscroll-behavior: contain; }
 .av2-ssel__option { display: block; width: 100%; padding: 5px 8px; text-align: start; font-family: inherit; font-size: 0.75rem; color: var(--av2-color-text); background: none; border: none; cursor: pointer; line-height: 1.3; }
 .av2-ssel__option:hover, .av2-ssel__option:focus { background: var(--av2-color-bg); outline: none; }
@@ -233,19 +159,6 @@
 .av2-summary__row strong { color: var(--av2-color-text); font-weight: 600; text-align: end; overflow-wrap: break-word; }
 .av2-summary__actions { display: flex; justify-content: flex-end; gap: 6px; padding-top: 4px; }
 
-.av2-report__date-warning {
-  grid-column: 1 / -1;
-  margin: 0;
-  padding: 12px 14px;
-  border: 1px solid #f59e0b;
-  border-radius: var(--av2-radius-sm);
-  background: #fffbeb;
-  color: #92400e;
-  font-weight: 600;
-  line-height: 1.6;
-  white-space: pre-line;
-}
-
 /* Attachments */
 .av2-attach-section { display: flex; flex-direction: column; gap: 4px; }
 .av2-attach-list { display: flex; flex-direction: column; gap: 2px; }
@@ -254,17 +167,17 @@
 .av2-attach-upload-btn { display: inline-flex; align-items: center; gap: 4px; padding: 5px 8px; font-size: 0.6875rem; font-weight: 600; color: var(--av2-color-accent); border: 1.5px dashed var(--av2-color-accent); border-radius: var(--av2-radius-sm); cursor: pointer; background: var(--av2-color-accent-subtle); transition: background 0.12s; max-width: 160px; }
 .av2-attach-upload-btn:hover { background: #dbeafe; }
 
-/* Keep the reference-like two-card composition down to compact tablets. */
-@media (min-width: 640px) {
+/* ── Desktop — three side-by-side columns (activity | times | expenses) ─── */
+@media (min-width: 768px) {
   .av2-report { padding: 34px 0 46px; }
   .av2-report__inner { max-width: 1180px; margin-inline: auto; width: 100%; gap: 16px; }
   .av2-report__title { font-size: 1.3rem; }
 
   .av2-report__form {
     display: grid;
-    grid-template-columns: minmax(0, 1.04fr) minmax(0, 0.96fr);
-    gap: 22px;
-    align-items: stretch;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+    align-items: start;
   }
   .av2-report__dup-note,
   .av2-report__actions,
@@ -272,9 +185,7 @@
     grid-column: 1 / -1;
   }
 
-  .av2-form-section { min-height: 100%; border-radius: 14px; box-shadow: 0 4px 18px rgba(30, 58, 95, 0.06); }
-  .av2-form-section__title { padding: 16px 20px; font-size: 0.9rem; color: var(--av2-color-text); background: var(--av2-color-surface); border-radius: 14px 14px 0 0; }
-  .av2-form-section__body { padding: 18px 20px 22px; }
+  .av2-form-section { min-height: 100%; }
 
   .av2-form-section__body--activity {
     grid-template-columns: 1fr;
@@ -282,7 +193,7 @@
 
   .av2-form-section__body--times {
     grid-template-columns: 1fr;
-    gap: 20px;
+    gap: 8px;
   }
 
   .av2-form-section__body--bottom {
@@ -294,353 +205,3 @@
   .av2-report__hours-value { min-height: 38px; }
   .av2-report__save { min-height: 40px; min-width: 150px; }
 }
-
-@media (max-width: 639px) {
-  .av2-report__times-grid {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 0.9fr);
-    gap: 6px;
-    align-items: end;
-  }
-  .av2-report__times-grid > .av2-report__hours-followup {
-    grid-column: 1 / -1;
-  }
-  .av2-report__expense-fields { grid-template-columns: 1fr; }
-}
-
-
-.av2-report__dashboard-mismatch {
-  margin: 0;
-  padding: 8px 10px;
-  border: 1px solid #e8b55d;
-  border-radius: 8px;
-  background: #fff8e8;
-  color: #854d0e;
-  font-size: 0.75rem;
-  font-weight: 700;
-  line-height: 1.4;
-}
-
-.av2-report__tabs{display:flex;gap:8px;margin-block:10px 14px}
-.av2-report__tabs .av2-btn{flex:1;min-width:0;font-size:.92rem}
-.av2-report__tab--active{background:var(--av2-color-accent-subtle)!important;color:var(--av2-color-accent)!important;border-color:var(--av2-color-accent)!important}
-.av2-report__form[hidden],.av2-report__travel-tab[hidden]{display:none!important}
-.av2-daily-travel{display:grid;gap:14px;max-width:860px;margin-inline:auto}
-.av2-daily-travel>h2{font-size:1rem;font-weight:700;margin:0}
-.av2-daily-travel__legs{display:grid;gap:10px}
-.av2-daily-travel__leg{background:var(--av2-color-surface);border:1px solid var(--av2-color-border);padding:12px;border-radius:10px;display:grid;gap:10px}
-.av2-daily-travel__leg>strong{font-size:.83rem}
-.av2-daily-travel__leg-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-.av2-daily-travel__summary{margin:0;font-size:.91rem;font-weight:700}
-.av2-daily-travel__status{margin:0;font-size:.82rem}
-@media(max-width:500px){.av2-daily-travel__leg-fields{grid-template-columns:1fr}}
-
-/* The same form controls and actions are available at desktop and mobile sizes. */
-.av2-report__tabs{width:100%;min-width:0}
-.av2-report__tabs .av2-btn{min-height:44px;white-space:normal;line-height:1.35;padding:10px 8px}
-.av2-report__tabs .av2-btn:focus-visible{outline:2px solid var(--av2-color-accent);outline-offset:2px}
-.av2-daily-travel,.av2-daily-travel__legs,.av2-daily-travel__leg,
-.av2-daily-travel__leg-fields,.av2-daily-travel .av2-field{min-width:0;max-width:100%;box-sizing:border-box}
-.av2-daily-travel__leg-fields .av2-field__input{box-sizing:border-box;width:100%;min-height:44px;font-size:16px}
-.av2-daily-travel .av2-report__actions{display:flex;flex-wrap:wrap;gap:8px}
-.av2-daily-travel .av2-report__actions .av2-btn{min-height:44px;flex:1 1 140px}
-.av2-daily-travel__status:empty{display:none}
-@media(max-width:639px){
-  .av2-report__tabs{gap:6px}
-  .av2-report__tabs .av2-btn{font-size:.85rem;min-width:0}
-  .av2-daily-travel__leg{padding:10px}
-  .av2-daily-travel__leg-fields{grid-template-columns:minmax(0,1fr)}
-  .av2-daily-travel{padding-bottom:max(18px,env(safe-area-inset-bottom,0px))}
-}
-
-
-/* Compact report-type navigation: aligned with the form, never full-screen width. */
-.av2-report__tabs {
-  width: min(100%, 420px);
-  max-width: 420px;
-  margin: 10px auto 18px;
-  padding: 4px;
-  box-sizing: border-box;
-  display: flex;
-  align-items: stretch;
-  gap: 4px;
-  border: 1px solid #d8e3f4;
-  border-radius: 12px;
-  background: #f3f7fd;
-}
-.av2-report__tabs .av2-btn {
-  flex: 1 1 0;
-  width: auto;
-  max-width: none;
-  min-width: 0;
-  min-height: 38px !important;
-  padding: 8px 12px !important;
-  border: 1px solid transparent !important;
-  border-radius: 9px !important;
-  background: transparent !important;
-  color: #526581 !important;
-  font-size: 0.83rem !important;
-  font-weight: 600;
-  line-height: 1.3;
-  white-space: nowrap;
-  box-shadow: none !important;
-}
-.av2-report__tabs .av2-btn.av2-report__tab--active {
-  background: #fff !important;
-  border-color: #c7d8f7 !important;
-  color: #2463df !important;
-  box-shadow: 0 1px 4px rgba(35,80,155,.09) !important;
-  font-weight: 700;
-}
-.av2-report__tabs .av2-btn:focus-visible {
-  outline: 2px solid #2463df !important;
-  outline-offset: 2px;
-}
-@media (max-width: 639px) {
-  .av2-report__tabs {
-    width: min(100%, 420px);
-    margin: 8px auto 14px;
-  }
-  .av2-report__tabs .av2-btn {
-    min-height: 44px !important;
-    padding: 10px 7px !important;
-    font-size: 0.82rem !important;
-  }
-}
-
-.av2-report__tiny-travel-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: auto;
-  min-width: 0;
-  min-height: 28px;
-  margin: 5px 0 0;
-  padding: 4px 9px;
-  border: 1px solid #b9cff8;
-  border-radius: 7px;
-  background: #f5f9ff;
-  color: #245bd0;
-  font: inherit;
-  font-size: .72rem;
-  font-weight: 600;
-  line-height: 1.15;
-  cursor: pointer;
-}
-.av2-report__tiny-travel-btn:hover {background:#e9f1ff}
-.av2-report__tiny-travel-btn:focus-visible {outline:2px solid #245bd0;outline-offset:2px}
-.av2-rr__travel-shortcut {min-height:28px;white-space:nowrap;margin:0}
-@media(max-width:639px) {
-  .av2-report__tiny-travel-btn {min-height:36px;padding:6px 10px}
-}
-
-.av2-daily-travel__day-wrap{display:grid;gap:6px;width:100%;max-width:620px;margin-inline:auto}
-.av2-daily-travel__day-label{font-size:.83rem;font-weight:650}
-.av2-daily-travel__day-select{width:100%;max-width:100%;min-width:0;min-height:42px;padding:8px 12px;border-radius:10px;box-sizing:border-box;font-size:.87rem}
-.av2-daily-travel__mode{display:grid;gap:5px;font-size:.78rem;font-weight:600;min-width:0}
-.av2-daily-travel__mode .av2-field__select{width:100%;min-height:40px;box-sizing:border-box}
-.av2-daily-travel__leg-fields{grid-template-columns:repeat(2,minmax(0,1fr));align-items:end}
-@media(max-width:639px){
- .av2-daily-travel__day-select{min-height:44px;font-size:16px}
- .av2-daily-travel__mode .av2-field__select{min-height:44px;font-size:16px}
- .av2-daily-travel__leg-fields{grid-template-columns:minmax(0,1fr)}
-}
-
-.av2-daily-travel .av2-report__actions{justify-content:center;align-items:center}
-.av2-daily-travel .av2-report__actions .av2-btn{flex:0 1 190px;max-width:190px;min-height:40px}
-@media(max-width:639px){
- .av2-daily-travel .av2-report__actions .av2-btn{min-height:44px}
-}
-
-.av2-report__hours-followup {
-  grid-column: 1 / -1;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 9px;
-  min-width: 0;
-}
-.av2-report__hours-followup > .av2-field {
-  width: 100%;
-  min-width: 0;
-}
-.av2-report__hours-followup .av2-report__tiny-travel-btn {
-  align-self: flex-start;
-  margin: 0;
-}
-@media (max-width: 639px) {
-  .av2-report__hours-followup {
-    width: 100%;
-    gap: 10px;
-  }
-}
-
-/* Three compact independently saved sections. */
-.av2-report__tabs {width:min(100%,600px);max-width:600px}
-.av2-report__tabs .av2-btn{font-size:.8rem!important;padding:8px 8px!important}
-.av2-report__tabs .av2-btn:nth-child(2){flex:1.5 1 0}
-.av2-expenses-tab[hidden],.av2-report__travel-tab[hidden],.av2-report__form[hidden]{display:none!important}
-.av2-expenses-tab{display:grid;gap:16px;max-width:660px;width:100%;margin-inline:auto}
-.av2-expenses-tab h2,.av2-expenses-tab h3{margin:0;font-size:1rem}
-.av2-expenses-tab__form{display:grid;gap:13px;background:var(--av2-color-surface,#fff);border:1px solid var(--av2-color-border,#dce6f2);padding:16px;border-radius:12px;min-width:0}
-.av2-expenses-tab__form .av2-field{min-width:0}
-.av2-expenses-tab__form .av2-field__input{width:100%;box-sizing:border-box;min-height:42px}
-.av2-expenses-tab__files{display:grid;gap:6px}
-.av2-expenses-tab__files input{max-width:100%;min-width:0}
-.av2-expenses-tab__files small{font-size:.76rem;color:var(--av2-color-text-muted)}
-.av2-expenses-tab__actions{display:flex;justify-content:center;flex-wrap:wrap;gap:8px}
-.av2-expenses-tab__actions .av2-btn{min-height:42px;flex:0 1 160px}
-.av2-expenses-tab__status{min-height:0;margin:0;font-size:.84rem}
-.av2-expenses-tab__status:empty{display:none}
-.av2-expenses-tab__list{display:grid;gap:10px}
-.av2-expenses-tab__item{display:grid;gap:8px;padding:13px;background:var(--av2-color-surface,#fff);border:1px solid var(--av2-color-border,#dce6f2);border-radius:11px;min-width:0}
-.av2-expenses-tab__item-top{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;font-size:.86rem}
-.av2-expenses-tab__item p{margin:0;font-size:.84rem;overflow-wrap:anywhere}
-.av2-expenses-tab__review-status{font-size:.78rem;color:var(--av2-color-text-muted)}
-.av2-expenses-tab__receipts{display:flex;flex-wrap:wrap;gap:6px}
-.av2-expenses-tab__receipts .av2-btn,.av2-expenses-tab__edit{min-height:35px;font-size:.8rem}
-.av2-expenses-tab__edit{justify-self:start}
-@media(max-width:639px){
- .av2-report__tabs{width:min(100%,600px);gap:3px}
- .av2-report__tabs .av2-btn{font-size:.75rem!important;min-height:44px!important;padding:9px 5px!important;white-space:normal!important}
- .av2-expenses-tab__form{padding:12px}
- .av2-expenses-tab__form .av2-field__input{min-height:44px;font-size:16px}
- .av2-expenses-tab__actions .av2-btn{min-height:44px}
-}
-
-/* Historical months reuse the existing report cards, without editable fields. */
-.av2-report__attendance-month,
-.av2-expenses-tab > .av2-daily-travel__month-wrap{
-  width:min(100%,360px);margin:0 auto 12px;
-}
-.av2-report__attendance-month select,
-.av2-expenses-tab > .av2-daily-travel__month-wrap select{
-  width:100%;min-height:40px;max-width:100%;box-sizing:border-box;
-}
-.av2-report__history[hidden],
-.av2-report__attendance-month[hidden],
-.av2-expenses-tab__form[hidden]{display:none!important}
-.av2-report__history{width:min(100%,720px);margin-inline:auto;display:grid;gap:12px;min-width:0}
-.av2-report__history-status,.av2-expenses-tab__month-status{
-  margin:0;font-size:.83rem;font-weight:600;color:#546684;text-align:center;
-}
-.av2-report__history-status:empty,.av2-expenses-tab__month-status:empty{display:none}
-.av2-report__history-list{display:grid;gap:10px;min-width:0}
-.av2-report__history-card,
-.av2-daily-travel__legacy-card{
-  border:1px solid #dce6f2;background:#fff;border-radius:12px;
-  padding:12px 14px;min-width:0;overflow-wrap:anywhere;
-}
-.av2-report__history-card{display:grid;gap:6px}
-.av2-report__history-card strong{font-size:.9rem;color:#243b59}
-.av2-report__history-card p{font-size:.84rem;color:#485b75;margin:0}
-.av2-report__history-card small{font-size:.8rem;color:#546684}
-.av2-daily-travel__legacy-card{display:grid;gap:9px}
-.av2-daily-travel__legacy-detail{display:flex;justify-content:space-between;
-  align-items:baseline;flex-wrap:wrap;gap:6px;font-size:.83rem}
-.av2-daily-travel__legacy-detail span{color:#546684}
-.av2-daily-travel__legacy-detail strong{font-weight:600;color:#243b59}
-@media(max-width:639px){
-  .av2-report__attendance-month,.av2-expenses-tab > .av2-daily-travel__month-wrap{
-    width:100%;max-width:360px
-  }
-  .av2-report__history-card,.av2-daily-travel__legacy-card{padding:11px}
-}
-
-/* Clean New Report presentation: the two attendance cards are a centered group. */
-.av2-report__form-area{align-items:center}
-.av2-report__tabs{
-  align-self:center;
-  justify-content:center;
-  width:min(100%,560px);
-  max-width:560px;
-  margin-inline:auto;
-}
-.av2-report__tabs > .av2-btn{
-  min-height:42px!important;
-  font-size:.85rem!important;
-  font-weight:650!important;
-}
-.av2-report__form{
-  margin-inline:auto;
-}
-.av2-report__form > .av2-form-section{
-  min-width:0;
-}
-.av2-report__form > .av2-form-section .av2-form-section__title{
-  font-size:1.02rem!important;
-  font-weight:750!important;
-  line-height:1.45;
-  color:#18395b!important;
-  background:#f1f6fd!important;
-  border-bottom:1px solid #dce7f5!important;
-}
-.av2-report__actions{
-  grid-column:1/-1;
-  width:100%;
-  justify-content:center!important;
-  align-items:center!important;
-  gap:10px;
-  margin-inline:auto;
-}
-.av2-report__actions .av2-report__save,
-.av2-report__actions .av2-report__cancel{
-  flex:0 0 126px;
-  min-width:126px;
-  min-height:40px;
-}
-.av2-report__hours-followup{
-  align-items:flex-start;
-  gap:11px;
-}
-.av2-report__hours-followup .av2-report__tiny-travel-btn{
-  display:inline-flex;
-  align-items:center;
-  gap:6px;
-  min-height:30px;
-  padding:3px 2px;
-  border:0;
-  border-radius:0;
-  background:transparent;
-  color:#245bd0;
-  font-size:.81rem;
-  font-weight:650;
-  box-shadow:none;
-  text-decoration:none;
-}
-.av2-report__hours-followup .av2-report__tiny-travel-btn:hover{
-  color:#174aaf;
-  background:transparent;
-  text-decoration:underline;
-}
-.av2-report__tiny-travel-btn svg{width:15px;height:15px;flex:none}
-.av2-report__hours-followup .av2-report__tiny-travel-btn:focus-visible{
-  outline:2px solid #245bd0;outline-offset:3px;border-radius:4px;
-}
-/* Hidden legacy travel containers must not paint empty tinted placeholders. */
-.av2-report__base-training-route[hidden],
-.av2-report__time-cancellation[hidden],
-.av2-report__inline-cancellation[hidden],
-.av2-report__inline-cancellation-toggle[hidden]{
-  display:none!important;
-}
-@media (max-width:767px){
-  .av2-report__tabs{width:min(100%,560px);max-width:100%;margin-inline:auto}
-  .av2-report__tabs>.av2-btn{font-size:.76rem!important;min-height:44px!important}
-  .av2-report__form{margin-inline:auto}
-  .av2-report__form>.av2-form-section .av2-form-section__title{
-    padding:12px 15px!important;font-size:1rem!important;
-  }
-  .av2-report__actions .av2-report__save,
-  .av2-report__actions .av2-report__cancel{
-    min-height:44px;flex:1 1 120px;max-width:160px;
-  }
-}
-
-/* Compact inline editing for historical travel records */
-.av2-daily-travel__inline-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;min-width:0}
-.av2-daily-travel__inline-fields label{display:flex;flex-direction:column;gap:3px;min-width:0;font-size:.78rem;color:#546684}
-.av2-daily-travel__inline-fields .av2-field__input{width:100%;min-width:0;min-height:34px;padding:6px 9px;font-size:.85rem;border-radius:8px}
-.av2-daily-travel__action-sm{width:auto!important;min-width:0!important;min-height:30px!important;padding:4px 10px!important;font-size:.78rem!important;line-height:1.2!important}
-.av2-daily-travel__report-card .av2-report__actions:has([data-historical-action]){display:flex;justify-content:center;align-items:center;gap:7px;flex-wrap:wrap}
-.av2-daily-travel__report-card .av2-report__actions:has([data-historical-action]) small{width:100%;text-align:center;color:#63718b;font-size:.73rem}
-@media(max-width:480px){.av2-daily-travel__inline-fields{grid-template-columns:1fr}}

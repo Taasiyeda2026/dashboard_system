@@ -1502,14 +1502,20 @@ export async function mountGefenTender(root) {
       return `${h}<div class="gt-empty">שאלון 112 לא נמצא ברשומה זו.</div>`;
     }
     if (questionView === 'all') {
+      let previousChapter = null;
       const cards = filtered.map(({ a, i }) => {
         const question = questions[i] || enrichQuestion112({ label: a.label, number: a.number });
+        const chapter = question.chapter_label || (typeof question.chapter === 'string' ? question.chapter : '')
+          || (submissionCode === 112 ? CHAPTERS_112.find((item) => Number(a.number) >= item.from && Number(a.number) <= item.to)?.label : '')
+          || BASKETS[submissionCode] || String(submissionCode);
+        const chapterHeading = chapter !== previousChapter ? `<h3 class="gt-qnav__chapter" data-question-chapter>${esc(chapter)}</h3>` : '';
+        previousChapter = chapter;
         const q = { ...question, answer: a.answer ?? a.value ?? '', answer_extra: a.answer_extra || '' };
         const state = answerState(row, a);
         const history = historicalForQuestion(row.payload?.historical_answers, a.question_id, a.label);
         const knowledge = relevantKnowledge(row.payload?.knowledge_items, a, row);
         const limited = limitedAnswerText({ ...q, code: submissionCode });
-        return `<details class="gt-question-card" data-question-card="${i}">
+        return `${chapterHeading}<details class="gt-question-card" data-question-card="${i}">
           <summary><span>${esc(a.number || i + 1)}. ${esc(a.label)}</span>${statusBadge(answerStateLabel(state), answerTone(state))}</summary>
           <div class="gt-question-card__body">
             ${requirementsBlockHtml(question, a)}

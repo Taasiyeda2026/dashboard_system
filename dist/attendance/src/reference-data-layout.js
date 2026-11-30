@@ -1,6 +1,5 @@
 import { resolveInstructorIdentity } from './auth/identity.service.js';
 import { getMonthRecords } from './services/attendance.service.js';
-import { formatDurationHours } from './components/monthly-report-summary.js';
 
 const DESKTOP_QUERY = '(min-width: 768px)';
 const monthFormatter = new Intl.DateTimeFormat('he-IL', { month: 'long' });
@@ -23,10 +22,11 @@ function numberFrom(value) {
   return Number.isFinite(number) ? number : 0;
 }
 
-function durationHoursFrom(value) {
-  const match = String(value ?? '').trim().match(/^(\d+):(\d{2})$/);
-  if (!match) return numberFrom(value);
-  return Number(match[1]) + (Number(match[2]) / 60);
+function formatHours(value) {
+  const totalMinutes = Math.max(0, Math.round(Number(value || 0) * 60));
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  return `${hours}:${String(minutes).padStart(2, '0')}`;
 }
 
 function monthFromLabel(label) {
@@ -130,7 +130,7 @@ function installStyles() {
       .av2-reference-reports-table__row,
       .av2-reference-reports-table__total {
         display: grid;
-        grid-template-columns: .8fr .7fr .7fr .7fr .78fr 1.35fr 1.05fr .95fr .55fr .9fr;
+        grid-template-columns: repeat(9, minmax(0, 1fr));
         align-items: center;
       }
       .av2-reference-reports-table__head {
@@ -192,7 +192,7 @@ function updateHomeHoursKpi(records) {
   for (const card of document.querySelectorAll('.av2-home .av2-stat-card')) {
     if (text(card.querySelector('.av2-stat-card__label')) !== 'שעות') continue;
     const value = card.querySelector('.av2-stat-card__value');
-    if (value) value.textContent = formatDurationHours(totalHours);
+    if (value) value.textContent = formatHours(totalHours);
   }
 }
 
@@ -240,7 +240,7 @@ function renderHomeSummary(root, records, key) {
       const activity = document.createElement('span');
       activity.textContent = item.activityType;
       const hours = document.createElement('span');
-      hours.textContent = formatDurationHours(item.hours);
+      hours.textContent = formatHours(item.hours);
       const km = document.createElement('span');
       km.textContent = item.km.toFixed(1);
       row.append(activity, hours, km);
@@ -252,7 +252,7 @@ function renderHomeSummary(root, records, key) {
     const label = document.createElement('span');
     label.textContent = 'סה״כ כולל';
     const hours = document.createElement('span');
-    hours.textContent = formatDurationHours(rows.reduce((sum, item) => sum + item.hours, 0));
+    hours.textContent = formatHours(rows.reduce((sum, item) => sum + item.hours, 0));
     const km = document.createElement('span');
     km.textContent = rows.reduce((sum, item) => sum + item.km, 0).toFixed(1);
     total.append(label, hours, km);
@@ -298,27 +298,27 @@ function detailValue(row, label) {
 }
 
 function extractReportRow(row) {
-  const date = String(row.dataset.reportDate || text(row.querySelector('.av2-rr__date strong')) || '—');
-  const dayTotal = text(row.querySelector('.av2-rr__day-total'));
+  const timeText = text(row.querySelector('.av2-report-row__time strong'));
+  const [start = '—', end = '—'] = timeText.split(/[–—-]/).map((value) => value.trim());
+  const hours = numberFrom(text(row.querySelector('.av2-report-row__time span')));
+  const km = numberFrom(detailValue(row, 'ק"מ'));
   return {
-    date,
-    start: text(row.querySelector('.av2-rr__start')) || '—',
-    end: text(row.querySelector('.av2-rr__end')) || '—',
-    hours: durationHoursFrom(text(row.querySelector('.av2-rr__hours'))),
-    dayTotal,
-    activity: text(row.querySelector('.av2-rr__name')) || '—',
-    school: text(row.querySelector('.av2-rr__school')) || '—',
-    authority: text(row.querySelector('.av2-rr__authority')) || '—',
-    km: numberFrom(text(row.querySelector('.av2-rr__km'))),
-    actions: [...row.querySelectorAll('.av2-rr__actions button')]
+    date: String(row.dataset.reportDate || text(row.querySelector('.av2-report-row__date strong')) || '—'),
+    start,
+    end,
+    hours,
+    activity: text(row.querySelector('.av2-report-row__main strong')) || '—',
+    school: text(row.querySelector('.av2-report-row__school strong')) || text(row.querySelector('.av2-report-row__main span')) || '—',
+    authority: detailValue(row, 'רשות') || '—',
+    km,
+    actions: [...row.querySelectorAll('.av2-report-row__actions button')]
   };
 }
 
-function buildCell(value, className = '', title = '') {
+function buildCell(value, className = '') {
   const cell = document.createElement('span');
   if (className) cell.className = className;
   cell.textContent = value;
-  if (title) cell.title = title;
   return cell;
 }
 
@@ -356,7 +356,7 @@ function enhanceReportsTable() {
 
   const head = document.createElement('div');
   head.className = 'av2-reference-reports-table__head';
-  ['תאריך', 'שעת התחלה', 'שעת סיום', 'סה״כ שעות', 'סה״כ יומי', 'פעילות', 'בית ספר', 'רשות', 'ק״מ', 'פעולות'].forEach((label) => head.append(buildCell(label)));
+  ['תאריך', 'שעת התחלה', 'שעת סיום', 'סה״כ שעות', 'פעילות', 'בית ספר', 'רשות', 'ק״מ', 'פעולות'].forEach((label) => head.append(buildCell(label)));
   table.append(head);
 
   let totalHours = 0;
@@ -370,9 +370,8 @@ function enhanceReportsTable() {
       buildCell(item.date),
       buildCell(item.start),
       buildCell(item.end),
-      buildCell(formatDurationHours(item.hours), 'av2-reference-reports-table__hours'),
-      buildCell(item.dayTotal, 'av2-reference-reports-table__daily-total'),
-      buildCell(item.activity, '', item.activity),
+      buildCell(formatHours(item.hours), 'av2-reference-reports-table__hours'),
+      buildCell(item.activity),
       buildCell(item.school),
       buildCell(item.authority),
       buildCell(item.km.toFixed(1)),
@@ -387,8 +386,7 @@ function enhanceReportsTable() {
     buildCell('סה״כ:'),
     buildCell(''),
     buildCell(''),
-    buildCell(formatDurationHours(totalHours), 'is-total'),
-    buildCell(''),
+    buildCell(formatHours(totalHours), 'is-total'),
     buildCell(''),
     buildCell(''),
     buildCell(''),

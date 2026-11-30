@@ -125,6 +125,7 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
     await page.locator('.gt-dossier-questionnaire > summary').first().click();
     await page.locator('[data-goto-submission="test-program"][data-submission-code="106"]').click();
     await page.locator('[data-question-view="all"]').click();
+    await expect(page.locator('[data-question-chapter]')).toHaveCount(1);
     await page.locator('[data-question-card="0"] > summary').click();
     await page.locator('[data-question-card="1"] > summary').click();
     await page.locator('[data-answer-block="0"] [data-q-text]').fill('תשובה א מעודכנת');

@@ -146,19 +146,18 @@
   border: 1px solid #d8e0ea;
   border-radius: 12px;
   box-shadow: 0 4px 16px rgba(15, 23, 42, 0.055);
-  overflow-x: hidden;
+  overflow-x: auto;
   overflow-y: hidden;
 }
 
 .av2-report-list__head,
 .av2-report-row {
   display: grid;
-  grid-template-columns: 61px 60px 60px 60px 61px 61px 60px 100px 95px 90px 55px 55px 100px;
-  min-width: 918px;
+  grid-template-columns: 88px 88px 88px 100px 92px minmax(150px, 1.35fr) minmax(125px, 1.05fr) minmax(115px, 1fr) 64px 76px 112px;
+  min-width: 1180px;
   align-items: center;
   gap: 0 8px;
 }
-.av2-report-row[hidden] { display: none !important; }
 
 .av2-report-list__head {
   padding: 10px 12px;
@@ -179,14 +178,13 @@
 .av2-report-list__head span:nth-child(2)::after { content: 'שעת התחלה'; }
 .av2-report-list__head span:nth-child(3)::after { content: 'שעת סיום'; }
 .av2-report-list__head span:nth-child(4)::after { content: 'סה״כ שעות'; }
-.av2-report-list__head span:nth-child(5)::after { content: 'סה״כ יומי'; }
-.av2-report-list__head span:nth-child(6)::after { content: 'פעילות'; }
-.av2-report-list__head span:nth-child(7)::after { content: 'שם הפעילות'; }
-.av2-report-list__head span:nth-child(8)::after { content: 'מיקום / בית ספר'; }
-.av2-report-list__head span:nth-child(9)::after { content: 'רשות'; }
-.av2-report-list__head span:nth-child(10)::after { content: 'ק״מ'; }
-.av2-report-list__head span:nth-child(11)::after { content: 'הוצאות'; }
-.av2-report-list__head span:nth-child(12)::after { content: 'פעולות'; }
+.av2-report-list__head span:nth-child(5)::after { content: 'פעילות'; }
+.av2-report-list__head span:nth-child(6)::after { content: 'שם הפעילות'; }
+.av2-report-list__head span:nth-child(7)::after { content: 'בית ספר'; }
+.av2-report-list__head span:nth-child(8)::after { content: 'רשות'; }
+.av2-report-list__head span:nth-child(9)::after { content: 'ק״מ'; }
+.av2-report-list__head span:nth-child(10)::after { content: 'הוצאות'; }
+.av2-report-list__head span:nth-child(11)::after { content: 'פעולות'; }
 
 .av2-report-row {
   padding: 10px 12px;
@@ -203,18 +201,11 @@
 .av2-rr__start,
 .av2-rr__end,
 .av2-rr__hours,
-.av2-rr__day-total,
 .av2-rr__km,
 .av2-rr__expenses { font-size: 0.72rem; color: var(--av2-color-text); }
 .av2-rr__hours,
-.av2-rr__day-total,
 .av2-rr__km,
 .av2-rr__expenses { font-variant-numeric: tabular-nums; }
-.av2-rr__expense-indicator { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: #9a6700; cursor: pointer; }
-.av2-rr__expense-indicator:hover,
-.av2-rr__expense-indicator:focus-visible { background: #fff7d6; outline: none; }
-.av2-rr__expense-indicator:hover::after,
-.av2-rr__expense-indicator:focus-visible::after { content: attr(data-tooltip); position: absolute; z-index: 30; inset-block-end: calc(100% + 5px); inset-inline-start: 50%; transform: translateX(-50%); width: max-content; max-width: 220px; padding: 4px 7px; border-radius: 5px; background: #172033; color: #fff; font-size: 0.6875rem; line-height: 1.35; white-space: normal; text-align: right; box-shadow: 0 3px 10px rgba(15, 23, 42, .2); }
 .av2-rr__type { font-size: 0.6875rem; color: var(--av2-color-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .av2-rr__name { font-size: 0.75rem; font-weight: 600; color: var(--av2-color-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .av2-rr__school,
@@ -253,22 +244,6 @@
 .av2-modal__header { display: flex; align-items: center; justify-content: space-between; padding-bottom: 6px; border-bottom: 1px solid var(--av2-color-border); }
 .av2-modal__title { margin: 0; font-size: 0.875rem; font-weight: 700; color: var(--av2-color-text); }
 
-/* Expense details: intentionally compact and RTL-readable. */
-.av2-modal--expense { width: min(calc(100vw - 32px), 420px); max-width: 420px; box-sizing: border-box; }
-.av2-expense-modal__body { display: flex; flex-direction: column; gap: 14px; direction: rtl; }
-.av2-expense-modal__summary { display: flex; flex-direction: column; gap: 8px; }
-.av2-expense-modal__field { display: grid; grid-template-columns: 58px minmax(0, 1fr); align-items: center; gap: 10px; min-height: 36px; padding: 7px 10px; background: #f8fafc; border: 1px solid #e3eaf1; border-radius: 9px; text-align: right; }
-.av2-expense-modal__label { color: #687b8f; font-size: .72rem; font-weight: 700; }
-.av2-expense-modal__value { min-width: 0; color: #172b3f; font-size: .8rem; font-weight: 650; overflow-wrap: anywhere; }
-.av2-expense-modal__amount { color: #163f67; font-size: .92rem; font-weight: 800; font-variant-numeric: tabular-nums; }
-.av2-expense-modal__attachments { display: flex; flex-direction: column; gap: 7px; padding-top: 12px; border-top: 1px solid #e3eaf1; }
-.av2-expense-modal__attachments-title { color: #24384c; font-size: .78rem; font-weight: 800; }
-.av2-expense-modal__document { display: flex; align-items: center; gap: 7px; min-width: 0; padding: 8px 10px; background: #fff; border: 1px solid #dbe5ee; border-radius: 9px; font-size: .75rem; }
-.av2-expense-modal__document svg { flex: 0 0 auto; color: #3b6f9f; }
-.av2-expense-modal__document a { min-width: 0; color: #185b96; font-weight: 650; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.av2-expense-modal__document a:hover { text-decoration: underline; }
-.av2-expense-modal__empty { margin: 0; padding: 4px 0; color: #718096; font-size: .75rem; }
-
 /* Attachments */
 .av2-attach-list { display: flex; flex-direction: column; gap: 2px; }
 .av2-attach-item { display: flex; align-items: center; gap: 4px; padding: 4px 6px; background: var(--av2-color-surface); border: 1px solid var(--av2-color-border); border-radius: var(--av2-radius-sm); font-size: 0.75rem; }
@@ -301,7 +276,7 @@
   .av2-cal__cell { min-height: 44px; }
   .av2-cal__day-num { min-width: 25px; height: 25px; font-size: 0.78rem; }
 
-  .av2-report-list { width: min(100%, 918px); margin-inline: auto; }
+  .av2-report-list { width: min(100%, 1340px); margin-inline: auto; }
   .av2-reports__table-title { font-size: 1rem; margin-top: 8px; margin-bottom: -2px; }
   .av2-modal--form { max-width: 660px; }
 }
@@ -315,427 +290,5 @@
   .av2-cal__day-num { min-width: 22px; height: 22px; font-size: 0.68rem; }
   .av2-cal__presence-dot { width: 5px; height: 5px; flex-basis: 5px; }
   .av2-report-list__head,
-  .av2-report-row { min-width: 918px; }
-}
-
-/* Monthly summary cards: only rendered for metrics that actually exist. */
-.av2-reports__summary-grid {
-  width: 100%;
-  max-width: 572px;
-  margin: 14px auto 18px;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  align-items: stretch;
-  gap: 12px;
-}
-.av2-reports__summary-card {
-  flex: 0 0 180px;
-  width: 180px;
-  min-width: 180px;
-  max-width: 180px;
-  min-height: 64px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  padding: 8px 12px;
-  border: 1px solid #dce6ef;
-  border-radius: 14px;
-  background: #fff;
-  box-shadow: 0 5px 16px rgba(15, 23, 42, .055);
-  text-align: center;
-}
-.av2-reports__summary-value {
-  color: #163f67;
-  font-size: 1.18rem;
-  font-weight: 850;
-  line-height: 1.1;
-  font-variant-numeric: tabular-nums;
-}
-.av2-reports__summary-label {
-  color: #61758a;
-  font-size: .72rem;
-  font-weight: 700;
-  line-height: 1.25;
-}
-.av2-reports__summary-card--hours { background: linear-gradient(180deg, #fff 0%, #fbfcff 100%); }
-.av2-reports__summary-card--kilometers { background: linear-gradient(180deg, #fff 0%, #f8fdfb 100%); }
-.av2-reports__summary-card--expenses { background: linear-gradient(180deg, #fff 0%, #fffdf8 100%); }
-.av2-rr__day-total { color: var(--av2-color-accent) !important; font-weight: 750; white-space: nowrap; }
-@media (max-width: 767px) {
-  .av2-reports__summary-grid {
-    max-width: 100%;
-    gap: 8px;
-    margin-block: 10px 14px;
-  }
-  .av2-reports__summary-card {
-    flex: 1 1 calc(50% - 4px);
-    width: auto;
-    min-width: 0;
-    max-width: 180px;
-    min-height: 64px;
-    padding: 8px 10px;
-  }
-}
-
-
-/* ── Unified instructor-style calendar events — compact attendance density ── */
-.av2-cal__grid {
-  grid-auto-rows: 54px;
-}
-
-.av2-cal__cell {
-  height: 54px;
-  min-height: 54px;
-  max-height: 54px;
-  justify-content: flex-start;
-  gap: 2px;
-  padding: 4px 3px 3px;
-}
-.av2-cal__day-num {
-  flex: 0 0 auto;
-  min-width: 21px;
-  height: 21px;
-  font-size: .72rem;
-}
-.av2-cal__event-label {
-  display: block;
-  width: calc(100% - 4px);
-  max-width: calc(100% - 4px);
-  min-width: 0;
-  padding: 1px 4px;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  font-size: .52rem;
-  font-weight: 700;
-  line-height: 1.25;
-  text-align: center;
-  white-space: normal;
-  overflow: visible;
-  text-overflow: clip;
-  overflow-wrap: anywhere;
-  word-break: normal;
-}
-.av2-cal__event-label--holiday,
-.av2-cal__event-label--event {
-  color: #586b89;
-  background: linear-gradient(90deg, rgba(99,102,241,.09), rgba(59,130,246,.045));
-  border-color: rgba(99,102,241,.10);
-}
-.av2-cal__event-label--birthday {
-  color: #71365f;
-  background: linear-gradient(90deg, rgba(255,224,240,.86), rgba(230,224,255,.78));
-  border-color: rgba(194,86,151,.14);
-}
-.av2-cal__cell--has-holiday {
-  background: linear-gradient(180deg, #fff 0%, rgba(124,58,237,.035) 100%);
-}
-.av2-cal__cell--has-birthday {
-  box-shadow: inset 0 0 0 1px rgba(190,74,140,.16);
-}
-.av2-cal__event-more {
-  position: absolute;
-  inset-inline-end: 4px;
-  inset-block-end: 3px;
-  color: #718096;
-  font-size: .48rem;
-  font-weight: 800;
-}
-.av2-cal__indicators {
-  position: absolute;
-  inset-inline-start: 6px;
-  inset-block-end: 5px;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-.av2-cal__activity-dot,
-.av2-cal__attendance-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-}
-.av2-cal__activity-dot {
-  background: var(--av2-color-accent);
-  box-shadow: 0 0 0 2px rgba(47,111,237,.10);
-}
-.av2-cal__attendance-dot {
-  background: #0f9f96;
-  box-shadow: 0 0 0 2px rgba(15,159,150,.14);
-}
-.av2-cal__cell--clickable:hover {
-  transform: translateY(-1px);
-}
-.av2-cal__cell--selected {
-  box-shadow: inset 0 0 0 1.5px rgba(47,111,237,.55);
-}
-
-/* Day drawer: same information model as the instructor calendar, compact. */
-.av2-calendar-day-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 120;
-  display: flex;
-  justify-content: flex-start;
-  background: rgba(15,23,42,.24);
-  backdrop-filter: blur(2px);
-}
-.av2-calendar-day {
-  width: min(420px, 92vw);
-  height: 100dvh;
-  display: flex;
-  flex-direction: column;
-  background: #f8fbfe;
-  border-inline-end: 1px solid #d9e5f0;
-  box-shadow: 12px 0 34px rgba(15,23,42,.14);
-}
-.av2-calendar-day > header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 15px 16px 12px;
-  border-bottom: 1px solid #dfe8f1;
-  background: linear-gradient(180deg, #ffffff 0%, #f7fbff 100%);
-}
-.av2-calendar-day > header span {
-  display: block;
-  margin-bottom: 2px;
-  color: #71839a;
-  font-size: .64rem;
-  font-weight: 750;
-}
-.av2-calendar-day > header h2 {
-  margin: 0;
-  color: #173a60;
-  font-size: 1rem;
-  font-weight: 850;
-}
-.av2-calendar-day__body {
-  flex: 1;
-  overflow-y: auto;
-  padding: 12px;
-}
-.av2-calendar-day__section {
-  margin-bottom: 10px;
-  padding: 10px;
-  border: 1px solid #dce6ef;
-  border-radius: 12px;
-  background: #fff;
-}
-.av2-calendar-day__section > h3 {
-  margin: 0 0 8px;
-  color: #284966;
-  font-size: .76rem;
-  font-weight: 850;
-}
-.av2-calendar-day__section.is-school > h3 { color: #5c5bb0; }
-.av2-calendar-day__section.is-birthday > h3 { color: #874d74; }
-.av2-calendar-day__section.is-activity > h3 { color: #246fe9; }
-.av2-calendar-day__section.is-attendance {
-  padding: 0;
-  border: 0;
-  background: transparent;
-}
-.av2-calendar-day__section.is-attendance > h3 {
-  margin: 0 2px 6px;
-  color: #1f6fa8;
-}
-
-.av2-calendar-day__event {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 7px 8px;
-  border-radius: 8px;
-  background: #f7f9fc;
-  color: #334a62;
-  font-size: .72rem;
-}
-.av2-calendar-day__event + .av2-calendar-day__event { margin-top: 5px; }
-.av2-calendar-day__event span {
-  color: #7a899a;
-  font-size: .62rem;
-}
-.av2-calendar-day__activity {
-  overflow: hidden;
-  border: 1px solid rgba(47,111,237,.18);
-  border-inline-start: 3px solid var(--av2-color-accent);
-  border-radius: 9px;
-  background: #fbfdff;
-}
-.av2-calendar-day__activity + .av2-calendar-day__activity { margin-top: 6px; }
-.av2-calendar-day__activity summary {
-  display: grid;
-  gap: 2px;
-  padding: 8px 9px;
-  cursor: pointer;
-}
-.av2-calendar-day__activity summary strong {
-  color: #173a60;
-  font-size: .74rem;
-}
-.av2-calendar-day__activity summary span {
-  color: #73849a;
-  font-size: .62rem;
-}
-.av2-calendar-day__activity-body,
-.av2-calendar-day__attendance-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0,1fr));
-  gap: 7px 10px;
-}
-.av2-calendar-day__activity-body {
-  padding: 8px 9px 9px;
-  border-top: 1px solid #e7eef5;
-}
-.av2-calendar-day__activity-body > div,
-.av2-calendar-day__attendance-grid > div {
-  min-width: 0;
-}
-.av2-calendar-day__meta-label {
-  display: block;
-  color: #8492a4;
-  font-size: .58rem;
-}
-.av2-calendar-day__activity-body strong,
-.av2-calendar-day__attendance-grid strong {
-  display: block;
-  margin-top: 1px;
-  color: #29445f;
-  font-size: .68rem;
-  overflow-wrap: anywhere;
-}
-.av2-calendar-day__attendance {
-  padding: 10px 11px;
-  border: 1px solid #d9e7f2;
-  border-inline-start: 3px solid #0f9f96;
-  border-radius: 10px;
-  background: #ffffff;
-  box-shadow: 0 2px 8px rgba(15,23,42,.035);
-}
-.av2-calendar-day__attendance + .av2-calendar-day__attendance { margin-top: 7px; }
-.av2-calendar-day__attendance h4 {
-  margin: 0 0 6px;
-  color: #173a60;
-  font-size: .76rem;
-  font-weight: 850;
-}
-.av2-calendar-day__attendance-meta,
-.av2-calendar-day__attendance-location,
-.av2-calendar-day__attendance-extras {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px 14px;
-  min-width: 0;
-}
-.av2-calendar-day__attendance-location {
-  margin-top: 3px;
-}
-.av2-calendar-day__fact {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 4px;
-  min-width: 0;
-  color: #29445f;
-  font-size: .65rem;
-}
-.av2-calendar-day__fact-label {
-  color: #7b8da2;
-  font-size: .58rem;
-  font-weight: 650;
-}
-.av2-calendar-day__fact strong {
-  color: #29445f;
-  font-size: .67rem;
-  font-weight: 750;
-  overflow-wrap: anywhere;
-}
-.av2-calendar-day__time-strip {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0,1fr));
-  gap: 0;
-  margin-top: 9px;
-  overflow: hidden;
-  border: 1px solid #dce7f2;
-  border-radius: 8px;
-  background: #f9fbfd;
-}
-.av2-calendar-day__time-item {
-  min-width: 0;
-  padding: 7px 6px;
-  text-align: center;
-}
-.av2-calendar-day__time-item + .av2-calendar-day__time-item {
-  border-inline-start: 1px solid #dfe8f1;
-}
-.av2-calendar-day__time-item .av2-calendar-day__meta-label {
-  margin-bottom: 2px;
-  color: #7b8da2;
-  font-size: .55rem;
-}
-.av2-calendar-day__time-item strong {
-  margin: 0;
-  color: #173a60;
-  font-size: .72rem;
-  font-weight: 800;
-  font-variant-numeric: tabular-nums;
-  text-align: center;
-}
-.av2-calendar-day__time-item.is-total {
-  background: #eef6ff;
-}
-.av2-calendar-day__time-item.is-total strong {
-  color: #1d5fa7;
-  font-weight: 900;
-}
-.av2-calendar-day__attendance-extras {
-  margin-top: 8px;
-  padding-top: 7px;
-  border-top: 1px solid #e4edf5;
-}
-.av2-calendar-day__notes {
-  margin: 8px 0 0;
-  padding-top: 7px;
-  border-top: 1px solid #e4edf5;
-  color: #5f7184;
-  font-size: .65rem;
-}
-.av2-calendar-day__empty {
-  margin: 0;
-  padding: 24px 8px;
-  text-align: center;
-  color: #7b899a;
-  font-size: .75rem;
-}
-.av2-calendar-day > footer {
-  min-height: 58px;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  padding: 9px 12px calc(9px + env(safe-area-inset-bottom,0px));
-  border-top: 1px solid #dfe8f1;
-  background: #fff;
-}
-.av2-calendar-day__add {
-  min-height: 36px;
-  padding-inline: 14px;
-  font-size: .72rem;
-}
-
-@media (max-width: 767px) {
-  .av2-cal__cell {
-    height: 44px;
-    min-height: 44px;
-    padding: 3px 2px;
-  }
-  .av2-cal__event-label { font-size: .47rem; padding-inline: 2px; }
-  .av2-cal__day-num { min-width: 19px; height: 19px; font-size: .65rem; }
-  .av2-calendar-day {
-    width: 100%;
-    max-width: none;
-  }
+  .av2-report-row { min-width: 1080px; }
 }

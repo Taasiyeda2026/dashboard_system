@@ -4,19 +4,16 @@
  * API-like requests: network only, never cached. Bump CACHE_VERSION after deploy to drop old caches.
  * CACHE_VERSION is the single manual SW/cache version source; /sw.js imports this file without its own version.
  */
-const CACHE_VERSION = 2208;
+const CACHE_VERSION = 1622;
 const CACHE_PREFIX = 'dashboard-static-v';
 const CACHE_NAME = `${CACHE_PREFIX}${CACHE_VERSION}`;
 
 /** Relative paths from sw.js location — works on any origin/proxy (Replit, deploy, etc). */
 const PRECACHE_URLS = [
-  "./assets/central-poster-bridge-D9D-iqB0.js",
-  "./assets/feedback-domain-DHmXNEsp.js",
-  "./assets/index-DMHtrAAG.js",
-  "./assets/inspiration-session-bridge-2cOcm3kk.js",
-  "./assets/spin-off-session-bridge-DtjXBhmX.js",
-  "./assets/style-CD5qAy2w.css",
-  "./assets/supabase-client-CeDrP8y4.js",
+  "./assets/apple-touch-icon-DZF9rhdV.png",
+  "./assets/favicon-D0Y9bj5H.ico",
+  "./assets/index-DSxLMbN2.js",
+  "./assets/style-ftDIbq3x.css",
   "./index.html",
   "./manifest.json"
 ];
@@ -43,7 +40,6 @@ function isApiLikeUrl(url) {
 
 function isBlockedCachePath(url) {
   const p = url.pathname.toLowerCase();
-  if (p.endsWith('/inspiration-bridge.html') || p.endsWith('/spin-off-bridge.html') || p.endsWith('/central-poster-bridge.html')) return true;
   if (p.includes('/attached_assets/')) return true;
   if (p.includes('/dist/')) return true;
   if (p.includes('/tests/')) return true;

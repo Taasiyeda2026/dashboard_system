@@ -1,27 +1,18 @@
 /**
  * home-screen.js  —  Dashboard (summary only, no report list)
- * Shows month navigator, instructor-only monthly totals, and a compact action strip.
+ * Shows month navigator, 4 compact KPI cards, and a compact action strip.
  */
 
 import { createIcon } from '../components/icon.js';
-import { buildMonthReturnNotice } from '../components/month-return-notice.js';
-import { getDailyTravelReports } from '../services/daily-travel.service.js';
-import { listExpenseReports } from '../services/expense-reports.service.js';
-import { isZoomLocationReport } from '../services/attendance-location-policy.js';
-import { getMonthRecords, getMonthApproval, submitMonth, sourceAttendanceRecords } from '../services/attendance.service.js';
-import { canEditMonth, resolveMonthDisplayStatus, getMonthKey, formatMonthLabel } from '../services/month-gate.service.js';
+import { getMonthRecords, calcMonthSummary, getMonthApproval, submitMonth } from '../services/attendance.service.js';
+import { canEditMonth, editBlockReason, getMonthKey, formatMonthLabel, shouldShowSubmitReminder } from '../services/month-gate.service.js';
 import { exportMonthToExcel } from '../services/excel.service.js';
-import { distinctAttendanceWorkDays } from '../components/report-summary-row.js';
-import { sumReportedDailyTravel } from '../components/reported-daily-travel.js';
-import { formatDurationHours, isCancellationRecord, reportedCancellationHours } from '../components/monthly-report-summary.js';
-import { openSubmitConfirmationDialog } from '../submit-confirmation-dialog.js';
 
 const STATUS_MAP = {
   open:                { label: 'פתוח לדיווח',                         tone: 'neutral'  },
-  closed:              { label: 'סגור לדיווח',                         tone: 'neutral'  },
   submitted:           { label: 'אושר על ידי העובד / בבקרת מנהל',     tone: 'warning'  },
   locked:              { label: 'אושר על ידי המנהל',                   tone: 'success'  },
-  reopened:            { label: 'פתוח לדיווח',                         tone: 'neutral'  },
+  reopened:            { label: 'הוחזר לתיקון — פתוח לדיווח',          tone: 'neutral'  },
   approved_for_payroll:{ label: 'אושר סופית',                          tone: 'success'  }
 };
 
@@ -31,7 +22,6 @@ export function renderHomeScreen(container, {
   month,
   onNewReport,
   onMyReports,
-  onEditReport,
   onPrevMonth,
   onNextMonth,
   onLogout
@@ -59,7 +49,7 @@ export function renderHomeScreen(container, {
   empEl.className = 'av2-home__emp';
   empEl.textContent = instructor.empId ? `מס' עובד ${instructor.empId}` : '';
   identityText.append(nameEl, empEl);
-  identity.append(createIcon('user-round', { size: 16 }), identityText);
+  identity.append(createIcon('user', { size: 16 }), identityText);
 
   const logoutBtn = document.createElement('button');
   logoutBtn.type = 'button';
@@ -76,26 +66,37 @@ export function renderHomeScreen(container, {
   const pageTitleEl = document.createElement('h1');
   pageTitleEl.className = 'av2-home__page-title';
   pageTitleEl.textContent = 'דיווחי נוכחות';
-  titleBand.append(pageTitleEl);
+  const statusChip = document.createElement('span');
+  statusChip.className = 'av2-home__status-chip';
+  statusChip.hidden = true;
+  titleBand.append(pageTitleEl, statusChip);
 
   // ── Month navigator + primary action ──────────────────────────────────────
   const monthNav = buildMonthNav(year, month, onPrevMonth, onNextMonth);
 
+  const newReportBtn = document.createElement('button');
+  newReportBtn.type = 'button';
+  newReportBtn.className = 'av2-btn av2-btn--primary av2-home__primary';
+  const newReportLabel = document.createElement('span');
+  newReportLabel.textContent = 'הוספת דיווח';
+  newReportBtn.append(createIcon('plus'), newReportLabel);
+  newReportBtn.addEventListener('click', () => onNewReport?.());
+
   const actionRow = document.createElement('div');
   actionRow.className = 'av2-home__action-row';
-  actionRow.append(monthNav);
+  actionRow.append(monthNav, newReportBtn);
 
   // ── KPI skeleton ──────────────────────────────────────────────────────────
   const statsEl = document.createElement('div');
   statsEl.className = 'av2-stats-grid';
-  statsEl.innerHTML = buildStatSkeletons(9);
+  statsEl.innerHTML = buildStatSkeletons();
 
   // ── Status area (approval card + action strip) ────────────────────────────
   const statusArea = document.createElement('div');
   statusArea.className = 'av2-home__status-area';
 
   const actionStripEl = document.createElement('div');
-  actionStripEl.className = 'av2-home__status-mount';
+  actionStripEl.className = 'av2-home__action-strip';
   actionStripEl.innerHTML = '<p class="av2-home__strip-loading">טוען…</p>';
   statusArea.append(actionStripEl);
 
@@ -103,10 +104,10 @@ export function renderHomeScreen(container, {
   wrap.append(inner);
   container.append(wrap);
 
-  loadAndRender({ instructor, year, month, statsEl, actionStripEl, onMyReports, onNewReport });
+  loadAndRender({ instructor, year, month, statsEl, actionStripEl, newReportBtn, statusChip, onMyReports });
 }
 
-async function loadAndRender({ instructor, year, month, statsEl, actionStripEl, onMyReports, onNewReport }) {
+async function loadAndRender({ instructor, year, month, statsEl, actionStripEl, newReportBtn, statusChip, onMyReports }) {
   const monthKey = getMonthKey(year, month);
   try {
     const [records, approval] = await Promise.all([
@@ -114,45 +115,38 @@ async function loadAndRender({ instructor, year, month, statsEl, actionStripEl, 
       getMonthApproval(instructor.empId, monthKey)
     ]);
 
-    const sourceRecords = sourceAttendanceRecords(records);
-    let expenseReports=[];
-    if(monthKey>='2026-11'){
-      try{
-        expenseReports=await listExpenseReports({
-          fromDate:monthKey+'-01',
-          toDate:monthKey+'-'+String(new Date(year,month,0).getDate()).padStart(2,'0'),
-          employeeIds:[instructor.empId]
-        });
-      }catch{
-        expenseReports=[];
-      }
-    }
-    let travelReports=null;
-    if(monthKey>='2026-11'){
-      try{
-        travelReports=await getDailyTravelReports(instructor.empId,monthKey);
-      }catch{
-        travelReports=[];
-      }
-    }
+    const summary  = calcMonthSummary(records);
     const editable = canEditMonth(year, month, approval);
 
-    // Instructor-only monthly totals. No individual records are shown on Home.
+    // KPI cards
     statsEl.innerHTML = '';
-    const homeStats = buildHomeSummaryStats(records,expenseReports,travelReports);
-    statsEl.hidden = homeStats.length === 0;
-    homeStats.forEach((item) => {
-      statsEl.append(buildStat(item.value, item.label, item.icon));
-    });
+    statsEl.append(
+      buildStat(summary.recordsCount,                     'דיווחים',  'list'),
+      buildStat(summary.totalHours.toFixed(2),            'שעות',     'clock'),
+      buildStat(summary.totalKm.toFixed(0) + '\u00a0ק"מ','נסיעות',   'map-pin'),
+      buildStat('₪' + summary.totalExpenses.toFixed(0),  'הוצאות',   'dollar-sign')
+    );
 
-    // An explicitly reopened month shows the manager's correction request first.
-    actionStripEl.innerHTML = '';
-    const returnNotice = buildMonthReturnNotice(approval, { onMyReports });
-    if (returnNotice) actionStripEl.append(returnNotice);
+    // Disable add-report when month is locked
+    newReportBtn.disabled = !editable;
+    if (!editable) {
+      newReportBtn.title   = editBlockReason(year, month, approval);
+      newReportBtn.style.opacity = '0.5';
+    }
+
+    // Status chip (title band)
+    const { label: statusLabel, tone } = STATUS_MAP[approval?.status ?? 'open'] || STATUS_MAP.open;
+    statusChip.hidden = false;
+    statusChip.textContent = statusLabel;
+    statusChip.dataset.tone = tone;
 
     // Action strip
+    actionStripEl.innerHTML = '';
+    if (shouldShowSubmitReminder(year, month, approval)) {
+      actionStripEl.append(buildSubmitReminderBanner({ year, month }));
+    }
     actionStripEl.append(
-      buildActionStrip({ approval, year, month, instructor, records, sourceRecords, expenseReports, editable, onMyReports, onNewReport })
+      buildActionStrip({ approval, year, month, instructor, records, summary, editable, onMyReports })
     );
 
   } catch (err) {
@@ -163,126 +157,140 @@ async function loadAndRender({ instructor, year, month, statsEl, actionStripEl, 
 
 // ── Compact action strip (no duplicated stats) ────────────────────────────────
 
-function buildActionStrip({ approval, year, month, instructor, records, sourceRecords, expenseReports, editable, onMyReports, onNewReport }) {
+function buildActionStrip({ approval, year, month, instructor, records, summary, editable, onMyReports }) {
   const strip = document.createElement('div');
   strip.className = 'av2-home__action-strip';
 
   const status = approval?.status ?? 'open';
-  const displayedStatus = resolveMonthDisplayStatus(approval, editable);
-  const { label: statusLabel, tone } = STATUS_MAP[displayedStatus] || STATUS_MAP.open;
-
-  const heading = document.createElement('strong');
-  heading.className = 'av2-home__reports-heading';
-  heading.textContent = 'הדיווחים שלי';
-  strip.append(heading);
+  const { label: statusLabel, tone } = STATUS_MAP[status] || STATUS_MAP.open;
 
   const badge = document.createElement('span');
-  badge.className = `av2-badge av2-badge--${tone} av2-home__report-status`;
-  badge.setAttribute('role', 'status');
+  badge.className = `av2-badge av2-badge--${tone}`;
   badge.textContent = statusLabel;
   strip.append(badge);
+
+  // "View all" link
+  const viewLink = document.createElement('button');
+  viewLink.type = 'button';
+  viewLink.className = 'av2-btn av2-btn--link av2-home__view-all';
+  viewLink.textContent = 'לכל הדיווחים ←';
+  viewLink.addEventListener('click', () => onMyReports?.());
+  strip.append(viewLink);
 
   const actions = document.createElement('div');
   actions.className = 'av2-home__strip-actions';
 
-  // View all reports — secondary action, same geometry as the other action buttons.
-  const viewLink = document.createElement('button');
-  viewLink.type = 'button';
-  viewLink.className = 'av2-btn av2-btn--secondary av2-home__action-btn av2-home__view-all';
-  viewLink.append(createIcon('clipboard-list', { size: 14 }));
-  const viewLabel = document.createElement('span');
-  viewLabel.textContent = 'לכל הדיווחים';
-  viewLink.append(viewLabel);
-  viewLink.addEventListener('click', () => onMyReports?.());
-  actions.append(viewLink);
-
   // Excel button
-  if (sourceRecords.length > 0 || expenseReports.length > 0) {
+  if (records.length > 0) {
     const xlBtn = document.createElement('button');
     xlBtn.type = 'button';
-    xlBtn.className = 'av2-btn av2-btn--secondary av2-home__action-btn av2-home__excel-btn';
+    xlBtn.className = 'av2-btn av2-btn--secondary av2-home__excel-btn';
     xlBtn.append(createIcon('download', { size: 14 }));
     const xlLabel = document.createElement('span');
     xlLabel.textContent = 'Excel';
     xlBtn.append(xlLabel);
-    xlBtn.addEventListener('click', () => (async()=>{
-      const reports=getMonthKey(year,month)>='2026-11'
-        ? await getDailyTravelReports(instructor.empId,getMonthKey(year,month)) : [];
-      exportMonthToExcel(records,instructor,year,month,reports,expenseReports);
-    })().catch(()=>{}));
+    xlBtn.addEventListener('click', () => exportMonthToExcel(records, instructor, year, month));
     actions.append(xlBtn);
   }
 
   // Submit button
-  if ((status === 'open' || status === 'reopened') && editable && sourceRecords.length > 0) {
+  if ((status === 'open' || status === 'reopened') && editable && records.length > 0) {
     const submitBtn = document.createElement('button');
     submitBtn.type = 'button';
-    submitBtn.className = 'av2-btn av2-btn--primary av2-home__action-btn av2-home__month-submit';
+    submitBtn.className = 'av2-btn av2-btn--primary av2-home__month-submit';
     const submitLabel = document.createElement('span');
-    submitLabel.textContent = status === 'reopened'
-      ? `הגשה מחדש · ${formatMonthLabel(year, month)}`
-      : 'סיום ואישור';
+    submitLabel.textContent = status === 'reopened' ? 'הגשה מחדש' : 'סיום ואישור';
     submitBtn.append(createIcon('check-circle', { size: 14 }), submitLabel);
-    submitBtn.addEventListener('click', () => handleSubmit({ submitBtn, instructor, year, month, sourceRecords, strip, onNewReport }));
+    submitBtn.addEventListener('click', () => handleSubmit({ submitBtn, instructor, year, month, records, strip }));
     actions.append(submitBtn);
+  }
+
+  // Status messages for non-editable states
+  if (status === 'submitted' && approval?.submitted_at) {
+    const meta = document.createElement('span');
+    meta.className = 'av2-home__strip-meta';
+    const byName = String(approval?.submitted_by_name || instructor?.name || '').trim();
+    meta.textContent = `✓ הוגש${byName ? ` על ידי ${byName}` : ''} ב-${new Date(approval.submitted_at).toLocaleDateString('he-IL')}`;
+    actions.append(meta);
+  } else if (status === 'locked') {
+    const meta = document.createElement('span');
+    meta.className = 'av2-home__strip-meta';
+    const when = approval?.manager_approved_at
+      ? ` ב-${new Date(approval.manager_approved_at).toLocaleDateString('he-IL')}`
+      : '';
+    const who = String(approval?.manager_approved_by_name || '').trim();
+    meta.textContent = `✓ אושר על ידי המנהל${who ? ` (${who})` : ''}${when}`;
+    actions.append(meta);
+  } else if (status === 'approved_for_payroll') {
+    const meta = document.createElement('span');
+    meta.className = 'av2-home__strip-meta';
+    meta.textContent = `✓ אושר סופית לשכר`;
+    actions.append(meta);
+  } else if (!editable && (status === 'open' || status === 'reopened')) {
+    const meta = document.createElement('span');
+    meta.className = 'av2-home__strip-meta av2-home__strip-meta--muted';
+    meta.textContent = editBlockReason(year, month, approval);
+    actions.append(meta);
   }
 
   strip.append(actions);
   return strip;
 }
 
-async function handleSubmit({ submitBtn, instructor, year, month, sourceRecords, strip, onNewReport }) {
-  if (!sourceRecords.length) return;
-  if (getMonthKey(year,month)>='2026-11') {
-    try {
-      const physicalDays=[...new Set(sourceRecords.filter(row=>
-        row.report_date >= '2026-11-01'
-        && row.activity_type!=='ביטול זמן'
-        && !isZoomLocationReport({
-          activityType:row.activity_type,
-          trainingMode:row.training_mode,
-          operationMeetingMode:row.operation_meeting_mode,
-          operationName:row.activity_name_snapshot
-        })
-      ).map(row=>row.report_date))];
-      const reports=await getDailyTravelReports(instructor.empId,getMonthKey(year,month));
-      const reported=new Set(reports.map(row=>row.travel_date));
-      const missing=physicalDays.filter(date=>!reported.has(date)).sort();
-      const old=strip.querySelector('[data-travel-submit-warning]');
-      if(old)old.remove();
-      if(missing.length){
-        const warning=document.createElement('div');
-        warning.dataset.travelSubmitWarning='true';
-        warning.className='av2-home__travel-warning';
-        const msg=document.createElement('span');
-        msg.textContent='נותרו '+missing.length+' ימים ללא דיווח נסיעות';
-        const action=document.createElement('button');
-        action.type='button';action.className='av2-btn av2-btn--secondary';
-        action.textContent='השלמת נסיעות';
-        action.addEventListener('click',()=>onNewReport?.(missing[0],'travel'));
-        warning.append(msg,action);strip.append(warning);
-        return;
-      }
-    }catch(error){
-      const warning=document.createElement('p');
-      warning.className='av2-home__travel-warning';
-      warning.textContent='לא ניתן לבדוק את דיווחי הנסיעות';
-      strip.append(warning);
-      return;
-    }
-  }
-  await openSubmitConfirmationDialog({
-    monthLabel: formatMonthLabel(year, month), sourceCount: sourceRecords.length, trigger: submitBtn,
-    onApprove: async () => {
-      await submitMonth(instructor.empId, getMonthKey(year, month), instructor?.name || '');
+async function handleSubmit({ submitBtn, instructor, year, month, records, strip }) {
+  if (!records.length) return;
+  const confirmed = confirm(
+    `להגיש את דיווח ${formatMonthLabel(year, month)}?\n` +
+    `יש ${records.length} רשומות. לאחר ההגשה לא ניתן יהיה לערוך עד אישור מנהל.`
+  );
+  if (!confirmed) return;
+
+  submitBtn.disabled = true;
+  const submitLabel = submitBtn.querySelector('span');
+  if (submitLabel) submitLabel.textContent = 'מגיש…';
+  try {
+    await submitMonth(instructor.empId, getMonthKey(year, month), instructor?.name || '');
     const badge = strip.querySelector('.av2-badge');
     if (badge) {
-      badge.className = 'av2-badge av2-badge--warning av2-home__report-status';
+      badge.className = 'av2-badge av2-badge--warning';
       badge.textContent = 'אושר על ידי העובד / בבקרת מנהל';
     }
-      submitBtn.remove();
-    }
-  });
+    submitBtn.remove();
+    const meta = document.createElement('span');
+    meta.className = 'av2-home__strip-meta';
+    meta.textContent = `✓ הוגש בהצלחה ב-${new Date().toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' })}`;
+    const actions = strip.querySelector('.av2-home__strip-actions');
+    if (actions) actions.append(meta);
+  } catch (err) {
+    submitBtn.disabled = false;
+    if (submitLabel) submitLabel.textContent = 'סיום ואישור';
+    alert(`שגיאה: ${err.message}`);
+  }
+}
+
+function buildSubmitReminderBanner({ year, month }) {
+  const banner = document.createElement('div');
+  banner.className = 'av2-submit-reminder';
+
+  const icon = document.createElement('span');
+  icon.className = 'av2-submit-reminder__icon';
+  icon.setAttribute('aria-hidden', 'true');
+  icon.textContent = '⏰';
+
+  const body = document.createElement('div');
+  body.className = 'av2-submit-reminder__body';
+
+  const title = document.createElement('p');
+  title.className = 'av2-submit-reminder__title';
+  title.textContent = 'תזכורת: הגש את הדיווח החודשי';
+
+  const text = document.createElement('p');
+  text.className = 'av2-submit-reminder__text';
+  text.textContent = `נותרו ימים ספורים לסיום ${formatMonthLabel(year, month)}. יש לסיים ולהגיש.`;
+
+  body.append(title, text);
+  banner.append(icon, body);
+  return banner;
 }
 
 // ── Builders ──────────────────────────────────────────────────────────────────
@@ -318,59 +326,10 @@ function buildMonthNav(year, month, onPrev, onNext) {
   return nav;
 }
 
-function buildStatSkeletons(count = 9) {
-  return Array(count).fill(0).map(() =>
+function buildStatSkeletons() {
+  return Array(4).fill(0).map(() =>
     `<div class="av2-stat-card av2-stat-card--skeleton"></div>`
   ).join('');
-}
-
-function normalizedActivityType(value) {
-  return String(value || '').trim().replace(/\s+/g, ' ').toLocaleLowerCase('he-IL');
-}
-
-function hoursForType(records, label) {
-  const target = normalizedActivityType(label);
-  return (Array.isArray(records) ? records : [])
-    .filter((record) => !isCancellationRecord(record))
-    .filter((record) => normalizedActivityType(record?.activity_type) === target)
-    .reduce((sum, record) => sum + Number(record?.total_hours || 0), 0);
-}
-
-function cancellationHours(records) {
-  return reportedCancellationHours(records);
-}
-
-export function buildHomeSummaryStats(records = [], expenseReports = [], travelReports = null) {
-  const rows = Array.isArray(records) ? records : [];
-  const sourceRows = sourceAttendanceRecords(rows);
-  const modernTravel=Array.isArray(travelReports);
-  const travelTotals=modernTravel?sumReportedDailyTravel(travelReports):null;
-  const km=modernTravel?travelTotals.kilometers:sourceRows.reduce((sum, record) => sum + Number(record?.roundtrip_km || 0), 0);
-  const expenses = sourceRows.reduce((sum, record) => sum + Number(record?.expenses || 0), 0)
-    + (expenseReports||[]).reduce((sum,report)=>sum+Number(report?.amount||0),0);
-
-  const items = [
-    { key: 'course',       label: 'סה״כ קורס',       numericValue: hoursForType(sourceRows, 'קורס'),   icon: 'clock-3', valueType: 'hours' },
-    { key: 'workshop',     label: 'סה״כ סדנה',       numericValue: hoursForType(sourceRows, 'סדנה'),   icon: 'clock-3', valueType: 'hours' },
-    { key: 'training',     label: 'סה״כ הכשרות',     numericValue: hoursForType(sourceRows, 'הכשרה'), icon: 'clock-3', valueType: 'hours' },
-    { key: 'operations',   label: 'סה״כ תפעול',      numericValue: hoursForType(sourceRows, 'תפעול'), icon: 'clock-3', valueType: 'hours' },
-    { key: 'cancellation', label: 'סה״כ ביטול זמן',  numericValue: modernTravel?travelTotals.cancellationMinutes/60:cancellationHours(rows),          icon: 'clock-3', valueType: 'hours' },
-    { key: 'kilometers',   label: 'סה״כ קילומטר',    numericValue: km,                               icon: 'map-pin', valueType: 'kilometers' },
-    { key: 'expenses',     label: 'סה״כ הוצאות',     numericValue: expenses,                         icon: 'wallet-cards', valueType: 'expenses' },
-    { key: 'transit',      label: 'תחבורה ציבורית',   numericValue: modernTravel?travelTotals.publicTransportCost:0, icon: 'wallet-cards', valueType: 'expenses' },
-    { key: 'tour',         label: 'סה״כ סיור',       numericValue: hoursForType(sourceRows, 'סיור'), icon: 'clock-3', valueType: 'hours' },
-    { key: 'workdays',     label: 'סה״כ ימי עבודה',  numericValue: distinctAttendanceWorkDays(sourceRows), icon: 'calendar-days', valueType: 'days' },
-  ];
-
-  return items
-    .filter((item) => Number(item.numericValue) > 0)
-    .map((item) => {
-      let value = String(item.numericValue);
-      if (item.valueType === 'hours') value = formatDurationHours(item.numericValue);
-      if (item.valueType === 'kilometers') value = `${Math.round(item.numericValue).toLocaleString('he-IL')} ק״מ`;
-      if (item.valueType === 'expenses') value = `₪${Number(item.numericValue).toLocaleString('he-IL', { maximumFractionDigits: 2 })}`;
-      return { ...item, value };
-    });
 }
 
 function buildStat(value, label, iconName) {

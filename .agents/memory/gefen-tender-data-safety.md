@@ -7,7 +7,9 @@ Before changing STEM criteria, inspect the existing live structure and validate 
 
 **Why:** The user explicitly required preservation of the existing tender information and separation of filled answers from verified compliance.
 
-**How to apply:** If live access or an official source cannot be verified, report that part as blocked rather than marking it complete or ready for submission.
+**How to apply:** Use the existing system and Supabase data. When an official source cannot be verified, label that particular mapping or form as unverified and continue all independent development and deployment. Do not block the entire upgrade, request another SharePoint login, or require uploads merely to verify missing official documents.
+
+**Why:** The user explicitly instructed that missing document verification must be deferred rather than stopping the upgrade.
 
 Existing tender documents live in SharePoint. Unlinking an attachment must not delete its source file. Filling an official Excel template must preserve its original structure and requires verified mapping.
 
