@@ -766,3 +766,4 @@ config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-gefen-tender-stem-audit-202611
 config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-gefen-tender-context-all-20261130-v3`;
 config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-gefen-tender-compact-dossier-20261130-v1`;
 config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-gefen-tender-clear-workspace-20261130-v1`;
+config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-gefen-tender-compact-dialogs-20261201-v1`;

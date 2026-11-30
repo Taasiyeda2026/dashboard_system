@@ -66,14 +66,19 @@ export function workspaceReadiness(row, allRows = []) {
     { id: 'documents', label: 'מסמכים ואסמכתאות', state: completeOrMissing(documentsFilled(p)) }
   ];
   const checks = [
-    { id: 'questionnaires', label: 'נוסח השאלונים ותנאי הסף', verified: thresholdVerified && questions.every((q) => q.mappingVerified) },
-    ...(hasStem ? [{ id: 'questionnaires', label: 'דרישות STEM', field: 'stem', verified: stem.mappingVerified && stem.quotaMet }] : []),
+    { id: 'questionnaires', label: 'תנאי סף', professional: true, verified: thresholdVerified && questions.every((q) => q.mappingVerified) },
+    ...(hasStem ? [{ id: 'questionnaires', label: 'דרישות STEM', professional: true, field: 'stem', verified: stem.mappingVerified && stem.quotaMet }] : []),
     { id: 'documents', label: 'הכנת טפסים להגשה', field: 'forms', verified: formsVerified },
     { id: 'administrative', label: 'הגשה מנהלית', verified: administrativeCompleted(admin) === ADMIN_SECTIONS.length }
   ];
-  const gaps = [...areas.filter((area) => !['מולא', 'לא רלוונטי'].includes(area.state)),
-    ...checks.filter((check) => !check.verified).map((check) => ({ ...check, state: 'נדרשת בדיקה' }))];
-  return { areas, checks, gaps, stem, total, answered, over,
+  const gaps = areas.filter((area) => !['מולא', 'לא רלוונטי'].includes(area.state));
+  if (associations.length && !checks.find((check) => check.id === 'administrative').verified) {
+    gaps.push({ id: 'administrative', label: 'הגשה מנהלית', state: administrativeCompleted(admin) ? 'חלקי' : 'חסר' });
+  }
+  const reviews = checks.filter((check) => check.professional && (
+    check.field === 'stem' ? !check.verified : associations.length && !thresholdVerified
+  )).map((check) => ({ ...check, state: 'לבדיקה' }));
+  return { areas, checks, gaps, reviews, stem, total, answered, over,
     contentPct: total ? Math.round(answered / total * 100) : 0,
     complianceVerified: checks.every((check) => check.verified) && areas.every((area) => ['מולא', 'לא רלוונטי'].includes(area.state)) };
 }
@@ -85,5 +90,8 @@ export function workspaceMetrics(rows) {
   return { programs: programs.length, requiredPrograms: programs.filter((row) => (row.payload?.associations || []).some(requiresSubmission)).length,
     required: required.length, completed,
     inProgress: required.filter(({ association }) => !association.submitted_at && questionnaireAssessment(association).filled > 0).length,
-    gaps: required.filter(({ row, association }) => !questionnaireAssessment(association, row.payload).complete || !workspaceReadiness(row, rows).complianceVerified).length };
+    gaps: required.filter(({ row, association }) => {
+      const { gaps, reviews } = workspaceReadiness(row, rows);
+      return !questionnaireAssessment(association, row.payload).complete || gaps.length > 0 || reviews.length > 0;
+    }).length };
 }

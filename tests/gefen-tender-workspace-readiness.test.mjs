@@ -14,8 +14,9 @@ test('readiness separates content, mapped documents and verified tender complian
   const result = workspaceReadiness(program, [program]);
   assert.equal(result.contentPct, 100);
   assert.equal(result.complianceVerified, false);
-  assert.ok(result.gaps.some((gap) => gap.label.includes('תנאי הסף')));
+  assert.ok(result.reviews.some((review) => review.label === 'תנאי סף'));
   assert.ok(result.gaps.some((gap) => gap.id === 'administrative'));
+  assert.ok(![...result.gaps, ...result.reviews].some((item) => item.field === 'forms'));
 });
 
 test('limits for non-112 question 2 do not accidentally inspect an unrelated complementary answer', () => {

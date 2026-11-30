@@ -1,13 +1,14 @@
 dialog.gt-work-dialog.gt {
-  max-width: min(980px, 94vw);
-  width: 94vw;
+  box-sizing: border-box;
+  max-width: min(740px, calc(100vw - 24px));
+  width: 100%;
   max-height: 88vh;
   overflow: auto;
   border: 1px solid var(--gt-border, #dce3eb);
   border-radius: 8px;
-  padding: 16px;
-  color: inherit;
-  background: var(--gt-bg, #fff);
+  padding: 0;
+  color: var(--gt-text);
+  background: var(--gt-surface);
 }
 .gt-work-dialog::backdrop { background: rgb(15 23 42 / 45%); }
 .gt-work-dialog pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 40vh; overflow: auto; font: inherit; }
@@ -1075,8 +1076,7 @@ html.dark .gt,
   align-items: start;
   gap: 8px;
 }
-.gt-question-reference > summary,
-.gt-doc-link-editor > summary {
+.gt-question-reference > summary {
   display: inline-flex;
   align-items: center;
   min-height: var(--gt-control-h);
@@ -1089,8 +1089,7 @@ html.dark .gt,
   list-style: none;
 }
 .gt-question-reference[open] { flex-basis: 100%; }
-.gt-question-reference[open] > div,
-.gt-doc-link-editor[open] > div {
+.gt-question-reference[open] > div {
   padding: 8px;
   margin-block-start: 4px;
   border: 1px solid var(--gt-border);
@@ -1126,3 +1125,58 @@ html.dark .gt,
   font-size: 13px;
   direction: rtl;
 }
+
+dialog.gt-work-dialog.gt:is([data-dialog-variant="gaps"], [data-dialog-variant="evidence"]) {
+  max-width: min(480px, calc(100vw - 24px));
+}
+dialog.gt-work-dialog.gt[data-dialog-variant="export"] {
+  max-width: min(560px, calc(100vw - 24px));
+}
+.gt-dialog-header {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--gt-surface);
+  border-bottom: 1px solid var(--gt-border);
+}
+.gt-dialog-header h2 { margin: 0; font-size: 16px; line-height: 1.35; }
+.gt-dialog-header p { margin: 2px 0 0; font-size: 12px; color: var(--gt-text-2); }
+.gt-dialog-header button[data-dialog-close] {
+  flex: 0 0 26px;
+  min-height: 26px;
+  padding: 0;
+  font-size: 20px;
+  line-height: 1;
+}
+.gt-dialog-body { padding: 10px 12px; }
+.gt-gap-group + .gt-gap-group { margin-block-start: 8px; }
+.gt-gap-group h3 { margin: 0; padding: 4px 6px; font-size: 12px; color: var(--gt-text-2); }
+.gt .gt-gap-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 76px 14px;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 37px;
+  padding: 0 6px;
+  border: 0;
+  border-block-start: 1px solid var(--gt-border);
+  border-radius: 0;
+  background: transparent;
+  text-align: start;
+}
+.gt .gt-gap-row:hover { background: var(--gt-accent-soft); }
+.gt-gap-row .gt-badge { width: 76px; justify-content: center; }
+.gt-gap-row svg { display: block; width: 14px; height: 14px; }
+.gt-gap-empty { margin: 0; padding: 4px 6px; }
+.gt-evidence-form, .gt-evidence-form label { display: grid; gap: 6px; }
+.gt-evidence-form { gap: 10px; }
+.gt-evidence-form input { width: 100%; }
+.gt-evidence-form button { justify-self: start; }
+.gt-evidence-form [role="alert"] { margin: 0; color: var(--gt-danger); }
+.gt-dialog-body [role="alert"]:empty { display: none; }

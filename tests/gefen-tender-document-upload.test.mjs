@@ -79,7 +79,7 @@ test('renderDocumentUploader is compact and exposes open/replace/unlink hooks', 
   assert.match(html, /הורדה/);
   assert.match(html, /החלפה/);
   assert.match(html, /הסרת שיוך/);
-  assert.match(html, /<summary>צירוף קישור<\/summary>/);
+  assert.match(html, /data-doc-link-open="admin:3"/);
   assert.match(html, /accept="\.pdf"/);
   assert.doesNotMatch(html, /הושלם אוטומטית/);
 });
