@@ -57,3 +57,14 @@ test('all structured editors and non-112 question normalization retain unrecogni
   assert.deepEqual(normalized.required_documents, ['doc1']);
   assert.deepEqual(normalized.original_source_metadata, { preserve: true });
 });
+
+test('a syllabus with an unfinished meeting remains in the program gap list', () => {
+  const row = { kind: 'program', payload: { syllabus_sessions: [
+    { id: 'one', topic: 'Research', content: 'Preparing a question' },
+    { id: 'two', topic: 'Presentation', content: '' }
+  ] } };
+  const syllabusState = () => workspaceReadiness(row).areas.find((area) => area.id === 'syllabus').state;
+  assert.equal(syllabusState(), 'חלקי');
+  row.payload.syllabus_sessions[1].content = 'Present findings';
+  assert.equal(syllabusState(), 'הושלם');
+});
