@@ -19,6 +19,8 @@ function validOpener() {
   if (location.origin === SPIN_OFF_ORIGIN) {
     try {
       const path = window.opener.location.pathname;
+      // SpaceTech posters cut over to the central engine; keep challenge paths
+      // and the legacy spin-off poster redirect entry for old bookmarks.
       return path === '/spin-off/poster.html' ||
         path === '/poster-prompt-pitch/app/spacetech/' ||
         path === '/poster-prompt-pitch/app/spacetech/index.html' ||
