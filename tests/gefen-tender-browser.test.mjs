@@ -1,0 +1,224 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { build } from 'esbuild';
+import { chromium, expect } from '@playwright/test';
+
+// Test-only dependency injection. The app's real authentication and Supabase
+// imports are not changed, and this bundle is never part of the production build.
+test('tender workspace saves real DOM edits, protects drafts and keeps four main tabs', { timeout: 90000 }, async () => {
+  const bundle = await build({
+    entryPoints: ['frontend/src/screens/gefen-tender-2027.js'],
+    bundle: true, write: false, format: 'iife', globalName: 'TenderFixture',
+    loader: { '.css': 'empty' }, logLevel: 'silent',
+    plugins: [{
+      name: 'test-only-tender-dependencies',
+      setup(builder) {
+        builder.onLoad({ filter: /\/src\/supabase-client\.js$/ }, () => ({
+          contents: 'export const supabase=window.tenderTestApi; export async function waitForSupabaseAuthSession(){}'
+        }));
+        builder.onLoad({ filter: /\/src\/state\.js$/ }, () => ({
+          contents: 'export const state={user:{role:"admin"}};'
+        }));
+      }
+    }]
+  });
+  const browser = await chromium.launch({
+    headless: true, executablePath: existsSync('/repl/tools/bin/chromium') ? '/repl/tools/bin/chromium' : undefined,
+    args: ['--no-sandbox']
+  });
+  const page = await browser.newPage({ viewport: { width: 1366, height: 900 } });
+  const errors = [];
+  page.on('pageerror', (error) => { errors.push(error.message); console.error('Tender browser error:', error.message); });
+  await page.setContent('<main id="fixture"></main>');
+  await page.addStyleTag({ content: await readFile('frontend/src/styles/gefen-tender-2027.css', 'utf8') });
+  await page.evaluate(() => {
+    window.fixtureRows = [
+      { id: 'test-program', kind: 'program', title: 'תוכנית בדיקה', revision: 1, updated_at: '2026-11-30T08:00:00Z', payload: {
+        number: 123, details: { name: 'תוכנית בדיקה', summary: 'תקציר שמור' },
+        experience_records: [{ id: 'exp1', organization: 'ארגון קיים', period: '2026', unknown_source_field: 'preserve' }],
+        knowledge_items: [], developer_ids: ['test-person'], operator_ids: ['test-person'],
+        stem_criteria: [4, 4, 5, 2, 3].map((count, gi) => ({
+          group: `fixture group ${gi}`, minimum: 1, source: 'https://example.test/official', criteria: Array.from({ length: count }, (_, ci) => ({
+            id: `criterion-${gi}-${ci}`, label: `fixture criterion ${gi}-${ci}`, source: 'https://example.test/official',
+            students: 'מענה קיים לבדיקה', educators: 'לא רלוונטי לבדיקה', verified: false, source_metadata: 'keep'
+          }))
+        })),
+        associations: [{ code: 106, status: 'להגיש', mapping_verified: true, questions: [
+          { id: '106.1', number: 1, label: 'שאלה ראשונה לבדיקה', answer: 'תשובה שמורה', answer_type: 'text', mapping_verified: true },
+          { id: '106.2', number: 2, label: 'שאלה שנייה לבדיקה', answer: '', answer_type: 'text', mapping_verified: true }
+        ] }, { code: 706, status: 'בתוקף', questions: [{ id: '706.fixture', number: 1, label: 'STEM fixture question', answer: 'stored STEM response' }] }]
+      } },
+      { id: 'test-person', kind: 'operator', title: 'איש צוות בדיקה', revision: 1, payload: {
+        person_experience_records: [{ id: 'pexp1', domain: 'תחום קיים', detail: 'פירוט', archived_evidence: 'preserve' }],
+        person_recommenders: [{ id: 'prec1', name: 'ממליץ בדיקה', notes: 'לשמר' }]
+      } },
+      { id: 'admin-test', kind: 'administrative', title: 'מנהל בדיקה', revision: 1, payload: { sections: { 1: { notes: 'הערה קיימת', status: 'בהכנה' } } } }
+    ];
+    window.fixtureWrites = [];
+    window.fixtureHistory = [];
+    window.tenderTestApi = {
+      from(table) {
+        let id;
+        const filters = [];
+        let descending = false;
+        return {
+          select() { return this; }, order(key, options) { descending = options?.ascending === false; return this; },
+          limit() { return this; }, gte() { return this; },
+          eq(key, value) { if (key === 'id') id = value; filters.push([key, value]); return this; },
+          single() { return Promise.resolve({ data: structuredClone(window.fixtureRows.find((r) => r.id === id)), error: null }); },
+          then(resolve) {
+            const source = table === 'gefen_tender_2027_history' ? window.fixtureHistory : window.fixtureRows;
+            let selected = source.filter((row) => filters.every(([key, value]) => row[key] === value));
+            if (descending) selected = [...selected].reverse();
+            return Promise.resolve(resolve({ data: structuredClone(selected), error: null }));
+          }
+        };
+      },
+      async rpc(name, args) {
+        if (window.fixtureFailure) return { data: null, error: window.fixtureFailure };
+        const restore = name === 'gefen_tender_2027_restore_history'
+          ? window.fixtureHistory.find((entry) => entry.id === Number(args.p_history_id)) : null;
+        const row = window.fixtureRows.find((r) => r.id === (restore?.record_id || args.p_id));
+        if (args.p_expected_revision !== row.revision) return { data: null, error: { code: '40001', message: 'revision_conflict' } };
+        const previous = structuredClone(row.payload);
+        if (restore) {
+          if (restore.previous_exists) row.payload[restore.area] = structuredClone(restore.previous_value);
+          else delete row.payload[restore.area];
+        } else row.payload = structuredClone(args.p_payload);
+        row.revision++;
+        row.updated_at = new Date().toISOString();
+        for (const key of new Set([...Object.keys(previous), ...Object.keys(row.payload)])) {
+          if (JSON.stringify(previous[key]) !== JSON.stringify(row.payload[key])) window.fixtureHistory.push({
+            id: window.fixtureHistory.length + 1, record_id: row.id, area: key,
+            previous_value: previous[key], next_value: structuredClone(row.payload[key]),
+            previous_exists: Object.hasOwn(previous, key), changed_at: row.updated_at, changed_by: 'fixture-admin', revision: row.revision
+          });
+        }
+        window.fixtureWrites.push(structuredClone(args));
+        return { data: structuredClone(row), error: null };
+      }
+    };
+    window.confirm = () => true;
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text) => { window.fixtureClipboard = text; } } });
+  });
+  try {
+    await page.addScriptTag({ content: bundle.outputFiles[0].text });
+    await page.evaluate(() => window.TenderFixture.mountGefenTender(document.querySelector('#fixture')));
+    await expect(page.locator('.gt-nav [data-tab]')).toHaveCount(4);
+    await page.locator('[data-search-program]').pressSequentially('בדיקה');
+    await expect(page.locator('[data-search-program]')).toHaveValue('בדיקה');
+    await page.locator('[data-filter-program]').selectOption('להגיש');
+    await page.locator('[data-required-only]').uncheck();
+    await expect(page.locator('[data-filter-program]')).toHaveValue('להגיש');
+    await expect(page.locator('[data-search-program]')).toHaveValue('בדיקה');
+    await page.locator('[data-required-only]').check();
+    await page.locator('[data-select="test-program"]').click();
+    await expect(page.locator('[data-dossier-section]')).toHaveCount(6);
+    await page.locator('[data-field="summary"]').fill('תקציר חדש שנשמר לפני סגירה');
+    await page.locator('[data-dossier-toggle="details"]').click();
+    await expect.poll(() => page.evaluate(() => window.fixtureRows[0].payload.details.summary)).toBe('תקציר חדש שנשמר לפני סגירה');
+    await page.locator('[data-dossier-toggle="details"]').click();
+    await expect(page.locator('[data-field="summary"]')).toHaveValue('תקציר חדש שנשמר לפני סגירה');
+
+    await page.locator('[data-dossier-toggle="questionnaires"]').click();
+    await page.locator('.gt-dossier-questionnaire > summary').first().click();
+    await page.locator('[data-goto-submission="test-program"][data-submission-code="106"]').click();
+    await page.locator('[data-question-view="all"]').click();
+    await expect(page.locator('[data-question-chapter]')).toHaveCount(1);
+    await page.locator('[data-questions-toggle="open"]').click();
+    await page.locator('[data-context-preview="0"]').click();
+    await expect(page.locator('dialog')).toContainText('חבילת הקשר');
+    await expect(page.locator('[data-context-modal-copy]')).toBeVisible();
+    await page.locator('[data-dialog-close]').click();
+    await page.locator('[data-questions-toggle="close"]').click();
+    await page.locator('[data-question-card="0"] > summary').click();
+    await page.locator('[data-question-card="1"] > summary').click();
+    await page.locator('[data-answer-block="0"] [data-q-text]').fill('תשובה א מעודכנת');
+    await page.locator('[data-answer-block="1"] [data-q-text]').fill('תשובה ב מעודכנת');
+    await page.locator('[data-save-answer="1"]').click();
+    await expect.poll(() => page.evaluate(() => window.fixtureRows[0].payload.associations[0].questions.map((q) => q.answer))).toEqual(['תשובה א מעודכנת', 'תשובה ב מעודכנת']);
+    await page.locator('[data-filter-q]').selectOption('empty');
+    await expect(page.locator('.gt-empty')).toContainText('אין שאלות התואמות');
+    await expect(page.locator('[data-filter-q]')).toBeVisible();
+    await page.locator('[data-filter-q]').selectOption('');
+    await page.locator('[data-question-view="single"]').click();
+    await page.locator('[data-context-preview="0"]').click();
+    await expect(page.locator('[data-context-packet]')).toBeVisible();
+    await page.locator('[data-answer-block="0"] [data-q-text]').fill('תשובה עדכנית לאחר יצירת התצוגה');
+    await page.locator('[data-context-copy="0"]').click();
+    await expect.poll(() => page.evaluate(() => window.fixtureClipboard)).toContain('תשובה עדכנית לאחר יצירת התצוגה');
+    await expect.poll(() => page.evaluate(() => window.fixtureRows[0].payload.associations[0].questions[0].answer)).toBe('תשובה עדכנית לאחר יצירת התצוגה');
+
+    await page.locator('[data-tab="administrative"]').click();
+    await page.locator('[data-admin-edit="1"]').click();
+    await page.locator('[data-admin-panel="1"] [data-a="notes"]').fill('הערה מנהלית שנשמרת אוטומטית');
+    await expect.poll(() => page.evaluate(() => window.fixtureRows.find((r) => r.kind === 'administrative').payload.sections[1].notes)).toBe('הערה מנהלית שנשמרת אוטומטית');
+    await page.locator('[data-tab="operator"]').click();
+    await page.locator('button[data-select="test-person"]').click();
+    await page.locator('[data-pexp-id="pexp1"][data-pexp-field="detail"]').fill('ניסיון מקצועי מעודכן לבדיקה');
+    await expect.poll(() => page.evaluate(() => window.fixtureRows[1].payload.person_experience_records[0].detail)).toBe('ניסיון מקצועי מעודכן לבדיקה');
+    assert.equal(await page.evaluate(() => window.fixtureRows[1].payload.person_experience_records[0].archived_evidence), 'preserve');
+    await page.locator('[data-tab="program"]').click();
+    await page.locator('[data-select="test-program"]').click();
+    await page.locator('[data-field="summary"]').fill('טיוטה בזמן כשל תקשורת');
+    await page.evaluate(() => { window.fixtureFailure = { message: 'network unavailable' }; });
+    await page.locator('[data-save-program]').click();
+    await expect(page.locator('[data-gt-status]')).toContainText('שגיאת שמירה');
+    await expect(page.locator('[data-field="summary"]')).toHaveValue('טיוטה בזמן כשל תקשורת');
+    await page.locator('[data-list-back]').click();
+    await expect(page.locator('[data-dossier-section]')).toHaveCount(6);
+    await page.evaluate(() => { window.fixtureFailure = null; });
+    await page.locator('[data-save-program]').click();
+    await expect.poll(() => page.evaluate(() => window.fixtureRows[0].payload.details.summary)).toBe('טיוטה בזמן כשל תקשורת');
+
+    await page.locator('[data-field="summary"]').fill('טיוטה בזמן התנגשות גרסאות');
+    await page.evaluate(() => {
+      window.fixtureRows[0].revision++;
+      window.fixtureRows[0].payload.details.summary = 'עריכה מקבילה';
+      window.fixtureRows[0].payload.remote_only = 'נשמר ללא התנגשות';
+    });
+    await page.locator('[data-save-program]').click();
+    await expect(page.locator('[data-compare-conflict]')).toBeVisible();
+    await page.locator('[data-compare-conflict]').click();
+    await expect(page.locator('dialog')).toContainText('עריכה מקבילה');
+    await page.locator('[data-conflict-choice="0"]').selectOption('local');
+    await page.locator('[data-conflict-apply]').click();
+    await expect(page.locator('dialog')).toHaveCount(0);
+    await expect.poll(() => page.evaluate(() => window.fixtureRows[0].payload.details.summary)).toBe('טיוטה בזמן התנגשות גרסאות');
+    assert.equal(await page.evaluate(() => window.fixtureRows[0].payload.remote_only), 'נשמר ללא התנגשות');
+
+    await page.locator('[data-export-dialog]').click();
+    await expect(page.locator('dialog')).toBeVisible();
+    await expect(page.locator('[data-export-selected-answers]')).toBeVisible();
+    await expect(page.locator('[data-export-official="151"]')).toBeDisabled();
+    await page.locator('[data-dialog-close]').click();
+    const previousSummary = await page.evaluate(() => window.fixtureHistory.filter((entry) => entry.record_id === 'test-program' && entry.area === 'details').at(-1).previous_value.summary);
+    const revisionBeforeRestore = await page.evaluate(() => window.fixtureRows[0].revision);
+    await page.locator('[data-change-history]').click();
+    await page.locator('[data-history-area]').fill('details');
+    await page.locator('[data-history-search]').click();
+    await page.locator('[data-history-rows] details > summary').first().click();
+    await page.locator('[data-restore-history]').first().click();
+    await expect(page.locator('dialog')).toHaveCount(0);
+    await expect.poll(() => page.evaluate(() => window.fixtureRows[0].payload.details.summary)).toBe(previousSummary);
+    assert.equal(await page.evaluate(() => window.fixtureRows[0].revision), revisionBeforeRestore + 1);
+    if (await page.locator('[data-dossier-toggle="questionnaires"]').getAttribute('aria-expanded') !== 'true') {
+      await page.locator('[data-dossier-toggle="questionnaires"]').click();
+    }
+    await page.locator('[data-stem-group-panel="0"] > summary').click();
+    await page.locator('[data-stem-group-panel="0"] > details > summary').first().click();
+    await page.locator('[data-stem-group="0"][data-stem-criterion="0"][data-stem-field="students"]').fill('מענה STEM מעודכן לבדיקה');
+    await page.locator('[data-save-program]').click();
+    await expect.poll(() => page.evaluate(() => window.fixtureRows[0].payload.stem_criteria[0].criteria[0].students)).toBe('מענה STEM מעודכן לבדיקה');
+    assert.equal(await page.evaluate(() => window.fixtureRows[0].payload.stem_criteria.flatMap((g) => g.criteria).length), 18);
+    assert.equal(await page.evaluate(() => window.fixtureRows[0].payload.stem_criteria[0].criteria[0].source_metadata), 'keep');
+    assert.equal(await page.evaluate(() => window.fixtureRows[0].payload.stem_criteria[0].criteria[0].educators), 'לא רלוונטי לבדיקה');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.locator('[data-dossier-toggle="details"]')).toBeVisible();
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});

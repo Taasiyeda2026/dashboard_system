@@ -26,6 +26,9 @@ export function limitAppliesToExtra(qOrAnswer) {
   if (!qOrAnswer) return false;
   if (qOrAnswer.limit_applies_to === 'extra') return true;
   if (qOrAnswer.limit_applies_to === 'answer') return false;
+  if (qOrAnswer.code != null && Number(qOrAnswer.code) !== BASKET_112) {
+    return qOrAnswer.answer_type === 'yes_no_text' || Boolean(qOrAnswer.extra_text);
+  }
   const n = Number(qOrAnswer.number);
   if (YES_NO_EXTRA.has(n)) return true;
   return Boolean(qOrAnswer.extra_text) && Boolean(qOrAnswer.limit)

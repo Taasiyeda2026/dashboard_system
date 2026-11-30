@@ -10,6 +10,7 @@ function uid(prefix) {
 export function normalizeExperienceRecords(value) {
   if (!Array.isArray(value)) return [];
   return value.filter((r) => r && typeof r === 'object').map((r) => ({
+    ...r,
     id: r.id || uid('exp'),
     organization: String(r.organization || '').trim(),
     period: String(r.period || '').trim(),
@@ -37,6 +38,7 @@ export function emptyExperienceRecord() {
 export function normalizeRecommendationRecords(value) {
   if (!Array.isArray(value)) return [];
   return value.filter((r) => r && typeof r === 'object').map((r) => ({
+    ...r,
     id: r.id || uid('rec'),
     organization: String(r.organization || '').trim(),
     recommender: String(r.recommender || '').trim(),
@@ -76,6 +78,7 @@ export function normalizeSyllabusSessions(value) {
     const label = String(s.meeting_label || '').trim()
       || (meetingFrom === meetingTo ? String(meetingNumber) : `${meetingFrom}–${meetingTo}`);
     return {
+      ...s,
       id: s.id || uid('syl'),
       age_stage: String(s.age_stage || 'כללי').trim() || 'כללי',
       meeting_number: meetingNumber,
@@ -133,6 +136,7 @@ export const RECOMMENDER_RELATIONS = ['לקוח', 'קולגה', 'מנהל'];
 export function normalizePersonExperienceRecords(value) {
   if (!Array.isArray(value)) return [];
   return value.filter((r) => r && typeof r === 'object').map((r) => ({
+    ...r,
     id: r.id || uid('pexp'),
     domain: String(r.domain || '').trim(),
     detail: String(r.detail || '').trim(),
@@ -162,6 +166,7 @@ export function emptyPersonExperienceRecord() {
 export function normalizePersonRecommenders(value) {
   if (!Array.isArray(value)) return [];
   return value.filter((r) => r && typeof r === 'object').map((r) => ({
+    ...r,
     id: r.id || uid('prec'),
     name: String(r.name || r.recommender || '').trim(),
     phone: String(r.phone || r.contact || '').trim(),
