@@ -110,10 +110,19 @@ export function commissionHistoryHtml({
     const pending = status === 'pending_signature';
     const editable = (status === 'draft' || status === 'returned_for_changes') && !signed;
     const superseded = status === 'superseded';
+    const signedStored = signed && hasSp && status === 'final';
+    const canInternalView = !signedStored && (
+      status === 'draft'
+      || status === 'pending_signature'
+      || status === 'returned_for_changes'
+    );
     const actions = [];
-    actions.push(`<button type="button" class="ds-btn ds-btn--xs ds-btn--ghost" data-${prefix}-history-open="${escapeAttr(id)}">צפייה</button>`);
+    // Signed SharePoint finals: PDF only (no internal preview / regenerate).
+    if (canInternalView) {
+      actions.push(`<button type="button" class="ds-btn ds-btn--xs ds-btn--ghost" data-${prefix}-history-open="${escapeAttr(id)}">צפייה</button>`);
+    }
     if (hasSp) {
-      actions.push(`<button type="button" class="ds-btn ds-btn--xs ds-btn--ghost" data-${prefix}-history-pdf="${escapeAttr(id)}">PDF</button>`);
+      actions.push(`<button type="button" class="ds-btn ds-btn--xs ds-btn--ghost" data-${prefix}-history-pdf="${escapeAttr(id)}" data-commission-sharepoint-url="${escapeAttr(doc.sharepoint_web_url)}">PDF</button>`);
     }
     if (!superseded && !canSign && editable) {
       actions.push(`<button type="button" class="ds-btn ds-btn--xs ds-btn--primary" data-${prefix}-history-transfer="${escapeAttr(id)}">העברה לחתימה</button>`);

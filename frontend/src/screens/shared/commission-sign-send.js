@@ -114,12 +114,42 @@ export function pickActiveCommissionDocument(docs = []) {
     })
     .slice()
     .sort((a, b) => Number(b?.version || 0) - Number(a?.version || 0));
+  // Never auto-open a signed/final certificate — official PDF lives in SharePoint.
   return list.find((d) => d.status === 'pending_signature')
     || list.find((d) => d.status === 'returned_for_changes')
     || list.find((d) => d.status === 'draft' && d.sharepoint_status === 'stored')
     || list.find((d) => d.status === 'draft')
-    || list.find((d) => d.status === 'final')
     || null;
+}
+
+/** Official SharePoint URL for a stored commission PDF (no regeneration). */
+export function commissionSharepointPdfUrl(doc) {
+  const url = String(doc?.sharepoint_web_url || '').trim();
+  if (!url) return '';
+  if (String(doc?.sharepoint_status || '').trim() !== 'stored') return '';
+  return url;
+}
+
+/**
+ * Open the stored SharePoint PDF in a new tab. Never regenerates the document.
+ * @returns {{ ok: true, url: string } | { ok: false, error: string }}
+ */
+export function openCommissionSharepointPdf(doc) {
+  const url = commissionSharepointPdfUrl(doc);
+  if (!url) {
+    return {
+      ok: false,
+      error: 'קובץ ה-PDF החתום לא נמצא ב-SharePoint או שהקישור אינו תקין.'
+    };
+  }
+  window.open(url, '_blank', 'noopener');
+  return { ok: true, url };
+}
+
+/** Internal editable/preview surface — not for signed SharePoint finals. */
+export function shouldShowCommissionInternalDocument(doc, documentReady = false) {
+  if (!documentReady) return false;
+  return commissionWorkflowFromDoc(doc) !== 'signed';
 }
 
 /**
@@ -131,11 +161,20 @@ export function commissionToolbarActionsHtml({
   workflow,
   canSign,
   hasPdf,
-  locked
+  locked,
+  showInternalDocument = true
 }) {
   const parts = [];
+  // Signed SharePoint finals are opened from the history PDF button only.
+  if (workflow === 'signed') {
+    parts.push(commissionFolderLinkHtml());
+    return parts.join('\n      ');
+  }
+
   parts.push(`<button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-${prefix}-export-excel>ייצוא לאקסל</button>`);
-  parts.push(`<button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-${prefix}-print>הדפסה A4</button>`);
+  if (showInternalDocument) {
+    parts.push(`<button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-${prefix}-print>הדפסה A4</button>`);
+  }
 
   if (workflow === 'editable' && !canSign) {
     parts.push(`<button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-${prefix}-save-draft>שמור טיוטה</button>`);
@@ -151,11 +190,7 @@ export function commissionToolbarActionsHtml({
   if (canSign && workflow === 'pending_signature') {
     parts.push(`<button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-${prefix}-return-revision>החזרה לתיקון</button>`);
   }
-  if (workflow === 'signed' && hasPdf && !canSign) {
-    parts.push(`<button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-${prefix}-open-pdf>פתיחת PDF חתום</button>`);
-    parts.push(`<button type="button" class="ds-btn ds-btn--sm ds-btn--primary" data-${prefix}-send-mail>שליחה במייל</button>`);
-  }
-  // Folder immediately left of approve/transfer/send (RTL: after those actions in DOM).
+  // Folder immediately left of approve/transfer (RTL: after those actions in DOM).
   parts.push(commissionFolderLinkHtml());
   if (workflow === 'pending_signature' && !canSign) {
     parts.push('<span class="commission-waiting-hint" data-commission-waiting>המסמך ממתין לחתימה</span>');
@@ -166,6 +201,7 @@ export function commissionToolbarActionsHtml({
   if (locked) {
     parts.push('<span class="commission-locked-hint" hidden></span>');
   }
+  void hasPdf;
   return parts.join('\n      ');
 }
 

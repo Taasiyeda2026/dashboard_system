@@ -56,7 +56,7 @@ test('yael generated document keeps certificate layout and post-generate actions
   assert.match(html, /id="yaelDateDisplay"[^>]*dir="ltr"/);
 });
 
-test('pending or signed months keep generate available and lock document editing actions', () => {
+test('pending months keep generate + internal preview; signed months hide internal document', () => {
   const pending = createYaelCommissionsState(new Date('2026-11-15T12:00:00Z'));
   pending.documentReady = true;
   pending.workflow = 'pending_signature';
@@ -66,6 +66,7 @@ test('pending or signed months keep generate available and lock document editing
   assert.match(pendingHtml, /data-yael-generate-certificate/);
   assert.match(pendingHtml, /המסמך ממתין לחתימה/);
   assert.match(pendingHtml, /data-yael-document/);
+  assert.match(pendingHtml, /data-yael-print/);
 
   const signed = createIsraaCommissionsState(new Date('2026-11-15T12:00:00Z'));
   signed.documentReady = true;
@@ -77,9 +78,13 @@ test('pending or signed months keep generate available and lock document editing
     signature_meta: { signature: { image: 'x' }, signed_at: '2026-11-29T09:00:00Z' }
   };
   signed.rows = [{ payerKey: 'a', clientName: 'לקוח', amount: 5000, source: true }];
+  signed.history = [signed.activeDocument];
   const signedHtml = israaCommissionsViewHtml(backBar, signed, { user: { role: 'finance' } });
   assert.match(signedHtml, /data-israa-generate-certificate/);
-  assert.match(signedHtml, /data-israa-open-pdf|data-israa-send-mail/);
+  assert.doesNotMatch(signedHtml, /data-israa-document/);
+  assert.doesNotMatch(signedHtml, /data-israa-open-pdf|data-israa-send-mail|data-israa-print/);
+  assert.doesNotMatch(signedHtml, /data-israa-add-row|data-israa-remove-row/);
+  assert.match(signedHtml, /data-commission-document-ready="0"/);
 });
 
 test('israa entry mirrors generate-first flow without salary settlement fields', () => {

@@ -14,11 +14,12 @@ import {
   commissionStatusHint,
   commissionToolbarActionsHtml,
   commissionWorkflowFromDoc,
-  createCommissionMailDraft,
   extractCommissionPreviewBody,
+  openCommissionSharepointPdf,
   openCommissionSignatureOverlay,
   pickActiveCommissionDocument,
   setCommissionDocumentLocked,
+  shouldShowCommissionInternalDocument,
   shouldShowCommissionSignatureOnDocument
 } from '../shared/commission-sign-send.js';
 import {
@@ -265,7 +266,11 @@ function rowHtml(row = {}) {
 export function yaelCommissionsViewHtml(backBarHtml, yaelState = createYaelCommissionsState(), { user } = {}) {
   const monthOptions = buildYaelMonthOptions();
   const range = monthDateRange(yaelState.monthKey);
-  const showDocument = !!yaelState.documentReady;
+  const workflow = yaelState.workflow || commissionWorkflowFromDoc(yaelState.activeDocument);
+  const showDocument = shouldShowCommissionInternalDocument(
+    yaelState.activeDocument,
+    !!yaelState.documentReady
+  );
   const rows = showDocument && Array.isArray(yaelState.rows) && yaelState.rows.length
     ? yaelState.rows
     : [{ payerKey: '', clientName: '', amount: 0 }];
@@ -275,7 +280,6 @@ export function yaelCommissionsViewHtml(backBarHtml, yaelState = createYaelCommi
     previousBalance: yaelState.previousBalance
   });
   const canSign = canSignCommissionDocuments(user);
-  const workflow = yaelState.workflow || commissionWorkflowFromDoc(yaelState.activeDocument);
   const hasPdf = commissionHasPdf(yaelState.activeDocument);
   const locked = workflow === 'pending_signature' || workflow === 'signed';
   const statusText = commissionStatusHint(workflow, {
@@ -297,7 +301,14 @@ export function yaelCommissionsViewHtml(backBarHtml, yaelState = createYaelCommi
         </select>
       </label>
       <button type="button" class="ds-btn ds-btn--primary ds-commission-generate-btn" data-yael-generate-certificate ${yaelState.loading ? 'disabled' : ''}>הפקת אישור ביצוע</button>
-      ${showDocument ? commissionToolbarActionsHtml({ prefix: 'yael', workflow, canSign, hasPdf, locked }) : commissionFolderLinkHtml()}
+      ${showDocument ? commissionToolbarActionsHtml({
+        prefix: 'yael',
+        workflow,
+        canSign,
+        hasPdf,
+        locked,
+        showInternalDocument: true
+      }) : commissionFolderLinkHtml()}
       <span class="yael-status ${yaelState.loadError ? 'is-error' : ''}" data-yael-status>${escapeHtmlText(statusText)}</span>
     </div>
     ${commissionHistoryHtml({
@@ -480,7 +491,8 @@ function applySavedDocument(yaelState, doc) {
   yaelState.sourceLines = Array.isArray(snapshot.sourceLines) ? snapshot.sourceLines : [];
   yaelState.loadedFromHistory = doc.status !== 'draft';
   yaelState.workflow = commissionWorkflowFromDoc(doc);
-  yaelState.documentReady = true;
+  // Signed SharePoint finals stay off-screen; open via history PDF only.
+  yaelState.documentReady = yaelState.workflow !== 'signed';
   yaelState.dirty = false;
   yaelState.message = '';
   yaelState.lastLoadedFingerprint = fingerprintRows(yaelState.rows);
@@ -746,7 +758,15 @@ export function bindYaelCommissions({ root, data, api, refresh, state }) {
       const id = historyOpen.getAttribute('data-yael-history-open');
       const doc = (yaelState.history || []).find((row) => String(row.id) === String(id));
       if (doc) {
-        applySavedDocument(yaelState, doc);
+        if (commissionWorkflowFromDoc(doc) === 'signed') {
+          const opened = openCommissionSharepointPdf(doc);
+          if (!opened.ok) {
+            yaelState.loadError = opened.error;
+            yaelState.message = '';
+          }
+        } else {
+          applySavedDocument(yaelState, doc);
+        }
         refresh?.();
       }
       return;
@@ -755,8 +775,12 @@ export function bindYaelCommissions({ root, data, api, refresh, state }) {
     if (historyPdf) {
       const id = historyPdf.getAttribute('data-yael-history-pdf');
       const doc = (yaelState.history || []).find((row) => String(row.id) === String(id));
-      const url = doc?.sharepoint_web_url;
-      if (url) window.open(url, '_blank', 'noopener');
+      const opened = openCommissionSharepointPdf(doc);
+      if (!opened.ok) {
+        yaelState.loadError = opened.error;
+        yaelState.message = '';
+        refresh?.();
+      }
       return;
     }
     const historyTransfer = event.target.closest('[data-yael-history-transfer]');
@@ -981,43 +1005,13 @@ export function bindYaelCommissions({ root, data, api, refresh, state }) {
     }
 
     if (event.target.closest('[data-yael-open-pdf]')) {
-      const doc = yaelState.activeDocument;
-      if (!commissionHasPdf(doc)) return;
-      try {
-        const result = await api.getCommissionFinalPdfSignedUrl(doc);
-        if (result?.signedUrl) window.open(result.signedUrl, '_blank', 'noopener');
-      } catch (error) {
-        yaelState.loadError = error?.message || 'פתיחת ה-PDF נכשלה';
+      const opened = openCommissionSharepointPdf(yaelState.activeDocument);
+      if (!opened.ok) {
+        yaelState.loadError = opened.error;
+        yaelState.message = '';
         refresh?.();
       }
       return;
-    }
-
-    if (event.target.closest('[data-yael-send-mail]')) {
-      const doc = yaelState.activeDocument;
-      const fileName = doc?.final_pdf_file_name || 'YAEL-commission.pdf';
-      if (!commissionHasPdf(doc)) return;
-      try {
-        const { pdfBlob } = await buildSignedCertificateArtifacts({
-          documentEl: host.querySelector('[data-yael-document]'),
-          rootClass: 'yael-commissions-root',
-          styles: YAEL_COMMISSION_STYLES,
-          noPrintSelector: '.yael-no-print',
-          title: 'יעל אביב - אישור ביצוע'
-        });
-        const parsed = parseMonthKey(yaelState.monthKey);
-        await createCommissionMailDraft({
-          user: state?.user,
-          subject: `אישור ביצוע – יעל אביב – ${parsed.month}/${parsed.year}`,
-          body: `מצורף אישור הביצוע החתום.\nקישור SharePoint: ${doc.sharepoint_web_url || ''}`,
-          pdfBlob,
-          fileName
-        });
-        yaelState.message = 'נוצרה טיוטת מייל עם ה-PDF החתום.';
-      } catch (error) {
-        yaelState.loadError = error?.message || 'שליחה במייל נכשלה';
-      }
-      refresh?.();
     }
   });
 }

@@ -213,7 +213,8 @@ test('generate UI maps native PDF failures; SW/hotfix bumped for native vector P
     formatCommissionGenerateError({ message: 'browserless_not_configured:BROWSERLESS_URL' }),
     /Browserless אינו מוגדר/
   );
-  assert.match(swJs, /CACHE_VERSION = 2204/);
+  assert.match(swJs, /CACHE_VERSION = 2205/);
+  assert.match(configJs, /commission-signed-pdf-open-20261130-v1/);
   assert.match(configJs, /commission-pdf-native-vector-20261130-v1/);
 });
 
