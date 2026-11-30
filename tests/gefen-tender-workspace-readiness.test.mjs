@@ -14,7 +14,7 @@ test('readiness separates content, mapped documents and verified tender complian
   const result = workspaceReadiness(program, [program]);
   assert.equal(result.contentPct, 100);
   assert.equal(result.complianceVerified, false);
-  assert.ok(result.gaps.some((gap) => gap.label.includes('תנאי סף')));
+  assert.ok(result.gaps.some((gap) => gap.label.includes('תנאי הסף')));
   assert.ok(result.gaps.some((gap) => gap.id === 'administrative'));
 });
 
@@ -66,5 +66,5 @@ test('a syllabus with an unfinished meeting remains in the program gap list', ()
   const syllabusState = () => workspaceReadiness(row).areas.find((area) => area.id === 'syllabus').state;
   assert.equal(syllabusState(), 'חלקי');
   row.payload.syllabus_sessions[1].content = 'Present findings';
-  assert.equal(syllabusState(), 'הושלם');
+  assert.equal(syllabusState(), 'מולא');
 });
