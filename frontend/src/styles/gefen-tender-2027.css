@@ -1180,3 +1180,46 @@ dialog.gt-work-dialog.gt[data-dialog-variant="export"] {
 .gt-evidence-form button { justify-self: start; }
 .gt-evidence-form [role="alert"] { margin: 0; color: var(--gt-danger); }
 .gt-dialog-body [role="alert"]:empty { display: none; }
+
+.gt-edit-grid {
+  display: grid;
+  align-items: start;
+  gap: 7px 10px;
+  grid-template-columns: repeat(var(--gt-edit-columns), minmax(0, 1fr));
+}
+.gt-edit-grid--3 { --gt-edit-columns: 3; }
+.gt-edit-grid--2 { --gt-edit-columns: 2; }
+.gt-program-editor { display: grid; gap: 8px; }
+.gt-edit-group { padding-block: 6px 8px; border-block-end: 1px solid var(--gt-border); min-width: 0; }
+.gt-edit-group:last-child { border-block-end: 0; }
+.gt-edit-group h3 { margin: 0 0 5px; font-size: 14px; line-height: 1.35; }
+.gt-edit-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; margin-block-end: 5px; }
+.gt-edit-heading h3 { margin: 0; }
+.gt-edit-group > .gt-edit-grid + .gt-edit-grid { margin-block-start: 6px; }
+.gt-edit-group .gt-table--assoc :is(th, td) { height: 32px; padding-block: 3px; }
+.gt-choice-field { border: 0; min-inline-size: 0; padding: 0; }
+.gt-choice-field legend { padding: 0; margin-block-end: 2px; font-size: 13px; font-weight: 600; color: var(--gt-text-2); }
+.gt-choice-field [data-multi] { display: flex; flex-wrap: wrap; gap: 3px 10px; }
+.gt-choice-field [data-multi] label { min-height: 20px; }
+.gt-skills-group .gt-choice-field legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.gt-skills-group [data-multi] { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: 720px; }
+.gt-saved-choice-text { margin: 0; font-size: 12px; color: var(--gt-text-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.gt-dossier-nav {
+  position: sticky;
+  inset-block-start: 8px;
+  z-index: 3;
+  gap: 4px;
+  padding-block: 2px;
+  background: var(--gt-surface);
+}
+.gt-dossier-nav button { min-height: var(--gt-control-h); padding-block: 2px; }
+
+@media (max-width: 900px) {
+  .gt-edit-grid--3 { --gt-edit-columns: 2; }
+}
+@media (max-width: 540px) {
+  .gt-edit-grid--3, .gt-edit-grid--2 { --gt-edit-columns: 1; }
+  .gt-skills-group [data-multi] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .gt-dossier-nav { inset-block-start: 0; }
+  .gt-dossier-nav button { white-space: normal; height: auto; }
+}

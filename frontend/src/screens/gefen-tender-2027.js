@@ -65,6 +65,7 @@ const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => (
 ));
 const verificationOptions = (current) => VERIFICATION_STATUSES.map((value) =>
   `<option value="${esc(value)}"${value === current ? ' selected' : ''}>${esc(value === 'אומת' ? 'נבדק' : value === 'לא אומת' ? 'נדרשת בדיקה' : value)}</option>`).join('');
+const savedChoices = (value) => Array.isArray(value) ? value : typeof value === 'string' && value.trim() ? [value] : [];
 const isAdmin = () => String(state?.user?.role || state?.user?.display_role || '').trim() === 'admin';
 const link = (folder, label) =>
   `<a class="gt-doc-link" target="_blank" rel="noopener noreferrer" href="${SHAREPOINT_BASE}/${folder.split('/').map(encodeURIComponent).join('/')}">${icon('folder')}${esc(label)}</a>`;
@@ -304,11 +305,18 @@ export async function mountGefenTender(root) {
     const attr = ` data-field="${esc(key)}"`;
     let input;
     if (choices) {
-      input = multi
-        ? `<div data-multi="${esc(key)}">${choices.map((v) =>
-          `<label><input type="checkbox" value="${esc(v)}"${Array.isArray(value) && value.includes(v) ? ' checked' : ''}>${esc(v)}</label>`
-        ).join(' ')}</div>`
-        : `<select${attr}><option value="">בחרו</option>${opts(choices, value)}</select>`;
+      if (multi) {
+        const saved = savedChoices(value);
+        const original = saved.filter((entry) => !choices.includes(entry));
+        return `<fieldset class="gt-field gt-choice-field">
+          <legend>${esc(label)}</legend>
+          <div data-multi="${esc(key)}">${choices.map((option) => `<label>
+            <input type="checkbox" value="${esc(option)}"${saved.includes(option) ? ' checked' : ''}><span>${esc(option)}</span>
+          </label>`).join('')}</div>
+          ${original.length ? `<p class="gt-saved-choice-text"><strong>מידע שנשמר בטקסט חופשי</strong> ${original.map(esc).join(' · ')}</p>` : ''}
+        </fieldset>`;
+      }
+      input = `<select${attr}><option value="">בחרו</option>${opts(choices, value)}</select>`;
     } else {
       const lim = Number(limit) || 0;
       const useTextarea = lim > 200;
@@ -400,8 +408,13 @@ export async function mountGefenTender(root) {
   function collectProgramPayload(row) {
     const v = {};
     root.querySelectorAll('[data-field]').forEach((x) => { v[x.dataset.field] = x.value; });
-    root.querySelectorAll('[data-multi]').forEach((x) => {
-      v[x.dataset.multi] = [...x.querySelectorAll(':checked')].map((c) => c.value);
+    root.querySelectorAll('[data-multi]').forEach((group) => {
+      const key = group.dataset.multi;
+      const saved = savedChoices(row.payload?.details?.[key]);
+      const options = [...group.querySelectorAll('input[type="checkbox"]')];
+      if (options.every((option) => option.checked === saved.includes(option.value))) return;
+      const official = new Set(options.map((option) => option.value));
+      v[key] = [...saved.filter((entry) => !official.has(entry)), ...options.filter((option) => option.checked).map((option) => option.value)];
     });
     const p = { ...row.payload };
     if (root.querySelector('[data-stem-field]')) p.stem_criteria = collectStemCriteria(p, root.querySelectorAll('[data-stem-field]'));
@@ -586,7 +599,7 @@ export async function mountGefenTender(root) {
       </tr>
       <tr id="gt-admin-${n}" data-admin-panel="${n}"${n === adminSection ? '' : ' hidden'}><td colspan="7">
         <div class="gt-panel">
-          <div class="gt-grid-2">
+          <div class="gt-edit-grid gt-edit-grid--3">
             <div class="gt-field"><label>סטטוס</label><select data-a="status">${opts(ADMIN_STATUSES, v.status || ADMIN_STATUSES[0])}</select></div>
             ${file ? `<div class="gt-field"><label>תוקף</label><input data-a="expiry" type="date" value="${esc(v.expiry || '')}"></div>` : '<div></div>'}
             ${law ? `<div class="gt-field"><label>קישור לתבנית</label><input data-a="template_url" type="url" value="${esc(v.template_url || '')}"></div>` : ''}
@@ -763,7 +776,7 @@ export async function mountGefenTender(root) {
         }).join('')}</tbody></table></div>`}
     <div class="gt-panel" data-add-knowledge-form hidden>
       <div class="gt-panel__title">הוספת פריט ידע</div>
-      <div class="gt-grid-2">
+      <div class="gt-edit-grid gt-edit-grid--3">
         <div class="gt-field"><label>כותרת</label><input data-k-title></div>
         <div class="gt-field"><label>סוג</label><select data-k-type>${opts(KNOWLEDGE_TYPES, 'עובדה')}</select></div>
         <div class="gt-field"><label>נושא</label><input data-k-topic></div>
@@ -773,8 +786,10 @@ export async function mountGefenTender(root) {
         <div class="gt-field"><label>תאריך מקור</label><input data-k-date type="date"></div>
         <div class="gt-field"><label>מצב בדיקה</label><select data-k-ver>${verificationOptions('לא אומת')}</select></div>
       </div>
-      <div class="gt-field"><label>תוכן</label><textarea data-k-content rows="4"></textarea></div>
-      <div class="gt-field"><label>הערות</label><textarea data-k-notes rows="2"></textarea></div>
+      <div class="gt-edit-grid gt-edit-grid--2">
+        <div class="gt-field"><label>תוכן</label><textarea data-k-content rows="4"></textarea></div>
+        <div class="gt-field"><label>הערות</label><textarea data-k-notes rows="2"></textarea></div>
+      </div>
       <button type="button" class="gt-btn--primary" data-add-knowledge>${icon('save')}שמירת פריט</button>
     </div>
     ${field('knowledge_notes', 'הערות ידע כלליות', p.knowledge_notes || '')}`;
@@ -898,14 +913,28 @@ export async function mountGefenTender(root) {
             </div>
           </div>`
         : '';
-      body = `<div class="gt-toolbar">
-          <button type="button" class="gt-btn--primary gt-btn--sm" data-knowledge-fill>${icon('check')}השלמת פרטים ממאגר הידע</button>
-        </div>
-        ${fillPanel}
-        <div class="gt-grid-2 gt-grid-2--dense">${PROGRAM_DETAIL_FIELDS.map(([k, l, lim, choices, multi]) =>
-          field(k, l, p.details?.[k] ?? (k === 'name' ? row.title : ''), lim, choices, multi)
-        ).join('')}</div>
-        <div class="gt-panel"><div class="gt-panel__title">שיוכים</div>
+      const fields = new Map(PROGRAM_DETAIL_FIELDS.map(([key, ...meta]) =>
+        [key, field(key, meta[0], p.details?.[key] ?? (key === 'name' ? row.title : ''), ...meta.slice(1))]));
+      const grid = (keys, columns = 3) => `<div class="gt-edit-grid gt-edit-grid--${columns}">${keys.map((key) => fields.get(key)).join('')}</div>`;
+      body = `<div class="gt-program-editor">
+        <section class="gt-edit-group">
+          <div class="gt-edit-heading"><h3>פרטים כלליים</h3>
+            <button type="button" class="gt-btn--sm" data-knowledge-fill>${icon('check')}השלמת פרטים ממאגר הידע</button>
+          </div>
+          ${fillPanel}
+          ${grid(['name', 'domain', 'topic', 'secondary', 'type', 'audience'])}
+        </section>
+        <section class="gt-edit-group"><h3>תוכן פדגוגי</h3>
+          ${grid(['summary', 'goal'], 2)}
+          ${grid(['ministry', 'research'])}
+        </section>
+        <section class="gt-edit-group"><h3>התאמה למערכת החינוך</h3>
+          ${grid(['sector', 'supervision', 'education', 'mode', 'emergency'])}
+        </section>
+        <section class="gt-edit-group gt-skills-group"><h3>מיומנויות</h3>
+          ${fields.get('skills')}
+        </section>
+        <section class="gt-edit-group"><h3>שיוכים</h3>
           <div class="gt-overflow"><table class="gt-table gt-table--assoc"><thead><tr>
             <th>תת סל</th><th>שם</th><th>תוקף</th><th>סטטוס הגשה</th>
           </tr></thead><tbody>
@@ -919,7 +948,7 @@ export async function mountGefenTender(root) {
             </tr>`;
           }).join('') || '<tr><td colspan="4"><div class="gt-empty">אין שיוכים</div></td></tr>'}
           </tbody></table></div>
-        </div>`;
+        </section></div>`;
     } else if (programSub === 'knowledge') {
       body = knowledgePanel(p);
     } else if (programSub === 'historical') {
@@ -1153,7 +1182,7 @@ export async function mountGefenTender(root) {
         <button type="button" class="gt-btn--primary" data-save-operator>${icon('save')}שמירה</button>
       </div>
       <div class="gt-panel"><div class="gt-panel__title">פרטים כלליים</div>
-        <div class="gt-grid-2">
+        <div class="gt-edit-grid gt-edit-grid--3">
           ${field('roles', 'תפקיד / תפקידים', p.roles || '')}
           ${field('cv_url', 'קישור לקורות חיים', p.cv_url || '')}
           ${field('cv_attached', 'צורפו קורות חיים', p.cv_attached === true ? 'כן' : (p.cv_attached === false ? 'לא' : ''), 0, ['כן', 'לא'])}
@@ -1161,13 +1190,13 @@ export async function mountGefenTender(root) {
         </div>
       </div>
       <div class="gt-panel"><div class="gt-panel__title">השכלה</div>
-        <div class="gt-grid-2">
+        <div class="gt-edit-grid gt-edit-grid--2">
           ${field('education', 'השכלה', p.education || '')}
           ${field('degrees', 'תארים', p.degrees || '')}
         </div>
       </div>
       <div class="gt-panel"><div class="gt-panel__title">הכשרות</div>
-        <div class="gt-grid-2">
+        <div class="gt-edit-grid gt-edit-grid--3">
           ${field('training', 'הכשרות', p.training || '')}
           ${field('training_hours', 'שעות הכשרה', p.training_hours ?? '')}
           ${field('training_certificate_url', 'קישור לתעודת הכשרה', p.training_certificate_url || '')}
