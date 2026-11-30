@@ -30,6 +30,7 @@ import {
   finalizeCommissionGeneration,
   formatCommissionGenerateError
 } from '../shared/commission-generate-pipeline.js';
+import { buildYaelCertificatePayload } from '../shared/commission-certificate-pdf-payload.js';
 import {
   yaelLiveGap
 } from '../shared/commission-receipt-sync.js';
@@ -615,11 +616,13 @@ async function generateYaelCertificate(api, yaelState) {
       sharepointMaxVersion
     });
 
+    const certificate = buildYaelCertificatePayload(yaelState);
     const { doc } = await finalizeCommissionGeneration({
       api,
       kind: 'yael',
       beginDoc,
       documentHtml,
+      certificate,
       completeRpc: (payload) => api.financeYaelCompleteCommissionGeneration(payload)
     });
 

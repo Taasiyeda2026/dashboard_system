@@ -1,13 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { stripTypeScriptTypes } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
+
+const require = createRequire(import.meta.url);
+const { PDFDocument, rgb } = require('pdf-lib');
+const fontkit = require('@pdf-lib/fontkit');
 
 const printJs = await readFile(
   new URL('../frontend/src/screens/shared/commission-certificate-print.js', import.meta.url),
-  'utf8'
-);
-const rasterJs = await readFile(
-  new URL('../frontend/src/screens/shared/html-raster-pdf.js', import.meta.url),
   'utf8'
 );
 const signJs = await readFile(
@@ -16,6 +21,10 @@ const signJs = await readFile(
 );
 const pipelineJs = await readFile(
   new URL('../frontend/src/screens/shared/commission-generate-pipeline.js', import.meta.url),
+  'utf8'
+);
+const payloadJs = await readFile(
+  new URL('../frontend/src/screens/shared/commission-certificate-pdf-payload.js', import.meta.url),
   'utf8'
 );
 const apiJs = await readFile(new URL('../frontend/src/api.js', import.meta.url), 'utf8');
@@ -31,8 +40,8 @@ const worker = await readFile(
   new URL('../supabase/functions/commission-final-pdf/index.ts', import.meta.url),
   'utf8'
 );
-const proposalWorker = await readFile(
-  new URL('../supabase/functions/proposal-final-pdf/index.ts', import.meta.url),
+const transactionWorker = await readFile(
+  new URL('../supabase/functions/finance-transaction-accounts/index.ts', import.meta.url),
   'utf8'
 );
 const migration = await readFile(
@@ -47,69 +56,47 @@ const {
 } = await import('../frontend/src/screens/shared/commission-certificate-print.js');
 
 const {
-  assembleJpegPagesToPdfBlob
-} = await import('../frontend/src/screens/shared/html-raster-pdf.js');
-
-const {
   commissionToolbarActionsHtml,
   commissionWorkflowFromDoc
 } = await import('../frontend/src/screens/shared/commission-sign-send.js');
 
-test('commission PDF uses shared proposal JPEG-raster pipeline (no Chromium text /ReversedChars path)', () => {
-  assert.match(printJs, /htmlDocumentToRasterPdfBlob|html-raster-pdf/);
-  assert.match(printJs, /commissionCertificateHtmlToPdfBlob/);
-  assert.match(pipelineJs, /commissionCertificateHtmlToPdfBlob/);
-  assert.match(signJs, /commissionCertificateHtmlToPdfBlob/);
-  assert.match(rasterJs, /assembleJpegPagesToPdfBlob/);
-  assert.match(rasterJs, /foreignObject/);
-  assert.match(rasterJs, /image\/jpeg/);
-  assert.match(rasterJs, /%PDF-1.4/);
-  assert.doesNotMatch(rasterJs, /Array\.from\(.*\)\.reverse|split\(''\)\.reverse/);
-  assert.doesNotMatch(printJs, /Array\.from\(.*\)\.reverse|split\(''\)\.reverse/);
-  assert.doesNotMatch(signJs, /requestCommissionFinalPdf/);
-  assert.doesNotMatch(pipelineJs, /requestCommissionFinalPdf/);
-});
+const {
+  buildYaelCertificatePayload,
+  buildIsraaCertificatePayload
+} = await import('../frontend/src/screens/shared/commission-certificate-pdf-payload.js');
 
-test('shared JPEG page assembler builds image-only PDF matching proposal structure', async () => {
-  // Minimal valid JPEG (1x1 pixel)
-  const jpeg = Uint8Array.from([
-    0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01,
-    0x00, 0x01, 0x00, 0x00, 0xff, 0xdb, 0x00, 0x43, 0x00, 0x08, 0x06, 0x06, 0x07, 0x06, 0x05, 0x08,
-    0x07, 0x07, 0x07, 0x09, 0x09, 0x08, 0x0a, 0x0c, 0x14, 0x0d, 0x0c, 0x0b, 0x0b, 0x0c, 0x19, 0x12,
-    0x13, 0x0f, 0x14, 0x1d, 0x1a, 0x1f, 0x1e, 0x1d, 0x1a, 0x1c, 0x1c, 0x20, 0x24, 0x2e, 0x27, 0x20,
-    0x22, 0x2c, 0x23, 0x1c, 0x1c, 0x28, 0x37, 0x29, 0x2c, 0x30, 0x31, 0x34, 0x34, 0x34, 0x1f, 0x27,
-    0x39, 0x3d, 0x38, 0x32, 0x3c, 0x2e, 0x33, 0x34, 0x32, 0xff, 0xc0, 0x00, 0x0b, 0x08, 0x00, 0x01,
-    0x00, 0x01, 0x01, 0x01, 0x11, 0x00, 0xff, 0xc4, 0x00, 0x14, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00,
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0xff, 0xc4, 0x00, 0x14,
-    0x10, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0x00, 0x00, 0xff, 0xda, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3f, 0x00, 0x7f, 0xff, 0xd9
-  ]);
-  const blob = assembleJpegPagesToPdfBlob([jpeg]);
-  const bytes = new Uint8Array(await blob.arrayBuffer());
-  const text = new TextDecoder('latin1').decode(bytes);
-  assert.equal(new TextDecoder().decode(bytes.slice(0, 5)), '%PDF-');
-  assert.match(text, /\/Subtype \/Image/);
-  assert.match(text, /\/Filter \/DCTDecode/);
-  assert.doesNotMatch(text, /ReversedChars/);
-  assert.equal(text.includes('/Type /Font'), false);
-});
-
-test('commission server fallback uses Browserless screenshot JPEG-raster, not text /pdf', () => {
-  assert.match(worker, /\/screenshot\?token=/);
-  assert.match(worker, /assembleJpegPagesToPdf/);
-  assert.match(worker, /type:\s*"jpeg"/);
-  assert.match(worker, /mode:\s*"jpeg-raster"|jpeg-raster/);
-  assert.match(worker, /AbortController/);
-  assert.match(worker, /approve_proposals_agreements/);
-  assert.match(worker, /browserless_not_configured/);
-  assert.doesNotMatch(worker, /\/pdf\?token=/);
-  assert.doesNotMatch(worker, /npm:pdf-lib|@pdf-lib\/fontkit|bidi-js/);
-  assert.doesNotMatch(worker, /Array\.from\(visual\)\.reverse|split\(''\)\.reverse/);
-  assert.doesNotMatch(worker, /proposal-preview-area|proposal-header-logo/);
-  assert.match(proposalWorker, /proposal-final-pdfs/);
-  assert.match(proposalWorker, /printableDocument/);
+test('commission PDF uses native pdf-lib path (no HTML raster / screenshot)', () => {
+  assert.match(printJs, /commissionCertificateToPdfBlob/);
+  assert.match(printJs, /requestCommissionFinalPdf/);
+  assert.match(pipelineJs, /commissionCertificateToPdfBlob/);
+  assert.match(pipelineJs, /certificate/);
+  assert.match(signJs, /commissionCertificateToPdfBlob/);
+  assert.match(signJs, /extractCommissionCertificatePayloadFromDom/);
+  assert.match(yaelJs, /buildYaelCertificatePayload/);
+  assert.match(israaJs, /buildIsraaCertificatePayload/);
+  assert.doesNotMatch(printJs, /htmlDocumentToRasterPdfBlob|html-raster-pdf|html2canvas/);
+  assert.doesNotMatch(pipelineJs, /commissionCertificateHtmlToPdfBlob|html-raster-pdf/);
+  assert.doesNotMatch(signJs, /commissionCertificateHtmlToPdfBlob|html-raster-pdf|html2canvas/);
+  assert.match(payloadJs, /logoDataUrl|COMMISSION_LOGO_DATA_URL/);
   assert.match(apiJs, /requestCommissionFinalPdf/);
-  assert.match(apiJs, /jpeg-page PDF|html-raster-pdf/);
+});
+
+test('commission server edge uses pdf-lib + Alef + drawLogicalRight like transaction accounts', () => {
+  assert.match(worker, /npm:pdf-lib@1\.17\.1/);
+  assert.match(worker, /npm:@pdf-lib\/fontkit/);
+  assert.match(worker, /function drawLogicalRight/);
+  assert.match(worker, /function logicalRuns/);
+  assert.match(worker, /Alef-Regular\.ttf/);
+  assert.match(worker, /Alef-Bold\.ttf/);
+  assert.match(worker, /mode:\s*"pdf-lib-native"/);
+  assert.match(worker, /missing_certificate_payload/);
+  assert.doesNotMatch(worker, /\/screenshot\?token=/);
+  assert.doesNotMatch(worker, /assembleJpegPagesToPdf|jpeg-raster|html2canvas/);
+  assert.doesNotMatch(worker, /\/pdf\?token=/);
+  assert.doesNotMatch(worker, /Array\.from\(visual\)\.reverse|split\(''\)\.reverse/);
+  assert.match(transactionWorker, /function drawLogicalRight/);
+  assert.match(apiJs, /requestCommissionFinalPdf/);
+  assert.match(apiJs, /pdf-lib|drawLogicalRight|native vector/i);
 });
 
 test('return-for-revision and Tony draft/save toolbar actions', () => {
@@ -186,19 +173,173 @@ test('approve/sign still uploads PDF then signs; PDF failure cannot mark signed'
   assert.match(signJs, /must not mark the document signed/);
 });
 
-test('generate UI maps raster failures; SW/hotfix bumped for hebrew raster fix', async () => {
+test('certificate payloads expose live rows/summary for native PDF', () => {
+  const yael = buildYaelCertificatePayload({
+    monthKey: '2026-11',
+    documentDate: '2026-11-30',
+    rows: [{ clientName: 'לקוח בדיקה', amount: 1000 }],
+    paidAmount: 0,
+    previousBalance: 0,
+    showOptionalPayment: false
+  });
+  assert.equal(yael.kind, 'yael');
+  assert.match(yael.rows[0].clientName, /לקוח/);
+  assert.ok(yael.summary.some((row) => /עמלה/.test(row.label)));
+  assert.ok(yael.logoDataUrl?.startsWith('data:image/'));
+
+  const israa = buildIsraaCertificatePayload({
+    monthKey: '2026-11',
+    documentDate: '2026-11-30',
+    rows: [{ clientName: 'בית ספר בדיקה', amount: 2500 }]
+  });
+  assert.equal(israa.kind, 'israa');
+  assert.match(israa.title, /איסראא/);
+  assert.ok(israa.summary.some((row) => /עמלת גבייה/.test(row.label)));
+});
+
+test('generate UI maps native PDF failures; SW/hotfix bumped for native vector PDF', async () => {
   const { formatCommissionGenerateError } = await import(
     '../frontend/src/screens/shared/commission-generate-pipeline.js'
   );
   assert.match(
-    formatCommissionGenerateError({ message: 'html_raster_pdf_external_asset_remaining' }),
-    /רסטריזציה|הצעות מחיר/
+    formatCommissionGenerateError({ message: 'missing_certificate_payload' }),
+    /מטען מסמך מובנה|ווקטורית/
+  );
+  assert.match(
+    formatCommissionGenerateError({ message: 'pdf_font_regular_load_failed_404' }),
+    /גופן או לוגו/
   );
   assert.match(
     formatCommissionGenerateError({ message: 'browserless_not_configured:BROWSERLESS_URL' }),
     /Browserless אינו מוגדר/
   );
-  assert.match(swJs, /CACHE_VERSION = 2203/);
-  assert.match(configJs, /commission-pdf-hebrew-raster-20261130-v1/);
-  assert.match(configJs, /commission-folder-archive-20261130-v1/);
+  assert.match(swJs, /CACHE_VERSION = 2204/);
+  assert.match(configJs, /commission-pdf-native-vector-20261130-v1/);
+});
+
+test('native commission PDF embeds fonts, has selectable Hebrew text, no full-page JPEG', async () => {
+  const script = stripTypeScriptTypes(
+    worker.replace(/^import .*;\n/gm, ''),
+    { mode: 'transform' }
+  );
+  const regularBytes = await readFile(
+    new URL('../frontend/assets/fonts/Alef-Regular.ttf', import.meta.url)
+  );
+  const boldBytes = await readFile(
+    new URL('../frontend/assets/fonts/Alef-Bold.ttf', import.meta.url)
+  );
+  const logoBytes = await readFile(new URL('../frontend/assets/logo1.png', import.meta.url));
+  const signatureBytes = await readFile(
+    new URL('../frontend/public/proposals/signature-idan-nahum.png', import.meta.url)
+  );
+
+  let handler;
+  const fetchMock = async (url) => {
+    if (String(url).includes('Alef-Regular')) {
+      return new Response(regularBytes, { headers: { 'Content-Type': 'font/ttf' } });
+    }
+    if (String(url).includes('Alef-Bold')) {
+      return new Response(boldBytes, { headers: { 'Content-Type': 'font/ttf' } });
+    }
+    if (String(url).includes('logo1.png')) {
+      return new Response(logoBytes, { headers: { 'Content-Type': 'image/png' } });
+    }
+    throw new Error(`unexpected_fetch:${url}`);
+  };
+
+  globalThis.__commissionPdfTestDeps = {
+    PDFDocument,
+    PDFFont: class {},
+    PDFPage: class {},
+    rgb,
+    RGB: class {},
+    fontkit,
+    createClient: () => ({
+      auth: { getUser: async () => ({ data: { user: { id: 'u1' } }, error: null }) },
+      rpc: async () => ({ data: true, error: null })
+    }),
+    fetch: fetchMock,
+    Response,
+    Request,
+    btoa: (s) => Buffer.from(s, 'binary').toString('base64'),
+    atob: (s) => Buffer.from(s, 'base64').toString('binary'),
+    TextDecoder,
+    TextEncoder,
+    Uint8Array,
+    console,
+    Deno: {
+      env: { get: () => 'x' },
+      serve: (fn) => {
+        handler = fn;
+      }
+    }
+  };
+
+  const injected =
+    'const { PDFDocument, PDFFont, PDFPage, rgb, RGB, fontkit, createClient, fetch, Response, Request, btoa, atob, TextDecoder, TextEncoder, Uint8Array, console, Deno } = globalThis.__commissionPdfTestDeps;\n'
+    + script;
+  await import(
+    `data:text/javascript;base64,${Buffer.from(injected).toString('base64')}#${crypto.randomUUID()}`
+  );
+  delete globalThis.__commissionPdfTestDeps;
+  assert.equal(typeof handler, 'function');
+
+  const logoDataUrl = `data:image/png;base64,${logoBytes.toString('base64')}`;
+  const signatureDataUrl = `data:image/png;base64,${signatureBytes.toString('base64')}`;
+  const certificate = {
+    kind: 'yael',
+    title: 'יעל אביב - אישור ביצוע',
+    orgLines: ['תעשיידע - תעשייה למען חינוך מתקדם', 'ע"ר 580210094'],
+    documentDateLabel: '30/11/2026',
+    dateRangeLabel: '01/11/2026 - 30/11/2026',
+    rows: [
+      { clientName: 'אחווה סמיע ע"ש ד"ר סלמאן פלאח', amountLabel: '10,374.00 ₪' },
+      { clientName: 'רמי שני תשלום 2 מתוך 3', amountLabel: '105,000.00 ₪' }
+    ],
+    summary: [
+      { label: 'סה"כ גבייה:', value: '139,040.30 ₪' },
+      { label: 'עמלה (6%):', value: '8,342.42 ₪' },
+      { label: 'סה"כ לתשלום:', value: '26,364.06 ₪', emphasize: true }
+    ],
+    signatureLabel: 'עידן נחום, סמנכ"ל כספים',
+    signatureImageDataUrl: signatureDataUrl,
+    logoDataUrl
+  };
+
+  const response = await handler(
+    new Request('https://function.test', {
+      method: 'POST',
+      headers: { authorization: 'Bearer mock' },
+      body: JSON.stringify({ certificate })
+    })
+  );
+  const body = await response.json();
+  assert.equal(response.status, 200, JSON.stringify(body));
+  assert.equal(body.mode, 'pdf-lib-native');
+  const pdf = Buffer.from(body.pdfBase64, 'base64');
+  assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
+
+  const latin1 = pdf.toString('latin1');
+  assert.match(latin1, /\/Type\s*\/Font/);
+  assert.match(latin1, /\/ToUnicode/);
+  assert.doesNotMatch(latin1, /ReversedChars|Skia\/PDF/);
+  // Glyph-by-glyph drawLogicalRight inserts spaces between Hebrew letters in
+  // pdf.js extraction; compact before asserting searchable client/title text.
+  const pdfJs = await getDocument({ data: new Uint8Array(pdf), useSystemFonts: false }).promise;
+  const pageText = (await (await pdfJs.getPage(1)).getTextContent()).items
+    .map((item) => item.str || '')
+    .join(' ');
+  const compact = pageText.replace(/\s+/g, '');
+  assert.match(compact, /יעלאביב|אישורביצוע/);
+  assert.match(compact, /אחווה|סלמאן|פלאח/);
+  assert.match(pageText, /139.?040|26.?364|8.?342/);
+  assert.match(compact, /עידןנחום/);
+
+  const outDir = join(tmpdir(), `commission-native-pdf-${Date.now()}`);
+  await mkdir(outDir, { recursive: true });
+  await writeFile(join(outDir, 'yael-native.pdf'), pdf);
+  await writeFile('/opt/cursor/artifacts/yael-native-smoke.pdf', pdf);
+
+  const loaded = await PDFDocument.load(pdf);
+  assert.equal(loaded.getPageCount(), 1);
 });

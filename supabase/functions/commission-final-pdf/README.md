@@ -1,17 +1,36 @@
 # commission-final-pdf
 
-Server fallback that turns commission certificate HTML into an Acrobat-safe
-**image-only** A4 PDF (same structure as proposal final PDFs).
+Native vector A4 PDF for Yael / Israa commission certificates.
 
 ## Mechanism
 
-1. Browserless Chromium **screenshot** (JPEG, A4 viewport × 2 DPR)
-2. Assemble JPEG page(s) into `%PDF-1.4` with `/Subtype /Image` XObjects
+Uses the same Hebrew technique as `finance-transaction-accounts`:
 
-This avoids Chromium text PDFs that embed Hebrew with encodings Adobe Acrobat
-shows reversed. Primary generate/sign in the dashboard uses the shared client
-rasterizer `frontend/src/screens/shared/html-raster-pdf.js` (SVG foreignObject →
-canvas JPEG → same PDF assembler).
+1. Embed Alef Regular/Bold via pdf-lib + fontkit
+2. Draw live selectable text with `drawLogicalRight` (glyph-by-glyph RTL, Latin/number runs LTR)
+3. Draw table rules and frames as vector lines/rects
+4. Embed logo and signature as PNG/JPEG images only
+
+No screenshot, canvas, html2canvas, or full-page JPEG rasterization.
+
+## Request body
+
+```json
+{
+  "certificate": {
+    "kind": "yael|israa",
+    "title": "...",
+    "orgLines": ["...", "..."],
+    "documentDateLabel": "DD/MM/YYYY",
+    "dateRangeLabel": "...",
+    "rows": [{ "clientName": "...", "amountLabel": "..." }],
+    "summary": [{ "label": "...", "value": "...", "emphasize": false }],
+    "signatureLabel": "...",
+    "signatureImageDataUrl": "data:image/png;base64,...",
+    "logoDataUrl": "data:image/png;base64,..."
+  }
+}
+```
 
 ## Auth
 
@@ -21,8 +40,8 @@ JWT required. Caller needs one of:
 - `view_finance_yael_commissions`
 - `view_finance_israa_commissions`
 
-## Secrets
+## Response
 
-- `BROWSERLESS_URL`
-- `BROWSERLESS_TOKEN`
-- optional `DASHBOARD_PUBLIC_BASE_URL`
+```json
+{ "ok": true, "pdfBase64": "...", "bytes": 12345, "mode": "pdf-lib-native" }
+```

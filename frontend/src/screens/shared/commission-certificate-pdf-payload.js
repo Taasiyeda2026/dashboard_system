@@ -16,12 +16,15 @@ import {
   calculateIsraaCommissionTotals
 } from '../israa-commissions/israa-commissions-logic.js';
 
+import { YAEL_COMMISSION_LOGO_DATA_URL } from '../yael-commissions/logo-data-url.js';
+
 export const COMMISSION_ORG_LINES = Object.freeze([
   'תעשיידע - תעשייה למען חינוך מתקדם',
   'ע"ר 580210094'
 ]);
 
 export const COMMISSION_SIGNATURE_LABEL = 'עידן נחום, סמנכ"ל כספים';
+export const COMMISSION_LOGO_DATA_URL = YAEL_COMMISSION_LOGO_DATA_URL;
 
 function rowPayload(rows = []) {
   return (Array.isArray(rows) ? rows : []).map((row) => ({
@@ -66,7 +69,8 @@ export function buildYaelCertificatePayload(yaelState = {}, { signatureImageData
     rows: rowPayload(yaelState.rows),
     summary,
     signatureLabel: COMMISSION_SIGNATURE_LABEL,
-    signatureImageDataUrl: String(signatureImageDataUrl || '').trim() || undefined
+    signatureImageDataUrl: String(signatureImageDataUrl || '').trim() || undefined,
+    logoDataUrl: COMMISSION_LOGO_DATA_URL
   };
 }
 
@@ -90,7 +94,8 @@ export function buildIsraaCertificatePayload(israaState = {}, { signatureImageDa
       }
     ],
     signatureLabel: COMMISSION_SIGNATURE_LABEL,
-    signatureImageDataUrl: String(signatureImageDataUrl || '').trim() || undefined
+    signatureImageDataUrl: String(signatureImageDataUrl || '').trim() || undefined,
+    logoDataUrl: COMMISSION_LOGO_DATA_URL
   };
 }
 
@@ -165,6 +170,7 @@ export function extractCommissionCertificatePayloadFromDom(documentEl, {
     rows: rows.length ? rows : [{ clientName: '—', amountLabel: '0.00 ₪' }],
     summary,
     signatureLabel: COMMISSION_SIGNATURE_LABEL,
-    signatureImageDataUrl: String(signatureImageDataUrl || '').trim() || undefined
+    signatureImageDataUrl: String(signatureImageDataUrl || '').trim() || undefined,
+    logoDataUrl: COMMISSION_LOGO_DATA_URL
   };
 }
