@@ -14,11 +14,12 @@ import {
   commissionStatusHint,
   commissionToolbarActionsHtml,
   commissionWorkflowFromDoc,
-  createCommissionMailDraft,
   extractCommissionPreviewBody,
+  openCommissionSharepointPdf,
   openCommissionSignatureOverlay,
   pickActiveCommissionDocument,
   setCommissionDocumentLocked,
+  shouldShowCommissionInternalDocument,
   shouldShowCommissionSignatureOnDocument
 } from '../shared/commission-sign-send.js';
 import {
@@ -230,7 +231,11 @@ function rowHtml(row = {}) {
 export function israaCommissionsViewHtml(backBarHtml, israaState = createIsraaCommissionsState(), { user } = {}) {
   const monthOptions = buildYaelMonthOptions();
   const range = monthDateRange(israaState.monthKey);
-  const showDocument = !!israaState.documentReady;
+  const workflow = israaState.workflow || commissionWorkflowFromDoc(israaState.activeDocument);
+  const showDocument = shouldShowCommissionInternalDocument(
+    israaState.activeDocument,
+    !!israaState.documentReady
+  );
   const rows = showDocument && Array.isArray(israaState.rows) && israaState.rows.length
     ? israaState.rows
     : [{ payerKey: '', clientName: '', amount: 0 }];
@@ -238,7 +243,6 @@ export function israaCommissionsViewHtml(backBarHtml, israaState = createIsraaCo
     collectionsTotal: collectionsTotalFromRows(showDocument ? rows : [])
   });
   const canSign = canSignCommissionDocuments(user);
-  const workflow = israaState.workflow || commissionWorkflowFromDoc(israaState.activeDocument);
   const hasPdf = commissionHasPdf(israaState.activeDocument);
   const locked = workflow === 'pending_signature' || workflow === 'signed';
   const statusText = commissionStatusHint(workflow, {
@@ -260,7 +264,14 @@ export function israaCommissionsViewHtml(backBarHtml, israaState = createIsraaCo
         </select>
       </label>
       <button type="button" class="ds-btn ds-btn--primary ds-commission-generate-btn" data-israa-generate-certificate ${israaState.loading ? 'disabled' : ''}>הפקת אישור ביצוע</button>
-      ${showDocument ? commissionToolbarActionsHtml({ prefix: 'israa', workflow, canSign, hasPdf, locked }) : commissionFolderLinkHtml()}
+      ${showDocument ? commissionToolbarActionsHtml({
+        prefix: 'israa',
+        workflow,
+        canSign,
+        hasPdf,
+        locked,
+        showInternalDocument: true
+      }) : commissionFolderLinkHtml()}
       <span class="israa-status ${israaState.loadError ? 'is-error' : ''}" data-israa-status>${escapeHtmlText(statusText)}</span>
     </div>
     ${commissionHistoryHtml({
@@ -373,7 +384,8 @@ function applySavedDocument(israaState, doc) {
   israaState.sourceLines = Array.isArray(snapshot.sourceLines) ? snapshot.sourceLines : [];
   israaState.loadedFromHistory = doc.status !== 'draft';
   israaState.workflow = commissionWorkflowFromDoc(doc);
-  israaState.documentReady = true;
+  // Signed SharePoint finals stay off-screen; open via history PDF only.
+  israaState.documentReady = israaState.workflow !== 'signed';
   israaState.dirty = false;
   israaState.message = '';
   israaState.lastLoadedFingerprint = fingerprintRows(israaState.rows);
@@ -602,7 +614,15 @@ export function bindIsraaCommissions({ root, data, api, refresh, state }) {
       const id = historyOpen.getAttribute('data-israa-history-open');
       const doc = (israaState.history || []).find((row) => String(row.id) === String(id));
       if (doc) {
-        applySavedDocument(israaState, doc);
+        if (commissionWorkflowFromDoc(doc) === 'signed') {
+          const opened = openCommissionSharepointPdf(doc);
+          if (!opened.ok) {
+            israaState.loadError = opened.error;
+            israaState.message = '';
+          }
+        } else {
+          applySavedDocument(israaState, doc);
+        }
         refresh?.();
       }
       return;
@@ -611,7 +631,12 @@ export function bindIsraaCommissions({ root, data, api, refresh, state }) {
     if (historyPdf) {
       const id = historyPdf.getAttribute('data-israa-history-pdf');
       const doc = (israaState.history || []).find((row) => String(row.id) === String(id));
-      if (doc?.sharepoint_web_url) window.open(doc.sharepoint_web_url, '_blank', 'noopener');
+      const opened = openCommissionSharepointPdf(doc);
+      if (!opened.ok) {
+        israaState.loadError = opened.error;
+        israaState.message = '';
+        refresh?.();
+      }
       return;
     }
     const historyTransfer = event.target.closest('[data-israa-history-transfer]');
@@ -825,42 +850,13 @@ export function bindIsraaCommissions({ root, data, api, refresh, state }) {
       return;
     }
     if (event.target.closest('[data-israa-open-pdf]')) {
-      const doc = israaState.activeDocument;
-      if (!commissionHasPdf(doc)) return;
-      try {
-        const result = await api.getCommissionFinalPdfSignedUrl(doc);
-        if (result?.signedUrl) window.open(result.signedUrl, '_blank', 'noopener');
-      } catch (error) {
-        israaState.loadError = error?.message || 'פתיחת ה-PDF נכשלה';
+      const opened = openCommissionSharepointPdf(israaState.activeDocument);
+      if (!opened.ok) {
+        israaState.loadError = opened.error;
+        israaState.message = '';
         refresh?.();
       }
       return;
-    }
-    if (event.target.closest('[data-israa-send-mail]')) {
-      const doc = israaState.activeDocument;
-      const fileName = doc?.final_pdf_file_name || 'ESRAA-commission.pdf';
-      if (!commissionHasPdf(doc)) return;
-      try {
-        const { pdfBlob } = await buildSignedCertificateArtifacts({
-          documentEl: host.querySelector('[data-israa-document]'),
-          rootClass: 'israa-commissions-root',
-          styles: ISRAA_COMMISSION_STYLES,
-          noPrintSelector: '.israa-no-print',
-          title: 'איסראא – אישור ביצוע'
-        });
-        const parsed = parseMonthKey(israaState.monthKey);
-        await createCommissionMailDraft({
-          user: state?.user,
-          subject: `אישור ביצוע – איסראא – ${parsed.month}/${parsed.year}`,
-          body: `מצורף אישור הביצוע החתום.\nקישור SharePoint: ${doc.sharepoint_web_url || ''}`,
-          pdfBlob,
-          fileName
-        });
-        israaState.message = 'נוצרה טיוטת מייל עם ה-PDF החתום.';
-      } catch (error) {
-        israaState.loadError = error?.message || 'שליחה במייל נכשלה';
-      }
-      refresh?.();
     }
   });
 }

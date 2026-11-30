@@ -97,9 +97,51 @@ test('history panel renders for selected month and redundant generate message is
   assert.match(commissionHistoryHtml({ prefix: 'yael', docs: state.history }), /data-yael-history-open/);
 });
 
+test('signed history rows expose SharePoint PDF only; drafts keep View', () => {
+  const signed = {
+    id: 'signed-1',
+    version: 4,
+    status: 'final',
+    sharepoint_status: 'stored',
+    sharepoint_web_url: 'https://example.test/ESRAA-NOV2026-4.pdf',
+    final_pdf_file_name: 'ESRAA-NOV2026-4.pdf',
+    total_collections: 1,
+    commission_amount: 1,
+    signature_meta: { signature: { image: 'x' }, signed_at: '2026-11-30T10:00:00Z' }
+  };
+  const draft = {
+    id: 'draft-1',
+    version: 5,
+    status: 'draft',
+    sharepoint_status: 'stored',
+    sharepoint_web_url: 'https://example.test/ESRAA-NOV2026-5.pdf',
+    final_pdf_file_name: 'ESRAA-NOV2026-5.pdf',
+    total_collections: 1,
+    commission_amount: 1
+  };
+  const signedHtml = commissionHistoryHtml({ prefix: 'israa', docs: [signed] });
+  assert.match(signedHtml, /data-israa-history-pdf="signed-1"/);
+  assert.match(signedHtml, /data-commission-sharepoint-url="https:\/\/example\.test\/ESRAA-NOV2026-4\.pdf"/);
+  assert.doesNotMatch(signedHtml, /data-israa-history-open="signed-1"/);
+
+  const draftHtml = commissionHistoryHtml({ prefix: 'israa', docs: [draft] });
+  assert.match(draftHtml, /data-israa-history-open="draft-1"/);
+  assert.match(draftHtml, /data-israa-history-pdf="draft-1"/);
+});
+
 test('history hides superseded and failed attempts; folder link is present', () => {
   const docs = [
-    { id: 'ok', version: 4, status: 'final', sharepoint_status: 'stored', final_pdf_file_name: 'ESRAA-NOV2026-4.pdf', total_collections: 1, commission_amount: 1 },
+    {
+      id: 'ok',
+      version: 4,
+      status: 'final',
+      sharepoint_status: 'stored',
+      sharepoint_web_url: 'https://example.test/ESRAA-NOV2026-4.pdf',
+      final_pdf_file_name: 'ESRAA-NOV2026-4.pdf',
+      total_collections: 1,
+      commission_amount: 1,
+      signature_meta: { signature: { image: 'x' }, signed_at: '2026-11-30T10:00:00Z' }
+    },
     { id: 'fail', version: 3, status: 'draft', sharepoint_status: 'failed', final_pdf_file_name: 'ESRAA-NOV2026-3.pdf', total_collections: 1, commission_amount: 1 },
     { id: 'old', version: 1, status: 'superseded', sharepoint_status: 'none', final_pdf_file_name: 'ESRAA-NOV2026-1.pdf', total_collections: 1, commission_amount: 1 }
   ];
@@ -108,6 +150,8 @@ test('history hides superseded and failed attempts; folder link is present', () 
   assert.match(historyHtml, /ESRAA-NOV2026-4\.pdf/);
   assert.doesNotMatch(historyHtml, /ESRAA-NOV2026-3\.pdf|ESRAA-NOV2026-1\.pdf/);
   assert.doesNotMatch(historyHtml, /data-israa-history-sign="old"|data-israa-history-sign="fail"/);
+  assert.doesNotMatch(historyHtml, /data-israa-history-open="ok"/);
+  assert.match(historyHtml, /data-israa-history-pdf="ok"/);
 
   const state = createIsraaCommissionsState(new Date('2026-11-15T12:00:00Z'));
   state.documentReady = true;
@@ -118,6 +162,7 @@ test('history hides superseded and failed attempts; folder link is present', () 
   const view = israaCommissionsViewHtml(backBar, state, { user: { role: 'finance' } });
   assert.match(view, /ds-fin-transaction-folder-link/);
   assert.match(view, /עמלות%20-%20%D7%AA%D7%A9%D7%A4%D7%96|%D7%A2%D7%9E%D7%9C%D7%95%D7%AA%20-%20%D7%AA%D7%A9%D7%A4%D7%96/);
+  assert.doesNotMatch(view, /data-israa-document/);
 });
 
 test('migration and SharePoint function enforce versioning and SharePoint-only storage', () => {

@@ -9,10 +9,13 @@ import {
   COMMISSION_SHAREPOINT_FOLDER_URL,
   canSignCommissionDocuments,
   commissionFolderLinkHtml,
+  commissionSharepointPdfUrl,
   commissionToolbarActionsHtml,
   commissionWorkflowFromDoc,
   hasSavedCommissionSignature,
+  openCommissionSharepointPdf,
   pickActiveCommissionDocument,
+  shouldShowCommissionInternalDocument,
   shouldShowCommissionSignatureOnDocument
 } from '../frontend/src/screens/shared/commission-sign-send.js';
 
@@ -34,7 +37,7 @@ test('workflow maps pending and signed/unsigned final statuses', () => {
   assert.equal(commissionWorkflowFromDoc(null), 'editable');
 });
 
-test('pickActiveCommissionDocument prefers pending then returned then final then draft', () => {
+test('pickActiveCommissionDocument prefers pending then returned then draft; never auto-opens final', () => {
   const docs = [
     { id: 'd', status: 'draft' },
     { id: 'f', status: 'final' },
@@ -48,12 +51,12 @@ test('pickActiveCommissionDocument prefers pending then returned then final then
     { id: 'd', status: 'draft' }
   ]).id, 'r');
   assert.equal(pickActiveCommissionDocument([{ id: 'f', status: 'final' }, { id: 'd', status: 'draft' }]).id, 'd');
-  assert.equal(pickActiveCommissionDocument([{ id: 'f', status: 'final' }]).id, 'f');
+  assert.equal(pickActiveCommissionDocument([{ id: 'f', status: 'final' }]), null);
   assert.equal(pickActiveCommissionDocument([
     { id: 'old', status: 'superseded' },
     { id: 'fail', status: 'draft', sharepoint_status: 'failed' },
     { id: 'f', status: 'final' }
-  ]).id, 'f');
+  ]), null);
 });
 
 test('Tony toolbar before transfer includes save draft + transfer and excludes sign/history/import', () => {
@@ -149,7 +152,7 @@ test('Idan/admin can approve directly on editable docs like proposals (no dead-e
   assert.doesNotMatch(idanEditable, /המסמך ממתין לחתימה/);
 });
 
-test('Tony signed toolbar exposes open PDF and email only', () => {
+test('signed toolbar keeps folder only; PDF opens from history SharePoint link', () => {
   const html = commissionToolbarActionsHtml({
     prefix: 'yael',
     workflow: 'signed',
@@ -157,8 +160,8 @@ test('Tony signed toolbar exposes open PDF and email only', () => {
     hasPdf: true,
     locked: true
   });
-  assert.match(html, /data-yael-open-pdf/);
-  assert.match(html, /data-yael-send-mail/);
+  assert.match(html, /ds-fin-transaction-folder-link/);
+  assert.doesNotMatch(html, /data-yael-open-pdf|data-yael-send-mail|data-yael-print/);
   assert.doesNotMatch(html, /data-yael-transfer-sign|data-yael-approve-sign/);
 });
 
@@ -200,4 +203,40 @@ test('saved signature requires both image and signed_at metadata', () => {
     status: 'final',
     signature_meta: { signature: { image: 'proposals/signature-idan-nahum.png' }, signed_at: '2026-11-29T09:00:00Z' }
   }), true);
+});
+
+test('SharePoint PDF open uses stored URL only and never invents a replacement', () => {
+  const stored = {
+    status: 'final',
+    sharepoint_status: 'stored',
+    sharepoint_web_url: 'https://think365orgil.sharepoint.com/Site9/YAEL-NOV2026-1.pdf',
+    signature_meta: { signature: { image: 'x' }, signed_at: '2026-11-30T10:00:00Z' }
+  };
+  assert.equal(commissionSharepointPdfUrl(stored), stored.sharepoint_web_url);
+  assert.equal(commissionSharepointPdfUrl({ ...stored, sharepoint_status: 'failed' }), '');
+  assert.equal(commissionSharepointPdfUrl({ ...stored, sharepoint_web_url: '' }), '');
+  assert.equal(shouldShowCommissionInternalDocument(stored, true), false);
+  assert.equal(shouldShowCommissionInternalDocument({ status: 'pending_signature' }, true), true);
+  assert.equal(shouldShowCommissionInternalDocument({ status: 'draft' }, false), false);
+
+  const opened = [];
+  const originalOpen = globalThis.window?.open;
+  globalThis.window = {
+    open: (url, target, features) => {
+      opened.push({ url, target, features });
+      return { ok: true };
+    }
+  };
+  try {
+    assert.deepEqual(openCommissionSharepointPdf(stored), { ok: true, url: stored.sharepoint_web_url });
+    assert.deepEqual(opened, [{
+      url: stored.sharepoint_web_url,
+      target: '_blank',
+      features: 'noopener'
+    }]);
+    assert.equal(openCommissionSharepointPdf({ sharepoint_status: 'stored' }).ok, false);
+  } finally {
+    if (originalOpen) globalThis.window.open = originalOpen;
+    else delete globalThis.window;
+  }
 });
