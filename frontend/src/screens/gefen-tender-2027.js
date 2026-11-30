@@ -4,7 +4,7 @@ import { state } from '../state.js';
 import { createSaveCoordinator, mergeEditedRecords, compareDraft } from '../gefen-tender/save-coordinator.js';
 import { historyAreaLabel, historyChanges, historyValue } from '../gefen-tender/history-display.js';
 import { collectStemCriteria, renderStemCriteria } from '../gefen-tender/stem-criteria.js';
-import { workspaceReadiness, workspaceMetrics, questionnaireAssessment } from '../gefen-tender/workspace-readiness.js';
+import { workspaceReadiness, workspaceMetrics, questionnaireAssessment, requiresSubmission } from '../gefen-tender/workspace-readiness.js';
 import {
   ADMIN_SECTIONS, ADMIN_STATUSES, BASKETS, EXCEL_FORMS, GOOGLE_DRIVE_PROGRAMS,
   KNOWLEDGE_TYPES, PROGRAM_DETAIL_FIELDS, RECOMMENDATION_FOLDER_BY_PROGRAM,
@@ -223,9 +223,23 @@ export async function mountGefenTender(root) {
   let rendering = false;
   let submissionId = '';
   let submissionCode = 112;
-  const needsSubmission = a => ['תוכנית חדשה','חידוש / תוכנית חדשה','להגיש'].includes(a.status);
+  const needsSubmission = requiresSubmission;
   const activeAssociations = row => (row?.payload?.associations || []).filter(needsSubmission);
   const questionnaireAssociations = row => (row?.payload?.associations || []).filter((a) => Array.isArray(a.questions) && a.questions.length);
+  const scopeOptions = (associations, selectedCode) => [
+    ['נדרש להגשה', associations.filter(needsSubmission)],
+    ['שיוכים נוספים', associations.filter((item) => !needsSubmission(item))]
+  ].map(([label, items]) => items.length ? `<optgroup label="${label}">${items.map((item) =>
+    `<option value="${Number(item.code)}"${Number(item.code) === selectedCode ? ' selected' : ''}>${esc(item.code)} · ${esc(BASKETS[item.code] || '')}</option>`
+  ).join('')}</optgroup>` : '').join('');
+
+  function defaultSubmissionCode(row) {
+    const required = activeAssociations(row);
+    const firstIncomplete = required.find((item) => !questionnaireAssessment(item, row.payload).complete);
+    const first = firstIncomplete || required[0] || questionnaireAssociations(row)[0] || row.payload?.associations?.[0];
+    return Number(first?.code);
+  }
+
   const activeAnswers = row => {
     const association = row?.payload?.associations?.find((a) => Number(a.code) === submissionCode);
     const assessment = questionnaireAssessment(association, row?.payload);
@@ -857,11 +871,19 @@ export async function mountGefenTender(root) {
     const area = ['knowledge', 'historical'].includes(programSub) ? 'documents' : programSub;
     let content;
     if (area === 'questionnaires') {
-      const hasStem = (p.associations || []).some((a) => Number(a.code) === 706);
-      content = `${hasStem ? `<nav class="gt-subnav" aria-label="שאלון וקריטריוני STEM">
-        <button type="button" data-questionnaire-mode aria-current="${!stemMode}">שאלוני הגשה</button>
-        <button type="button" data-stem-mode aria-current="${stemMode}">קריטריוני STEM · טופס 151</button>
-      </nav>` : ''}${hasStem && stemMode ? renderStemCriteria(p, esc) : submissionTab(row)}`;
+      const associations = p.associations || [];
+      const hasStem = associations.some((a) => Number(a.code) === 706);
+      const association = associations.find((a) => Number(a.code) === submissionCode);
+      const status = association?.status;
+      content = `<div class="gt-toolbar gt-submission-scope">
+        ${associations.length > 1
+          ? `<label>תת סל <select data-submission-code-select>${scopeOptions(associations, submissionCode)}</select></label>`
+          : association ? `<strong>${esc(association.code)} · ${esc(BASKETS[association.code] || '')}</strong>` : ''}
+        ${status ? statusBadge(status, needsSubmission(association) ? 'info' : 'muted') : ''}
+        ${hasStem ? stemMode
+          ? '<button type="button" data-questionnaire-mode>לשאלון תת סל 706</button>'
+          : '<button type="button" data-stem-mode>קריטריוני STEM · טופס 151</button>' : ''}
+      </div>${hasStem && stemMode ? renderStemCriteria(p, esc) : submissionTab(row)}`;
     } else if (area === 'documents') {
       content = `<nav class="gt-subnav" aria-label="מסמכים ומאגר ידע">${[['documents', 'מסמכים'], ['knowledge', 'מאגר ידע'], ['historical', 'תשובות היסטוריות']].map(([key, label]) =>
         `<button type="button" data-program-sub="${key}" aria-current="${programSub === key}">${label}</button>`).join('')}</nav>
@@ -871,7 +893,7 @@ export async function mountGefenTender(root) {
     }
     return `<div class="gt-toolbar gt-dossier-head">
       <button type="button" data-list-back>${icon('chevR')}חזרה לרשימה</button>
-      <div class="gt-dossier-title"><strong>${esc(row.title)}</strong><span class="gt-header__sub">${p.number != null && p.number !== '' ? `#${esc(p.number)} · ` : ''}שיוכים ${(p.associations || []).map(a => esc(a.code)).join(', ') || '—'}</span></div>
+      <div class="gt-dossier-title"><strong>${esc(row.title)}</strong><span class="gt-header__sub">${p.number != null && p.number !== '' ? `מס׳ ${esc(p.number)}` : ''}</span></div>
       <span class="gt-status" data-gt-status role="status" aria-live="polite"></span>
       <button type="button" data-program-gaps="${esc(row.id)}">${gapSummary(readiness)}</button>
       <button type="button" data-change-history>היסטוריית שינויים</button>
@@ -882,7 +904,7 @@ export async function mountGefenTender(root) {
       <nav class="gt-dossier-nav" aria-label="אזורי תיק התוכנית">${sections.map(([id, title]) => {
         const state = readiness.areas.find((item) => item.id === id)?.state || 'נדרשת בדיקה';
         return `<button type="button" data-dossier-toggle="${id}" aria-current="${id === area}" aria-controls="gt-dossier-content">
-          <span>${title}</span>${statusBadge(state, state === 'מולא' ? 'ok' : state === 'לא רלוונטי' ? 'muted' : 'warn')}</button>`;
+          <span>${title}</span>${['מולא', 'לא רלוונטי'].includes(state) ? '' : statusBadge(state, 'warn')}</button>`;
       }).join('')}</nav>
       <section id="gt-dossier-content" class="gt-dossier-content" data-dossier-section="${esc(area)}" tabindex="-1">${content}</section>
     </div>`;
@@ -1396,7 +1418,7 @@ export async function mountGefenTender(root) {
         `<label><input type="checkbox" data-q-multi value="${esc(c)}"${selectedVals.includes(c) ? ' checked' : ''}>${esc(c)}</label>`
       ).join('')}</div>`;
     }
-    if (type === 'number' || /מספר/.test(String(a.requirements || ''))) {
+    if (type === 'number') {
       return `<input type="number" data-q-text value="${esc(q.answer ?? '')}" style="max-width:160px">`;
     }
     const long = !a.limit || a.limit > 200 || a.limit_words;
@@ -1429,11 +1451,10 @@ export async function mountGefenTender(root) {
     const associations = row.payload?.associations || [];
     const association = associations.find((a) => Number(a.code) === submissionCode);
     const questions = (association?.questions || []).map((q, j) => submissionCode === 112 ? enrichQuestion112({ ...q, number: q.number ?? j + 1 }) : q);
-    let h = `<div class="gt-toolbar gt-question-tools">
-      <label>תת סל <select data-submission-code-select>${associations.map(a => `<option value="${Number(a.code)}"${Number(a.code) === submissionCode ? ' selected' : ''}>${esc(a.code)} · ${esc(BASKETS[a.code] || '')}</option>`).join('')}</select></label>`;
-    if (!questions.length) return `${h}</div><div class="gt-empty">${association
+    if (!questions.length) return `<div class="gt-empty">${association
       ? 'שאלון טרם הוזן.'
       : 'אין שאלונים משויכים לתוכנית.'}</div>`;
+    let h = '';
     const answers = activeAnswers(row);
     const approved = answers.filter(a => String(a.value || '').trim()).length;
     const missing = answers.findIndex(a => answerState(row, a) === 'empty');
@@ -1466,10 +1487,10 @@ export async function mountGefenTender(root) {
     const stepButton = (target, isNext) => `<button type="button" data-q-goto="${target?.i ?? ''}" ${target ? '' : 'disabled'}>
       ${isNext ? `השאלה הבאה${icon('chevL')}` : `${icon('chevR')}השאלה הקודמת`}</button>`;
 
-    h += `
-      <strong>${approved}/${answers.length} מולאו</strong>
+    h += `<div class="gt-toolbar gt-question-tools">
+      <strong>${approved} מתוך ${answers.length} מולאו</strong>
       <progress max="${answers.length || 1}" value="${approved}" aria-label="תשובות שמולאו"></progress>
-      <span>${answers.length - approved} חסרות · ${over} חריגות</span>
+      ${over ? `<span>${over} חריגות</span>` : ''}
       ${missing >= 0 ? `<button type="button" data-q-missing="${missing}">לשאלה חסרה</button>` : ''}
     </div><div class="gt-toolbar gt-question-filters">
       <select data-filter-q aria-label="מצב השאלה">
@@ -2039,9 +2060,11 @@ export async function mountGefenTender(root) {
     if (!(await saveQuestionBeforeNavigation())) return;
     const row = get() || (tab === 'documents' ? rows.find((item) => item.kind === 'program' && item.id === exportProgramId) : null);
     if (!row || row.kind !== 'program') { setStatus('יש לבחור תוכנית להפקה.', 'warn'); return; }
-    const forms = EXCEL_FORMS.filter((form) => Number(form.code) !== 151
-      || (row.payload.associations || []).some((association) => Number(association.code) === 706));
+    const forms = EXCEL_FORMS.filter((form) => !form.requiresBasket
+      || (row.payload.associations || []).some((association) => Number(association.code) === form.requiresBasket));
     const questionnaires = questionnaireAssociations(row);
+    const preferredCode = selected === row.id && questionnaires.some((item) => Number(item.code) === submissionCode)
+      ? submissionCode : Number((questionnaires.find(needsSubmission) || questionnaires[0])?.code);
     const dialog = openWorkDialog('הפקת מסמכים', `<div class="gt-overflow"><table class="gt-table gt-export-table">
       <thead><tr><th>טופס</th><th>מצב</th><th>פעולה</th></tr></thead><tbody>
       ${forms.map((form) => {
@@ -2054,7 +2077,7 @@ export async function mountGefenTender(root) {
           </details>`}
         </td></tr>`;
       }).join('')}
-      <tr><th scope="row">תשובות לשאלון</th><td>${questionnaires.length ? `<label>תת סל <select data-export-code>${questionnaires.map((item) => `<option value="${Number(item.code)}"${Number(item.code) === submissionCode ? ' selected' : ''}>${esc(item.code)}</option>`).join('')}</select></label>` : 'שאלון טרם הוזן'}</td>
+      <tr><th scope="row">תשובות לשאלון</th><td>${questionnaires.length ? `<label>תת סל <select data-export-code>${scopeOptions(questionnaires, preferredCode)}</select></label>` : 'שאלון טרם הוזן'}</td>
         <td><button type="button" data-export-selected-answers${questionnaires.length ? '' : ' disabled'}>הורדה</button></td></tr>
       </tbody></table></div><details class="gt-details"><summary>גיליון עזר לעבודה</summary>
         <button type="button" data-export-data-package>הורדת גיליון עזר</button></details><p data-export-error role="alert"></p>`, { variant: 'export' });
@@ -2116,9 +2139,8 @@ export async function mountGefenTender(root) {
     programSub = area || saved?.area || 'details';
     stemMode = programSub === 'questionnaires' && (area ? stem : saved?.stem === true);
     tab = programSub === 'questionnaires' && !stemMode ? 'submission' : 'program';
-    const associations = row.payload?.associations || [];
     submissionId = id;
-    submissionCode = code ?? saved?.code ?? Number((questionnaireAssociations(row)[0] || associations[0])?.code);
+    submissionCode = stemMode ? 706 : code ?? saved?.code ?? defaultSubmissionCode(row);
     ({ questionIndex = 0, questionView = 'single', filterQ = '', searchQ = '' } = questionState.get(questionKey()) || {});
     draw();
   }
@@ -2135,7 +2157,9 @@ export async function mountGefenTender(root) {
         draw();
         return;
       }
-      showDossier(gap.dataset.programId, gap.dataset.gapArea, undefined, gap.dataset.gapField === 'stem');
+      const row = rows.find((item) => item.id === gap.dataset.programId);
+      const code = row && gap.dataset.gapArea === 'questionnaires' ? defaultSubmissionCode(row) : undefined;
+      showDossier(gap.dataset.programId, gap.dataset.gapArea, code, gap.dataset.gapField === 'stem');
       const section = root.querySelector('[data-dossier-section]');
       const target = gap.dataset.gapField === 'summary' ? section?.querySelector('[data-field="summary"]') : section;
       target?.focus();
