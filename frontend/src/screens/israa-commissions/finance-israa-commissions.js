@@ -30,6 +30,7 @@ import {
   finalizeCommissionGeneration,
   formatCommissionGenerateError
 } from '../shared/commission-generate-pipeline.js';
+import { buildIsraaCertificatePayload } from '../shared/commission-certificate-pdf-payload.js';
 import {
   israaLiveGap
 } from '../shared/commission-receipt-sync.js';
@@ -489,11 +490,13 @@ async function generateIsraaCertificate(api, israaState) {
       sharepointMaxVersion
     });
 
+    const certificate = buildIsraaCertificatePayload(israaState);
     const { doc } = await finalizeCommissionGeneration({
       api,
       kind: 'israa',
       beginDoc,
       documentHtml,
+      certificate,
       completeRpc: (payload) => api.financeIsraaCompleteCommissionGeneration(payload)
     });
 

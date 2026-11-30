@@ -2,9 +2,10 @@ import { hasPermission } from '../../permission-policy.js';
 import {
   COMMISSION_SIGNATURE_IMAGE_STYLE,
   buildCommissionCertificateHtml,
-  commissionCertificateHtmlToPdfBlob,
+  commissionCertificateToPdfBlob,
   ensureCommissionPdfDocumentHtml
 } from './commission-certificate-print.js';
+import { extractCommissionCertificatePayloadFromDom } from './commission-certificate-pdf-payload.js';
 import { escapeHtml } from './html.js';
 
 export const COMMISSION_SIGNATURE_IMAGE = 'proposals/signature-idan-nahum.png';
@@ -306,9 +307,15 @@ export async function buildSignedCertificateArtifacts({
     signatureImageUrl
   });
   const html = ensureCommissionPdfDocumentHtml(rawHtml, dashboardPublicBaseUrl());
-  // Same Acrobat-safe proposal raster pipeline (JPEG pages). On failure callers
-  // must not mark the document signed or ready-to-send.
-  const pdfBlob = await commissionCertificateHtmlToPdfBlob(html, { contextId: 'commission-sign' });
+  const kind = rootClass?.includes('israa') ? 'israa' : 'yael';
+  const certificate = extractCommissionCertificatePayloadFromDom(documentEl, {
+    kind,
+    title,
+    signatureImageDataUrl: signatureImageUrl
+  });
+  // Native vector pdf-lib (transaction-accounts Hebrew technique). On failure
+  // callers must not mark the document signed or ready-to-send.
+  const pdfBlob = await commissionCertificateToPdfBlob(certificate);
   if (!(pdfBlob instanceof Blob) || pdfBlob.size < 5) {
     throw new Error('commission_pdf_empty');
   }

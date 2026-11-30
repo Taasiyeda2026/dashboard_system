@@ -1,6 +1,6 @@
 import {
   buildCommissionCertificateHtml,
-  commissionCertificateHtmlToPdfBlob,
+  commissionCertificateToPdfBlob,
   ensureCommissionPdfDocumentHtml
 } from './commission-certificate-print.js';
 
@@ -8,22 +8,22 @@ import {
 export function formatCommissionGenerateError(error) {
   const raw = String(error?.message || error || '').trim();
   if (!raw) return 'הפקת אישור הביצוע נכשלה.';
-  if (/html_raster_pdf_|tainted-canvas|SecurityError/i.test(raw)) {
-    return 'יצירת ה-PDF נכשלה במנגנון הרסטריזציה (כמו הצעות מחיר). בדקו לוגו/חתימה כ־data URL.';
+  if (/missing_certificate|invalid_certificate|commission_pdf_missing_certificate/i.test(raw)) {
+    return 'יצירת ה-PDF נכשלה: חסר מטען מסמך מובנה להפקה וקטורית.';
+  }
+  if (/pdf_font_|pdf_logo_|embedFont|fontkit/i.test(raw)) {
+    return 'יצירת ה-PDF נכשלה בטעינת גופן או לוגו בשרת.';
   }
   if (raw.startsWith('browserless_not_configured')) {
     return 'יצירת ה-PDF נכשלה: שירות Browserless אינו מוגדר בשרת (חסר BROWSERLESS_URL או BROWSERLESS_TOKEN).';
   }
-  if (raw.startsWith('browserless_url_invalid')) {
-    return 'יצירת ה-PDF נכשלה: כתובת Browserless אינה תקינה.';
+  if (/chromium_pdf_http_|html_raster_pdf_/i.test(raw)) {
+    return 'יצירת ה-PDF נכשלה במנגנון ישן. רעננו את הדף ונסו שוב.';
   }
-  if (/chromium_pdf_http_/i.test(raw)) {
-    return `יצירת ה-PDF נכשלה בשרת Chromium (${raw.replace(/^chromium_pdf_http_/, 'HTTP ')}).`;
-  }
-  if (/chromium_pdf_invalid|commission_pdf_invalid|html_raster_pdf_signature_invalid/i.test(raw)) {
+  if (/chromium_pdf_invalid|commission_pdf_invalid/i.test(raw)) {
     return 'יצירת ה-PDF נכשלה: התקבל קובץ שאינו PDF תקין.';
   }
-  if (/commission_pdf_missing_html|html_raster_pdf_missing_html/i.test(raw)) {
+  if (/commission_pdf_missing_html/i.test(raw)) {
     return 'יצירת ה-PDF נכשלה: חסר מסמך HTML להדפסה.';
   }
   if (/commission_pdf_connection_failed|Failed to send a request to the Edge Function/i.test(raw)) {
@@ -39,7 +39,7 @@ export function formatCommissionGenerateError(error) {
 }
 
 /**
- * End-to-end generate: Chromium A4 PDF (same engine as proposals) → SharePoint → DB complete.
+ * End-to-end generate: native pdf-lib A4 PDF → SharePoint → DB complete.
  * Begin RPC must already have allocated version + draft row.
  */
 export async function finalizeCommissionGeneration({
@@ -47,6 +47,7 @@ export async function finalizeCommissionGeneration({
   kind,
   beginDoc,
   documentHtml,
+  certificate,
   completeRpc
 }) {
   const fileName = String(beginDoc?.final_pdf_file_name || '').trim();
@@ -55,10 +56,7 @@ export async function finalizeCommissionGeneration({
   const html = ensureCommissionPdfDocumentHtml(documentHtml);
   let pdfBlob;
   try {
-    // Same Acrobat-safe JPEG-page pipeline as proposal final PDFs (not Chromium text PDF).
-    pdfBlob = await commissionCertificateHtmlToPdfBlob(html, {
-      contextId: `${kind || 'commission'}-${fileName}`
-    });
+    pdfBlob = await commissionCertificateToPdfBlob(certificate);
   } catch (error) {
     await completeRpc({
       id: beginDoc.id,

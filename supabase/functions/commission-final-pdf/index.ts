@@ -1,10 +1,12 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { PDFDocument, PDFFont, PDFPage, rgb, RGB } from "npm:pdf-lib@1.17.1";
+import fontkit from "npm:@pdf-lib/fontkit@1.1.1";
 
 /**
- * Commission signed-certificate PDF via the same Acrobat-safe JPEG-page mechanism
- * as proposal final PDFs: render HTML in Chromium, capture A4 JPEG screenshot(s),
- * assemble an image-only %PDF-1.4 (no text layer /ReversedChars).
- * Does not use the proposal document template; keeps commission HTML/CSS.
+ * Native vector commission PDF (Yael / Israa) — same Hebrew text technique as
+ * finance-transaction-accounts: live selectable Alef glyphs via drawLogicalRight,
+ * vector table rules, embedded logo/signature images only for those assets.
+ * No screenshot / canvas / full-page JPEG.
  */
 
 const corsHeaders = {
@@ -12,14 +14,38 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
-const TIMEOUT_MS = 45_000;
-const MAX_HTML_CHARS = 2_500_000;
-const PAGE_WIDTH = 794;
-const PAGE_HEIGHT = 1123;
-const JPEG_WIDTH = 1588;
-const JPEG_HEIGHT = 2246;
-const MEDIA_WIDTH = 595.28;
-const MEDIA_HEIGHT = 841.89;
+const ALEF_REGULAR_URL =
+  "https://raw.githubusercontent.com/Taasiyeda2026/dashboard_system/main/frontend/assets/fonts/Alef-Regular.ttf";
+const ALEF_BOLD_URL =
+  "https://raw.githubusercontent.com/Taasiyeda2026/dashboard_system/main/frontend/assets/fonts/Alef-Bold.ttf";
+const LOGO_URL =
+  "https://raw.githubusercontent.com/Taasiyeda2026/dashboard_system/main/frontend/assets/logo1.png";
+
+const PAGE_W = 595.28;
+const PAGE_H = 841.89;
+const RIGHT = 565;
+const LEFT = 30;
+const OFFICIAL = rgb(0.05, 0.21, 0.29); // #0d364b
+const ACCENT = rgb(0, 0.65, 0.79); // #00a6c9
+const TEXT = rgb(0.2, 0.29, 0.37); // #34495e
+const BORDER = rgb(0.86, 0.89, 0.91); // #dce4e7
+const TABLE_BG = rgb(0.9, 0.95, 0.98); // #e6f3fa
+const SUMMARY_EMPHASIS = rgb(0.9, 0.95, 0.98);
+
+type CertificateRow = { clientName?: string; amountLabel?: string };
+type CertificateSummary = { label?: string; value?: string; emphasize?: boolean };
+type CertificatePayload = {
+  kind?: string;
+  title?: string;
+  orgLines?: string[];
+  documentDateLabel?: string;
+  dateRangeLabel?: string;
+  rows?: CertificateRow[];
+  summary?: CertificateSummary[];
+  signatureLabel?: string;
+  signatureImageDataUrl?: string;
+  logoDataUrl?: string;
+};
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -28,29 +54,8 @@ function json(body: unknown, status = 200) {
   });
 }
 
-function cleanEnv(name: string) {
-  return String(Deno.env.get(name) ?? "").trim();
-}
-
-function requireBrowserlessConfig() {
-  const browserlessUrl = cleanEnv("BROWSERLESS_URL");
-  const browserlessToken = cleanEnv("BROWSERLESS_TOKEN");
-  const missing: string[] = [];
-  if (!browserlessUrl) missing.push("BROWSERLESS_URL");
-  if (!browserlessToken) missing.push("BROWSERLESS_TOKEN");
-  if (missing.length) {
-    throw new Error(`browserless_not_configured:${missing.join(",")}`);
-  }
-  try {
-    const parsed = new URL(browserlessUrl);
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-      throw new Error("browserless_url_invalid_protocol");
-    }
-  } catch (error) {
-    if (error instanceof Error && error.message.startsWith("browserless_")) throw error;
-    throw new Error("browserless_url_invalid");
-  }
-  return { browserlessUrl, browserlessToken };
+function clean(value: unknown) {
+  return String(value ?? "").trim();
 }
 
 function bytesToBase64(bytes: Uint8Array) {
@@ -62,87 +67,377 @@ function bytesToBase64(bytes: Uint8Array) {
   return btoa(binary);
 }
 
-function withPublicBase(html: string, publicBase: string) {
-  const base = publicBase.endsWith("/") ? publicBase : `${publicBase}/`;
-  const safeBase = base.replaceAll('"', "&quot;");
-  if (/<base\s/i.test(html)) return html;
-  if (/<head[^>]*>/i.test(html)) {
-    return html.replace(/<head([^>]*)>/i, `<head$1><base href="${safeBase}">`);
-  }
-  return `<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><base href="${safeBase}"></head><body>${html}</body></html>`;
+function dataUrlToBytes(dataUrl: string): Uint8Array | null {
+  const raw = clean(dataUrl);
+  const match = raw.match(/^data:([^;]+);base64,(.+)$/i);
+  if (!match) return null;
+  const binary = atob(match[2]);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return bytes;
 }
 
-function readJpegSize(jpeg: Uint8Array) {
-  let i = 2;
-  while (i + 9 < jpeg.length) {
-    if (jpeg[i] !== 0xff) break;
-    const marker = jpeg[i + 1];
-    const size = (jpeg[i + 2] << 8) | jpeg[i + 3];
-    if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
-      const height = (jpeg[i + 5] << 8) | jpeg[i + 6];
-      const width = (jpeg[i + 7] << 8) | jpeg[i + 8];
-      return { width: width || JPEG_WIDTH, height: height || JPEG_HEIGHT };
-    }
-    i += 2 + size;
-  }
-  return { width: JPEG_WIDTH, height: JPEG_HEIGHT };
+async function fetchBytes(url: string, label: string) {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`${label}_load_failed_${response.status}`);
+  return new Uint8Array(await response.arrayBuffer());
 }
 
-/** Same image-only PDF assembler as proposal / shared html-raster-pdf.js */
-function assembleJpegPagesToPdf(pages: Uint8Array[]) {
-  const jpegPages = pages.filter((page) => page.length > 0);
-  if (!jpegPages.length) throw new Error("commission_pdf_pages_empty");
-  const encoder = new TextEncoder();
-  const chunks: Uint8Array[] = [];
-  const offsets: number[] = [0];
-  let length = 0;
-  const push = (value: string | Uint8Array) => {
-    const bytes = typeof value === "string" ? encoder.encode(value) : value;
-    chunks.push(bytes);
-    length += bytes.length;
-  };
-  push("%PDF-1.4\n");
-  const objectCount = 2 + jpegPages.length * 3;
-  const object = (id: number, body: string) => {
-    offsets[id] = length;
-    push(`${id} 0 obj\n${body}\nendobj\n`);
-  };
-  object(1, "<< /Type /Catalog /Pages 2 0 R >>");
-  object(
-    2,
-    `<< /Type /Pages /Count ${jpegPages.length} /Kids [${jpegPages.map((_, i) => `${3 + i * 3} 0 R`).join(" ")}] >>`,
-  );
-  jpegPages.forEach((jpeg, i) => {
-    const pageId = 3 + i * 3;
-    const imageId = pageId + 1;
-    const contentId = pageId + 2;
-    const { width, height } = readJpegSize(jpeg);
-    object(
-      pageId,
-      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${MEDIA_WIDTH} ${MEDIA_HEIGHT}] /Resources << /XObject << /Im${i} ${imageId} 0 R >> >> /Contents ${contentId} 0 R >>`,
-    );
-    offsets[imageId] = length;
-    push(
-      `${imageId} 0 obj\n<< /Type /XObject /Subtype /Image /Width ${width} /Height ${height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpeg.length} >>\nstream\n`,
-    );
-    push(jpeg);
-    push("\nendstream\nendobj\n");
-    const command = `q ${MEDIA_WIDTH} 0 0 ${MEDIA_HEIGHT} 0 0 cm /Im${i} Do Q`;
-    object(contentId, `<< /Length ${command.length} >>\nstream\n${command}\nendstream`);
+/** Same run splitter as finance-transaction-accounts — avoids fontkit double-bidi. */
+function logicalRuns(value: unknown): string[] {
+  return clean(value).match(/[A-Za-z0-9][A-Za-z0-9.,/@%:+\-]*|./gu) || [];
+}
+
+function logicalTextWidth(font: PDFFont, value: unknown, size: number): number {
+  return logicalRuns(value).reduce((width, run) => width + font.widthOfTextAtSize(run, size), 0);
+}
+
+function drawLogicalRight(
+  page: PDFPage,
+  font: PDFFont,
+  value: unknown,
+  y: number,
+  size: number,
+  rightX: number,
+  leftX: number,
+  color: RGB = TEXT,
+) {
+  const runs = logicalRuns(value);
+  const measured = logicalTextWidth(font, value, size);
+  const maxWidth = Math.max(8, rightX - leftX);
+  const effectiveSize = measured > maxWidth ? size * maxWidth / measured : size;
+  let cursor = rightX;
+  for (const run of runs) {
+    cursor -= font.widthOfTextAtSize(run, effectiveSize);
+    if (!run.trim()) continue;
+    page.drawText(run, { x: cursor, y, size: effectiveSize, font, color });
+  }
+}
+
+function drawCentered(
+  page: PDFPage,
+  font: PDFFont,
+  value: unknown,
+  y: number,
+  size: number,
+  color: RGB = OFFICIAL,
+) {
+  const width = logicalTextWidth(font, value, size);
+  const startRight = (PAGE_W + width) / 2;
+  drawLogicalRight(page, font, value, y, size, startRight, (PAGE_W - width) / 2, color);
+}
+
+/** LTR-centered draw for date ranges (matches on-screen dir="ltr"). */
+function drawCenteredLtr(
+  page: PDFPage,
+  font: PDFFont,
+  value: unknown,
+  y: number,
+  size: number,
+  color: RGB = TEXT,
+) {
+  const text = clean(value);
+  if (!text) return;
+  const width = font.widthOfTextAtSize(text, size);
+  page.drawText(text, {
+    x: (PAGE_W - width) / 2,
+    y,
+    size,
+    font,
+    color,
   });
-  const xref = length;
-  push(`xref\n0 ${objectCount + 1}\n0000000000 65535 f \n`);
-  for (let i = 1; i <= objectCount; i += 1) {
-    push(`${String(offsets[i]).padStart(10, "0")} 00000 n \n`);
+}
+
+function wrapLines(font: PDFFont, value: string, maxWidth: number, size: number): string[] {
+  const words = clean(value).split(/\s+/).filter(Boolean);
+  if (!words.length) return [""];
+  const lines: string[] = [];
+  let current = "";
+  for (const word of words) {
+    const candidate = current ? `${current} ${word}` : word;
+    if (current && logicalTextWidth(font, candidate, size) > maxWidth) {
+      lines.push(current);
+      current = word;
+    } else {
+      current = candidate;
+    }
   }
-  push(`trailer\n<< /Size ${objectCount + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`);
-  const pdf = new Uint8Array(length);
-  let offset = 0;
-  for (const chunk of chunks) {
-    pdf.set(chunk, offset);
-    offset += chunk.length;
+  if (current) lines.push(current);
+  return lines;
+}
+
+async function embedImage(doc: PDFDocument, bytes: Uint8Array | null) {
+  if (!bytes?.length) return null;
+  try {
+    if (bytes[0] === 0xff && bytes[1] === 0xd8) return await doc.embedJpg(bytes);
+    return await doc.embedPng(bytes);
+  } catch {
+    try {
+      return await doc.embedPng(bytes);
+    } catch {
+      return null;
+    }
   }
-  return pdf;
+}
+
+async function buildCommissionNativePdf(certificate: CertificatePayload) {
+  const [regularBytes, boldBytes, defaultLogoBytes] = await Promise.all([
+    fetchBytes(ALEF_REGULAR_URL, "pdf_font_regular"),
+    fetchBytes(ALEF_BOLD_URL, "pdf_font_bold"),
+    fetchBytes(LOGO_URL, "pdf_logo"),
+  ]);
+
+  const doc = await PDFDocument.create();
+  doc.registerFontkit(fontkit);
+  const regular = await doc.embedFont(regularBytes, { subset: false });
+  const bold = await doc.embedFont(boldBytes, { subset: false });
+
+  const logoBytes = dataUrlToBytes(clean(certificate.logoDataUrl)) || defaultLogoBytes;
+  const logo = await embedImage(doc, logoBytes);
+  const signatureBytes = dataUrlToBytes(clean(certificate.signatureImageDataUrl));
+  const signature = await embedImage(doc, signatureBytes);
+
+  const page = doc.addPage([PAGE_W, PAGE_H]);
+  const kind = clean(certificate.kind).toLowerCase() === "israa" ? "israa" : "yael";
+  const title = clean(certificate.title) ||
+    (kind === "israa" ? "איסראא – אישור ביצוע" : "יעל אביב - אישור ביצוע");
+  const orgLines = Array.isArray(certificate.orgLines) && certificate.orgLines.length
+    ? certificate.orgLines.map(clean).filter(Boolean)
+    : ["תעשיידע - תעשייה למען חינוך מתקדם", 'ע"ר 580210094'];
+  const rows = Array.isArray(certificate.rows) ? certificate.rows : [];
+  const summary = Array.isArray(certificate.summary) ? certificate.summary : [];
+
+  // Header: logo on visual left (low x), org text on the right.
+  let logoHeight = 0;
+  if (logo) {
+    const scale = Math.min(90 / logo.width, 58 / logo.height);
+    const logoWidth = logo.width * scale;
+    logoHeight = logo.height * scale;
+    page.drawImage(logo, {
+      x: LEFT,
+      y: PAGE_H - 36 - logoHeight,
+      width: logoWidth,
+      height: logoHeight,
+    });
+  }
+
+  let orgY = PAGE_H - 48;
+  for (const line of orgLines) {
+    drawLogicalRight(page, bold, line, orgY, 11, RIGHT, LEFT + 120, OFFICIAL);
+    orgY -= 16;
+  }
+
+  const dateLabel = clean(certificate.documentDateLabel);
+  if (dateLabel) {
+    drawLogicalRight(
+      page,
+      regular,
+      dateLabel,
+      PAGE_H - 36 - logoHeight - 18,
+      10,
+      LEFT + 100,
+      LEFT,
+      TEXT,
+    );
+  }
+
+  // Title + accent underline
+  const titleY = PAGE_H - 150;
+  drawCentered(page, bold, title, titleY, 18, OFFICIAL);
+  page.drawLine({
+    start: { x: 160, y: titleY - 8 },
+    end: { x: PAGE_W - 160, y: titleY - 8 },
+    thickness: 2.2,
+    color: ACCENT,
+  });
+
+  const rangeLabel = clean(certificate.dateRangeLabel);
+  if (rangeLabel) {
+    drawCenteredLtr(page, regular, rangeLabel, titleY - 28, 11, TEXT);
+  }
+
+  // Collections table
+  const tableTop = titleY - 55;
+  const colAmountW = 150;
+  const colNameW = RIGHT - LEFT - colAmountW;
+  const headerH = 26;
+  const rowH = 22;
+
+  page.drawRectangle({
+    x: LEFT,
+    y: tableTop - headerH,
+    width: RIGHT - LEFT,
+    height: headerH,
+    color: TABLE_BG,
+    borderWidth: 0.8,
+    borderColor: BORDER,
+  });
+  drawLogicalRight(
+    page,
+    bold,
+    "שם לקוח",
+    tableTop - 18,
+    10,
+    RIGHT - 8,
+    LEFT + colAmountW + 8,
+    OFFICIAL,
+  );
+  drawLogicalRight(
+    page,
+    bold,
+    "סכום גבייה (₪)",
+    tableTop - 18,
+    10,
+    LEFT + colAmountW - 8,
+    LEFT + 8,
+    OFFICIAL,
+  );
+
+  let y = tableTop - headerH;
+  const dataRows = rows.length
+    ? rows
+    : [{ clientName: "—", amountLabel: "0.00 ₪" }];
+
+  for (const row of dataRows) {
+    const name = clean(row?.clientName) || "—";
+    const amount = clean(row?.amountLabel) || "0.00 ₪";
+    const nameLines = wrapLines(regular, name, colNameW - 16, 9.5);
+    const height = Math.max(rowH, 12 + nameLines.length * 12);
+
+    if (y - height < 160) {
+      // Keep certificate on one A4 page when possible; shrink remaining rows.
+      break;
+    }
+
+    // RTL columns: client name on the right, amount on the left.
+    page.drawRectangle({
+      x: LEFT + colAmountW,
+      y: y - height,
+      width: colNameW,
+      height,
+      borderWidth: 0.7,
+      borderColor: BORDER,
+    });
+    page.drawRectangle({
+      x: LEFT,
+      y: y - height,
+      width: colAmountW,
+      height,
+      borderWidth: 0.7,
+      borderColor: BORDER,
+    });
+
+    const firstBaseline = y - 14;
+    nameLines.forEach((line, index) => {
+      drawLogicalRight(
+        page,
+        regular,
+        line,
+        firstBaseline - index * 12,
+        9.5,
+        RIGHT - 8,
+        LEFT + colAmountW + 8,
+        TEXT,
+      );
+    });
+    drawLogicalRight(
+      page,
+      regular,
+      amount,
+      y - height / 2 - 3,
+      9.5,
+      LEFT + colAmountW - 8,
+      LEFT + 8,
+      TEXT,
+    );
+    y -= height;
+  }
+
+  // Summary box
+  y -= 18;
+  const summaryRows = summary.length ? summary : [];
+  const summaryRowH = 22;
+  const boxH = Math.max(summaryRowH, summaryRows.length * summaryRowH + 12);
+  const boxTop = y;
+  const boxBottom = boxTop - boxH;
+
+  page.drawRectangle({
+    x: LEFT,
+    y: boxBottom,
+    width: RIGHT - LEFT,
+    height: boxH,
+    borderWidth: 1,
+    borderColor: BORDER,
+    color: rgb(0.99, 0.99, 0.99),
+  });
+
+  let sy = boxTop - 16;
+  for (const item of summaryRows) {
+    const label = clean(item?.label) || "—";
+    const value = clean(item?.value) || "—";
+    const emphasize = item?.emphasize === true;
+    if (emphasize) {
+      page.drawRectangle({
+        x: LEFT + 4,
+        y: sy - 12,
+        width: RIGHT - LEFT - 8,
+        height: summaryRowH - 2,
+        color: SUMMARY_EMPHASIS,
+        borderWidth: 0.8,
+        borderColor: ACCENT,
+      });
+    }
+    drawLogicalRight(
+      page,
+      emphasize ? bold : regular,
+      label,
+      sy,
+      emphasize ? 10.5 : 10,
+      RIGHT - 12,
+      LEFT + 200,
+      OFFICIAL,
+    );
+    drawLogicalRight(
+      page,
+      emphasize ? bold : regular,
+      value,
+      sy,
+      emphasize ? 10.5 : 10,
+      LEFT + 180,
+      LEFT + 12,
+      TEXT,
+    );
+    sy -= summaryRowH;
+  }
+
+  // Signature block near bottom
+  const sigLabel = clean(certificate.signatureLabel) || 'עידן נחום, סמנכ"ל כספים';
+  let sigY = 120;
+  if (signature) {
+    const scale = Math.min(240 / signature.width, 96 / signature.height);
+    const sigW = signature.width * scale;
+    const sigH = signature.height * scale;
+    page.drawImage(signature, {
+      x: (PAGE_W - sigW) / 2,
+      y: sigY,
+      width: sigW,
+      height: sigH,
+    });
+    sigY -= 8;
+  } else {
+    sigY = 90;
+  }
+  page.drawLine({
+    start: { x: PAGE_W / 2 - 90, y: sigY },
+    end: { x: PAGE_W / 2 + 90, y: sigY },
+    thickness: 0.8,
+    color: BORDER,
+  });
+  drawCentered(page, regular, sigLabel, sigY - 16, 10, TEXT);
+
+  // Disable object streams so fonts/ToUnicode stay plainly inspectable in Acrobat.
+  const pdf = await doc.save({ useObjectStreams: false });
+  return new Uint8Array(pdf);
 }
 
 Deno.serve(async (req) => {
@@ -182,86 +477,40 @@ Deno.serve(async (req) => {
     if (!allowed) return json({ error: "commission_pdf_forbidden" }, 403);
 
     const body = await req.json();
-    const documentHtml = String(body?.documentHtml || body?.document_html || "").trim();
-    if (!documentHtml) return json({ error: "missing_document_html" }, 400);
-    if (documentHtml.length > MAX_HTML_CHARS) return json({ error: "document_html_too_large" }, 413);
-
-    const { browserlessUrl, browserlessToken } = requireBrowserlessConfig();
-    const publicBase = cleanEnv("DASHBOARD_PUBLIC_BASE_URL") ||
-      "https://taasiyeda2026.github.io/dashboard_system/";
-
-    const html = withPublicBase(documentHtml, publicBase);
-    const endpoint = `${browserlessUrl.replace(/\/$/, "")}/screenshot?token=${encodeURIComponent(browserlessToken)}`;
+    const certificate = (body?.certificate || body?.certificatePayload || body?.payload) as CertificatePayload | null;
+    if (!certificate || typeof certificate !== "object") {
+      return json({ error: "missing_certificate_payload" }, 400);
+    }
+    if (!Array.isArray(certificate.rows) && !Array.isArray(certificate.summary)) {
+      return json({ error: "invalid_certificate_payload" }, 400);
+    }
 
     console.info("[commission-final-pdf]", {
-      stage: "chromium-screenshot-request",
+      stage: "native-pdf-lib",
       userId: userData.user.id,
-      htmlChars: documentHtml.length,
-      browserlessHost: new URL(browserlessUrl).host,
+      kind: clean(certificate.kind),
+      rows: Array.isArray(certificate.rows) ? certificate.rows.length : 0,
     });
 
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort("commission_pdf_timeout"), TIMEOUT_MS);
-    const response = await fetch(endpoint, {
-      method: "POST",
-      signal: controller.signal,
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        html,
-        waitForTimeout: 1500,
-        viewport: {
-          width: PAGE_WIDTH,
-          height: PAGE_HEIGHT,
-          deviceScaleFactor: 2,
-        },
-        options: {
-          type: "jpeg",
-          quality: 94,
-          // Single A4 viewport (commission certificates are one page). Matches
-          // proposal JPEG-page MediaBox embedding without Chromium text PDF.
-          fullPage: false,
-          omitBackground: false,
-        },
-      }),
-    }).finally(() => clearTimeout(timer));
-
-    if (!response.ok) {
-      const detail = await response.text().catch(() => "");
-      console.error("[commission-final-pdf]", {
-        stage: "chromium-screenshot-http",
-        status: response.status,
-        detail: detail.slice(0, 500),
-      });
-      return json({ error: `chromium_pdf_http_${response.status}` }, 502);
-    }
-
-    const jpeg = new Uint8Array(await response.arrayBuffer());
-    if (jpeg.length < 3 || jpeg[0] !== 0xff || jpeg[1] !== 0xd8) {
-      return json({ error: "commission_pdf_jpeg_invalid" }, 502);
-    }
-
-    const pdf = assembleJpegPagesToPdf([jpeg]);
+    const pdf = await buildCommissionNativePdf(certificate);
     if (pdf.length < 5 || new TextDecoder().decode(pdf.slice(0, 5)) !== "%PDF-") {
-      return json({ error: "chromium_pdf_invalid" }, 502);
+      return json({ error: "commission_pdf_invalid" }, 502);
     }
 
     console.info("[commission-final-pdf]", {
       stage: "completed",
-      jpegBytes: jpeg.length,
-      pdfBytes: pdf.length,
-      mode: "jpeg-raster",
+      bytes: pdf.length,
+      mode: "pdf-lib-native",
     });
-    return json({ ok: true, pdfBase64: bytesToBase64(pdf), bytes: pdf.length, mode: "jpeg-raster" });
+    return json({
+      ok: true,
+      pdfBase64: bytesToBase64(pdf),
+      bytes: pdf.length,
+      mode: "pdf-lib-native",
+    });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     console.error("[commission-final-pdf]", { stage: "failed", message });
-    if (message.startsWith("browserless_not_configured")) {
-      return json({ error: message }, 503);
-    }
-    if (message.startsWith("browserless_url_invalid")) {
-      return json({ error: message }, 500);
-    }
-    const status = /timeout|abort/i.test(message) ? 504 : 500;
-    return json({ error: message.slice(0, 300) || "commission_pdf_failed" }, status);
+    return json({ error: message.slice(0, 300) || "commission_pdf_failed" }, 500);
   }
 });

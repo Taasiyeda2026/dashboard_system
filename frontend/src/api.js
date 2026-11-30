@@ -7424,19 +7424,19 @@ export const api = {
     return data;
   },
   /**
-   * Server fallback: Browserless screenshot → JPEG-page PDF (Acrobat-safe, same
-   * structure as proposal final PDFs). Primary generate/sign path uses the shared
-   * client rasterizer in html-raster-pdf.js. SharePoint upload remains separate.
+   * Native vector commission PDF via pdf-lib (same Hebrew drawLogicalRight
+   * technique as finance-transaction-accounts). SharePoint upload remains separate.
    */
-  requestCommissionFinalPdf: async ({ documentHtml } = {}) => {
+  requestCommissionFinalPdf: async ({ certificate } = {}) => {
     assertAnyPermission(
       ['view_finance_yael_commissions', 'view_finance_israa_commissions', 'approve_proposals_agreements'],
       'commission_pdf_forbidden'
     );
-    const html = String(documentHtml || '').trim();
-    if (!html) throw new Error('commission_pdf_missing_html');
+    if (!certificate || typeof certificate !== 'object') {
+      throw new Error('commission_pdf_missing_certificate');
+    }
     const { data, error } = await supabase.functions.invoke('commission-final-pdf', {
-      body: { documentHtml: html }
+      body: { certificate }
     });
     if (error) {
       // FunctionsHttpError otherwise hides the JSON error returned by the Edge function.
