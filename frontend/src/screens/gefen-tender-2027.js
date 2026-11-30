@@ -634,7 +634,7 @@ export async function mountGefenTender(root) {
         <td>${lines(a => statusBadge(a.status || '—', needsSubmission(a) ? 'info' : 'ok'))}</td>
         <td>${lines(progress)}</td>
         <td><button type="button" class="gt-btn--sm" data-select="${esc(r.id)}">תיק תוכנית</button>${lines(a => needsSubmission(a) ? `<button type="button" class="gt-btn--sm" data-goto-submission="${esc(r.id)}" data-submission-code="${Number(a.code)}">שאלון ${esc(a.code)}</button>` : '')}</td></tr>`;
-    
+
     }).join('') || '<tr><td colspan="7"><div class="gt-empty">אין תוכניות להצגה</div></td></tr>'}</tbody></table></div>`;
   }
 
