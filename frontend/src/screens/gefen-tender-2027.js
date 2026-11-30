@@ -518,12 +518,10 @@ export async function mountGefenTender(root) {
       ['program', 'תוכניות והגשות', 'programs'],
       ['administrative', 'הגשה מנהלית', 'admin'],
       ['operator', 'מפתחים ומפעילים', 'people'],
-      ['documents', 'מסמכים ותבניות', 'docs'],
-      ['readiness', 'בקרת מוכנות', 'ready'],
-      ['submission', 'הגשה למכרז', 'submit']
+      ['documents', 'מסמכים ותבניות', 'docs']
     ];
     return `<nav class="gt-nav" aria-label="לשוניות מכרז">${tabs.map(([k, t, ic]) =>
-      `<button type="button" class="gt-nav__btn" data-tab="${k}" aria-current="${tab === k}">${icon(ic)}<span>${t}</span></button>`
+      `<button type="button" class="gt-nav__btn" data-tab="${k}" aria-current="${tab === k || (k === 'program' && tab === 'submission')}">${icon(ic)}<span>${t}</span></button>`
     ).join('')}</nav>`;
   }
 
@@ -1346,7 +1344,7 @@ export async function mountGefenTender(root) {
       const q = searchQ.trim().toLowerCase();
       filtered = filtered.filter(({ a }) => `${a.number || ''} ${a.label}`.toLowerCase().includes(q));
     }
-    if (!filtered.length) filtered = answers.map((a, i) => ({ a, i }));
+    if (!filtered.length) return `${h}</div><p class="gt-empty">אין שאלות התואמות לסינון.</p>`;
     if (questionIndex >= answers.length) questionIndex = 0;
     if (filtered.length && !filtered.some(({ i }) => i === questionIndex)) {
       questionIndex = filtered[0].i;
@@ -1388,7 +1386,7 @@ export async function mountGefenTender(root) {
       || Boolean(current.limit) || Boolean(current.limit_words);
 
     const nav = (submissionCode === 112 ? CHAPTERS_112 : [{label: BASKETS[submissionCode] || String(submissionCode),from:1,to:questions.length}]).map((ch) => {
-      const qs = answers.filter((a) => Number(a.number) >= ch.from && Number(a.number) <= ch.to);
+      const qs = filtered.map(x => x.a).filter((a) => Number(a.number) >= ch.from && Number(a.number) <= ch.to);
       return `<div class="gt-qnav__chapter">${esc(ch.label)}</div>
         <div class="gt-qnav__grid">${qs.map((a) => {
           const i = answers.indexOf(a);
@@ -1492,6 +1490,7 @@ export async function mountGefenTender(root) {
       ${tabsHtml()}
       <p class="gt-status" data-gt-status role="status" aria-live="polite"></p>
       ${body}
+      ${tab === 'program' && !selected ? `<details class="gt-details"><summary>בקרת מוכנות להגשות</summary>${readinessTab()}</details>` : ''}
     </div>`;
   }
 
@@ -1680,10 +1679,15 @@ export async function mountGefenTender(root) {
   }
 
   async function saveQuestionBeforeNavigation() {
-    if (tab !== 'submission') return true;
     if (busy) return false;
     if (!dirty) return true;
     clearTimeout(autosaveTimer);
+    if (tab !== 'submission') {
+      const row = get();
+      if (row?.kind === 'program') return await saveViaRpc(row, collectProgramPayload(row));
+      setStatus('יש לשמור את השינויים באזור הנוכחי לפני מעבר', 'warn');
+      return false;
+    }
     const row = rows.find(r => r.id === submissionId);
     if (!row) return false;
     const applied = applyAnswerToPayload(row, questionIndex, readCurrentAnswerValue());
@@ -1703,6 +1707,7 @@ export async function mountGefenTender(root) {
       return;
     }
     if (t.matches('[data-select]')) {
+      if (!(await saveQuestionBeforeNavigation())) return;
       selected = t.dataset.select;
       const picked = rows.find((r) => r.id === selected);
       const hasSyl = picked?.kind === 'program'
@@ -1715,7 +1720,7 @@ export async function mountGefenTender(root) {
       return;
     }
     if (t.matches('[data-list-back]')) {
-      if (!pendingLeave()) return;
+      if (!(await saveQuestionBeforeNavigation())) return;
       selected = '';
       draw();
       return;
@@ -1738,6 +1743,7 @@ export async function mountGefenTender(root) {
       return;
     }
     if (t.matches('[data-program-sub]')) {
+      if (!(await saveQuestionBeforeNavigation())) return;
       programSub = t.dataset.programSub;
       draw();
       return;
@@ -2094,17 +2100,20 @@ export async function mountGefenTender(root) {
     }
     if (t.matches('[data-q-prev]')) {
       if (!(await saveQuestionBeforeNavigation())) return;
-      questionIndex = Math.max(0, questionIndex - 1);
+      const prev = [...root.querySelectorAll('[data-q-goto]')].map(e => Number(e.dataset.qGoto)).filter(i => i < questionIndex);
+      if (prev.length) questionIndex = Math.max(...prev);
       draw();
       return;
     }
     if (t.matches('[data-q-next]')) {
       if (!(await saveQuestionBeforeNavigation())) return;
-      questionIndex += 1;
+      const next = [...root.querySelectorAll('[data-q-goto]')].map(e => Number(e.dataset.qGoto)).filter(i => i > questionIndex);
+      if (next.length) questionIndex = Math.min(...next);
       draw();
       return;
     }
     if (t.matches('[data-context-preview]')) {
+      if (!(await saveQuestionBeforeNavigation())) return;
       const row = rows.find((r) => r.id === submissionId);
       if (!row) return;
       const answers = activeAnswers(row);
@@ -2116,6 +2125,7 @@ export async function mountGefenTender(root) {
       return;
     }
     if (t.matches('[data-context-preview-close]')) {
+      if (!(await saveQuestionBeforeNavigation())) return;
       contextPreview = null;
       draw();
       return;
