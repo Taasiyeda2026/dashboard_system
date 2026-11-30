@@ -4,3 +4,4 @@
 - [Activity-domain phase-one scope](activity-domain-phase-one-scope.md) — keep activity_domain independent of proposal-domain and Israa changes; scope is school_2027 backfill and activity UI only.
 - [Activity drawer lifecycle](activity-drawer-lifecycle.md) — apply structural drawer enhancements only after a form is mounted inside the actual drawer.
 - [Gefen tender data safety](gefen-tender-data-safety.md) — verify live STEM and official sources before changes; preserve SharePoint sources and original official templates.
+- [Portable npm lockfiles](npm-lock-portability.md) — package installs may substitute workspace-only registry URLs; preserve public tarball URLs for GitHub Actions.

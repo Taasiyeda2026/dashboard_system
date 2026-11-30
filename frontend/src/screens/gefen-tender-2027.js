@@ -1621,8 +1621,9 @@ export async function mountGefenTender(root) {
         <div class="gt-q-actions">
           <button type="button" class="gt-btn--primary" data-context-preview="${currentIdx}">${icon('copy')}תצוגה מקדימה ל־ChatGPT</button>
         </div>
-        ${contextPreview && contextPreview.idx === currentIdx ? `<div class="gt-panel gt-panel--preview">
+        ${contextPreview && contextPreview.idx === currentIdx ? `<div class="gt-panel gt-panel--preview" data-context-packet>
           <div class="gt-panel__title">תצוגה מקדימה — חבילת נתונים ל־ChatGPT</div>
+          <p>התצוגה משקפת את מועד יצירתה; ההעתקה תשתמש בנתונים העדכניים לאחר שמירתם.</p>
           <pre class="gt-preview-text">${esc(contextPreview.text.slice(0, 12000))}${contextPreview.text.length > 12000 ? '\n…' : ''}</pre>
           <div class="gt-toolbar">
             <button type="button" class="gt-btn--primary" data-context-copy="${currentIdx}">${icon('copy')}העתקה ללוח</button>
@@ -1644,6 +1645,7 @@ export async function mountGefenTender(root) {
 
   function draw() {
     if (!isAdmin() || !root.isConnected) return;
+    if (contextPreview && (contextPreview.recordId !== submissionId || contextPreview.code !== submissionCode)) contextPreview = null;
     if (pendingSearch) { pendingSearch(); pendingSearch = null; clearTimeout(searchTimer); }
     const active = document.activeElement;
     const searchAttribute = active && root.contains(active)
@@ -2580,7 +2582,7 @@ export async function mountGefenTender(root) {
       const idx = Number(t.dataset.contextPreview);
       const a = answers[idx];
       if (!a) return;
-      contextPreview = { idx, text: buildContextPacket(row, a, rows) };
+      contextPreview = { idx, recordId: row.id, code: submissionCode, text: buildContextPacket(row, a, rows) };
       if (questionView === 'all') {
         const dialog = openWorkDialog('חבילת הקשר ל־ChatGPT',
           `<pre>${esc(contextPreview.text)}</pre><button type="button" data-context-modal-copy>העתקה ללוח</button>`);
@@ -2605,9 +2607,7 @@ export async function mountGefenTender(root) {
       const answers = activeAnswers(row);
       const a = answers[Number(t.dataset.contextCopy)];
       if (!a) return;
-      const packet = (contextPreview && contextPreview.idx === Number(t.dataset.contextCopy))
-        ? contextPreview.text
-        : buildContextPacket(row, a, rows);
+      const packet = buildContextPacket(row, a, rows);
       await navigator.clipboard.writeText(packet);
       toast('הועתק');
       setStatus('הועתק', 'ok');

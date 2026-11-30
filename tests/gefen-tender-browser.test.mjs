@@ -101,6 +101,7 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
       }
     };
     window.confirm = () => true;
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text) => { window.fixtureClipboard = text; } } });
   });
   try {
     await page.addScriptTag({ content: bundle.outputFiles[0].text });
@@ -126,6 +127,12 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
     await page.locator('[data-goto-submission="test-program"][data-submission-code="106"]').click();
     await page.locator('[data-question-view="all"]').click();
     await expect(page.locator('[data-question-chapter]')).toHaveCount(1);
+    await page.locator('[data-questions-toggle="open"]').click();
+    await page.locator('[data-context-preview="0"]').click();
+    await expect(page.locator('dialog')).toContainText('חבילת הקשר');
+    await expect(page.locator('[data-context-modal-copy]')).toBeVisible();
+    await page.locator('[data-dialog-close]').click();
+    await page.locator('[data-questions-toggle="close"]').click();
     await page.locator('[data-question-card="0"] > summary').click();
     await page.locator('[data-question-card="1"] > summary').click();
     await page.locator('[data-answer-block="0"] [data-q-text]').fill('תשובה א מעודכנת');
@@ -136,6 +143,13 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
     await expect(page.locator('.gt-empty')).toContainText('אין שאלות התואמות');
     await expect(page.locator('[data-filter-q]')).toBeVisible();
     await page.locator('[data-filter-q]').selectOption('');
+    await page.locator('[data-question-view="single"]').click();
+    await page.locator('[data-context-preview="0"]').click();
+    await expect(page.locator('[data-context-packet]')).toBeVisible();
+    await page.locator('[data-answer-block="0"] [data-q-text]').fill('תשובה עדכנית לאחר יצירת התצוגה');
+    await page.locator('[data-context-copy="0"]').click();
+    await expect.poll(() => page.evaluate(() => window.fixtureClipboard)).toContain('תשובה עדכנית לאחר יצירת התצוגה');
+    await expect.poll(() => page.evaluate(() => window.fixtureRows[0].payload.associations[0].questions[0].answer)).toBe('תשובה עדכנית לאחר יצירת התצוגה');
 
     await page.locator('[data-tab="administrative"]').click();
     await page.locator('[data-admin-edit="1"]').click();

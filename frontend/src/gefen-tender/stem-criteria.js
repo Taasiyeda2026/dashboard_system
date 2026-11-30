@@ -53,7 +53,9 @@ export function renderStemCriteria(payload, escape) {
         ${group.source ? `<p class="gt-header__sub">מקור רשמי מתועד: ${escape(group.source)}</p>` : ''}
         ${(group.criteria || []).map((criterion, ci) => {
           const attrs = (field) => `data-stem-group="${gi}" data-stem-criterion="${ci}" data-stem-field="${field}"`;
-          return `<details class="gt-details"><summary>${escape(criterion.id ?? ci + 1)}. ${escape(criterion.label || 'נוסח חסר — אין להשלים מניחוש')}</summary>
+          const hasAnswer = Boolean(String(criterion.students || '').trim() || String(criterion.educators || '').trim());
+          const evidenceChecked = criterion.verified === true && Boolean(String(criterion.evidence || '').trim());
+          return `<details class="gt-details"><summary>${escape(criterion.id ?? ci + 1)}. ${escape(criterion.label || 'נוסח חסר — אין להשלים מניחוש')} · ${hasAnswer ? 'מולא תוכן' : 'ללא מענה'} · ${evidenceChecked ? 'בדיקה מתועדת עם אסמכתא' : 'עמידה טרם אומתה'}</summary>
             <div class="gt-grid-2">
               <label>מענה לתלמידים<textarea rows="4" ${attrs('students')}>${escape(criterion.students || '')}</textarea></label>
               <label>מענה לצוותי חינוך<textarea rows="4" ${attrs('educators')}>${escape(criterion.educators || '')}</textarea></label>
