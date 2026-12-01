@@ -769,3 +769,4 @@ config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-gefen-tender-clear-workspace-2
 config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-gefen-tender-compact-dialogs-20261201-v1`;
 config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-gefen-tender-field-layout-20261201-v1`;
 config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-gefen-tender-submission-focus-20261201-v1`;
+config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-gefen-tender-unfiltered-workspace-20261201-v1`;
