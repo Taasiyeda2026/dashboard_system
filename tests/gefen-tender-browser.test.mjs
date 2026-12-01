@@ -58,6 +58,9 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
           { code: 114, status: 'להגיש', validity: '2027', questions: [] }
         ]
       } },
+      { id: 'valid-program', kind: 'program', title: 'תוכנית בתוקף', payload: {
+        number: 789, associations: [{ code: 106, status: 'בתוקף' }]
+      } },
       { id: 'test-person', kind: 'operator', title: 'איש צוות בדיקה', revision: 1, payload: {
         person_experience_records: [{ id: 'pexp1', domain: 'תחום קיים', detail: 'פירוט', archived_evidence: 'preserve' }],
         person_recommenders: [{ id: 'prec1', name: 'ממליץ בדיקה', notes: 'לשמר' }]
@@ -71,9 +74,10 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
         let id;
         const filters = [];
         let descending = false;
+        let range;
         return {
           select() { return this; }, order(key, options) { descending = options?.ascending === false; return this; },
-          limit() { return this; }, in(key, values) { filters.push([key, values]); return this; }, gte() { return this; },
+          limit() { return this; }, range(from, to) { range = [from, to]; return this; }, in(key, values) { filters.push([key, values]); return this; }, gte() { return this; },
           eq(key, value) { if (key === 'id') id = value; filters.push([key, value]); return this; },
           single() { return Promise.resolve({ data: structuredClone(window.fixtureRows.find((r) => r.id === id)), error: null }); },
           then(resolve) {
@@ -81,6 +85,7 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
               ? [{ auth_user_id: '00000000-0000-4000-8000-000000000001', full_name: 'משתמש בדיקה' }] : window.fixtureRows;
             let selected = source.filter((row) => filters.every(([key, value]) => Array.isArray(value) ? value.includes(row[key]) : row[key] === value));
             if (descending) selected = [...selected].reverse();
+            if (range) selected = selected.slice(range[0], range[1] + 1);
             return Promise.resolve(resolve({ data: structuredClone(selected), error: null }));
           }
         };
@@ -117,7 +122,7 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
     await page.evaluate(() => window.TenderFixture.mountGefenTender(document.querySelector('#fixture')));
     await expect(page.locator('.gt-nav [data-tab]')).toHaveCount(4);
     await expect(page.locator('.gt-metrics > div')).toHaveCount(6);
-    await expect(page.locator('.gt-program-table tbody > tr')).toHaveCount(2);
+    await expect(page.locator('.gt-program-table tbody > tr')).toHaveCount(3);
     await expect(page.locator('.gt-program-table tbody > tr').first().locator('.gt-association-line')).toHaveCount(2);
     await page.locator('[data-program-gaps="single-program"]').click();
     const gapsDialog = page.getByRole('dialog', { name: 'תוכנית בשיוך אחד' });
@@ -127,7 +132,7 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
     assert.ok((await gapsDialog.boundingBox()).width <= 480);
     const gapRow = gapsDialog.locator('.gt-gap-row').first();
     assert.equal((await gapRow.boundingBox()).height, 37);
-    assert.equal((await gapRow.locator('.gt-badge').boundingBox()).width, 76);
+    await expect(gapRow.locator('.gt-status-text')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     await expect(gapsDialog.getByRole('button', { name: 'סגירה', exact: true })).toHaveText('×');
     await page.setViewportSize({ width: 390, height: 844 });
     const narrow = await gapsDialog.boundingBox();
@@ -148,13 +153,9 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
     await page.locator('dialog [data-gap-field="questionnaires"]').click();
     await expect(page.locator('[data-submission-code-select]')).toHaveValue('114');
     await page.locator('[data-list-back]').click();
-    await page.locator('[data-search-program]').pressSequentially('בדיקה');
-    await expect(page.locator('[data-search-program]')).toHaveValue('בדיקה');
-    await page.locator('[data-filter-program]').selectOption('להגיש');
-    await page.locator('[data-required-only]').uncheck();
-    await expect(page.locator('[data-filter-program]')).toHaveValue('להגיש');
-    await expect(page.locator('[data-search-program]')).toHaveValue('בדיקה');
-    await page.locator('[data-required-only]').check();
+    const filters = page.locator('input[type="search"], [data-required-only], [data-syllabus-age], [data-history-area], [data-history-date], [class*="gt-badge"], [class*="gt-qnav__dot"]');
+    await expect(filters).toHaveCount(0);
+    await expect(page.locator('[data-select="valid-program"]')).toBeVisible();
     await page.locator('[data-select="test-program"]').click();
     await expect(page.locator('.gt-dossier-nav [data-dossier-toggle]')).toHaveCount(6);
     await expect(page.locator('[data-dossier-section]')).toHaveCount(1);
@@ -229,11 +230,24 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
     await page.locator('[data-answer-block="1"] [data-q-text]').fill('תשובה ב מעודכנת');
     await page.locator('[data-save-answer="1"]').click();
     await expect.poll(() => page.evaluate(() => window.fixtureRows[0].payload.associations[0].questions.map((q) => q.answer))).toEqual(['תשובה א מעודכנת', 'תשובה ב מעודכנת', 0]);
-    await page.locator('[data-filter-q]').selectOption('over');
-    await expect(page.locator('.gt-empty')).toContainText('אין שאלות התואמות');
-    await expect(page.locator('[data-filter-q]')).toBeVisible();
-    await page.locator('[data-filter-q]').selectOption('');
+    await expect(page.locator('[data-question-card]')).toHaveCount(3);
+    await expect(filters).toHaveCount(0);
     await page.locator('[data-question-view="single"]').click();
+    const nav = page.locator('.gt-qnav');
+    await expect(nav.getByRole('button')).toHaveCount(3);
+    await expect(nav.getByRole('button').first()).toHaveCSS('text-decoration-line', 'underline');
+    await expect(nav.getByRole('button').first()).toHaveCSS('border-top-width', '0px');
+    for (const width of [1366, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      assert.ok(await nav.evaluate((el) => el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth));
+    }
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await nav.getByRole('button').nth(1).click();
+    await expect(page.locator('.gt-qwork__title')).toContainText('שאלה שנייה לבדיקה');
+    const steps = page.locator('.gt-q-steps');
+    const [previous, next] = await Promise.all([steps.getByRole('button').first().boundingBox(), steps.getByRole('button').last().boundingBox()]);
+    assert.equal(previous.y, next.y);
+    await steps.getByRole('button').first().click();
     await page.locator('[data-context-preview="0"]').click();
     await expect(page.locator('[data-context-packet]')).toBeVisible();
     await page.locator('[data-answer-block="0"] [data-q-text]').fill('תשובה עדכנית לאחר יצירת התצוגה');
@@ -297,13 +311,12 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
     const previousSummary = await page.evaluate(() => window.fixtureHistory.filter((entry) => entry.record_id === 'test-program' && entry.area === 'details').at(-1).previous_value.summary);
     const revisionBeforeRestore = await page.evaluate(() => window.fixtureRows[0].revision);
     await page.locator('[data-change-history]').click();
-    await page.locator('[data-history-area]').selectOption('details');
-    await page.locator('[data-history-search]').click();
+    await expect(filters).toHaveCount(0);
     await expect(page.locator('.gt-history-table')).toContainText('תקציר התוכנית');
     await expect(page.locator('.gt-history-table')).toContainText('משתמש בדיקה');
     await expect(page.locator('.gt-history-table')).not.toContainText(/revision|summary|00000000-/);
 
-    await page.locator('[data-restore-history]').first().click();
+    await page.locator('[data-restore-history][data-history-label="פרטי התוכנית"]').first().click();
     await expect(page.locator('dialog')).toHaveCount(0);
     await expect.poll(() => page.evaluate(() => window.fixtureRows[0].payload.details.summary)).toBe(previousSummary);
     assert.equal(await page.evaluate(() => window.fixtureRows[0].revision), revisionBeforeRestore + 1);
@@ -325,9 +338,7 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
     await page.locator('[data-tab="program"]').click();
     for (const [width, height] of [[1366, 768], [1600, 900], [1920, 1080], [390, 844]]) {
       await page.setViewportSize({ width, height });
-      const grid = await page.locator('.gt-program-filters').evaluate((node) =>
-        getComputedStyle(node).gridTemplateColumns.split(' ').length);
-      assert.equal(grid, width > 768 ? 6 : 2);
+      await expect(filters).toHaveCount(0);
       const frame = await page.locator('#fixture > .gt').boundingBox();
       assert.ok(frame.width <= 1280);
       assert.ok(Math.abs(frame.x + frame.width / 2 - width / 2) < 1);
@@ -337,6 +348,7 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
     await page.locator('[data-select="test-program"]').click();
     await expect(page.locator('[data-dossier-toggle="details"]')).toBeVisible();
     await expect(page.locator('#fixture')).not.toContainText(/מיפוי|לא מופה|תבנית לא אומתה/);
+    await expect(filters).toHaveCount(0);
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();
