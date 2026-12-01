@@ -1188,7 +1188,7 @@ function shell(content) {
   }).join('');
   const nav = isInstructorUser ? instructorNav : regularNav;
   const posterPlacement = posterNavigationPlacement(state.user);
-  const posterNavBtn = ['admin-management', 'manager-sidebar', 'instructor-spacetech'].includes(posterPlacement)
+  const posterNavBtn = ['admin-management', 'manager-sidebar', 'instructor-spacetech', 'logo-management'].includes(posterPlacement)
     ? '<button type="button" class="shell-nav__btn" data-poster-manager-nav="true">פוסטרים</button>'
     : '';
   const attendanceNavBtn = isAdminUser
@@ -2311,7 +2311,7 @@ function bindShell() {
   document.addEventListener('click', (event) => {
     const posterButton = event.target?.closest?.('[data-poster-manager-nav]');
     if (posterButton) {
-      if (['admin-management', 'manager-sidebar', 'instructor-spacetech'].includes(posterNavigationPlacement(state.user))) {
+      if (['admin-management', 'manager-sidebar', 'instructor-spacetech', 'logo-management'].includes(posterNavigationPlacement(state.user))) {
         closeMobileNav();
         window.open(POSTER_MANAGEMENT_URL, '_blank', 'noopener,noreferrer');
       }

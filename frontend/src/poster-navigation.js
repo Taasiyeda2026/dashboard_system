@@ -12,6 +12,7 @@ export function posterNavigationPlacement(user = {}) {
   const role = String(user?.role || '').trim();
   if (role === 'admin') return 'admin-management';
   if (canManageAllPosters(user)) return 'manager-sidebar';
+  if (role === 'operation_manager') return 'logo-management';
   if (role === 'activities_manager') return 'manager-sidebar';
   // Instructors reach SpaceTech group management via the central engine entry.
   if (role === 'instructor') return 'instructor-spacetech';
