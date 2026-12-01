@@ -2668,6 +2668,8 @@ export function resultsHtml(result, month = '', options = {}) {
       ? ''
       : `<div class="attendance-control__record-actions">
           <button type="button" class="ds-btn ds-btn--sm" data-attendance-edit-record="${escapeHtml(item.id)}" data-attendance-edit-approved="${approved ? '1' : '0'}">${approved ? 'תיקון רשומה' : 'עריכת רשומה'}</button>
+          ${options.canDeleteAttendance && !approved && attendanceEntryRecordId(item) && !exportGenerationKind(item.attendance || row, (item.attendance || row)?._source) && !exportSourceRecordId(item.attendance || row, (item.attendance || row)?._source)
+            ? `<button type="button" class="ds-btn ds-btn--sm" data-attendance-delete-record="${escapeHtml(item.id)}">מחיקת רשומה</button>` : ''}
           ${approved
             ? '<span class="attendance-control__record-approved-indicator" aria-label="רשומה אושרה">✓ רשומה אושרה</span>'
             : `<button type="button" class="ds-btn ds-btn--sm ds-btn--primary" data-attendance-approve-reported="${escapeHtml(item.id)}">אישור רשומה</button>`}
@@ -3038,7 +3040,8 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
       ? resultsHtml(result, result.month, {
         approvalsByEmployee,
         workflowByEmployee,
-        bypassMonthSubmissionGate
+        bypassMonthSubmissionGate,
+        canDeleteAttendance: role === 'activities_manager'
       })
       : '';
 
@@ -3568,6 +3571,30 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
     const findEntry = (entryId) => (
       [...(result?.comparisons || []), ...(result?.notCompared || [])].find((entry) => entry.id === entryId) || null
     );
+
+    const deleteRecordBtn = clickEl.closest('[data-attendance-delete-record]');
+    if (deleteRecordBtn && result) {
+      const entry = findEntry(txt(deleteRecordBtn.dataset.attendanceDeleteRecord));
+      if (role !== 'activities_manager' || !entry) return;
+      const recordId = attendanceEntryRecordId(entry);
+      if (!recordId || attendanceEntryIsResolved(entry)) {
+        setStatusMessage('לא ניתן למחוק רשומה מאושרת או חסרת מזהה.', { error: true });
+        return;
+      }
+      try { assertEmployeeMonthMutableForManager(entry); }
+      catch (error) { setStatusMessage(error.message, { error: true }); return; }
+      if (!root.ownerDocument.defaultView.confirm('למחוק את רשומת הנוכחות? המחיקה אינה הפיכה. דיווח הנסיעות הקשור ליום עשוי להתאפס והחודש עשוי לחזור למדריך לתיקון.')) return;
+      deleteRecordBtn.disabled = true;
+      try {
+        const response = await api.attendanceControlDeleteRecord(recordId);
+        await loadAttendanceReview({ successMessage: response.reopened
+          ? 'הרשומה נמחקה והחודש הוחזר למדריך להשלמת נסיעות והגשה מחדש.'
+          : 'רשומת הנוכחות נמחקה בהצלחה.' });
+      } catch (error) {
+        setStatusMessage(error?.message || 'מחיקת רשומת הנוכחות נכשלה.', { error: true });
+      } finally { deleteRecordBtn.disabled = false; }
+      return;
+    }
 
     const expenseReview=clickEl.closest('[data-expense-review]');
     if(expenseReview){

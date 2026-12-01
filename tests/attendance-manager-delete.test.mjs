@@ -1,0 +1,32 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+const read = path => readFile(new URL('../'+path,import.meta.url),'utf8');
+test('activities manager attendance deletion is scoped, audited and gated', async () => {
+  const sql = await read('supabase/migrations/20261201103000_activities_manager_attendance_delete.sql');
+  assert.match(sql,/auth\.uid\(\) is null or coalesce\(public\.app_current_role\(\),''\) <> 'activities_manager'/);
+  assert.match(sql,/attendance_manager_can_review_employee\(v_record\.emp_id\)/);
+  assert.match(sql,/v_month\.status is distinct from 'submitted'/);
+  assert.match(sql,/v_month\.manager_approved_at is not null/);
+  assert.match(sql,/av2_attendance_month_is_closed/);
+  assert.match(sql,/payroll_control_approvals/);
+  assert.match(sql,/generation_kind is not null/);
+  assert.match(sql,/attendance_manager_record_reviews/);
+  assert.match(sql,/insert into private\.attendance_manager_record_deletions/);
+  assert.match(sql,/delete from public\.attendance_records where id=p_record_id/);
+  assert.match(sql,/manager_return_attendance_month_for_correction/);
+  assert.match(sql,/revoke all on function public\.delete_manager_attendance_record\(uuid\) from public, anon, authenticated/);
+  assert.match(sql,/grant execute on function public\.delete_manager_attendance_record\(uuid\) to authenticated/);
+});
+test('deletion is explicit, confirmed and refreshes the manager view', async () => {
+  const ui = await read('frontend/src/screens/attendance-control.js');
+  const bridge = await read('frontend/src/payroll-attendance-v2-bridge.js');
+  assert.match(ui,/canDeleteAttendance: role === 'activities_manager'/);
+  assert.match(ui,/options\.canDeleteAttendance && !approved/);
+  assert.match(ui,/data-attendance-delete-record/);
+  assert.match(ui,/defaultView\.confirm\('למחוק את רשומת הנוכחות/);
+  assert.match(ui,/api\.attendanceControlDeleteRecord\(recordId\)/);
+  assert.match(ui,/response\.reopened/);
+  assert.match(bridge,/supabase\.rpc\('delete_manager_attendance_record',\{p_record_id:recordId\}\)/);
+  assert.match(bridge,/if \(!data\?\.deleted\)/);
+});
