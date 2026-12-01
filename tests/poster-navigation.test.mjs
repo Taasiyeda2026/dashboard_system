@@ -22,32 +22,31 @@ test('poster navigation is restricted to admin, activities_manager, instructors 
   assert.equal(posterNavigationPlacement(null), null);
   assert.equal(
     POSTER_MANAGEMENT_URL,
-    'https://taasiyeda2026.github.io/poster-prompt-pitch/app/spacetech/?mode=cloud&view=management',
+    'https://taasiyeda2026.github.io/poster-prompt-pitch/app/?view=management',
   );
-  assert.equal(POSTER_MANAGEMENT_URL, SPACETECH_CENTRAL_MANAGEMENT_URL);
   assert.equal(
     SPACETECH_CENTRAL_MANAGEMENT_URL,
     'https://taasiyeda2026.github.io/poster-prompt-pitch/app/spacetech/?mode=cloud&view=management',
   );
 });
 
-test('SpaceTech central management links are exposed for instructors and managers', () => {
+test('central poster management links are exposed for instructors and managers', () => {
   const instructorLinks = posterManagementLinks({ role: 'instructor' });
   assert.equal(instructorLinks.length, 1);
-  assert.equal(instructorLinks[0].url, SPACETECH_CENTRAL_MANAGEMENT_URL);
+  assert.equal(instructorLinks[0].url, POSTER_MANAGEMENT_URL);
   const managerLinks = posterManagementLinks({ role: 'activities_manager' });
   assert.equal(managerLinks.length, 1);
-  assert.equal(managerLinks[0].url, SPACETECH_CENTRAL_MANAGEMENT_URL);
+  assert.equal(managerLinks[0].url, POSTER_MANAGEMENT_URL);
 });
 
 test('dashboard navigation uses distinct placements and rechecks role on click', () => {
   const main = readFileSync(new URL('../frontend/src/main.js', import.meta.url), 'utf8');
   const admin = readFileSync(new URL('../frontend/src/screens/admin-home.js', import.meta.url), 'utf8');
-  assert.ok(main.includes("posterNavigationPlacement(state.user) === 'manager-sidebar'"));
+  assert.ok(main.includes("['admin-management', 'manager-sidebar', 'instructor-spacetech'].includes(posterNavigationPlacement(state.user))"));
   assert.equal(admin.split("posterNavigationPlacement(state.user) === 'admin-management'").length - 1, 1);
   assert.ok(main.includes('data-poster-manager-nav="true"'));
-  assert.ok(main.includes('data-spacetech-central-nav="true"'));
-  assert.ok(main.includes('SPACETECH_CENTRAL_MANAGEMENT_URL'));
+  assert.ok(!main.includes('data-spacetech-central-nav'));
+  assert.ok(main.includes('POSTER_MANAGEMENT_URL'));
   assert.ok(!admin.includes("title: 'פוסטרים'"));
   assert.ok(admin.includes("title: 'ניהול קורסים'"));
 });
