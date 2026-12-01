@@ -1441,7 +1441,7 @@ export async function mountGefenTender(root) {
           ? `${chars} / ${current.limit} תווים (${limitTarget})`
           : `${String(current.value || '').length} תווים · ${countWords(current.value)} מילים`;
 
-    h += `<div class="gt-submit">
+    h += `${steps(currentIdx)}<div class="gt-submit">
       <aside class="gt-qnav" aria-label="ניווט שאלות">${nav}</aside>
       <section class="gt-qwork">
         <div class="gt-qwork__head">
@@ -1463,7 +1463,6 @@ export async function mountGefenTender(root) {
           <button type="button" data-final-copy="${currentIdx}" ${String(current.value || '').trim() ? '' : 'disabled'}>${icon('copy')}העתקת תשובה</button>
           <button type="button" data-context-preview="${currentIdx}">${icon('copy')}סיוע בניסוח באמצעות ChatGPT</button>
         </div>
-        ${steps(currentIdx)}
         ${contextPreview && contextPreview.idx === currentIdx ? `<div class="gt-panel gt-panel--preview" data-context-packet>
           <div class="gt-panel__title">סיוע בניסוח באמצעות ChatGPT</div>
           <div class="gt-toolbar">

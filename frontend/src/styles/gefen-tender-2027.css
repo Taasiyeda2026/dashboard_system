@@ -803,6 +803,7 @@ dialog.gt-work-dialog.gt {
   gap: 8px;
   margin-top: 12px;
 }
+.gt-question-tools + .gt-q-steps { margin: 0 0 8px; }
 .gt .gt-q-steps button {
   height: auto;
   white-space: normal;
