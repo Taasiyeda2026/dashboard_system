@@ -329,8 +329,14 @@ export function openSubmitConfirmationDialog({ monthLabel, sourceCount, trigger,
       }
     };
 
-    const showError = () => {
-      problem.innerHTML = '<p class="av2-submit-dialog__error">לא ניתן להשלים את ההגשה כרגע. אפשר לנסות שוב.</p>';
+    const showError = (error) => {
+      const message=String(error?.message||'');
+      const p=document.createElement('p');
+      p.className='av2-submit-dialog__error';
+      p.textContent=message.includes('יש להשלים נסיעות לפני הגשת החודש')
+        ? 'דיווחי הנסיעות אינם תואמים את הפעילויות. יש לסגור חלון זה, לרענן את הדיווחים ולעדכן את הנסיעות לפני הגשה חוזרת.'
+        : 'לא ניתן להשלים את ההגשה כרגע. אפשר לנסות שוב.';
+      problem.replaceChildren(p);
     };
 
     approve.addEventListener('click', async () => {
