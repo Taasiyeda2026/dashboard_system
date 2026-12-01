@@ -124,18 +124,6 @@ function answerTone(state) {
   return 'muted';
 }
 
-function answerState(row, a) {
-  const has = Boolean(String(a.value || '').trim());
-  const limited = limitedAnswerText(a);
-  const over = (a.limit && !withinLimit(limited, a.limit))
-    || (a.limit_words && !withinWordLimit(limited, a.limit_words));
-  if (over) return 'over';
-  if (has && (a.answer_type === 'yes_no_text' || a.extra_text) && !String(a.answer_extra || '').trim()) return 'draft';
-  if (has && a.missing_documents) return 'missing-document';
-  if (has) return 'ok';
-  return 'empty';
-}
-
 function answerStateLabel(s) {
   return { ok: 'מולא', draft: 'חלקי', over: 'חריגה', empty: 'חסר', 'missing-document': 'מסמך חסר' }[s] || s;
 }
@@ -248,7 +236,10 @@ export async function mountGefenTender(root) {
     const association = row?.payload?.associations?.find((a) => Number(a.code) === submissionCode);
     const assessment = questionnaireAssessment(association, row?.payload);
     return buildSubmissionAnswers(row || {}).filter(a => Number(a.code) === submissionCode && !a.unmapped)
-      .map((a) => ({ ...a, missing_documents: assessment.rows[Number(a.key.split('.').at(-1))]?.missingDocuments === true }));
+      .map((a) => {
+        const result = assessment.rows[Number(a.key.split('.').at(-1))];
+        return { ...a, responseState: result?.state || 'empty', missing_documents: result?.missingDocuments === true };
+      });
   };
   let questionIndex = 0;
   let busy = false;
@@ -1342,9 +1333,9 @@ export async function mountGefenTender(root) {
       : 'אין שאלונים משויכים לתוכנית.'}</div>`;
     let h = '';
     const answers = activeAnswers(row);
-    const approved = answers.filter(a => String(a.value || '').trim()).length;
-    const missing = answers.findIndex(a => answerState(row, a) === 'empty');
-    const over = answers.filter(a => answerState(row, a) === 'over').length;
+    const approved = answers.filter(a => a.responseState === 'ok').length;
+    const missing = answers.findIndex(a => a.responseState === 'empty');
+    const over = answers.filter(a => a.responseState === 'over').length;
 
     const entries = answers.map((a, i) => ({ a, i }));
     if (questionIndex >= answers.length) questionIndex = 0;
@@ -1382,7 +1373,7 @@ export async function mountGefenTender(root) {
         const chapterHeading = chapter !== previousChapter ? `<h3 class="gt-qnav__chapter" data-question-chapter>${esc(chapter)}</h3>` : '';
         previousChapter = chapter;
         const q = { ...question, answer: a.answer ?? a.value ?? '', answer_extra: a.answer_extra || '' };
-        const state = answerState(row, a);
+        const state = a.responseState;
         const limited = limitedAnswerText({ ...q, code: submissionCode });
         return `${chapterHeading}<details class="gt-question-card" data-question-card="${i}"${openQuestionCards.get(questionKey())?.has(i) ? ' open' : ''}>
           <summary><span>${esc(a.number || i + 1)}. ${esc(a.label)}</span>${statusText(answerStateLabel(state), answerTone(state))}</summary>
@@ -1404,7 +1395,7 @@ export async function mountGefenTender(root) {
         <div class="gt-question-list">${cards}</div>`;
     }
 
-    const st = answerState(row, current);
+    const st = current.responseState;
     const limited = limitedAnswerText(current);
     const words = countWords(limited);
     const chars = String(limited || '').length;
@@ -1426,7 +1417,7 @@ export async function mountGefenTender(root) {
     const nav = [...chapters].map(([chapter, items]) => {
       return `<div class="gt-qnav__chapter">${esc(chapter)}</div>
         <div class="gt-qnav__grid">${items.map(({ a, i }) => {
-          const s = answerState(row, a);
+          const s = a.responseState;
           return `<button type="button" class="gt-qnav__num gt-status-text--${answerTone(s)}" data-q-goto="${i}"
             ${i === currentIdx ? 'aria-current="step"' : ''} title="${esc(a.label)}"
             aria-label="${esc(`${a.number ?? i + 1}. ${a.label} · ${answerStateLabel(s)}`)}">${esc(a.number ?? i + 1)}</button>`;

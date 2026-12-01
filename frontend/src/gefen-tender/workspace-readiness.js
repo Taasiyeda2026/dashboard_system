@@ -1,7 +1,7 @@
 import { PROGRAM_DETAIL_FIELDS, ADMIN_SECTIONS } from './constants.js';
 import { administrativeCompleted } from './readiness.js';
 import { answerText } from './final-answers.js';
-import { limitedAnswerText, countWords } from './questionnaire-112.js';
+import { limitedAnswerText, countWords, enrichQuestion112 } from './questionnaire-112.js';
 import { normalizeSyllabusSessions, experienceFilled, recommendationsFilled, documentsFilled } from './program-records.js';
 import { stemAssessment } from './stem-criteria.js';
 
@@ -10,9 +10,17 @@ export const requiresSubmission = (association) => ['תוכנית חדשה', 'ח
 
 export function questionnaireAssessment(association = {}, payload = {}) {
   const questions = association.questions || [];
-  const rows = questions.map((question) => {
+  const rows = questions.map((raw) => {
+    const question = Number(association.code) === 112 ? enrichQuestion112(raw) : raw;
     const value = limitedAnswerText({ ...question, code: association.code });
-    const has = filled(question.answer);
+    const type = question.answer_type;
+    const choice = ['single_choice', 'multi_choice', 'yes_no_text'].includes(type);
+    const options = question.choices || (type === 'yes_no_text' ? ['כן', 'לא'] : []);
+    const selected = type === 'multi_choice'
+      ? (Array.isArray(question.answer) ? question.answer : String(question.answer ?? '').split(',').map((item) => item.trim()).filter(Boolean))
+      : [question.answer];
+    const validChoice = selected.length > 0 && selected.every((item) => options.includes(item));
+    const has = choice ? validChoice : filled(question.answer);
     const partial = has && (question.answer_type === 'yes_no_text' || question.extra_text) && !filled(question.answer_extra);
     const over = Boolean((question.limit && value.length > question.limit)
       || (question.limit_words && countWords(value) > question.limit_words));
@@ -21,9 +29,10 @@ export function questionnaireAssessment(association = {}, payload = {}) {
     const required = Array.isArray(question.required_documents) ? question.required_documents : [];
     const docs = (Array.isArray(payload.documents) ? payload.documents : []).filter((doc) => doc && typeof doc === 'object');
     const missingDocuments = required.some((id) => !docs.some((doc) => doc.id === id || doc.requirement_id === id));
-    return { has, partial, over, missingDocuments, complete: has && !partial && !over && !missingDocuments };
+    const state = !has ? 'empty' : over ? 'over' : missingDocuments ? 'missing-document' : partial ? 'draft' : 'ok';
+    return { has, partial, over, missingDocuments, state, complete: state === 'ok' };
   });
-  return { total: rows.length, filled: rows.filter((r) => r.has).length,
+  return { total: rows.length, filled: rows.filter((r) => r.complete).length, started: rows.some((r) => r.has),
     partial: rows.filter((r) => r.partial).length, over: rows.filter((r) => r.over).length,
     missingDocuments: rows.filter((r) => r.missingDocuments).length,
     complete: rows.length > 0 && rows.every((r) => r.complete),
@@ -59,7 +68,7 @@ export function workspaceReadiness(row, allRows = []) {
   const completeOrMissing = (has) => has ? 'מולא' : 'חסר';
   const areas = [
     { id: 'details', label: 'פרטי התוכנית', state: detailCount === PROGRAM_DETAIL_FIELDS.length ? 'מולא' : detailCount ? 'חלקי' : 'חסר', field: 'summary' },
-    { id: 'questionnaires', label: 'תשובות לשאלונים', state: !associations.length ? 'לא רלוונטי' : over ? 'חריגה' : questions.every((q) => q.complete) ? 'מולא' : answered ? 'חלקי' : 'חסר', field: 'questionnaires' },
+    { id: 'questionnaires', label: 'תשובות לשאלונים', state: !associations.length ? 'לא רלוונטי' : over ? 'חריגה' : questions.every((q) => q.complete) ? 'מולא' : questions.some((q) => q.started) ? 'חלקי' : 'חסר', field: 'questionnaires' },
     { id: 'syllabus', label: 'סילבוס', state: syllabusState },
     { id: 'people', label: 'מפתחים ומפעילים', state: developers.length && operators.length ? 'מולא' : developers.length || operators.length ? 'חלקי' : 'חסר' },
     { id: 'experience', label: 'ניסיון והמלצות', state: experienceFilled(p) && recommendationsFilled(p) ? 'מולא' : experienceFilled(p) || recommendationsFilled(p) ? 'חלקי' : 'חסר' },
@@ -89,7 +98,7 @@ export function workspaceMetrics(rows) {
   const completed = required.filter(({ association }) => Boolean(association.submitted_at)).length;
   return { programs: programs.length, requiredPrograms: programs.filter((row) => (row.payload?.associations || []).some(requiresSubmission)).length,
     required: required.length, completed,
-    inProgress: required.filter(({ association }) => !association.submitted_at && questionnaireAssessment(association).filled > 0).length,
+    inProgress: required.filter(({ association }) => !association.submitted_at && questionnaireAssessment(association).started).length,
     gaps: required.filter(({ row, association }) => {
       const { gaps, reviews } = workspaceReadiness(row, rows);
       return !questionnaireAssessment(association, row.payload).complete || gaps.length > 0 || reviews.length > 0;
