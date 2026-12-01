@@ -417,6 +417,23 @@ api.attendanceControlOrphanDailyTravelReports = async function ({fromDate='',toD
   return Array.isArray(data)?data:[];
 };
 
+api.attendanceControlDeleteRecord = async function (recordId) {
+  await waitForSupabaseAuthSession({timeoutMs:7000}).catch(()=>null);
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(recordId || ''))) throw new Error('מזהה רשומת נוכחות לא תקין.');
+  const {data,error}=await supabase.rpc('delete_manager_attendance_record',{p_record_id:recordId});
+  if (error) {
+    const messages = {
+      attendance_manager_delete_denied:'אין הרשאה למחוק את רשומת הנוכחות של מדריך זה.',
+      attendance_manager_delete_month_protected:'לא ניתן למחוק רשומה בחודש שלא הוגש, אושר או ננעל לשכר.',
+      attendance_manager_delete_record_protected:'לא ניתן למחוק רשומה מאושרת או רשומה שנוצרה אוטומטית.',
+      attendance_manager_delete_record_changed:'הרשומה השתנתה. יש לרענן ולנסות שוב.'
+    };
+    throw new Error(messages[error.message] || error.message || 'מחיקת רשומת הנוכחות נכשלה.');
+  }
+  if (!data?.deleted) throw new Error('לא התקבל אישור מחיקה.');
+  return data;
+};
+
 api.attendanceControlDeleteOrphanDailyTravel = async function ({employeeId,date}={}) {
   await waitForSupabaseAuthSession({timeoutMs:7000}).catch(()=>null);
   const id=Number(employeeId);
