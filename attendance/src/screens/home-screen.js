@@ -7,7 +7,6 @@ import { createIcon } from '../components/icon.js';
 import { buildMonthReturnNotice } from '../components/month-return-notice.js';
 import { getDailyTravelReports } from '../services/daily-travel.service.js';
 import { listExpenseReports } from '../services/expense-reports.service.js';
-import { isZoomLocationReport } from '../services/attendance-location-policy.js';
 import { getMonthRecords, getMonthApproval, submitMonth, sourceAttendanceRecords } from '../services/attendance.service.js';
 import { canEditMonth, resolveMonthDisplayStatus, getMonthKey, formatMonthLabel } from '../services/month-gate.service.js';
 import { exportMonthToExcel } from '../services/excel.service.js';
@@ -235,19 +234,35 @@ async function handleSubmit({ submitBtn, instructor, year, month, sourceRecords,
   if (!sourceRecords.length) return;
   if (getMonthKey(year,month)>='2026-11') {
     try {
-      const physicalDays=[...new Set(sourceRecords.filter(row=>
-        row.report_date >= '2026-11-01'
-        && row.activity_type!=='ביטול זמן'
-        && !isZoomLocationReport({
-          activityType:row.activity_type,
-          trainingMode:row.training_mode,
-          operationMeetingMode:row.operation_meeting_mode,
-          operationName:row.activity_name_snapshot
-        })
-      ).map(row=>row.report_date))];
+      // Mirror av2_submit_attendance_month / av2_daily_travel_route_matches:
+      // a saved date alone does not prove that its itinerary is still current.
+      const physicalByDate=new Map();
+      for(const row of sourceRecords){
+        if(row.report_date<'2026-11-01'||row.generation_kind!=null||
+          row.activity_type==null||['זום','ביטול זמן'].includes(row.activity_type)||
+          (row.training_mode??'physical')==='online'||
+          (row.operation_meeting_mode??'physical')==='online')continue;
+        if(!physicalByDate.has(row.report_date))physicalByDate.set(row.report_date,[]);
+        physicalByDate.get(row.report_date).push(row);
+      }
       const reports=await getDailyTravelReports(instructor.empId,getMonthKey(year,month));
-      const reported=new Set(reports.map(row=>row.travel_date));
-      const missing=physicalDays.filter(date=>!reported.has(date)).sort();
+      const byDate=new Map(reports.map(row=>[row.travel_date,row]));
+      const missing=[...physicalByDate].filter(([date,rows])=>{
+        const report=byDate.get(date);
+        if(report?.no_travel===true)return false;
+        if(!report||!Array.isArray(report.legs))return true;
+        const ids=[...rows].sort((a,b)=>{
+          const left=a.start_time??'99:99:99',right=b.start_time??'99:99:99';
+          return left<right?-1:left>right?1:String(a.id)<String(b.id)?-1:String(a.id)>String(b.id)?1:0;
+        }).map(row=>String(row.id??''));
+        if(ids.some(id=>!id)||report.legs.length!==ids.length+1)return true;
+        return report.legs.some((leg,index)=>{
+          const expectedKind=index===0?'outbound':index===ids.length?'return':'between';
+          return leg?.kind!==expectedKind||
+            (leg?.fromRecordId??null)!==(index===0?null:ids[index-1])||
+            (leg?.toRecordId??null)!==(index===ids.length?null:ids[index]);
+        });
+      }).map(([date])=>date).sort();
       const old=strip.querySelector('[data-travel-submit-warning]');
       if(old)old.remove();
       if(missing.length){
@@ -255,16 +270,18 @@ async function handleSubmit({ submitBtn, instructor, year, month, sourceRecords,
         warning.dataset.travelSubmitWarning='true';
         warning.className='av2-home__travel-warning';
         const msg=document.createElement('span');
-        msg.textContent='נותרו '+missing.length+' ימים ללא דיווח נסיעות';
+        msg.textContent='נותרו '+missing.length+' ימים להשלמת או לעדכון דיווחי נסיעות: '+missing.map(date=>date.split('-').reverse().join('.')).join(', ');
         const action=document.createElement('button');
         action.type='button';action.className='av2-btn av2-btn--secondary';
-        action.textContent='השלמת נסיעות';
+        action.textContent='השלמה ועדכון נסיעות';
         action.addEventListener('click',()=>onNewReport?.(missing[0],'travel'));
         warning.append(msg,action);strip.append(warning);
         return;
       }
     }catch(error){
+      strip.querySelector('[data-travel-submit-warning]')?.remove();
       const warning=document.createElement('p');
+      warning.dataset.travelSubmitWarning='true';
       warning.className='av2-home__travel-warning';
       warning.textContent='לא ניתן לבדוק את דיווחי הנסיעות';
       strip.append(warning);

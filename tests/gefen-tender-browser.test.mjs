@@ -212,6 +212,8 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
     await expect(page.locator('[data-dossier-section="questionnaires"]')).toBeVisible();
     await expect(page.locator('[data-submission-code-select]')).toHaveValue('106');
     await expect(page.locator('.gt-qwork__title')).toContainText('שאלה ראשונה לבדיקה');
+    await expect(page.locator('.gt-qnav__num').first()).toHaveCSS('color', 'rgb(21, 128, 61)');
+    await expect(page.locator('.gt-qnav__num').nth(1)).toHaveCSS('color', 'rgb(185, 28, 28)');
     await expect(page.locator('.gt-question-reference[open]')).toHaveCount(0);
     await page.getByText('מקורות ידע', { exact: true }).click();
     await expect(page.locator('.gt-question-reference[open]')).toHaveCount(1);
