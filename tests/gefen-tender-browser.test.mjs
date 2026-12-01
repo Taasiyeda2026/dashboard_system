@@ -242,9 +242,11 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
       assert.ok(await nav.evaluate((el) => el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth));
     }
     await page.setViewportSize({ width: 1366, height: 900 });
+    const steps = page.locator('.gt-q-steps');
+    const stepsTop = await steps.evaluate((el) => el.offsetTop);
     await nav.getByRole('button').nth(1).click();
     await expect(page.locator('.gt-qwork__title')).toContainText('שאלה שנייה לבדיקה');
-    const steps = page.locator('.gt-q-steps');
+    assert.equal(await steps.evaluate((el) => el.offsetTop), stepsTop);
     const [previous, next] = await Promise.all([steps.getByRole('button').first().boundingBox(), steps.getByRole('button').last().boundingBox()]);
     assert.equal(previous.y, next.y);
     await steps.getByRole('button').first().click();
