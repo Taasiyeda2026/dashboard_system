@@ -772,3 +772,4 @@ config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-gefen-tender-submission-focus-
 config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-gefen-tender-unfiltered-workspace-20261201-v1`;
 config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-gefen-tender-stable-question-controls-20261201-v1`;
 config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-gefen-tender-question-status-colors-20261201-v1`;
+config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-gefen-tender-answer-progress-20261201-v1`;
