@@ -258,11 +258,11 @@ dialog.gt-work-dialog.gt {
 }
 
 .gt-status-text { font-weight: 600; }
-.gt-status-text--ok { color: var(--gt-ok); }
-.gt-status-text--info { color: var(--gt-info); }
-.gt-status-text--warn { color: var(--gt-warn); }
-.gt-status-text--danger { color: var(--gt-danger); }
-.gt-status-text--muted { color: var(--gt-text-2); }
+.gt .gt-status-text--ok { color: var(--gt-ok); }
+.gt .gt-status-text--info { color: var(--gt-info); }
+.gt .gt-status-text--warn { color: var(--gt-warn); }
+.gt .gt-status-text--danger { color: var(--gt-danger); }
+.gt .gt-status-text--muted { color: var(--gt-text-2); }
 
 
 .gt-ready-cell {
