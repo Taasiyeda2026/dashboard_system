@@ -377,6 +377,7 @@ jobs:
           set -euo pipefail
           base='https://taasiyeda2026.github.io/dashboard_system'
           curl --fail --silent --show-error --retry 5 --retry-delay 10 "$base/sw.js?verify=${GITHUB_RUN_ID}" -o "$RUNNER_TEMP/sw-entry.js"
-          grep -F 'frontend/sw.js' "$RUNNER_TEMP/sw-entry.js"
+          grep -Fx 'const CACHE_VERSION = 2231;' "$RUNNER_TEMP/sw-entry.js"
           curl --fail --silent --show-error --retry 5 --retry-delay 10 "$base/frontend/sw.js?verify=${GITHUB_RUN_ID}" -o "$RUNNER_TEMP/sw.js"
           grep -Fx 'const CACHE_VERSION = 2231;' "$RUNNER_TEMP/sw.js"
+          cmp "$RUNNER_TEMP/sw-entry.js" "$RUNNER_TEMP/sw.js"
