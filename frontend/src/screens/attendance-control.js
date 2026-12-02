@@ -1848,6 +1848,31 @@ function exportGenerationKind(row = {}, source = {}) {
   return txt(row.generationKind || row.generation_kind || raw.generationKind || raw.generation_kind);
 }
 
+export function isDailyTravelReadyForSignoff(report) {
+  return Boolean(report
+    && (report.eligible_for_signoff ?? ['approved', 'corrected'].includes(report.review_status)));
+}
+
+export function attendanceNeedsDailyTravel(row = {}, date = row.date) {
+  const activity = normalizeAttendanceName(row.activityType);
+  return date >= '2026-11-01' && Boolean(row.date) && Boolean(row.activityType)
+    && !exportGenerationKind(row, row._source) && row.isRemoteDestination !== true
+    && txt(row.operationMeetingMode || row._source?.operation_meeting_mode || row._source?.operationMeetingMode) !== 'online'
+    && activity !== normalizeAttendanceName('זום')
+    && activity !== normalizeAttendanceName('ביטול זמן')
+    && txt(row.trainingMode) !== 'online';
+}
+
+export function attendanceExpenseNeedsReview(expense) {
+  return expense.review_status === 'pending_review';
+}
+
+export function attendanceRecordReviewIsApproved(row, approvedRecordIds, approvedTravelDays) {
+  return approvedRecordIds.has(row.recordId)
+    || (row.activityType === 'ביטול זמן' && row.program === 'נסיעות וביטולים מאושרים'
+      && approvedTravelDays.has(row.employeeId + '|' + row.date));
+}
+
 function exportSourceRecordId(row = {}, source = {}) {
   const raw = source || {};
   return txt(
@@ -2710,18 +2735,8 @@ export function resultsHtml(result, month = '', options = {}) {
     }).join('');
   const dailyTravelByDay = new Map((result.dailyTravelReports || [])
     .map(row => [txt(row.emp_id) + '|' + txt(row.travel_date), row]));
-  const isDailyTravelReadyForSignoff = (report) => Boolean(report
-    && (report.eligible_for_signoff ?? ['approved', 'corrected'].includes(report.review_status)));
-  const needsDailyTravel = (date,rows=[]) => date >= '2026-11-01' && rows.some(({item})=>{
-    const row=item?.attendance || item?.final || {};
-    const activity=normalizeAttendanceName(row.activityType);
-    return Boolean(row.date) && Boolean(row.activityType)
-      && !exportGenerationKind(row, row._source) && row.isRemoteDestination !== true
-      && txt(row.operationMeetingMode || row._source?.operation_meeting_mode || row._source?.operationMeetingMode) !== 'online'
-      && activity !== normalizeAttendanceName('זום')
-      && activity !== normalizeAttendanceName('ביטול זמן')
-      && txt(row.trainingMode) !== 'online';
-  });
+  const needsDailyTravel = (date, rows = []) => rows.some(({ item }) =>
+    attendanceNeedsDailyTravel(item?.attendance || item?.final, date));
   const overlapByDay = new Map();
   for (const overlap of (result.travelPayrollOverlaps || [])) {
     const key = txt(overlap.emp_id) + '|' + txt(overlap.travel_date);
@@ -2844,7 +2859,7 @@ export function resultsHtml(result, month = '', options = {}) {
     }).join('');
     const expenseHtml=expenseReviewHtml(employee.id,true);
     const pendingExpenses=(expenseReportsByEmployee.get(employee.id)||[])
-      .filter(item=>item.review_status==='pending_review').length;
+      .filter(attendanceExpenseNeedsReview).length;
     const pendingTravelDays = [...employee.days.entries()].filter(([date,dayRows])=>{
       if(!needsDailyTravel(date,dayRows))return false;
       const r=dailyTravelByDay.get(employee.id+'|'+date);
@@ -2925,7 +2940,7 @@ export function resultsHtml(result, month = '', options = {}) {
       return !isDailyTravelReadyForSignoff(r);
     });
     const expensesNeedReview=(expenseReportsByEmployee.get(employee.id)||[])
-      .some(expense=>expense.review_status==='pending_review');
+      .some(attendanceExpenseNeedsReview);
     const doubleCancellationIssue = listManualCancellationTravelConflictDays(
       entries,
       (result.dailyTravelReports || []).filter((row) => txt(row?.emp_id ?? row?.employeeId) === employee.id)
@@ -2992,7 +3007,7 @@ function openAttendanceControlWindow(api, state) {
   popup.focus();
 }
 
-export function bindAttendanceControl(root, { api, state = {}, standalone = false, initialTarget = null, onClose = null } = {}) {
+export function bindAttendanceControl(root, { api, state = {}, standalone = false, initialTarget = null, onClose = null, onMonthApproved = null } = {}) {
   const panel = root?.querySelector('[data-attendance-control]'); if (!panel) return;
   const monthInput = panel.querySelector('[data-attendance-month]');
   if (/^\d{4}-(0[1-9]|1[0-2])$/.test(initialTarget?.monthKey || '')) monthInput.value = initialTarget.monthKey;
@@ -3174,10 +3189,7 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
         .map(row=>txt(row.emp_id)+'|'+txt(row.travel_date)));
       for (const entry of entries) {
         const attendance=entry.attendance||{};
-        const isDailyPayable=attendance.activityType==='ביטול זמן'
-          && attendance.program==='נסיעות וביטולים מאושרים';
-        if (approved.has(attendanceEntryRecordId(entry))
-          || (isDailyPayable && travelApproved.has(txt(attendance.employeeId)+'|'+txt(attendance.date)))) {
+        if (attendanceRecordReviewIsApproved({ ...attendance, recordId: attendanceEntryRecordId(entry) }, approved, travelApproved)) {
           approveAttendanceEntryCurrent(entry);
         }
       }
@@ -3453,8 +3465,8 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
         ...attendanceRows.map(row=>txt(row.employeeId)),
         ...filteredExpenses.map(row=>txt(row.emp_id))
       ].filter(Boolean))];
-      const travelEmployeeIds=attendanceRows.map(row=>Number(row.employeeId))
-        .filter(Number.isSafeInteger);
+      const travelEmployeeIds = [...new Set(attendanceRows.map(row => Number(row.employeeId))
+        .filter(Number.isSafeInteger))];
       result.dailyTravelReports = attendanceRows.length
         ? await api.attendanceControlDailyTravelReports({
             employeeIds:travelEmployeeIds,fromDate,toDate
@@ -4343,6 +4355,7 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
         manager_pdf_sharepoint_url: saved?.manager_pdf_sharepoint_url || ''
       };
       paintResults();
+      onMonthApproved?.();
       panel.dispatchEvent(new CustomEvent('attendance-manager-month-approved', {
         bubbles: true,
         detail: { employeeId, monthKey: result.month }

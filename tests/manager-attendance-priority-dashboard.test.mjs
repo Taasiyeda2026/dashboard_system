@@ -28,6 +28,8 @@ const summary = {
   ]),
   pendingRecordsByEmployee: new Map([['201', 5], ['202', 2], ['203', 3], ['204', 6]]),
   pendingTravelByEmployee: new Map([['201', 2], ['202', 1], ['203', 4], ['204', 3]]),
+  missingTravelByEmployee: new Map([['202', 1], ['203', 2]]),
+  pendingExpensesByEmployee: new Map([['202', 2], ['201', 4]]),
   auditByEmployee: new Map([['204', 1]])
 };
 
@@ -48,6 +50,8 @@ test('only submitted months count pending manager approvals; missing instructor 
     awaitingManager: 1,
     pendingRecords: 2,
     pendingTravel: 1,
+    missingTravel: 1,
+    pendingExpenses: 2,
     awaitingInstructor: 2,
     postApprovalChanges: 1,
     attentionCount: 4
@@ -59,7 +63,7 @@ test('only submitted months count pending manager approvals; missing instructor 
 test('empty month is safe, counts stay zero and already-approved rows have no action flags', () => {
   assert.deepEqual(managerAttendancePriorityRows([], {}, resolveManagerAttendanceOverviewState), []);
   assert.deepEqual(managerAttendanceAttentionTotals([]), {
-    instructors: 0, awaitingManager: 0, pendingRecords: 0, pendingTravel: 0,
+    instructors: 0, awaitingManager: 0, pendingRecords: 0, pendingTravel: 0, missingTravel: 0, pendingExpenses: 0,
     awaitingInstructor: 0, postApprovalChanges: 0, attentionCount: 0
   });
   const approved = managerAttendancePriorityRows([members[0]], summary, resolveManagerAttendanceOverviewState);
@@ -71,8 +75,8 @@ test('overview queries record approvals and daily travel in team scope without w
   assert.match(workspace, /api\.attendanceControlRecordReviews\(\{ recordIds \}\)/);
   assert.match(workspace, /api\.attendanceControlDailyTravelReports\(\{/);
   assert.match(workspace, /employeeIds: numericIds, fromDate, toDate/);
-  assert.match(workspace, /value\.pendingRecordsByEmployee = pendingRecordsByEmployee/);
-  assert.match(workspace, /value\.pendingTravelByEmployee = pendingTravelByEmployee/);
+  assert.match(workspace, /pendingRecordsByEmployee, pendingTravelByEmployee/);
+  assert.match(workspace, /missingTravelByEmployee, pendingExpensesByEmployee/);
   assert.match(workspace, /summary\.reviewsError, summary\.travelError/);
   assert.match(workspace, /if \(managerAttendanceSummaryError\(summary\)\)/);
 });
@@ -81,7 +85,7 @@ test('manager can filter attention without losing all employees or reopening app
   assert.match(workspace, /data-manager-attendance-filter="all"/);
   assert.match(workspace, /data-manager-attendance-filter="attention"/);
   assert.match(workspace, /data-manager-attendance-attention="\$\{needsAttention \? '1' : '0'\}"/);
-  assert.match(workspace, /tr\.hidden = !show/);
+  assert.match(workspace, /row\.hidden = attentionOnly/);
   assert.match(workspace, /choice\.setAttribute\('aria-pressed', String\(selected\)\)/);
   assert.match(css, /manager-workspace-attendance-list \[data-manager-attendance-attention\]\[hidden\]\{display:none!important\}/);
   assert.match(workspace, /data-manager-attendance-refresh/);

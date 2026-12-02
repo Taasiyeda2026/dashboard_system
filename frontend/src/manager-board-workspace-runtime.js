@@ -8,18 +8,23 @@ import { requestAttendanceCorrectionReason } from './manager-attendance-return-d
 import {
   managerAttendancePriorityRows,
   managerAttendanceAttentionTotals
-} from './manager-attendance-priority.js?v=20261125-manager-attendance-priority-v1';
+} from './manager-attendance-priority.js?v=20261203-manager-attendance-continuity-v1';
 import {
   managerAttendanceHandoffState,
   managerAttendanceHandoffTotals
 } from './manager-attendance-handoff.js?v=20261125-manager-attendance-handoff-v1';
 import {
   attendanceControlHtml,
+  attendanceExpenseNeedsReview,
+  attendanceNeedsDailyTravel,
+  attendanceRecordReviewIsApproved,
+  isDailyTravelReadyForSignoff,
+  normalizeAttendanceApiRows,
   attendanceControlStylesHtml,
   attendanceMonthDateRange,
   bindAttendanceControl,
   resolveManagerAttendanceOverviewState
-} from './screens/attendance-control.js?v=20261202-manager-attendance-open-v1';
+} from './screens/attendance-control.js?v=20261203-manager-attendance-continuity-v1';
 import { tableHtml as trackingTableHtml } from './manager-board-employee-file-tracking.js?v=20261004-overdue-date-red-v1';
 
 const MANAGER_WORKSPACE_TAB_KEY = 'manager_board_workspace_tab';
@@ -407,73 +412,56 @@ async function loadAttendanceSummary(roster, ym, force = false) {
     auditError = error?.message || 'בדיקת שינויים לאחר אישור מנהל נכשלה.';
   }
 
-  // Show action counts only from verifiable reads; a failure hides the whole
-  // overview instead of claiming that zero reviews or travel decisions remain.
-  const pendingRecordsByEmployee = new Map(ids.map((id) => [id, 0]));
-  const pendingTravelByEmployee = new Map(ids.map((id) => [id, 0]));
-  let reviewsError = '';
-  let travelError = '';
-  if (!recordsError) {
-    try {
-      const candidateRecords = records.filter((row) =>
-        recordCounts.has(rawEmployeeId(row))
-        && rawRecordMonth(row) === ym
-        && text(row?.generationKind || row?.generation_kind) !== 'travel_time_cancellation'
-      );
-      const sourceId = (row) => text(row?.recordId || row?.record_id || row?.ID || row?.Id || row?.id);
-      const recordIds = [...new Set(candidateRecords.map(sourceId)
-        .filter((id) => /^[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(id)))];
-      if (candidateRecords.length && typeof api.attendanceControlRecordReviews !== 'function') {
-        throw new Error('שירות אישורי הרשומות אינו זמין.');
-      }
-      const reviewedRows = recordIds.length
-        ? await api.attendanceControlRecordReviews({ recordIds })
-        : [];
-      if (!Array.isArray(reviewedRows)) throw new Error('תגובת אישורי הרשומות אינה תקינה.');
-      const reviewedIds = new Set(reviewedRows.map((row) => text(row?.record_id || row?.recordId)));
-      for (const row of candidateRecords) {
-        const empId = rawEmployeeId(row);
-        if (!reviewedIds.has(sourceId(row))) {
-          pendingRecordsByEmployee.set(empId, (pendingRecordsByEmployee.get(empId) || 0) + 1);
-        }
-      }
-    } catch (error) {
-      reviewsError = error?.message || 'טעינת אישורי הרשומות נכשלה.';
+  const pendingRecordsByEmployee = new Map(ids.map(id => [id, 0]));
+  const pendingTravelByEmployee = new Map(ids.map(id => [id, 0]));
+  const missingTravelByEmployee = new Map(ids.map(id => [id, 0]));
+  const pendingExpensesByEmployee = new Map(ids.map(id => [id, 0]));
+  const reviewRows = recordsError ? [] : normalizeAttendanceApiRows(records)
+    .filter(row => recordCounts.has(row.employeeId) && row.date.slice(0, 7) === ym);
+  const recordIds = [...new Set(reviewRows.map(row => row.recordId)
+    .filter(id => /^[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(id)))];
+  const numericIds = ids.map(Number);
+  const [reviews, travel, expenses] = await Promise.allSettled([
+    recordIds.length ? Promise.resolve().then(() => api.attendanceControlRecordReviews({ recordIds })) : [],
+    ids.length ? Promise.resolve().then(() => api.attendanceControlDailyTravelReports({ employeeIds: numericIds, fromDate, toDate })) : [],
+    ids.length ? Promise.resolve().then(() => api.attendanceControlExpenseReports({ employeeIds: ids, fromDate, toDate })) : []
+  ]);
+  const sourceError = (source, message) => source.status === 'fulfilled' && Array.isArray(source.value)
+    ? '' : source.reason?.message || message;
+  const reviewsError = sourceError(reviews, 'טעינת אישורי הרשומות נכשלה.');
+  const travelError = sourceError(travel, 'טעינת דיווחי הנסיעות נכשלה.');
+  const expensesError = sourceError(expenses, 'טעינת דיווחי ההוצאות נכשלה.');
+  const travelByDay = new Map((travelError ? [] : travel.value).map(row => [
+    text(row.emp_id || row.employee_id) + '|' + text(row.travel_date || row.date), row
+  ]));
+  const approvedTravel = new Set([...travelByDay].filter(([, row]) =>
+    ['approved', 'corrected'].includes(row.review_status)).map(([key]) => key));
+  const approvedRecords = new Set((reviewsError ? [] : reviews.value).map(row => text(row.record_id || row.recordId)));
+  const requiredTravelDays = new Set();
+  const increment = (counts, id) => counts.set(id, counts.get(id) + 1);
+  for (const row of reviewRows) {
+    if (!attendanceRecordReviewIsApproved(row, approvedRecords, approvedTravel)) {
+      increment(pendingRecordsByEmployee, row.employeeId);
     }
-    try {
-      if (ids.length) {
-        if (typeof api.attendanceControlDailyTravelReports !== 'function') {
-          throw new Error('שירות בקרת הנסיעות אינו זמין.');
-        }
-        const numericIds = ids.map(Number);
-        if (numericIds.some((id) => !Number.isSafeInteger(id) || id <= 0)) {
-          throw new Error('מזהי צוות המדריכים אינם תקינים.');
-        }
-        const travelRows = await api.attendanceControlDailyTravelReports({
-          employeeIds: numericIds, fromDate, toDate
-        });
-        if (!Array.isArray(travelRows)) throw new Error('תגובת בקרת הנסיעות אינה תקינה.');
-        const pendingStatuses = new Set(['pending_review', 'auto_matched']);
-        for (const row of travelRows) {
-          const empId = text(row?.emp_id || row?.employee_id);
-          if (!pendingTravelByEmployee.has(empId)
-            || text(row?.travel_date || row?.date).slice(0, 7) !== ym
-            || !pendingStatuses.has(text(row?.review_status))) continue;
-          pendingTravelByEmployee.set(empId, (pendingTravelByEmployee.get(empId) || 0) + 1);
-        }
-      }
-    } catch (error) {
-      travelError = error?.message || 'טעינת דיווחי הנסיעות לבקרה נכשלה.';
+    const key = row.employeeId + '|' + row.date;
+    if (!attendanceNeedsDailyTravel(row) || requiredTravelDays.has(key)) continue;
+    requiredTravelDays.add(key);
+    const report = travelByDay.get(key);
+    if (!report) increment(missingTravelByEmployee, row.employeeId);
+    else if (!isDailyTravelReadyForSignoff(report)) increment(pendingTravelByEmployee, row.employeeId);
+  }
+  for (const row of expensesError ? [] : expenses.value) {
+    const id = text(row.emp_id);
+    if (pendingExpensesByEmployee.has(id) && text(row.expense_date).slice(0, 7) === ym && attendanceExpenseNeedsReview(row)) {
+      increment(pendingExpensesByEmployee, id);
     }
   }
 
-  const value = { recordCounts, workflowByEmployee, approvals, records, recordsError, approvalsError, workflowError };
-  value.auditByEmployee = auditByEmployee;
-  value.auditError = auditError;
-  value.pendingRecordsByEmployee = pendingRecordsByEmployee;
-  value.pendingTravelByEmployee = pendingTravelByEmployee;
-  value.reviewsError = reviewsError;
-  value.travelError = travelError;
+  const value = {
+    recordCounts, workflowByEmployee, approvals, records, recordsError, approvalsError, workflowError,
+    auditByEmployee, auditError, pendingRecordsByEmployee, pendingTravelByEmployee,
+    missingTravelByEmployee, pendingExpensesByEmployee, reviewsError, travelError, expensesError
+  };
   attendanceSummaryCache.set(key, { value, loadedAt: Date.now() });
   return value;
 }
@@ -602,7 +590,7 @@ function handleWorkspaceClick(event) {
 function managerAttendanceSummaryError(summary = {}) {
   return [
     summary.recordsError, summary.workflowError, summary.approvalsError,
-    summary.auditError, summary.reviewsError, summary.travelError
+    summary.auditError, summary.reviewsError, summary.travelError, summary.expensesError
   ].map(text).filter(Boolean).join(' · ');
 }
 
@@ -622,6 +610,8 @@ function managementAlertsHtml(roster, summary) {
     <article><span>מדריכים לבקרת מנהל</span><strong>${totals.awaitingManager}</strong></article>
     <article class="${totals.pendingRecords ? 'is-warning' : ''}"><span>רשומות לאישור</span><strong>${totals.pendingRecords}</strong></article>
     <article class="${totals.pendingTravel ? 'is-warning' : ''}"><span>נסיעות יומיות לבדיקה</span><strong>${totals.pendingTravel}</strong></article>
+    <article><span>ימי נסיעה חסרים</span><strong>${totals.missingTravel}</strong></article>
+    <article><span>הוצאות לבדיקה</span><strong>${totals.pendingExpenses}</strong></article>
     <article><span>מדריכים להשלמת דיווח</span><strong>${totals.awaitingInstructor}</strong></article>
     ${totals.postApprovalChanges
       ? `<article class="is-warning"><span>רשומות ששונו לאחר אישור מנהל</span><strong>${totals.postApprovalChanges}</strong></article>`
@@ -662,6 +652,46 @@ function attendanceReopenActionHtml(empId, overview) {
   return `<button type="button" class="manager-workspace-link-button is-reopen" data-manager-attendance-reopen-employee="${escapeHtml(empId)}">${role() === 'admin' ? 'פתח חודש לעובד' : 'החזר לתיקון'}</button>`;
 }
 
+function fragmentFromHtml(html) {
+  const template = document.createElement('template');
+  template.innerHTML = html;
+  return template.content;
+}
+
+function attendanceSummaryRowHtml(item, summary) {
+  const { row, employeeId: empId, recordCount: count, overview, auditCount,
+    recordsToReview, travelToReview, missingTravel, expensesToReview, needsAttention, priority } = item;
+  const reportCell = overview.status === 'no_report'
+    ? '<span class="manager-workspace-report-count is-missing">לא נמצא דיווח</span>'
+    : `<span class="manager-workspace-report-count">קיים · ${count} דיווחים</span>`;
+  const postApprovalWarning = auditCount > 0
+    ? `<p class="manager-workspace-inline-error" role="alert">⚠ ${auditCount} דיווחים עודכנו לאחר אישור המנהל — נדרש בירור.</p>`
+    : '';
+  const handoff = managerAttendanceHandoffState({
+    workflow: summary.workflowByEmployee?.get(empId) || {},
+    finalApproval: summary.approvals?.get(empId) || null,
+    auditCount
+  });
+  const handoffNote = ['awaiting_admin', 'pdf_pending', 'admin_approved', 'sent_to_payroll'].includes(handoff.step)
+    ? `<p class="manager-workspace-handoff-note${handoff.pdfPending ? ' is-warning' : ''}" data-manager-handoff-phase="${handoff.step}">${escapeHtml(handoff.label)}</p>`
+    : '';
+  const reviewNotes = overview.status === 'submitted'
+    ? `<div class="manager-workspace-attention-notes">${recordsToReview ? `<span>${recordsToReview} רשומות לאישור</span>` : ''}
+         ${travelToReview ? `<span>${travelToReview} נסיעות לבדיקה</span>` : ''}
+          ${missingTravel ? `<span>${missingTravel} ימי נסיעה חסרים</span>` : ''}
+         ${expensesToReview ? `<span>${expensesToReview} הוצאות לבדיקה</span>` : ''}
+         ${!count ? '<span>אין רשומות נוכחות לאישור</span>' : ''}
+         ${count && !recordsToReview && !travelToReview && !missingTravel && !expensesToReview ? '<span>נותר אישור חודשי</span>' : ''}</div>`
+    : '';
+  return `<tr data-manager-attendance-employee="${escapeHtml(empId)}" data-manager-attendance-status="${escapeHtml(overview.status)}" data-manager-attendance-priority="${priority}" data-manager-attendance-attention="${needsAttention ? '1' : '0'}">
+    <td class="manager-workspace-attendance-person" data-label="מדריך"><strong>${escapeHtml(text(row.full_name) || empId)}</strong></td>
+    <td class="manager-workspace-attendance-employee-id" data-label="מס׳ עובד">${escapeHtml(empId)}</td>
+    <td data-label="דיווח">${reportCell}</td>
+    <td data-label="סטטוס אישור"><span class="manager-workspace-status ${escapeHtml(overview.statusClass)}">${escapeHtml(overview.statusLabel)}</span>${reviewNotes}${handoffNote}${postApprovalWarning}<span data-manager-attendance-row-feedback role="status"></span></td>
+    <td class="manager-workspace-attendance-action" data-label="פעולות"><div class="manager-workspace-attendance-actions">${attendanceOverviewActionHtml(empId, overview)}${attendanceReopenActionHtml(empId, overview)}</div></td>
+  </tr>`;
+}
+
 function attendanceSummaryTableHtml(roster, summary, ym) {
   if (managerAttendanceSummaryError(summary)) {
     return '<p class="manager-workspace-inline-error">דיווחי הנוכחות, סטטוסי ההגשה והאישורים לא אומתו. הטבלה מוסתרת עד לטעינה תקינה.</p>';
@@ -669,45 +699,16 @@ function attendanceSummaryTableHtml(roster, summary, ym) {
   if (!roster.length) return '<div class="manager-workspace-empty">אין מדריכים להצגה בחודש שנבחר.</div>';
   const sortedRows = managerAttendancePriorityRows(roster, summary, resolveManagerAttendanceOverviewState);
   const totals = managerAttendanceAttentionTotals(sortedRows);
-  const rows = sortedRows.map((item) => {
-    const { row, employeeId: empId, recordCount: count, overview, auditCount,
-      recordsToReview, travelToReview, needsAttention, priority } = item;
-    const reportCell = overview.status === 'no_report'
-      ? '<span class="manager-workspace-report-count is-missing">לא נמצא דיווח</span>'
-      : `<span class="manager-workspace-report-count">קיים · ${count} דיווחים</span>`;
-    const postApprovalWarning = auditCount > 0
-      ? `<p class="manager-workspace-inline-error" role="alert">⚠ ${auditCount} דיווחים עודכנו לאחר אישור המנהל — נדרש בירור.</p>`
-      : '';
-    const handoff = managerAttendanceHandoffState({
-      workflow: summary.workflowByEmployee?.get(empId) || {},
-      finalApproval: summary.approvals?.get(empId) || null,
-      auditCount
-    });
-    const handoffNote = ['awaiting_admin', 'pdf_pending', 'admin_approved', 'sent_to_payroll'].includes(handoff.step)
-      ? `<p class="manager-workspace-handoff-note${handoff.pdfPending ? ' is-warning' : ''}" data-manager-handoff-phase="${handoff.step}">${escapeHtml(handoff.label)}</p>`
-      : '';
-    const reviewNotes = overview.status === 'submitted'
-      ? `<div class="manager-workspace-attention-notes">${recordsToReview ? `<span>${recordsToReview} רשומות לאישור</span>` : ''}
-           ${travelToReview ? `<span>${travelToReview} נסיעות לבדיקה</span>` : ''}
-           ${!recordsToReview && !travelToReview ? '<span>רשומות ונסיעות מדווחות נבדקו · נותר אישור חודשי</span>' : ''}</div>`
-      : '';
-    return `<tr data-manager-attendance-status="${escapeHtml(overview.status)}" data-manager-attendance-priority="${priority}" data-manager-attendance-attention="${needsAttention ? '1' : '0'}">
-      <td class="manager-workspace-attendance-person" data-label="מדריך"><strong>${escapeHtml(text(row.full_name) || empId)}</strong></td>
-      <td class="manager-workspace-attendance-employee-id" data-label="מס׳ עובד">${escapeHtml(empId)}</td>
-      <td data-label="דיווח">${reportCell}</td>
-      <td data-label="סטטוס אישור"><span class="manager-workspace-status ${escapeHtml(overview.statusClass)}">${escapeHtml(overview.statusLabel)}</span>${reviewNotes}${handoffNote}${postApprovalWarning}</td>
-      <td class="manager-workspace-attendance-action" data-label="פעולות"><div class="manager-workspace-attendance-actions">${attendanceOverviewActionHtml(empId, overview)}${attendanceReopenActionHtml(empId, overview)}</div></td>
-    </tr>`;
-  }).join('');
+  const rows = sortedRows.map(item => attendanceSummaryRowHtml(item, summary)).join('');
   return `<div class="manager-workspace-attendance-list">
     <div class="manager-workspace-attendance-filter" role="group" aria-label="סינון מדריכים לפי צורך בבקרה">
       <button type="button" class="is-active" aria-pressed="true" data-manager-attendance-filter="all">כל המדריכים (${roster.length})</button>
       <button type="button" aria-pressed="false" data-manager-attendance-filter="attention">דורשים טיפול (${totals.attentionCount})</button>
     </div>
     <p class="manager-workspace-attendance-filter-empty" data-manager-attendance-filter-empty hidden>אין מדריכים שממתינים לטיפול בחודש הנבחר.</p>
-    <div class="manager-workspace-table-wrap"><table class="manager-workspace-table manager-workspace-attendance-table">
+    <div class="manager-workspace-table-wrap"><table class="manager-workspace-table manager-workspace-attendance-table" data-manager-attendance-live>
     <thead><tr><th>מדריך</th><th>מס׳ עובד</th><th>דיווח ${escapeHtml(ym)}</th><th>סטטוס אישור</th><th>פעולות</th></tr></thead>
-    <tbody>${rows}</tbody>
+    <tbody>${rows}<tr class="manager-workspace-attendance-detail-row" data-manager-attendance-detail-row hidden><td colspan="5"><div class="manager-workspace-attendance-host" data-manager-attendance-host hidden></div></td></tr></tbody>
     </table></div>
   </div>`;
 }
@@ -717,7 +718,7 @@ function sharePointRootButton(schoolYear) {
   return `<a class="manager-workspace-sharepoint-root" href="${SHAREPOINT_EMPLOYEE_FILES_ROOT_2027}" target="_blank" rel="noopener">פתיחת כל תיקי המדריכים</a>`;
 }
 
-function buildScopedAttendanceApi(roster, snapshot = null) {
+function buildScopedAttendanceApi(roster, snapshot = null, onWrite = null) {
   const rosterIds = new Set(roster.map((row) => text(row.emp_id)).filter(Boolean));
   const syntheticEmployees = roster.map((row) => ({
     employeeId: text(row.emp_id),
@@ -788,15 +789,25 @@ function buildScopedAttendanceApi(roster, snapshot = null) {
       if (prop === 'attendanceControlMonthWorkflowStatuses' && snapshot) {
         return async () => Array.isArray(snapshot.workflow) ? snapshot.workflow : [];
       }
+      if (prop === 'managerFinalizeAttendanceMonthReview') {
+        return async (...args) => {
+          const value = await target[prop](...args);
+          snapshot = null;
+          attendanceSummaryCache.clear();
+          return value;
+        };
+      }
       if (prop === 'attendanceControlUpdateRecord' || prop === 'attendanceControlApproveRecord'
           || prop === 'reviewAttendanceTravelCompensation' || prop === 'attendanceControlDeleteRecord'
           || prop === 'attendanceControlCancelSignature' || prop === 'attendanceControlRestoreRecord'
           || prop === 'attendanceControlCreateRecord' || prop === 'attendanceControlReviewExpense'
-          || prop === 'attendanceControlReviewDailyTravel' || prop === 'managerReturnAttendanceMonthForCorrection') {
+          || prop === 'attendanceControlReviewDailyTravel' || prop === 'managerReturnAttendanceMonthForCorrection'
+          || prop === 'attendanceControlDeleteOrphanDailyTravel' || prop === 'attendanceControlResolveTravelPayrollOverlap') {
         return async (...args) => {
           const value = await target[prop](...args);
           attendanceSummaryCache.clear();
           snapshot = null;
+          onWrite?.();
           return value;
         };
       }
@@ -819,7 +830,7 @@ function scopedAttendanceState() {
   };
 }
 
-async function openEmployeeAttendance(host, empId, roster, context) {
+async function openEmployeeAttendance(host, empId, roster, context, onWrite) {
   const selectedRoster = roster.filter((row) => text(row.emp_id) === text(empId));
   const loading = document.createElement('p');
   loading.className = 'manager-workspace-loading';
@@ -836,11 +847,11 @@ async function openEmployeeAttendance(host, empId, roster, context) {
     const timeout = new Promise((_, reject) => {
       timer = window.setTimeout(() => reject(new Error('טעינת הדוח ארכה זמן רב מדי. יש לנסות שוב.')), ATTENDANCE_REVIEW_OPEN_TIMEOUT_MS);
     });
-    await Promise.race([bindEmbeddedAttendance(report, selectedRoster, context), timeout]);
+    await Promise.race([bindEmbeddedAttendance(report, selectedRoster, context, onWrite), timeout]);
     if (!report.isConnected) return;
     loading.remove();
     report.hidden = false;
-    report.querySelector('details[data-payroll-employee][open]')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    report.scrollIntoView?.({ block: 'nearest' });
   } catch (error) {
     if (!report.isConnected) return;
     console.error('[manager-attendance] report open failed', error);
@@ -854,7 +865,7 @@ async function openEmployeeAttendance(host, empId, roster, context) {
   }
 }
 
-async function bindEmbeddedAttendance(report, roster, context) {
+async function bindEmbeddedAttendance(report, roster, context, onWrite) {
   const employeeId = text(roster[0].emp_id);
   let snapshot = null;
   try {
@@ -875,10 +886,11 @@ async function bindEmbeddedAttendance(report, roster, context) {
   report.querySelector('[data-attendance-control]').hidden = false;
   report.querySelector('[data-attendance-close]')?.remove();
   await bindAttendanceControl(report, {
-    api: buildScopedAttendanceApi(roster, snapshot),
+    api: buildScopedAttendanceApi(roster, snapshot, onWrite),
     state: scopedAttendanceState(),
     standalone: true,
-    initialTarget: { employeeId, monthKey: context.ym }
+    initialTarget: { employeeId, monthKey: context.ym },
+    onMonthApproved: onWrite
   });
 }
 
@@ -895,15 +907,91 @@ async function renderAttendance(boardRoot, context, roster, renderToken) {
     <section class="manager-workspace-panel manager-workspace-attendance" dir="rtl">
     <header class="manager-workspace-panel__head"><div><h2>בקרת נוכחות</h2><p>${escapeHtml(context.manager)} · ${escapeHtml(context.ym)} · ${escapeHtml(attendanceMonthMode(context.ym).label)}</p></div><button type="button" class="manager-workspace-link-button" data-manager-attendance-refresh>רענון נתונים</button></header>
     ${attendanceSummaryTableHtml(roster, summary, context.ym)}
-    <div class="manager-workspace-attendance-host" data-manager-attendance-host hidden></div>
   </section>`;
 
+  const detailRow = view.querySelector('[data-manager-attendance-detail-row]');
+  const host = detailRow?.querySelector('[data-manager-attendance-host]');
+  const filter = view.querySelector('[data-manager-attendance-filter="attention"]');
+  const empty = view.querySelector('[data-manager-attendance-filter-empty]');
+  const pendingRefresh = new Map();
+  let selectedEmployee = '';
+  const applyAttendanceFilter = () => {
+    const attentionOnly = filter?.getAttribute('aria-pressed') === 'true';
+    let visible = 0;
+    view.querySelectorAll('[data-manager-attendance-employee]').forEach((row) => {
+      row.hidden = attentionOnly && row.dataset.managerAttendanceAttention !== '1'
+        && row.dataset.managerAttendanceEmployee !== selectedEmployee;
+      if (!row.hidden) visible += 1;
+    });
+    if (empty) empty.hidden = visible !== 0;
+  };
   const refreshManagerAttendance = () => {
     attendanceSummaryCache.clear();
     void renderWorkspace(true);
   };
   view.querySelector('[data-manager-attendance-retry]')?.addEventListener('click', refreshManagerAttendance);
-  view.querySelector('[data-manager-attendance-refresh]')?.addEventListener('click', refreshManagerAttendance);
+  view.querySelector('[data-manager-attendance-refresh]')?.addEventListener('click', () => {
+    if (!selectedEmployee) refreshManagerAttendance();
+    else void refreshEmployeeSummary(selectedEmployee);
+  });
+
+  async function refreshEmployeeSummary(employeeId) {
+    const employee = roster.find(row => text(row.emp_id) === employeeId);
+    const row = view.querySelector(`[data-manager-attendance-employee="${CSS.escape(employeeId)}"]`);
+    if (!employee || !row) return;
+    const previous = pendingRefresh.get(employeeId);
+    const operation = (previous || Promise.resolve()).catch(() => {}).then(async () => {
+      if (!view.contains(row)) return;
+      const focused = await loadAttendanceSummary([employee], context.ym, true);
+      if (renderToken !== currentRenderToken || !view.contains(row)) return;
+      if (pendingRefresh.get(employeeId) !== operation) return;
+      const error = managerAttendanceSummaryError(focused);
+      if (error) {
+        row.querySelector('[data-manager-attendance-row-feedback]').textContent =
+          'מצב הדוח לא אומת. יש לנסות שוב דרך רענון נתונים.';
+        return;
+      }
+      for (const [key, values] of Object.entries(focused)) {
+        if (!(values instanceof Map)) continue;
+        if (values.has(employeeId)) summary[key].set(employeeId, values.get(employeeId));
+        else summary[key].delete(employeeId);
+      }
+      attendanceSummaryCache.clear();
+      const [item] = managerAttendancePriorityRows([employee], summary, resolveManagerAttendanceOverviewState);
+      const updated = fragmentFromHtml('<table><tbody>' + attendanceSummaryRowHtml(item, summary) + '</tbody></table>').querySelector('tr');
+      const focusedButton = row.contains(document.activeElement) ? document.activeElement : null;
+      const action = focusedButton?.getAttributeNames().find(name => name.startsWith('data-manager-attendance-'));
+      row.replaceChildren(...updated.childNodes);
+      if (action) row.querySelector(`[${action}]`)?.focus({ preventScroll: true });
+      row.dataset.managerAttendanceStatus = updated.dataset.managerAttendanceStatus;
+      row.dataset.managerAttendancePriority = updated.dataset.managerAttendancePriority;
+      row.dataset.managerAttendanceAttention = updated.dataset.managerAttendanceAttention;
+      bindEmployeeActions(row);
+      const rows = managerAttendancePriorityRows(roster, summary, resolveManagerAttendanceOverviewState);
+      const totals = managerAttendanceAttentionTotals(rows);
+      filter.textContent = `דורשים טיפול (${totals.attentionCount})`;
+      view.querySelector('.manager-workspace-alert-strip')?.replaceWith(
+        fragmentFromHtml(managementAlertsHtml(roster, summary)));
+      view.querySelector('.manager-workspace-handoff-strip')?.replaceWith(
+        fragmentFromHtml(managerAttendanceHandoffSummaryHtml(roster, summary)));
+      applyAttendanceFilter();
+    });
+    pendingRefresh.set(employeeId, operation);
+    row.setAttribute('aria-busy', 'true');
+    row.querySelector('[data-manager-attendance-row-feedback]').textContent = 'מעדכן מצב דוח…';
+    try {
+      await operation;
+    } catch {
+      if (pendingRefresh.get(employeeId) === operation) {
+        row.querySelector('[data-manager-attendance-row-feedback]').textContent = 'עדכון מצב הדוח נכשל. יש לנסות שוב דרך רענון נתונים.';
+      }
+    } finally {
+      if (pendingRefresh.get(employeeId) === operation) {
+        pendingRefresh.delete(employeeId);
+        row.removeAttribute('aria-busy');
+      }
+    }
+  }
 
   view.querySelectorAll('[data-manager-attendance-filter]').forEach((button) => {
     button.addEventListener('click', () => {
@@ -913,96 +1001,89 @@ async function renderAttendance(boardRoot, context, roster, renderToken) {
         choice.classList.toggle('is-active', selected);
         choice.setAttribute('aria-pressed', String(selected));
       });
-      let visible = 0;
-      view.querySelectorAll('.manager-workspace-attendance-table tbody tr').forEach((tr) => {
-        const show = !attentionOnly || tr.dataset.managerAttendanceAttention === '1';
-        tr.hidden = !show;
-        if (show) visible += 1;
-      });
-      const empty = view.querySelector('[data-manager-attendance-filter-empty]');
-      if (empty) empty.hidden = visible !== 0;
+      applyAttendanceFilter();
     });
   });
 
-  view.querySelector('[data-manager-attendance-host]')?.addEventListener('attendance-manager-month-approved', (event) => {
-    const employeeId = text(event.detail?.employeeId);
-    if (!employeeId || text(event.detail?.monthKey) !== context.ym) return;
-    attendanceSummaryCache.clear();
-    lastContextSignature = '';
-    void renderWorkspace(true);
-  });
-
-  view.querySelectorAll('[data-manager-attendance-open-employee]').forEach((button) => {
-    button.addEventListener('click', async () => {
-      const previousText = button.textContent;
-      button.disabled = true;
-      button.textContent = 'טוען דוח…';
-      try {
-        await openEmployeeAttendance(
-          view.querySelector('[data-manager-attendance-host]'),
-          button.dataset.managerAttendanceOpenEmployee,
-          roster,
-          context
-        );
-      } finally {
-        button.disabled = false;
-        button.textContent = previousText;
-      }
-    });
-  });
-  view.querySelectorAll('[data-manager-attendance-reopen-employee]').forEach((button) => {
-    button.addEventListener('click', async () => {
-      const empId = text(button.dataset.managerAttendanceReopenEmployee);
-      const employeeName = text(roster.find((row) => text(row.emp_id) === empId)?.full_name) || empId;
-      const isAdminReopen = role() === 'admin';
-      const correctionReason = isAdminReopen
-        ? null
-        : await requestAttendanceCorrectionReason({
-          documentRef: button.ownerDocument,
-          employeeName,
-          monthKey: context.ym
-        });
-      if (isAdminReopen) {
-        if (!window.confirm(
-          `פתיחת ${context.ym} עבור ${employeeName} תחזיר את החודש לעובד לעריכה. העובד יצטרך לבצע שוב "סיום ואישור חודש". להמשיך?`
-        )) return;
-      } else if (correctionReason === null) {
-        return;
-      }
-
-      const previousText = button.textContent;
-      button.disabled = true;
-      button.textContent = isAdminReopen ? 'פותח חודש…' : 'מחזיר לתיקון…';
-      try {
-        if (isAdminReopen) {
-          await api.adminReopenAttendanceMonthForCorrection({
-            employee_id: empId,
-            month_key: context.ym,
-            reason: ''
+  function bindEmployeeActions(container) {
+    container.querySelectorAll('[data-manager-attendance-open-employee]').forEach((button) => {
+      button.addEventListener('click', async () => {
+        const previousText = button.textContent;
+        button.disabled = true;
+        button.textContent = 'טוען דוח…';
+        try {
+          const employeeId = button.dataset.managerAttendanceOpenEmployee;
+          selectedEmployee = employeeId;
+          button.closest('tr').after(detailRow);
+          detailRow.hidden = false;
+          applyAttendanceFilter();
+          await openEmployeeAttendance(host, employeeId, roster, context, () => {
+            void refreshEmployeeSummary(employeeId);
           });
-        } else {
-          await api.managerReturnAttendanceMonthForCorrection({
-            employee_id: empId,
-            month_key: context.ym,
-            reason: correctionReason
-          });
+        } finally {
+          button.disabled = false;
+          button.textContent = previousText;
         }
-        attendanceSummaryCache.clear();
-        lastContextSignature = '';
-        await renderWorkspace(true);
-      } catch (error) {
-        window.alert(error?.message || 'החזרת הדוח לתיקון נכשלה.');
-        button.disabled = false;
-        button.textContent = previousText;
-      }
+      });
     });
-  });
-  view.querySelectorAll('[data-manager-attendance-open-pdf]').forEach((button) => {
-    button.addEventListener('click', () => {
-      const pdfUrl = text(button.dataset.managerAttendancePdfUrl);
-      if (pdfUrl) window.open(pdfUrl, '_blank', 'noopener');
+    container.querySelectorAll('[data-manager-attendance-reopen-employee]').forEach((button) => {
+      button.addEventListener('click', async () => {
+        const empId = text(button.dataset.managerAttendanceReopenEmployee);
+        const employeeName = text(roster.find((row) => text(row.emp_id) === empId)?.full_name) || empId;
+        const isAdminReopen = role() === 'admin';
+        const correctionReason = isAdminReopen
+          ? null
+          : await requestAttendanceCorrectionReason({
+            documentRef: button.ownerDocument,
+            employeeName,
+            monthKey: context.ym
+          });
+        if (isAdminReopen) {
+          if (!window.confirm(
+            `פתיחת ${context.ym} עבור ${employeeName} תחזיר את החודש לעובד לעריכה. העובד יצטרך לבצע שוב "סיום ואישור חודש". להמשיך?`
+          )) return;
+        } else if (correctionReason === null) {
+          return;
+        }
+
+        const previousText = button.textContent;
+        button.disabled = true;
+        button.textContent = isAdminReopen ? 'פותח חודש…' : 'מחזיר לתיקון…';
+        try {
+          if (isAdminReopen) {
+            await api.adminReopenAttendanceMonthForCorrection({
+              employee_id: empId,
+              month_key: context.ym,
+              reason: ''
+            });
+          } else {
+            await api.managerReturnAttendanceMonthForCorrection({
+              employee_id: empId,
+              month_key: context.ym,
+              reason: correctionReason
+            });
+          }
+          await refreshEmployeeSummary(empId);
+          if (selectedEmployee === empId && host.isConnected) {
+            await openEmployeeAttendance(host, empId, roster, context, () => {
+              void refreshEmployeeSummary(empId);
+            });
+          }
+        } catch (error) {
+          window.alert(error?.message || 'החזרת הדוח לתיקון נכשלה.');
+          button.disabled = false;
+          button.textContent = previousText;
+        }
+      });
     });
-  });
+    container.querySelectorAll('[data-manager-attendance-open-pdf]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const pdfUrl = text(button.dataset.managerAttendancePdfUrl);
+        if (pdfUrl) window.open(pdfUrl, '_blank', 'noopener');
+      });
+    });
+  }
+  bindEmployeeActions(view);
 }
 
 

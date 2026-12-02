@@ -14,8 +14,7 @@ test('manager attendance summary reads employee month workflow statuses in the r
 });
 
 test('manager attendance alert counts use employee submission workflow', () => {
-  assert.match(workspace, /awaitingApproval/);
-  assert.match(workspace, /employeeApproved/);
-  assert.match(workspace, /טרם אושר ע״י העובד/);
-  assert.match(workspace, /אושר ע״י העובד/);
+  assert.match(workspace, /managerAttendanceAttentionTotals\(rows\)/);
+  assert.match(workspace, /totals\.awaitingInstructor/);
+  assert.match(workspace, /totals\.awaitingManager/);
 });

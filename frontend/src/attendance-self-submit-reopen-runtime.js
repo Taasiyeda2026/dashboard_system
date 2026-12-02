@@ -203,7 +203,7 @@ async function patchManagerAttendanceTable(table) {
 async function patchVisibleAttendance() {
   const adminRoot = document.querySelector('[data-admin-attendance-standalone]');
   if (adminRoot) await patchAdminStandalone(adminRoot);
-  const managerTable = document.querySelector('.manager-workspace-attendance-table');
+  const managerTable = document.querySelector('.manager-workspace-attendance-table:not([data-manager-attendance-live])');
   if (managerTable) await patchManagerAttendanceTable(managerTable);
 }
 
