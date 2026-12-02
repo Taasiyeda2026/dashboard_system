@@ -8,19 +8,21 @@ import {build} from 'esbuild';
 import {chromium} from '@playwright/test';
 import {status,bootstrap,instructor,db} from './helpers/attendance-stability-local.mjs';
 const root=new URL('../',import.meta.url);
+const baseUrl='http://127.0.0.1:4179';
 const entry=`
-import {showEditModal} from './attendance/src/screens/my-reports-screen.js';
+import {renderMyReportsScreen,showEditModal} from './attendance/src/screens/my-reports-screen.js';
 import {renderLoginScreen} from './attendance/src/screens/login-screen.js';
 import {renderNewReportScreen} from './attendance/src/screens/new-report-screen.js';
 import {signInWithUsername,getExistingSession} from './attendance/src/auth/auth.service.js';
-import {getMonthRecords,updateRecord,deleteRecord,calcMonthSummary} from './attendance/src/services/attendance.service.js';
+import {getMonthRecords,calcMonthSummary} from './attendance/src/services/attendance.service.js';
 import {getDailyTravelReports} from './attendance/src/services/daily-travel.service.js';
 import {confirmLeavingReports} from './attendance/src/services/unsaved-changes.js';
-window.qa={showEditModal,getMonthRecords,updateRecord,deleteRecord,calcMonthSummary,getDailyTravelReports,confirmLeavingReports};
+window.qa={showEditModal,getMonthRecords,calcMonthSummary,getDailyTravelReports,confirmLeavingReports};
 const host=document.querySelector('#app');
 const params=new URLSearchParams(location.search),empId=Number(params.get('emp'));
 function report(){renderNewReportScreen(host,{instructor:{empId,name:'מדריך בדיקה'},defaultDate:'2026-11-10',onSaved:row=>{window.qa.saved=row;}});}
 window.qa.open=report;
+window.qa.openReports=()=>renderMyReportsScreen(host,{instructor:{empId,name:'מדריך בדיקה'},year:2026,month:11});
 const session=await getExistingSession();
 if(session)report();else renderLoginScreen(host,{onLogin:async({username,code})=>{await signInWithUsername(username,code);report();}});
 `;
@@ -61,7 +63,7 @@ test('real services and browser: complete reporting with lost responses, offline
      assert.ok(['127.0.0.1','localhost'].includes(new URL(route.request().url()).hostname),'Production/external request forbidden');
      await route.continue();
     });
-    await page.goto('http://127.0.0.1:4179/?emp='+emp.emp);
+    await page.goto(baseUrl+'/?emp='+emp.emp);
     await page.locator('#av2-username').fill(String(emp.emp));
     await page.locator('#av2-code').fill(emp.password);
     await page.locator('.av2-login__submit').click();
@@ -121,7 +123,10 @@ test('real services and browser: complete reporting with lost responses, offline
     assert.equal(reread.length,1);assert.equal(Number(reread[0].cancellation_minutes),50);assert.equal(Number(reread[0].total_km),45);
     const summary=await page.evaluate(async emp=>window.qa.calcMonthSummary(await window.qa.getMonthRecords(emp,2026,11,{force:true})),emp.emp);
     assert.equal(summary.totalHours,2);
-    await page.evaluate(async({emp,id})=>{await window.qa.updateRecord(id,emp,{notes:'עדכון מבוקר'});await window.qa.deleteRecord(id,emp);},{emp:emp.emp,id:rows[0].id});
+    await page.evaluate(()=>window.qa.openReports());
+    await page.getByRole('button',{name:'מחק',exact:true}).click();
+    await page.locator('.av2-system-dialog').getByRole('button',{name:'כן',exact:true}).click();
+    await page.getByRole('button',{name:'מחק',exact:true}).waitFor({state:'detached'});
     const remaining=await page.evaluate(emp=>window.qa.getMonthRecords(emp,2026,11,{force:true}),emp.emp);
     assert.equal(remaining.length,0);
     assert.equal((await page.evaluate(emp=>window.qa.getDailyTravelReports(emp,'2026-11'),emp.emp)).length,0);
@@ -166,7 +171,7 @@ test('real services and browser: complete reporting with lost responses, offline
    page.setDefaultTimeout(10000);
    try{
     await page.route('**/*',async route=>{assert.ok(['127.0.0.1','localhost'].includes(new URL(route.request().url()).hostname));await route.continue();});
-    await page.goto('http://127.0.0.1:4179/?emp='+emp.emp);
+    await page.goto(baseUrl+'/?emp='+emp.emp);
     await page.locator('#av2-username').fill(String(emp.emp));await page.locator('#av2-code').fill(emp.password);await page.locator('.av2-login__submit').click();
     await page.locator('#av2-activity-type').waitFor();
     await page.evaluate(async emp=>{const record=(await window.qa.getMonthRecords(emp,2026,11,{force:true}))[0];window.qa.showEditModal({record,instructor:{empId:emp},activityTypes:['תפעול'],onRefresh:()=>{window.qa.edited=true;}});},emp.emp);

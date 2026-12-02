@@ -86,6 +86,7 @@ export async function bootstrap(){
  await db.query(`
  create table public.attendance_operation_options(id text primary key,label text,active boolean,sort_order integer,is_other boolean,address text);
  insert into public.attendance_operation_options values('team','צוות',true,1,false,'כתובת בדיקה 2');
+ create function public.av2_get_current_instructor_calendar_events(p_from date,p_to date) returns jsonb language sql stable as $directory$select '[]'::jsonb$directory$;
  create function public.av2_get_instructor_activities(p_emp_id bigint,p_activity_seasons text[]) returns jsonb language sql stable as $directory$select '[]'::jsonb$directory$;
  create function public.av2_get_all_authority_school_list() returns jsonb language sql stable as $directory$select '[]'::jsonb$directory$;
  create function public.av2_get_authority_school_list(p_emp_id bigint) returns jsonb language sql stable as $directory$select '[]'::jsonb$directory$;
