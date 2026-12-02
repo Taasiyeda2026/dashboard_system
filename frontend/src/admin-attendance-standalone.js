@@ -831,13 +831,11 @@ async function handleAction(button, root) {
       const final = context.finalByEmployee?.get(editEmpId) || {};
       const dispatch = context.dispatchByEmployee?.get(editEmpId) || {};
       const status = workflowStatus(workflow, final, monthKey, dispatch);
-      // Point edits stay on the locked/approved month. Explicit reopen remains
-      // only on the dedicated release/unlock control — never automatic here.
       if (['manager_approved', 'admin_approved', 'sent_to_payroll'].includes(status.raw)) {
         window.alert(
           status.raw === 'sent_to_payroll'
-            ? 'החודש כבר הועבר לשכר. תיקון נקודתי יתועד וישהה העברה חוזרת עד רענון הדוח. לפתיחה מלאה מחדש השתמשו בשחרור הנעילה.'
-            : 'החודש כבר אושר. תיקון נקודתי יתועד ולא יבטל אישורים. לפתיחה מלאה מחדש השתמשו בשחרור הנעילה.'
+            ? 'החודש כבר הועבר לשכר. אפשר לצפות בדיווחים. תיקון מחייב טיפול לפי נוהל תיקון לאחר העברה לשכר.'
+            : 'החודש כבר אושר. אפשר לצפות בדיווחים. כדי לערוך אותם, שחררו את נעילת החודש.'
         );
       }
       openAdminAttendanceEmployeeEditor(root, editEmpId, monthKey, text(root.__adminAttendanceReviewRecordId || ''));
