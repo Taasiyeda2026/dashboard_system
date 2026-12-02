@@ -16,6 +16,10 @@ Keep the working context small. For every task, inspect and edit only the files 
 - Do not restore local Service Worker registrations in catalog pages; the root `sw.js` entry controls the deployed scope.
 - Never add PDF, CSV, XLSX, `attached_assets/`, `dist/`, `tests/`, `docs/prompts/`, archive, mock, or debug paths to Service Worker cache/precache lists.
 
+## User-facing interface copy
+
+Do not add notes, explanations, instructions, informational messages, subtitles, banners, badges, or visual components that are unnecessary to the workflow without explicit approval. Preserve functional labels, meaningful data and statuses, essential errors and confirmations, warnings before irreversible actions, and accessibility and permission information. Put technical explanations, change notes, and implementation details in technical documentation and pull requests only. Apply this rule to new features and fixes.
+
 ## Agent Testing Policy
 
 **Minimum relevant validation only.** Before every command, ask whether it adds coverage that has not already passed since the last relevant code change. It is valid to run no automated test when none meaningfully covers the change.

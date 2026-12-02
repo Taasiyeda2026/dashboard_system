@@ -619,7 +619,7 @@ export const financeScreen = {
 
   render(data, { state } = {}) {
     if (!canAccessFinance(state?.user)) {
-      return dsScreenStack(`${dsPageHeader('כספים', 'גישה מוגבלת')} ${dsEmptyState('אין הרשאה לצפייה בעמוד כספים.')}`);
+      return dsScreenStack(`${dsPageHeader('כספים')} ${dsEmptyState('אין הרשאה לצפייה בעמוד כספים.')}`);
     }
     data.financeAdmin = state?.user?.role === 'admin';
     data.financeCanDeleteAccount = canDeleteFinanceTransactionAccounts(state?.user);

@@ -79,7 +79,7 @@ export const instructorMyActivitiesScreen = {
     const desktop = `<div class="portal-activities-desktop">${dsTableWrap(`<table class="ds-table ds-table--interactive"><thead><tr><th>תאריך התחלה</th><th>תאריך סיום</th><th>שעות</th><th>בית ספר</th><th>רשות</th><th>פעילות</th></tr></thead><tbody>${body}</tbody></table>`)}</div>`;
     const mobile = `<div class="portal-activities-mobile">${rows.map((row) => mobileActivityCard(row, today)).join('')}</div>`;
     const presentation = rows.length ? desktop + mobile : dsEmptyState('אין פעילויות להצגה');
-    return dsScreenStack(`<section class="instructor-area instructor-area--table">${dsPageHeader('הפעילויות שלי', 'כל הפעילויות שמשויכות אליך')}<div class="instructor-my-activities-actions"><button type="button" class="ds-btn ds-btn--primary" data-open-work-schedule>סידור עבודה</button></div>${dsCard({ title: 'הפעילויות שלי', badge: String(rows.length), body: presentation, padded: !rows.length })}</section>`);
+    return dsScreenStack(`<section class="instructor-area instructor-area--table">${dsPageHeader('הפעילויות שלי')}<div class="instructor-my-activities-actions"><button type="button" class="ds-btn ds-btn--primary" data-open-work-schedule>סידור עבודה</button></div>${dsCard({ badge: String(rows.length), body: presentation, padded: !rows.length })}</section>`);
   },
   bind({ root, data, state, ui }) {
     root.querySelector('[data-open-work-schedule]')?.addEventListener('click', () => {

@@ -15,19 +15,19 @@ export function dsScreenStack(innerHtml) {
 
 /**
  * Card with optional header — replaces ad-hoc details blocks for tables.
- * @param {{ title: string, badge?: string, body: string, padded?: boolean }} opts
+ * @param {{ title?: string, badge?: string, body: string, padded?: boolean }} opts
  */
-export function dsCard({ title, badge = '', body, padded = true }) {
+export function dsCard({ title = '', badge = '', body, padded = true }) {
   const badgeHtml = badge
     ? `<span class="ds-badge" dir="rtl">${escapeHtml(badge)}</span>`
     : '';
   const padClass = padded ? ' ds-card__body--padded' : '';
   return `
     <section class="ds-card">
-      <div class="ds-card__head">
-        <h2 class="ds-card__title">${escapeHtml(title)}</h2>
+      ${title || badgeHtml ? `<div class="ds-card__head">
+        ${title ? `<h2 class="ds-card__title">${escapeHtml(title)}</h2>` : ''}
         ${badgeHtml}
-      </div>
+      </div>` : ''}
       <div class="ds-card__body${padClass}">${body}</div>
     </section>
   `;

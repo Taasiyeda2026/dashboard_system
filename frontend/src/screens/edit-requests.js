@@ -465,7 +465,7 @@ export const editRequestsScreen = {
     const canReview=!!data?.canReviewWorkflow || !!data?.canReview;
     const legacy = (rows, review, readOnly = false) => rows.map(g => renderGroup(g,review,{readOnly})).join('');
     return dsScreenStack(`
-      ${dsPageHeader('אישורים','משימות הממתינות לטיפולך ועדכונים בתהליכי האישור.')}
+      ${dsPageHeader('אישורים')}
       <section data-notification-inbox data-incoming-count="${incoming.length}" data-sent-count="${ownOpen.length}" dir="rtl">
         <div class="ds-er-status-overview" aria-label="סטטוס האישורים">
           <span>ממתינים לטיפולי <strong data-notification-task-count>${incoming.length}</strong></span>

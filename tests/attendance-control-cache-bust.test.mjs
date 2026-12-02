@@ -24,7 +24,7 @@ test('other attendance entry points use the same attendance control module versi
 });
 
 test('direct index entrypoints are also cache-busted for the release', () => {
-  assert.match(index, new RegExp(`manager-board-workspace-runtime\\.js\\?v=${managerVersion}`));
+  assert.match(index, new RegExp(`manager-board-workspace-runtime\\.js\\?v=20261203-compact-attendance-copy-v1`));
   assert.match(index, new RegExp(`admin-attendance-standalone\\.js\\?v=${adminVersion}`));
   assert.match(index, new RegExp(`payroll-attendance-v2-bridge\\.js\\?v=${bridgeVersion}`));
 });

@@ -374,7 +374,7 @@ export const adminHomeScreen = {
     return dsScreenStack(`
       ${stylesHtml()}
       <section class="admin-management-home" dir="rtl">
-        ${dsPageHeader('ניהול', 'כלי הניהול המרכזיים במקום אחד')}
+        ${dsPageHeader('ניהול')}
         <div data-course-results-main>
           <div class="admin-management-grid" aria-label="כלי ניהול">
             ${managementTilesHtml()}
