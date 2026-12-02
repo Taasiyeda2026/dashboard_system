@@ -40,7 +40,7 @@ import { thresholdsPayload } from '../gefen-tender/thresholds-112.js';
 import {
   downloadWorkbook, exportApprovedAnswersWorkbook, exportOfficialFormPackage, officialTemplateLink
 } from '../gefen-tender/excel-forms.js';
-import { fillVerifiedTemplateFile, rowsForForm, templateMeta } from '../gefen-tender/excel-templates.js';
+import { fillVerifiedTemplateFile, rowsForForm, templateMeta, validateOfficialTemplate, OFFICIAL_HEADERS } from '../gefen-tender/excel-templates.js';
 import {
   fileRuleForArea, makeLinkedDocument, normalizeDocuments, primaryDocumentUrl,
   renderDocumentUploader, uploadGefenDocument, gefenSharePointInvoke
@@ -1012,20 +1012,15 @@ export async function mountGefenTender(root) {
             <td><button type="button" class="gt-btn--sm gt-btn--primary" data-people-add="${esc(r.id)}">הוספה</button></td>
           </tr>`).join('')}
         </tbody></table></div></div>` : ''}
-      ${[['מפתחים · טופס 159', dev], ['מפעילים · טופס 160', ops]].map(([title, ids]) => {
-        const members = assigned.filter((person) => ids.has(person.id));
-        return `<section class="gt-panel"><h3 class="gt-panel__title">${title} (${members.length})</h3>
-          ${members.length ? `<ul class="gt-people-list">${members.map((person) => {
-            const detail = person.payload || {};
-            const gaps = [
-              !detail.education && !detail.degrees ? 'השכלה חסרה' : '',
-              !detail.cv_url && !normalizeDocuments(detail.documents).length ? 'קורות חיים חסרים' : '',
-              !detail.experience && !normalizePersonExperienceRecords(detail.person_experience_records).length ? 'ניסיון חסר' : ''
-            ].filter(Boolean);
-            return `<li><button type="button" class="gt-text-action" data-person-dossier="${esc(person.id)}">${esc(person.title)}</button>
-              <span class="gt-header__sub">${esc(gaps.join(' · '))}</span></li>`;
-          }).join('')}</ul>` : '<p class="gt-empty">טרם שויכו אנשי צוות.</p>'}
-        </section>`;
+      ${[159,160].map(code => {
+        const headers = OFFICIAL_HEADERS[code];
+        const data = rowsForForm(code,row,people);
+        const keys = ['name','domain','detail','contact_name','phone','relation','cv'];
+        const fields = code===159 ? ['A2','B2','C2','D3','E3','F3','G2'] : ['A2','B2','C2','D2','E2','F2','G2'];
+        return `<section class="gt-panel"><div class="gt-overflow"><table class="gt-table"><thead>
+          <tr><th colspan="7">${esc(headers.A1)}</th></tr>
+          ${code===159 ? `<tr><th rowspan="2">${esc(headers.A2)}</th><th rowspan="2">${esc(headers.B2)}</th><th rowspan="2">${esc(headers.C2)}</th><th colspan="3">${esc(headers.D2)}</th><th rowspan="2">${esc(headers.G2)}</th></tr><tr>${['D3','E3','F3'].map(k=>`<th>${esc(headers[k])}</th>`).join('')}</tr>` : `<tr>${fields.map(k=>`<th>${esc(headers[k])}</th>`).join('')}</tr>`}
+          </thead><tbody>${data.map(item=>`<tr>${keys.map(k=>`<td>${k==='name' && people.find(person=>person.title===item.name) ? `<button type="button" class="gt-text-action" data-person-dossier="${esc(people.find(person=>person.title===item.name).id)}">${esc(item.name)}</button>` : esc(item[k] || '')}</td>`).join('')}</tr>`).join('') || '<tr><td colspan="7">טרם שויכו אנשי צוות.</td></tr>'}</tbody></table></div></section>`;
       }).join('')}
       ${assigned.length ? `<details class="gt-details"><summary>עריכת שיוכים</summary>
         <div class="gt-overflow"><table class="gt-table"><thead><tr><th>שם</th><th>מפתח</th><th>מפעיל</th></tr></thead><tbody>
@@ -1069,8 +1064,8 @@ export async function mountGefenTender(root) {
       <div class="gt-overflow gt-overflow--natural" data-syl-table><table class="gt-table gt-table--syllabus"><colgroup>
         <col style="width:6%"><col style="width:12%"><col style="width:16%"><col style="width:32%"><col style="width:12%"><col style="width:12%"><col style="width:10%">${editing ? '<col style="width:90px">' : ''}
       </colgroup><thead><tr>
-        <th>מפגש</th><th>קהל היעד</th><th>נושאי מפגש</th><th class="gt-col--wide">פירוט תכני המפגש</th>
-        <th>דרכי הפעלה</th><th>מיומנויות וערכים</th><th>קטלוג חינוכי</th>
+        <th colspan="${editing ? 8 : 7}">${esc(OFFICIAL_HEADERS[174].A1)}</th></tr><tr>
+        ${['A2','B2','C2','D2','E2','F2','G2'].map(k=>`<th>${esc(OFFICIAL_HEADERS[174][k])}</th>`).join('')}
         ${editing ? '<th></th>' : ''}
       </tr></thead><tbody>${sessions.map((s, i) => {
         const hidden = `
@@ -2845,6 +2840,8 @@ export async function mountGefenTender(root) {
           let binary = '';
           bytes.forEach((b) => { binary += String.fromCharCode(b); });
           const base64 = btoa(binary);
+          const XLSX = await import('xlsx');
+          const mapping = validateOfficialTemplate(XLSX, bytes, code);
           const excel_templates = {
             ...(admin.payload?.excel_templates || {}),
             [code]: {
@@ -2852,8 +2849,8 @@ export async function mountGefenTender(root) {
               file_name: file.name,
               uploaded_at: new Date().toISOString(),
               base64,
-              mapping: templateMeta(code).mapping,
-              mapping_verified: false
+              mapping,
+              mapping_verified: true
             }
           };
           // Keep base64 under a practical size for JSONB admin payload.
