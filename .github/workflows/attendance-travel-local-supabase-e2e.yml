@@ -7,6 +7,9 @@ on:
       - 'attendance/src/services/daily-travel.service.js'
       - 'attendance/src/screens/daily-travel-tab.js'
       - 'tests/attendance-travel-live-local.test.mjs'
+      - 'tests/fixtures/attendance-acceptance.sql'
+      - 'tests/attendance-travel-browser-recovery.test.mjs'
+      - 'supabase/migrations/*attendance*.sql'
       - '.github/workflows/attendance-travel-local-supabase-e2e.yml'
   workflow_dispatch:
 
@@ -36,8 +39,27 @@ jobs:
           printf 'project_id = "attendance-travel-qa-ci"\n' > work/attendance-travel-qa/supabase/config.toml
           supabase start --workdir work/attendance-travel-qa --exclude studio,realtime,storage-api,imgproxy,postgres-meta,mailpit,edge-runtime,logflare,vector,supavisor
           supabase status --workdir work/attendance-travel-qa
-      - name: Verify login and saving through actual Supabase Auth and PostgREST RPC
-        run: node --test tests/attendance-travel-live-local.test.mjs
+      - name: Verify real Auth, report persistence and manager permissions
+        run: |
+          mkdir -p acceptance-results
+          node --test tests/attendance-travel-live-local.test.mjs | tee acceptance-results/supabase.txt
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Verify report recovery in Chromium
+        run: node --test tests/attendance-travel-browser-recovery.test.mjs | tee acceptance-results/browser.txt
+      - name: Check PostgreSQL fatal errors
+        if: always()
+        run: |
+          if ! docker container inspect supabase_db_attendance-travel-qa-ci >/dev/null 2>&1; then exit 0; fi
+          mkdir -p acceptance-results
+          docker logs supabase_db_attendance-travel-qa-ci >/tmp/attendance-qa-db.log 2>&1
+          grep -Ec ' (FATAL|PANIC):' /tmp/attendance-qa-db.log > acceptance-results/database-fatal-count.txt || true
+          ! grep -Eq ' (FATAL|PANIC):' /tmp/attendance-qa-db.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: isolated-attendance-acceptance
+          path: acceptance-results/
       - name: Stop disposable Supabase instance
         if: always()
         run: supabase stop --project-id attendance-travel-qa-ci --no-backup || true

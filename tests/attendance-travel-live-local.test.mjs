@@ -48,7 +48,12 @@ async function bootstrap(){
  "create table public.instructor_training_schedule(emp_id bigint,training_date date,course_name text,is_online boolean);",
  "create or replace function public.scheduling_cached_travel_route(origin text,destination text) returns table(duration_minutes integer,distance_km numeric) language sql stable as $travel_fixture$select null::integer as duration_minutes,null::numeric as distance_km$travel_fixture$;"
  ].join('\n'));
+ await db.query(await readFile('tests/fixtures/attendance-acceptance.sql','utf8'));
  const funcs=[
+ ['supabase/migrations/20260511_activities_rls_operation_manager_fix.sql','app_current_role'],
+ ['supabase/migrations/20260828223936_attendance_retention_foundation.sql','av2_attendance_month_is_closed'],
+ ['supabase/migrations/20260930103000_restore_manager_attendance_submitted_month_gate.sql','attendance_manager_month_allows_mutation'],
+ ['supabase/migrations/20260930103000_restore_manager_attendance_submitted_month_gate.sql','update_payroll_attendance_record'],
  ['supabase/migrations/20260629120100_sync_auth_email_and_login_lookup_ids.sql','lookup_login_user_by_username'],
  ['supabase/migrations/20261004180500_employee_self_submit_after_admin_reopen.sql','av2_can_write_month'],
  ['supabase/migrations/20261104001600_daily_travel_route_integrity.sql','av2_daily_travel_route_matches'],
@@ -62,6 +67,14 @@ async function bootstrap(){
    await db.query(extract(source,name));
    await db.query("do $q$ declare f regprocedure;begin for f in select oid::regprocedure from pg_proc where pronamespace='public'::regnamespace and proname='"+name+"' loop execute format('revoke all on function %s from public,anon',f);execute format('grant execute on function %s to authenticated',f);end loop;end $q$;");
  }
+ await db.query(await readFile('supabase/migrations/20260927053500_attendance_manager_record_reviews.sql','utf8'));
+ const managerGate=await readFile('supabase/migrations/20260930103000_restore_manager_attendance_submitted_month_gate.sql','utf8');
+ await db.query(extract(managerGate,'set_manager_attendance_record_review'));
+ for (const migration of [
+   '20261102123000_guard_record_approval_pending_travel.sql',
+   '20261201103000_activities_manager_attendance_delete.sql',
+   '20261202150000_attendance_empty_expense_details.sql'
+ ]) await db.query(await readFile('supabase/migrations/'+migration,'utf8'));
  await db.query("grant execute on function public.lookup_login_user_by_username(text) to anon");
  for(const table of ['users','attendance_records','attendance_daily_travel_reports'])
    await db.query('alter table public.'+table+' enable row level security');
@@ -80,6 +93,46 @@ async function instructor(emp,day){
  const login=ok(await client.auth.signInWithPassword({email:lookup[0].auth_email,password}),'real local Auth sign-in');
  assert.equal(login.user.id,id);
  return {emp,client};
+}
+
+async function staff(role, name) {
+ const email=role+'-'+randomUUID()+'@example.test',password='Local-Only-'+randomUUID();
+ const created=ok(await admin.auth.admin.createUser({email,password,email_confirm:true}),'create staff fixture');
+ const id=created.user.id;
+ await db.query('insert into public.users(user_id,auth_user_id,username,role,full_name,auth_email)values($1,$2,$1,$3,$4,$5)',
+   [id,id,role,name,email]);
+ const client=anonymous();
+ ok(await client.auth.signInWithPassword({email,password}),'authenticate '+role);
+ return client;
+}
+
+async function verifyManagerLifecycle(employee, day) {
+ const manager=await staff('activities_manager','Isolated QA manager');
+ const otherManager=await staff('activities_manager','Out-of-scope QA manager');
+ const adminClient=await staff('admin','Isolated QA admin');
+ await db.query('update public.contacts_instructors set direct_manager=$1 where emp_id=$2',['Isolated QA manager',employee.emp]);
+ const inserted=await db.query(
+   "insert into public.attendance_records(emp_id,report_date,activity_type,total_hours)values($1,$2,'זום',1.5) returning id",
+   [employee.emp,day]);
+ const id=inserted.rows[0].id;
+ const edit=client=>client.rpc('update_payroll_attendance_record',{
+   p_record_id:id,p_fields:{totalExpenses:0,expensesDetails:' ',notes:'QA edit'}});
+ const review=(client,approved)=>client.rpc('set_manager_attendance_record_review',{p_record_id:id,p_approved:approved});
+ const remove=client=>client.rpc('delete_manager_attendance_record',{p_record_id:id});
+ assert.ok((await edit(employee.client)).error,'Instructor cannot run the manager edit RPC');
+ assert.ok((await edit(otherManager)).error,'Unassigned manager cannot edit or delete');
+ assert.ok((await remove(otherManager)).error);
+ ok(await edit(manager),'manager edit of submitted record');
+ const saved=await db.query('select notes,expense_details,total_hours from attendance_records where id=$1',[id]);
+ assert.deepEqual(saved.rows,[{notes:'QA edit',expense_details:null,total_hours:'1.5'}]);
+ assert.ok(ok(await review(manager,true),'explicit manager approval').approved);
+ assert.ok((await remove(manager)).error,'Approved record must remain protected from deletion');
+ assert.equal(ok(await review(adminClient,false),'admin clears a record review').approved,false);
+ assert.ok(ok(await remove(manager),'manager removes own unapproved submitted record').deleted);
+ assert.equal((await db.query('select id from attendance_records where id=$1',[id])).rowCount,0);
+ const audit=await db.query('select snapshot from private.attendance_manager_record_deletions where record_id=$1',[id]);
+ assert.equal(audit.rows[0].snapshot.record.notes,'QA edit');
+ console.log('PASS role-scoped edit, persisted approval, deletion protection and audit snapshot');
 }
 
 test('real local Auth, assigned days, travel preview, save, read and authorization',async()=>{
@@ -119,5 +172,6 @@ test('real local Auth, assigned days, travel preview, save, read and authorizati
    const unchanged=await db.query('select total_km,cancellation_minutes from public.attendance_daily_travel_reports where emp_id=$1',[employee.emp]);
    assert.equal(Number(unchanged.rows[0].total_km),37);
    assert.equal(Number(unchanged.rows[0].cancellation_minutes),35);
+   await verifyManagerLifecycle(employee,day);
  }finally{await db.end();}
 });
