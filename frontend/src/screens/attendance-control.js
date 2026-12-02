@@ -1,3 +1,4 @@
+import { hubIcon } from './shared/process-icons.js';
 import * as XLSX from 'xlsx';
 import { escapeHtml } from './shared/html.js';
 import { requestAttendanceCorrectionReason } from '../manager-attendance-return-dialog.js';
@@ -1863,6 +1864,11 @@ export function attendanceNeedsDailyTravel(row = {}, date = row.date) {
     && txt(row.trainingMode) !== 'online';
 }
 
+export function attendanceTravelHasCancellation(report) {
+  return !report?.no_travel && (Number(report?.cancellation_minutes) > 0
+    || Number(report?.approved_cancellation_minutes) > 0);
+}
+
 export function attendanceExpenseNeedsReview(expense) {
   return expense.review_status === 'pending_review';
 }
@@ -2232,6 +2238,7 @@ export function attendanceControlStylesHtml() {
 
 export function resultsHtml(result, month = '', options = {}) {
   const totals = attendanceAuditSummary(result);
+  const compact = options.compactManagerReview === true;
   const workflowByEmployee = options.workflowByEmployee || {};
   const trainingDetailsForRow = (row) => {
     const training = attendanceTrainingDetails(row);
@@ -2278,7 +2285,7 @@ export function resultsHtml(result, month = '', options = {}) {
   for (const entry of allAttendanceEntries) {
     if (!isAttendanceTravelTimeCancellation(entry)) continue;
     const sourceId = cancellationSourceRecordId(entry);
-    if (!sourceId || !sourceEntryIds.has(sourceId)) continue;
+    if (compact || !sourceId || !sourceEntryIds.has(sourceId)) continue;
     generatedCancellationBySource.set(sourceId, entry);
     foldedCancellationEntryIds.add(entry.id);
   }
@@ -2291,6 +2298,14 @@ export function resultsHtml(result, month = '', options = {}) {
     const row = item.final || item.attendance;
     addRow(row.employeeId || item.attendance.employeeId, row.employeeName || item.attendance.employeeName, row.date || item.attendance.date, row.startTime || item.attendance.startTime, 'attendance', item);
   });
+
+  if (compact) {
+    for (const travel of result.dailyTravelReports || []) {
+      const date = txt(travel.travel_date);
+      const employee = ensureEmployee(travel.emp_id);
+      if (date && !employee.days.has(date)) employee.days.set(date, []);
+    }
+  }
 
   const hasValue = (value) => value != null && txt(value) !== '';
   const hasMeaningfulValue = (value) => {
@@ -2720,14 +2735,22 @@ export function resultsHtml(result, month = '', options = {}) {
       const status=expense.review_status==='approved'?'אושר'
         :expense.review_status==='rejected'?'נדחה':'ממתין לאישור';
       const amount=optionalNumber(expense.amount)||0;
-      const documents=(expense.attachments||[]).map(att=>
-        '<button type="button" class="ds-btn ds-btn--sm" data-attendance-open-attachment="'+escapeHtml(txt(att.storage_path))+'">'+shown(att.file_name||'מסמך')+'</button>'
-      ).join('');
+      const documents = (expense.attachments || []).map(att => {
+        const label = shown(att.file_name || 'מסמך');
+        return `<button type="button" class="ds-btn ds-btn--sm" data-attendance-open-attachment="${escapeHtml(txt(att.storage_path))}"${compact ? ` title="${label}" aria-label="צפייה במסמך: ${label}"` : ''}>${compact ? hubIcon('file') : label}</button>`;
+      }).join('');
       const actions=editable&&expense.review_status==='pending_review'
         ? '<button type="button" class="ds-btn ds-btn--sm" data-expense-review="approve" data-expense-id="'+escapeHtml(expense.id)+'">אישור הוצאה</button>'+
           '<button type="button" class="ds-btn ds-btn--sm" data-expense-review="reject" data-expense-id="'+escapeHtml(expense.id)+'">דחייה</button>'+
           '<label>סכום מאושר (₪) <input class="ds-input ds-input--sm" data-expense-approved-amount type="number" min="0" max="100000" step="0.01" value="'+escapeHtml(String(amount))+'"></label>'+
           '<button type="button" class="ds-btn ds-btn--sm" data-expense-review="correct" data-expense-id="'+escapeHtml(expense.id)+'">תיקון ואישור</button>' : '';
+      if (compact) return `<article class="attendance-control__daily-travel attendance-control__expense attendance-control__expense--compact">
+        <strong>${shown(dateLabel(expense.expense_date))}</strong>
+        <span>${shown(expense.expense_type || expense.category || expense.details || 'הוצאה')}</span>
+        <span>₪${shown(amount.toFixed(2))}</span><span>${shown(status)}</span>
+        <div class="attendance-control__expense-actions">${documents}${actions}</div>
+        ${expense.details && (expense.expense_type || expense.category) ? `<p>${shown(expense.details)}</p>` : ''}
+      </article>`;
       return '<article class="attendance-control__daily-travel attendance-control__expense">'+
         '<strong>הוצאה · '+shown(dateLabel(expense.expense_date))+'</strong>'+
         '<span>₪'+shown(amount.toFixed(2))+' · '+shown(status)+'</span>'+
@@ -2783,8 +2806,8 @@ export function resultsHtml(result, month = '', options = {}) {
       </tr></thead><tbody>${body}</tbody></table></div>`;
   };
   const dailyTravelHtml = (employeeId,date,dayRows=[]) => {
-    if (!needsDailyTravel(date,dayRows)) return '';
     const record = dailyTravelByDay.get(employeeId+'|'+date);
+    if (!needsDailyTravel(date,dayRows) && !(compact && record)) return '';
     if (!record) return '<div class="attendance-control__day attendance-control__daily-travel attendance-control__daily-travel--missing"><div class="attendance-control__report-line">'+
       '<strong>נסיעות · '+shown(dateLabel(date))+'</strong><span class="attendance-control__status-pill attendance-control__status-pill--issue">דיווח נסיעות חסר</span></div></div>';
     const dayOverlaps = (overlapByDay.get(employeeId + '|' + date) || [])
@@ -2854,16 +2877,32 @@ export function resultsHtml(result, month = '', options = {}) {
           || (!attendanceEntryIsResolved(item) && ((row.kind === 'comparison' && comparisonHasIssue(item)) || trainingDetailsForRow(current)?.issue));
         const rowStatus = !needsApproval && !hasDoubleCancellation ? '✓ אושר' : (dataIssue ? 'לבדיקה' : 'ממתין לאישור');
         const label = activityTypeDisplayLabel(current.activityType) || 'דיווח';
-        return `<details class="attendance-control__day${needsApproval || hasDoubleCancellation ? '' : ' attendance-control__day--ok'}"${hasDoubleCancellation ? ' open' : ''} data-payroll-date="${escapeHtml(date)}" data-attendance-row-id="${escapeHtml(entryRecordId(item))}"${hasDoubleCancellation ? ' data-double-cancellation-day="1"' : ''}><summary><span>${shown(dateLabel(date))} · ${shown(label)}</span><span>${formatDurationHours(hours)} שעות</span><span class="attendance-control__row-status ${dataIssue ? 'attendance-control__row-status--issue' : needsApproval ? '' : 'attendance-control__row-status--ok'}">${rowStatus}</span></summary><div class="attendance-control__reports">${conflictNote}${reportHtml({ ...row, employeeId: employee.id, date })}</div></details>`;
+        const comparison = item.unmatched ? 'ללא התאמה'
+          : row.kind !== 'comparison' || item.excludedFromActivityComparison ? '—'
+          : (item.differences || []).length
+            ? 'פער: ' + item.differences.map(difference => difference.label).filter(Boolean).join(', ')
+            : 'תואם לדשבורד';
+        const summary = compact
+          ? `<span>${shown(dateLabel(date))}</span><span>${shown(label)}</span>
+             <span>${shown(current.program || '—')}</span><span>${shown(current.school || '—')}</span>
+             <span dir="ltr">${shown(current.startTime || '—')}–${shown(current.endTime || '—')}</span>
+             <span>${formatDurationHours(hours)} שעות</span>
+             <span${item.unmatched || (item.differences || []).length ? ' class="attendance-control__row-status--issue"' : ''}>${shown(comparison)}</span>`
+          : `<span>${shown(dateLabel(date))} · ${shown(label)}</span><span>${formatDurationHours(hours)} שעות</span>`;
+        return `<details class="attendance-control__day${needsApproval || hasDoubleCancellation ? '' : ' attendance-control__day--ok'}"${hasDoubleCancellation ? ' open' : ''} data-payroll-date="${escapeHtml(date)}" data-attendance-row-id="${escapeHtml(entryRecordId(item))}"${hasDoubleCancellation ? ' data-double-cancellation-day="1"' : ''}><summary${compact ? ' class="attendance-control__compact-row"' : ''}>${summary}<span class="attendance-control__row-status ${dataIssue ? 'attendance-control__row-status--issue' : needsApproval ? '' : 'attendance-control__row-status--ok'}">${rowStatus}</span></summary><div class="attendance-control__reports">${conflictNote}${reportHtml({ ...row, employeeId: employee.id, date })}</div></details>`;
       }).join('');
     }).join('');
-    const expenseHtml=expenseReviewHtml(employee.id,true);
+    const expenses = expenseReviewHtml(employee.id,true);
+    const expenseHtml = compact && expenses ? `<section aria-label="הוצאות"><h3 class="attendance-control__compact-heading">הוצאות</h3>${expenses}</section>` : expenses;
+    const attendanceHead = compact && employeeEntries.length
+      ? '<div class="attendance-control__compact-columns" aria-hidden="true"><span>תאריך</span><span>סוג</span><span>פעילות</span><span>מוסד</span><span>שעות</span><span>משך</span><span>דשבורד</span><span>אישור מנהל</span></div>'
+      : '';
     const pendingExpenses=(expenseReportsByEmployee.get(employee.id)||[])
       .filter(attendanceExpenseNeedsReview).length;
     const pendingTravelDays = [...employee.days.entries()].filter(([date,dayRows])=>{
-      if(!needsDailyTravel(date,dayRows))return false;
-      const r=dailyTravelByDay.get(employee.id+'|'+date);
-      return !isDailyTravelReadyForSignoff(r);
+      const r = dailyTravelByDay.get(employee.id + '|' + date);
+      return (needsDailyTravel(date, dayRows) || (compact && attendanceTravelHasCancellation(r)))
+        && !isDailyTravelReadyForSignoff(r);
     }).length;
     const totalRecordCount = employeeEntries.length;
     const approvedRecordCount = employeeEntries.filter(attendanceEntryIsResolved).length;
@@ -2916,7 +2955,7 @@ export function resultsHtml(result, month = '', options = {}) {
       }
     }
     const readonlyAttr = currentEmployeeCanMutate ? '' : ' data-payroll-employee-readonly="1"';
-    return `<details class="attendance-control__employee" data-payroll-employee="${escapeHtml(employee.id)}"${readonlyAttr}><summary><strong>${shown(employee.name)}</strong>${recordProgressHtml}</summary>${workflowHtml}${managerApprovedHtml}${approvedHtml}${finishControls}${expenseHtml}<div class="attendance-control__employee-days">${days}</div></details>`;
+    return `<details class="attendance-control__employee" data-payroll-employee="${escapeHtml(employee.id)}"${readonlyAttr}><summary><strong>${shown(employee.name)}</strong>${recordProgressHtml}</summary>${workflowHtml}${managerApprovedHtml}${approvedHtml}${finishControls}${expenseHtml}${attendanceHead}<div class="attendance-control__employee-days">${days}</div></details>`;
   }).join('');
   const reviewEmployees = [...employees.values()].filter((employee) => {
     const hasWorkflowRow = Object.prototype.hasOwnProperty.call(workflowByEmployee, employee.id);
@@ -2935,9 +2974,9 @@ export function resultsHtml(result, month = '', options = {}) {
       return false;
     });
     const dailyTravelIssue=[...employee.days.entries()].some(([date,dayRows])=>{
-      if(!needsDailyTravel(date,dayRows))return false;
-      const r=dailyTravelByDay.get(employee.id+'|'+date);
-      return !isDailyTravelReadyForSignoff(r);
+      const r = dailyTravelByDay.get(employee.id + '|' + date);
+      return (needsDailyTravel(date, dayRows) || (compact && attendanceTravelHasCancellation(r)))
+        && !isDailyTravelReadyForSignoff(r);
     });
     const expensesNeedReview=(expenseReportsByEmployee.get(employee.id)||[])
       .some(attendanceExpenseNeedsReview);
@@ -3007,7 +3046,7 @@ function openAttendanceControlWindow(api, state) {
   popup.focus();
 }
 
-export function bindAttendanceControl(root, { api, state = {}, standalone = false, initialTarget = null, onClose = null, onMonthApproved = null } = {}) {
+export function bindAttendanceControl(root, { api, state = {}, standalone = false, initialTarget = null, onClose = null, onMonthApproved = null, compactManagerReview = false } = {}) {
   const panel = root?.querySelector('[data-attendance-control]'); if (!panel) return;
   const monthInput = panel.querySelector('[data-attendance-month]');
   if (/^\d{4}-(0[1-9]|1[0-2])$/.test(initialTarget?.monthKey || '')) monthInput.value = initialTarget.monthKey;
@@ -3097,7 +3136,7 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
     results.querySelectorAll('details[data-payroll-employee][open]').forEach((el) => openEmployees.add(el.dataset.payrollEmployee));
     results.querySelectorAll('details[data-payroll-date][open]').forEach((el) => {
       const emp = el.closest('[data-payroll-employee]');
-      openDays.add((emp?.dataset?.payrollEmployee || '') + '|' + el.dataset.payrollDate);
+      openDays.add((emp?.dataset?.payrollEmployee || '') + '|' + (compactManagerReview ? el.dataset.attendanceRowId || el.dataset.payrollDate : el.dataset.payrollDate));
     });
     results.querySelectorAll('.attendance-control__report[data-record-editing="1"]').forEach((report) => {
       const button = report.querySelector('[data-attendance-edit-record]');
@@ -3108,6 +3147,7 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
     results.innerHTML = result
       ? resultsHtml(result, result.month, {
         approvalsByEmployee,
+        compactManagerReview,
         workflowByEmployee,
         bypassMonthSubmissionGate,
         allowReopened,
@@ -3123,7 +3163,7 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
     });
     results.querySelectorAll('details[data-payroll-date]').forEach((el) => {
       const emp = el.closest('[data-payroll-employee]');
-      const key = (emp?.dataset?.payrollEmployee || '') + '|' + el.dataset.payrollDate;
+      const key = (emp?.dataset?.payrollEmployee || '') + '|' + (compactManagerReview ? el.dataset.attendanceRowId || el.dataset.payrollDate : el.dataset.payrollDate);
       if (openDays.has(key)) el.open = true;
     });
     for (const recordId of editingRecords) {
@@ -3449,7 +3489,14 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
         }),
         {selectedTeam,selectedInstructor}
       );
-      if (!attendanceRows.length && !filteredExpenses.length && !filteredOrphans.length){
+      const travelEmployeeIds = [...new Set([
+        ...attendanceRows.map(row => Number(row.employeeId)),
+        ...(compactManagerReview && selectedInstructor ? [Number(selectedInstructor)] : [])
+      ].filter(id => Number.isSafeInteger(id) && id > 0))];
+      const scopedTravel = compactManagerReview && travelEmployeeIds.length
+        ? await api.attendanceControlDailyTravelReports({ employeeIds: travelEmployeeIds, fromDate, toDate })
+        : null;
+      if (!attendanceRows.length && !filteredExpenses.length && !filteredOrphans.length && !scopedTravel?.length){
         result=null;
         title.textContent=`בקרת נוכחות – ${monthLabel}`;
         results.innerHTML='<p class="attendance-control__manual-note">אין דיווחים להצגה בחודש זה.</p>';
@@ -3463,14 +3510,13 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
       result.orphanDailyTravelReports=filteredOrphans;
       const employeeIds = [...new Set([
         ...attendanceRows.map(row=>txt(row.employeeId)),
-        ...filteredExpenses.map(row=>txt(row.emp_id))
+        ...filteredExpenses.map(row=>txt(row.emp_id)),
+        ...(scopedTravel || []).map(row => txt(row.emp_id))
       ].filter(Boolean))];
-      const travelEmployeeIds = [...new Set(attendanceRows.map(row => Number(row.employeeId))
-        .filter(Number.isSafeInteger))];
-      result.dailyTravelReports = attendanceRows.length
+      result.dailyTravelReports = scopedTravel ?? (attendanceRows.length
         ? await api.attendanceControlDailyTravelReports({
             employeeIds:travelEmployeeIds,fromDate,toDate
-          }) : [];
+          }) : []);
       result.travelPayrollOverlaps = (attendanceRows.length && api.attendanceControlTravelPayrollOverlaps)
         ? await api.attendanceControlTravelPayrollOverlaps({
             employeeIds:travelEmployeeIds,fromDate,toDate

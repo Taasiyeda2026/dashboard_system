@@ -7,9 +7,9 @@ const admin = await readFile(new URL('../frontend/src/admin-attendance-standalon
 const launcher = await readFile(new URL('../frontend/src/screens/shared/payroll-control-launcher.js', import.meta.url), 'utf8');
 const index = await readFile(new URL('../index.html', import.meta.url), 'utf8');
 
-const version = '20261203-manager-attendance-continuity-v1';
-const managerVersion = '20261203-manager-attendance-continuity-v1';
-const adminVersion = '20261203-manager-attendance-continuity-v1';
+const version = '20261203-compact-manager-review-v1';
+const managerVersion = '20261203-compact-manager-review-v1';
+const adminVersion = '20261203-compact-manager-review-v1';
 const bridgeVersion = '20261125-manager-attendance-audit-v1';
 
 test('manager workspace imports the attendance control with the current cache-busting version', () => {
