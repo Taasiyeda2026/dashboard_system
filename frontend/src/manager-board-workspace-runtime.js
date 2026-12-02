@@ -13,7 +13,13 @@ import {
   managerAttendanceHandoffState,
   managerAttendanceHandoffTotals
 } from './manager-attendance-handoff.js?v=20261125-manager-attendance-handoff-v1';
-import { attendanceMonthDateRange, resolveManagerAttendanceOverviewState } from './screens/attendance-control.js?v=20261125-manager-attendance-failclosed-v1';
+import {
+  attendanceControlHtml,
+  attendanceControlStylesHtml,
+  attendanceMonthDateRange,
+  bindAttendanceControl,
+  resolveManagerAttendanceOverviewState
+} from './screens/attendance-control.js?v=20261202-manager-attendance-open-v1';
 import { tableHtml as trackingTableHtml } from './manager-board-employee-file-tracking.js?v=20261004-overdue-date-red-v1';
 
 const MANAGER_WORKSPACE_TAB_KEY = 'manager_board_workspace_tab';
@@ -40,15 +46,13 @@ let observer = null;
 let observerTimer = null;
 let currentRenderToken = 0;
 let lastContextSignature = '';
-let embeddedAttendanceSignature = '';
 let resetMonthOnNextBoard = true;
 let attendanceYm = '';
 let trackingSyncInProgress = false;
 let pendingSharePointReturn = null;
 const rosterCache = new Map();
 const attendanceSummaryCache = new Map();
-const attendanceReviewSnapshotCache = new Map();
-const ATTENDANCE_REVIEW_SNAPSHOT_TTL_MS = 60 * 1000;
+const ATTENDANCE_REVIEW_OPEN_TIMEOUT_MS = 25000;
 
 function text(value) {
   return String(value ?? '').trim().replace(/\s+/g, ' ');
@@ -539,7 +543,6 @@ function handleWorkspaceClick(event) {
       if (nextMonth < attendanceMinMonth() || nextMonth > currentMonthKey()) return;
       attendanceYm = nextMonth;
       syncAttendanceMonthNav(monthBoardRoot);
-      embeddedAttendanceSignature = '';
       lastContextSignature = '';
       void renderWorkspace(true);
       return;
@@ -591,7 +594,6 @@ function handleWorkspaceClick(event) {
     attendanceYm = currentMonthKey();
     syncAttendanceMonthNav(boardRoot);
   }
-  embeddedAttendanceSignature = '';
   lastContextSignature = '';
   applyTabVisibility(boardRoot);
   void renderWorkspace(true);
@@ -715,11 +717,8 @@ function sharePointRootButton(schoolYear) {
   return `<a class="manager-workspace-sharepoint-root" href="${SHAREPOINT_EMPLOYEE_FILES_ROOT_2027}" target="_blank" rel="noopener">פתיחת כל תיקי המדריכים</a>`;
 }
 
-function buildScopedAttendanceApi(roster, snapshot = null, preloadedRecords = null) {
+function buildScopedAttendanceApi(roster, snapshot = null) {
   const rosterIds = new Set(roster.map((row) => text(row.emp_id)).filter(Boolean));
-  const snapshotRecords = Array.isArray(snapshot?.records) ? snapshot.records : null;
-  let scopedPreloadedRecords = (snapshotRecords || (Array.isArray(preloadedRecords) ? preloadedRecords : null))
-    ?.filter((row) => rosterIds.has(rawEmployeeId(row))) || null;
   const syntheticEmployees = roster.map((row) => ({
     employeeId: text(row.emp_id),
     EmployeeId: text(row.emp_id),
@@ -753,15 +752,21 @@ function buildScopedAttendanceApi(roster, snapshot = null, preloadedRecords = nu
           if (!employeeIds.length) return [];
           if (opts.force) {
             snapshot = null;
-            scopedPreloadedRecords = null;
           }
-          const records = scopedPreloadedRecords ?? await target.attendanceControlRecords({
+          const records = snapshot?.records ?? await target.attendanceControlRecords({
             ...opts,
             employeeIds
           });
           return (Array.isArray(records) ? records : [])
             .filter((row) => rosterIds.has(rawEmployeeId(row)))
             .map((row) => ({ ...row, team: SYNTHETIC_TEAM_ID, Team: SYNTHETIC_TEAM_ID }));
+        };
+      }
+      if (prop === 'attendanceControlExpenseReports') {
+        return async (opts = {}) => {
+          const rows = await target.attendanceControlExpenseReports({ ...opts, employeeIds: [...rosterIds] });
+          return rows.filter((row) => rosterIds.has(text(row.emp_id)))
+            .map((row) => ({ ...row, team: SYNTHETIC_TEAM_ID }));
         };
       }
       if (prop === 'attendanceControlDashboardSources') {
@@ -790,10 +795,8 @@ function buildScopedAttendanceApi(roster, snapshot = null, preloadedRecords = nu
           || prop === 'attendanceControlReviewDailyTravel' || prop === 'managerReturnAttendanceMonthForCorrection') {
         return async (...args) => {
           const value = await target[prop](...args);
-          attendanceReviewSnapshotCache.clear();
           attendanceSummaryCache.clear();
           snapshot = null;
-          scopedPreloadedRecords = null;
           return value;
         };
       }
@@ -816,117 +819,67 @@ function scopedAttendanceState() {
   };
 }
 
-async function waitForEnabledButton(button, timeoutMs = 10000) {
-  const started = Date.now();
-  while (button?.disabled && Date.now() - started < timeoutMs) {
-    await new Promise((resolve) => setTimeout(resolve, 80));
-  }
-  return Boolean(button && !button.disabled);
-}
-
-async function loadAttendanceReviewSnapshot(empId, context) {
-  const key = `${text(empId)}|${text(context?.ym)}`;
-  const cached = attendanceReviewSnapshotCache.get(key);
-  if (cached && Date.now() - cached.loadedAt < ATTENDANCE_REVIEW_SNAPSHOT_TTL_MS) return cached.value;
-  if (typeof api.managerAttendanceReviewSnapshot !== 'function') return null;
-  const value = await api.managerAttendanceReviewSnapshot({
-    employeeId: empId,
-    monthKey: context?.ym
-  });
-  attendanceReviewSnapshotCache.set(key, { value, loadedAt: Date.now() });
-  return value;
-}
-
-async function openEmployeeAttendance(empId, roster, context, summary) {
-  const host = document.querySelector('[data-manager-attendance-host]');
-  if (!host) return;
-  const selectedRoster = (Array.isArray(roster) ? roster : [])
-    .filter((row) => text(row?.emp_id) === text(empId));
-  if (!selectedRoster.length) return;
-
+async function openEmployeeAttendance(host, empId, roster, context) {
+  const selectedRoster = roster.filter((row) => text(row.emp_id) === text(empId));
+  const loading = document.createElement('p');
+  loading.className = 'manager-workspace-loading';
+  loading.textContent = 'טוען דוח מדריך…';
+  const report = document.createElement('div');
+  report.hidden = true;
+  host.replaceChildren(loading, report);
   host.hidden = false;
   host.setAttribute('aria-busy', 'true');
-  if (!host.querySelector('[data-attendance-control]')) {
-    host.innerHTML = '<div class="manager-workspace-loading">טוען דוח מדריך…</div>';
-  }
 
+  let timer;
+  try {
+    if (!selectedRoster.length) throw new Error('המדריך אינו מופיע בצוות לחודש שנבחר.');
+    const timeout = new Promise((_, reject) => {
+      timer = window.setTimeout(() => reject(new Error('טעינת הדוח ארכה זמן רב מדי. יש לנסות שוב.')), ATTENDANCE_REVIEW_OPEN_TIMEOUT_MS);
+    });
+    await Promise.race([bindEmbeddedAttendance(report, selectedRoster, context), timeout]);
+    if (!report.isConnected) return;
+    loading.remove();
+    report.hidden = false;
+    report.querySelector('details[data-payroll-employee][open]')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (error) {
+    if (!report.isConnected) return;
+    console.error('[manager-attendance] report open failed', error);
+    report.remove();
+    loading.className = 'manager-workspace-inline-error';
+    loading.setAttribute('role', 'alert');
+    loading.textContent = error?.message || 'פתיחת דוח הנוכחות נכשלה. יש לנסות שוב.';
+  } finally {
+    window.clearTimeout(timer);
+    if (host.contains(report) || host.contains(loading)) host.removeAttribute('aria-busy');
+  }
+}
+
+async function bindEmbeddedAttendance(report, roster, context) {
+  const employeeId = text(roster[0].emp_id);
   let snapshot = null;
   try {
-    snapshot = await loadAttendanceReviewSnapshot(empId, context);
+    if (typeof api.managerAttendanceReviewSnapshot === 'function') {
+      snapshot = await api.managerAttendanceReviewSnapshot({ employeeId, monthKey: context.ym });
+    }
   } catch (error) {
     console.warn('[manager-attendance] snapshot load failed; falling back to scoped reads', error);
   }
-  await bindEmbeddedAttendance(host, selectedRoster, context, snapshot, summary?.records || []);
+  if (!report.isConnected) return;
 
-  const panel = host.querySelector('[data-attendance-control]');
-  const run = host.querySelector('[data-attendance-run]');
-  const results = host.querySelector('[data-attendance-results]');
-  host.hidden = false;
-  if (panel) panel.hidden = false;
-
-  if (!results?.querySelector('[data-payroll-employee]')) {
-    if (await waitForEnabledButton(run)) run.click();
-  }
-
-  const started = Date.now();
-  while (Date.now() - started < 12000) {
-    const detail = host.querySelector(`[data-payroll-employee="${CSS.escape(String(empId))}"]`);
-    if (detail) {
-      host.querySelectorAll('[data-payroll-employee]').forEach((item) => {
-        item.hidden = item !== detail;
-        if (item !== detail) item.open = false;
-      });
-      host.hidden = false;
-      if (panel) panel.hidden = false;
-      detail.hidden = false;
-      detail.open = true;
-      host.removeAttribute('aria-busy');
-      detail.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      return;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 80));
-  }
-  host.removeAttribute('aria-busy');
-}
-
-async function bindEmbeddedAttendance(host, roster, context, snapshot = null, preloadedRecords = null) {
-  if (!host) return;
-  const signature = `${context.manager}|${context.ym}|${context.schoolYear}|${roster.map((row) => row.emp_id).join(',')}`;
-  if (embeddedAttendanceSignature === signature && host.dataset.managerAttendanceBound === 'true') return;
-  embeddedAttendanceSignature = signature;
-  host.dataset.managerAttendanceBound = 'true';
-
-  const attendance = await import('./screens/attendance-control.js?v=20261110-orphan-travel-delete-v1');
-  const monthMode = attendanceMonthMode(context.ym);
-  host.dataset.managerAttendanceMonthMode = monthMode.key;
-  host.innerHTML = `<style>
+  report.closest('[data-manager-attendance-host]').dataset.managerAttendanceMonthMode = attendanceMonthMode(context.ym).key;
+  report.innerHTML = `<style>
     [data-manager-attendance-host] .attendance-control__uploads,
     [data-manager-attendance-host] .attendance-control__summary-bar,
     [data-manager-attendance-host] .attendance-control__metrics-details { display:none !important; }
-  </style>${attendance.attendanceControlStylesHtml()}${attendance.attendanceControlHtml()}`;
-  const panel = host.querySelector('[data-attendance-control]');
-  if (panel) panel.hidden = false;
-  attendance.bindAttendanceControl(host, {
-    api: buildScopedAttendanceApi(roster, snapshot, preloadedRecords),
+  </style>${attendanceControlStylesHtml()}${attendanceControlHtml()}`;
+  report.querySelector('[data-attendance-control]').hidden = false;
+  report.querySelector('[data-attendance-close]')?.remove();
+  await bindAttendanceControl(report, {
+    api: buildScopedAttendanceApi(roster, snapshot),
     state: scopedAttendanceState(),
-    standalone: true
+    standalone: true,
+    initialTarget: { employeeId, monthKey: context.ym }
   });
-
-  const monthInput = host.querySelector('[data-attendance-month]');
-  const dashboardMonthInput = host.querySelector('[data-dashboard-month]');
-  if (monthInput) {
-    monthInput.value = context.ym;
-    monthInput.dispatchEvent(new Event('change', { bubbles: true }));
-  }
-  if (dashboardMonthInput) {
-    dashboardMonthInput.value = context.ym;
-    dashboardMonthInput.dispatchEvent(new Event('change', { bubbles: true }));
-  }
-
-  const controls = host.querySelector('.attendance-control__uploads');
-  if (controls) controls.hidden = true;
-  host.hidden = true;
-  host.querySelector('[data-attendance-close]')?.remove();
 }
 
 
@@ -947,7 +900,6 @@ async function renderAttendance(boardRoot, context, roster, renderToken) {
 
   const refreshManagerAttendance = () => {
     attendanceSummaryCache.clear();
-    attendanceReviewSnapshotCache.clear();
     void renderWorkspace(true);
   };
   view.querySelector('[data-manager-attendance-retry]')?.addEventListener('click', refreshManagerAttendance);
@@ -976,8 +928,6 @@ async function renderAttendance(boardRoot, context, roster, renderToken) {
     const employeeId = text(event.detail?.employeeId);
     if (!employeeId || text(event.detail?.monthKey) !== context.ym) return;
     attendanceSummaryCache.clear();
-    attendanceReviewSnapshotCache.clear();
-    embeddedAttendanceSignature = '';
     lastContextSignature = '';
     void renderWorkspace(true);
   });
@@ -988,7 +938,12 @@ async function renderAttendance(boardRoot, context, roster, renderToken) {
       button.disabled = true;
       button.textContent = 'טוען דוח…';
       try {
-        await openEmployeeAttendance(button.dataset.managerAttendanceOpenEmployee, roster, context, summary);
+        await openEmployeeAttendance(
+          view.querySelector('[data-manager-attendance-host]'),
+          button.dataset.managerAttendanceOpenEmployee,
+          roster,
+          context
+        );
       } finally {
         button.disabled = false;
         button.textContent = previousText;
@@ -1033,8 +988,6 @@ async function renderAttendance(boardRoot, context, roster, renderToken) {
           });
         }
         attendanceSummaryCache.clear();
-        attendanceReviewSnapshotCache.clear();
-        embeddedAttendanceSignature = '';
         lastContextSignature = '';
         await renderWorkspace(true);
       } catch (error) {
@@ -1265,7 +1218,6 @@ async function renderPayrollAttendanceAdmin(boardRoot, context, roster, renderTo
           reason
         });
         setStatus(`הדיווח של ${employeeName} אושר ע״י אדמין והועבר לבקרת מנהל.`);
-        attendanceReviewSnapshotCache.clear();
         attendanceSummaryCache.clear();
         lastContextSignature = '';
         await renderWorkspace(true);
@@ -1398,12 +1350,10 @@ function syncWorkspace() {
   const boardRoot = validBoardRoot();
   if (!boardRoot) {
     lastContextSignature = '';
-    embeddedAttendanceSignature = '';
     return;
   }
   if (!boardRoot.querySelector('[data-manager-workspace-tabs]')) {
     lastContextSignature = '';
-    embeddedAttendanceSignature = '';
     return;
   }
   if (!workspaceTabs().includes(activeTab)) setActiveTab('management');

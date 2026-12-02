@@ -3,17 +3,17 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
 const workspace = await readFile(new URL('../frontend/src/manager-board-workspace-runtime.js', import.meta.url), 'utf8');
+const attendance = await readFile(new URL('../frontend/src/screens/attendance-control.js', import.meta.url), 'utf8');
 const api = await readFile(new URL('../frontend/src/api.js', import.meta.url), 'utf8');
 const finalFixes = await readFile(new URL('../frontend/src/manager-board-final-fixes-runtime.js', import.meta.url), 'utf8');
 const bridge = await readFile(new URL('../frontend/src/payroll-attendance-v2-bridge.js', import.meta.url), 'utf8');
 const snapshotMigration = await readFile(new URL('../supabase/migrations/20260926203000_manager_attendance_review_snapshot.sql', import.meta.url), 'utf8');
 
 test('manager attendance drilldown loads only the clicked instructor on demand', () => {
-  assert.match(workspace, /async function openEmployeeAttendance\(empId, roster, context, summary\)/);
-  assert.match(workspace, /selectedRoster[\s\S]*text\(row\?\.emp_id\) === text\(empId\)/);
-  assert.match(workspace, /snapshot = await loadAttendanceReviewSnapshot\(empId, context\)/);
-  assert.match(workspace, /await bindEmbeddedAttendance\(host, selectedRoster, context, snapshot, summary\?\.records \|\| \[\]\)/);
-  assert.doesNotMatch(workspace, /await bindEmbeddedAttendance\(host, roster, context\);/);
+  assert.match(workspace, /async function openEmployeeAttendance\(host, empId, roster, context\)/);
+  assert.match(workspace, /selectedRoster = roster\.filter\(\(row\) => text\(row\.emp_id\) === text\(empId\)\)/);
+  assert.match(workspace, /bindEmbeddedAttendance\(report, selectedRoster, context\)/);
+  assert.match(workspace, /initialTarget: \{ employeeId, monthKey: context\.ym \}/);
   assert.match(workspace, /button\.textContent = 'טוען דוח…'/);
   assert.match(workspace, /overview\.actionLabel/);
   assert.doesNotMatch(workspace, /פתח דוח לבדיקה/);
@@ -22,24 +22,22 @@ test('manager attendance drilldown loads only the clicked instructor on demand',
 test('manager drilldown scopes dashboard sources and does not block on route generation', () => {
   assert.match(workspace, /prop === 'attendanceControlDashboardSources'/);
   assert.match(workspace, /employeeIds,[\s\S]*skipRouteBuild: true,[\s\S]*compactScope: true/);
-  assert.match(api, /attendanceControlDashboardSources: async \(\{ employeeIds = \[\], fromDate = '', toDate = '', skipRouteBuild = false, compactScope = false \}/);
-  assert.match(api, /if \(!skipRouteBuild && routeMonth && routeEmployeeIds\.length && supabase\?\.functions\?\.invoke\)/);
+  assert.match(api, /attendanceControlDashboardSources: async \(\{ employeeIds = \[\], fromDate = '', toDate = '', skipRouteBuild = true, compactScope = false \}/);
+  assert.match(api, /void skipRouteBuild;/);
 });
 
 test('manager attendance overview derives status and action from workflow in the renderer', () => {
   assert.match(workspace, /resolveManagerAttendanceOverviewState/);
-  assert.match(workspace, /טרם אושר ע״י העובד/);
-  assert.match(workspace, /אושר ע״י העובד/);
+  assert.match(attendance, /טרם אושר ע״י העובד/);
+  assert.match(attendance, /אושר על ידי העובד/);
   assert.doesNotMatch(finalFixes, /setAttendanceWorkflowBadge/);
   assert.doesNotMatch(finalFixes, /attendanceControlMonthWorkflowStatuses/);
 });
 
 
-test('manager detail uses a single snapshot and keeps loaded attendance as fallback', () => {
-  assert.match(workspace, /let records = \[\];/);
-  assert.match(workspace, /const value = \{ recordCounts, workflowByEmployee, approvals, records, recordsError, approvalsError, workflowError \}/);
-  assert.match(workspace, /function buildScopedAttendanceApi\(roster, snapshot = null, preloadedRecords = null\)/);
-  assert.match(workspace, /snapshotRecords = Array\.isArray\(snapshot\?\.records\)/);
+test('manager detail uses the snapshot and falls back to live scoped records', () => {
+  assert.match(workspace, /function buildScopedAttendanceApi\(roster, snapshot = null\)/);
+  assert.match(workspace, /const records = snapshot\?\.records \?\? await target\.attendanceControlRecords/);
   assert.match(workspace, /if \(snapshot\?\.sources\) return snapshot\.sources/);
   assert.match(workspace, /prop === 'listPayrollControlApprovals' && snapshot/);
   assert.match(workspace, /prop === 'attendanceControlMonthWorkflowStatuses' && snapshot/);
