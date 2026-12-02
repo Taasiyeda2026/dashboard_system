@@ -839,7 +839,7 @@ export async function mountGefenTender(root) {
             : association ? `<strong>${esc(association.code)} · ${esc(BASKETS[association.code] || '')}</strong>` : ''}
           ${status ? `<span class="gt-scope-status">סטטוס השיוך: ${statusText(status, needsSubmission(association) ? 'info' : 'muted')}</span>` : ''}
           <button type="button" data-questionnaire-mode>לשאלון תת סל 706</button>
-        </div>${renderStemCriteria(p, esc)}`;
+        <button type="button" data-direct-form="151">ייצוא Excel</button></div>${renderStemCriteria(p, esc)}`;
       } else {
         content = submissionTab(row, { associations, association, hasStem, readiness, requiredAssocs, reqTotals });
       }
@@ -1017,7 +1017,7 @@ export async function mountGefenTender(root) {
         const data = rowsForForm(code,row,people);
         const keys = ['name','domain','detail','contact_name','phone','relation','cv'];
         const fields = code===159 ? ['A2','B2','C2','D3','E3','F3','G2'] : ['A2','B2','C2','D2','E2','F2','G2'];
-        return `<section class="gt-panel"><div class="gt-overflow"><table class="gt-table"><thead>
+        return `<section class="gt-panel"><div class="gt-toolbar"><button type="button" data-direct-form="${code}">ייצוא Excel</button></div><div class="gt-overflow"><table class="gt-table"><thead>
           <tr><th colspan="7">${esc(headers.A1)}</th></tr>
           ${code===159 ? `<tr><th rowspan="2">${esc(headers.A2)}</th><th rowspan="2">${esc(headers.B2)}</th><th rowspan="2">${esc(headers.C2)}</th><th colspan="3">${esc(headers.D2)}</th><th rowspan="2">${esc(headers.G2)}</th></tr><tr>${['D3','E3','F3'].map(k=>`<th>${esc(headers[k])}</th>`).join('')}</tr>` : `<tr>${fields.map(k=>`<th>${esc(headers[k])}</th>`).join('')}</tr>`}
           </thead><tbody>${data.map(item=>`<tr>${keys.map(k=>`<td>${k==='name' && people.find(person=>person.title===item.name) ? `<button type="button" class="gt-text-action" data-person-dossier="${esc(people.find(person=>person.title===item.name).id)}">${esc(item.name)}</button>` : esc(item[k] || '')}</td>`).join('')}</tr>`).join('') || '<tr><td colspan="7">טרם שויכו אנשי צוות.</td></tr>'}</tbody></table></div></section>`;
@@ -1051,7 +1051,7 @@ export async function mountGefenTender(root) {
         <div class="gt-toolbar gt-toolbar--actions">
           <button type="button" class="gt-btn--sm${editing ? ' gt-btn--primary' : ''}" data-syl-toggle-edit>${icon('edit')}${editing ? 'סיום עריכה' : 'עריכה'}</button>
           <input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" data-template-file="174" hidden>
-          <button type="button" class="gt-btn--sm" data-upload-template="174">${icon('upload')}ייבוא סילבוס</button>
+          <button type="button" class="gt-btn--sm" data-direct-form="174">ייצוא Excel</button>
           <button type="button" class="gt-btn--sm" data-syl-source-toggle>${icon('folder')}מסמך מקור</button>
           ${editing ? '<button type="button" class="gt-btn--sm gt-btn--primary" data-syl-add>הוספת מפגש</button>' : ''}
         </div>
@@ -2040,6 +2040,20 @@ export async function mountGefenTender(root) {
     });
   }
 
+  async function officialFormBytes(code, row) {
+    const stored = administrative()?.payload?.excel_templates?.[code];
+    if (!stored?.base64) throw new Error('חסר קובץ מקור לטופס ' + code);
+    const bytes = Uint8Array.from(atob(stored.base64), char => char.charCodeAt(0));
+    return fillVerifiedTemplateFile(bytes, stored, rowsForForm(code, row, rows.filter(item => item.kind === 'operator')));
+  }
+
+  function downloadFormBytes(bytes, filename, mime) {
+    const url = URL.createObjectURL(new Blob([bytes], {type:mime}));
+    const anchor = Object.assign(document.createElement('a'), {href:url,download:filename});
+    anchor.click();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }
+
   async function openExportDialog() {
     if (!(await saveQuestionBeforeNavigation())) return;
     const row = get() || (tab === 'documents' ? rows.find((item) => item.kind === 'program' && item.id === exportProgramId) : null);
@@ -2049,7 +2063,7 @@ export async function mountGefenTender(root) {
     const questionnaires = questionnaireAssociations(row);
     const preferredCode = selected === row.id && questionnaires.some((item) => Number(item.code) === submissionCode)
       ? submissionCode : Number((questionnaires.find(needsSubmission) || questionnaires[0])?.code);
-    const dialog = openWorkDialog('הפקת מסמכים', `<div class="gt-overflow"><table class="gt-table gt-export-table">
+    const dialog = openWorkDialog('הפקת מסמכים', `<div class="gt-toolbar"><button type="button" class="gt-btn--primary" data-export-all-official>הורדת כל טופסי החובה (ZIP)</button></div><div class="gt-overflow"><table class="gt-table gt-export-table">
       <thead><tr><th>טופס</th><th>מצב</th><th>פעולה</th></tr></thead><tbody>
       ${forms.map((form) => {
         const availability = formPreparation(administrative()?.payload?.excel_templates?.[form.code]);
@@ -2066,20 +2080,21 @@ export async function mountGefenTender(root) {
       </tbody></table></div><details class="gt-details"><summary>גיליון עזר לעבודה</summary>
         <button type="button" data-export-data-package>הורדת גיליון עזר</button></details><p data-export-error role="alert"></p>`, { variant: 'export' });
     dialog.onclick = async (event) => {
-      const button = event.target.closest('[data-export-official],[data-export-selected-answers],[data-export-data-package]');
+      const button = event.target.closest('[data-export-all-official],[data-export-official],[data-export-selected-answers],[data-export-data-package]');
       if (!button) return;
       button.disabled = true;
       try {
         const XLSX = await import('xlsx');
-        if (button.matches('[data-export-official]')) {
+        if (button.matches('[data-export-all-official]')) {
+          const { zipSync } = await import('fflate');
+          const files = {};
+          for (const form of forms) {
+            files[`form-${form.code}-${row.payload.number || row.id}.xlsx`] = await officialFormBytes(form.code,row);
+          }
+          downloadFormBytes(zipSync(files), `gefen-forms-${row.payload.number || row.id}.zip`, 'application/zip');
+        } else if (button.matches('[data-export-official]')) {
           const code = Number(button.dataset.exportOfficial);
-          const stored = administrative()?.payload?.excel_templates?.[code];
-          const bytes = Uint8Array.from(atob(stored.base64), (char) => char.charCodeAt(0));
-          const output = await fillVerifiedTemplateFile(bytes, stored, rowsForForm(code, row, rows.filter((item) => item.kind === 'operator')));
-          const url = URL.createObjectURL(new Blob([output], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
-          const anchor = Object.assign(document.createElement('a'), { href: url, download: `form-${code}-${row.payload.number || row.id}.xlsx` });
-          anchor.click();
-          setTimeout(() => URL.revokeObjectURL(url), 1000);
+          downloadFormBytes(await officialFormBytes(code,row), `form-${code}-${row.payload.number || row.id}.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
         } else if (button.matches('[data-export-selected-answers]')) {
           const code = Number(dialog.querySelector('[data-export-code]').value);
           const wb = await exportApprovedAnswersWorkbook(XLSX, row, code);
@@ -2173,6 +2188,19 @@ export async function mountGefenTender(root) {
     }
     if (ev.target.closest('[data-compare-conflict]')) { await compareConflict(); return; }
     if (ev.target.closest('[data-change-history]')) { await openHistory(); return; }
+    const directForm = ev.target.closest('[data-direct-form]');
+    if (directForm) {
+      if (!(await saveQuestionBeforeNavigation())) return;
+      const row = get();
+      if (!row || row.kind !== 'program') return;
+      directForm.disabled = true;
+      try {
+        const code = Number(directForm.dataset.directForm);
+        downloadFormBytes(await officialFormBytes(code,row), `form-${code}-${row.payload.number || row.id}.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      } catch(error) { setStatus(error.message || 'הפקת הטופס נכשלה', 'err'); }
+      finally { directForm.disabled = false; }
+      return;
+    }
     if (ev.target.closest('[data-export-dialog]')) { await openExportDialog(); return; }
     if (ev.target.closest('dialog') && !ev.target.closest('[data-tab]')) return;
     const t = ev.target.closest('[data-tab],[data-select],[data-person-dossier],[data-list-back],[data-admin-edit],[data-save-admin],[data-program-sub],[data-save-program],[data-save-operator],[data-goto-submission],[data-add-knowledge],[data-toggle-add-knowledge],[data-import-catalog],[data-import-historical],[data-import-knowledge-xlsx],[data-confirm-knowledge-import],[data-cancel-knowledge-import],[data-toggle-unassigned],[data-assign-knowledge],[data-save-k-related],[data-k-open],[data-context-preview],[data-context-preview-close],[data-context-copy],[data-final-copy],[data-final-toggle],[data-save-answer],[data-q-goto],[data-q-missing],[data-upload-template],[data-apply-catalog-112],[data-import-hist-text],[data-doc-pick],[data-doc-link-open],[data-doc-unlink],[data-doc-replace],[data-exp-add],[data-exp-remove],[data-rec-add],[data-rec-remove],[data-syl-add],[data-syl-remove],[data-syl-move],[data-syl-toggle-edit],[data-syl-source-toggle],[data-knowledge-fill],[data-fill-apply-all],[data-fill-apply-selected],[data-fill-cancel],[data-pexp-add],[data-pexp-remove],[data-prec-add],[data-prec-remove],[data-docs-browse],[data-docs-root],[data-open-program-sub],[data-people-add],[data-dossier-toggle],[data-stem-mode],[data-questionnaire-mode],[data-question-view]');
