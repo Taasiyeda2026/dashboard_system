@@ -20,7 +20,11 @@ test('bulk approval rechecks the live meeting, travel, scope and version and com
     await db.query(`
       alter table attendance_records add column source_attendance_record_id uuid;
       alter table contacts_instructors add column active boolean default true;
-      alter table attendance_month_approvals add column manager_approved_at timestamptz;
+      alter table attendance_month_approvals add column manager_approved_at timestamptz,
+        add column submitted_at timestamptz, add column submitted_by_name text,
+        add column submitted_on_behalf boolean, add column submitted_on_behalf_by_user_id uuid,
+        add column submitted_on_behalf_by_name text, add column submitted_on_behalf_reason text,
+        add column submitted_on_behalf_at timestamptz, add column updated_at timestamptz;
       create table attendance_travel_compensations(source_attendance_record_id uuid, generated_attendance_record_id uuid,
         calculation_status text, calculated_cancellation_minutes int, final_cancellation_minutes int);
       create table bulk_fixture_meetings(emp_id bigint, meeting_date date, payload jsonb);
@@ -34,6 +38,8 @@ test('bulk approval rechecks the live meeting, travel, scope and version and com
     await db.query(lifecycle.slice(0, lifecycle.indexOf('do $migration$')));
     await db.query(reviews.slice(reviews.indexOf('create or replace function public.get_manager_attendance_record_reviews'),
       reviews.indexOf('comment on table public.attendance_manager_record_reviews')));
+    await db.query(await migration('20261104001800_daily_travel_instructor_month_submit_guard.sql'));
+    await db.query('revoke all on function public.av2_submit_attendance_month(text,text) from public,anon; grant execute on function public.av2_submit_attendance_month(text,text) to authenticated');
     await db.query(await migration('20261203210000_manager_bulk_course_review.sql'));
     const worker = await instructor(99061, null);
     await db.query("update contacts_instructors set direct_manager='Bulk QA manager' where emp_id=$1", [worker.emp]);
@@ -61,8 +67,11 @@ test('bulk approval rechecks the live meeting, travel, scope and version and com
       }), 'instructor writes own attendance');
       await db.query("insert into attendance_daily_travel_reports(emp_id,travel_date,no_travel,review_status,cancellation_minutes) values($1,$2,true,'approved',$3)", [worker.emp,date,day === 12 ? 20 : 0]);
     }
-    await db.query("update attendance_month_approvals set status='submitted' where emp_id=$1", [worker.emp]);
     await db.query("notify pgrst, 'reload schema'");
+    const submitted = ok(await worker.client.rpc('av2_submit_attendance_month', {
+      p_month_key: '2026-11', p_submitted_by_name: 'מדריך בדיקה'
+    }), 'instructor submits attendance');
+    assert.equal(submitted.status, 'submitted');
     const { rows } = await db.query('select id as record_id, updated_at::text from attendance_records where emp_id=$1 order by report_date', [worker.emp]);
     const request = (client, records, apply = false) => client.rpc('manager_bulk_course_review', {
       p_employee_id: worker.emp, p_month: '2026-11-01', p_records: records, p_apply: apply
