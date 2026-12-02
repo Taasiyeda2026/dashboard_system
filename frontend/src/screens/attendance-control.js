@@ -3969,10 +3969,12 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
       try {
         assertEmployeeMonthMutableForManager(entry);
         const changes = {};
+        const current = entry.final || entry.attendance || {};
         const inputs = [...report.querySelectorAll('[data-attendance-manual-input]')];
         for (const input of inputs) {
           const field = txt(input.dataset.fieldKey);
-          if (!field) continue;
+          if (!field || input.disabled) continue;
+          if ((field === 'kilometers' || field === 'publicTransportCost') && !input.value && !input.validity.badInput) continue;
           const parsed = parseManualCorrectionValue(field, input.value);
           if (!parsed.valid) {
             const message = field === 'workHours'
@@ -3980,10 +3982,11 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
               : `הערך בשדה "${input.getAttribute('aria-label')?.replace(/^עריכת\s+/, '') || field}" אינו תקין.`;
             throw new Error(message);
           }
+          if (field === 'publicTransport' && parsed.value === asBoolean(current.publicTransport)) continue;
+          if ((field === 'publicTransportCost' || field === 'kilometers') && parsed.value === optionalNumber(current[field])) continue;
           changes[field] = parsed.value;
         }
 
-        const current = entry.final || entry.attendance || {};
         const startTime = changes.startTime ?? timeText(current.startTime);
         const endTime = changes.endTime ?? timeText(current.endTime);
         if (!attendanceTimeRangeIsValid(startTime, endTime)) {

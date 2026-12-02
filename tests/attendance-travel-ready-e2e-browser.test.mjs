@@ -353,7 +353,7 @@ test('E2E Chromium: multi-activity day, delete attendance, draft preservation an
   });
 });
 
-test('E2E Chromium: activity manager cancels a review, deletes and reloads the detail', async () => {
+test('E2E Chromium: activity manager cancels a review, corrects without kilometers, deletes and reloads the detail', async () => {
   const managerBundle = await build({
     entryPoints: [fileURLToPath(new URL('../frontend/src/screens/attendance-control.js', import.meta.url))],
     bundle: true, write: false, format: 'iife', platform: 'browser', globalName: 'ManagerAttendance'
@@ -388,6 +388,11 @@ test('E2E Chromium: activity manager cancels a review, deletes and reloads the d
           fixture.calls.push(['review', id, approved]);
           fixture.approved = approved;
         },
+        attendanceControlUpdateRecord: async (id, fields) => {
+          fixture.calls.push(['edit', id, fields.startTime]);
+          row.startTime = fields.startTime;
+          return { success:true };
+        },
         attendanceControlDeleteRecord: async id => {
           if (fixture.approved) throw Error('record approved');
           fixture.calls.push(['delete', id]); fixture.deleted = true;
@@ -402,9 +407,14 @@ test('E2E Chromium: activity manager cancels a review, deletes and reloads the d
     assert.equal(await page.locator('[data-attendance-delete-record]').count(), 0);
     await page.locator('[data-attendance-unapprove-record]').click();
     await page.locator('[data-attendance-delete-record]').waitFor();
+    await page.locator('[data-attendance-edit-record]').click();
+    await page.locator('[data-field-key="startTime"]').fill('10:15');
+    await page.locator('[data-attendance-save-record]').click();
+    await page.getByText('השינויים נשמרו ברשומת הנוכחות. הרשומה ממתינה לאישור מחדש.', {exact:true}).waitFor();
+    assert.equal(await page.evaluate(() => window.reviewFixture.calls[1][2]), '10:15');
     page.once('dialog', dialog => dialog.accept());
     await page.locator('[data-attendance-delete-record]').click();
     await page.getByText('אין דיווחים להצגה בחודש זה.').waitFor();
-    assert.deepEqual(await page.evaluate(() => window.reviewFixture.calls.map(call => call[0])), ['review','delete']);
+    assert.deepEqual(await page.evaluate(() => window.reviewFixture.calls.map(call => call[0])), ['review','edit','delete']);
   });
 });
