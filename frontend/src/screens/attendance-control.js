@@ -2671,7 +2671,8 @@ export function resultsHtml(result, month = '', options = {}) {
           ${options.canDeleteAttendance && !approved && attendanceEntryRecordId(item) && !exportGenerationKind(item.attendance || row, (item.attendance || row)?._source) && !exportSourceRecordId(item.attendance || row, (item.attendance || row)?._source)
             ? `<button type="button" class="ds-btn ds-btn--sm" data-attendance-delete-record="${escapeHtml(item.id)}">מחיקת רשומה</button>` : ''}
           ${approved
-            ? '<span class="attendance-control__record-approved-indicator" aria-label="רשומה אושרה">✓ רשומה אושרה</span>'
+            ? `<span class="attendance-control__record-approved-indicator" aria-label="רשומה אושרה">✓ רשומה אושרה</span>${options.canDeleteAttendance && item.managerRecordApproved && attendanceEntryRecordId(item) && exportGenerationKind(item.attendance || row, (item.attendance || row)?._source) !== 'daily_travel_cancellation'
+              ? `<button type="button" class="ds-btn ds-btn--sm" data-attendance-unapprove-record="${escapeHtml(item.id)}">ביטול אישור רשומה</button>` : ''}`
             : `<button type="button" class="ds-btn ds-btn--sm ds-btn--primary" data-attendance-approve-reported="${escapeHtml(item.id)}">אישור רשומה</button>`}
         </div>`;
     const editFooter = editing
@@ -2710,10 +2711,15 @@ export function resultsHtml(result, month = '', options = {}) {
     }).join('');
   const dailyTravelByDay = new Map((result.dailyTravelReports || [])
     .map(row => [txt(row.emp_id) + '|' + txt(row.travel_date), row]));
+  const isDailyTravelReadyForSignoff = (report) => Boolean(report
+    && ['approved', 'corrected'].includes(report.review_status)
+    && report.eligible_for_signoff !== false);
   const needsDailyTravel = (date,rows=[]) => date >= '2026-11-01' && rows.some(({item})=>{
     const row=item?.attendance || item?.final || {};
     const activity=normalizeAttendanceName(row.activityType);
-    return Boolean(row.date) && row.isRemoteDestination !== true
+    return Boolean(row.date) && Boolean(row.activityType)
+      && !exportGenerationKind(row, row._source) && row.isRemoteDestination !== true
+      && txt(row.operationMeetingMode || row._source?.operation_meeting_mode || row._source?.operationMeetingMode) !== 'online'
       && activity !== normalizeAttendanceName('זום')
       && activity !== normalizeAttendanceName('ביטול זמן')
       && txt(row.trainingMode) !== 'online';
@@ -2773,6 +2779,7 @@ export function resultsHtml(result, month = '', options = {}) {
     const hasOpenOverlap = dayOverlaps.length > 0;
     const status = record.review_status === 'corrected' ? 'תוקן ואושר' : record.review_status === 'approved'
       ? 'אושר' : record.review_status === 'rejected' ? 'נדחה' : (hasOpenOverlap ? 'ממתין להכרעת חריגה' : 'ממתין לאישור');
+    const staleApproval = ['approved','corrected'].includes(record.review_status) && record.eligible_for_signoff === false;
     const km = record.no_travel ? 0 : optionalNumber(record.total_km);
     const minutes = record.no_travel ? 0 : optionalNumber(record.cancellation_minutes);
     const fare=record.no_travel ? 0 : optionalNumber(record.public_transport_cost);
@@ -2795,7 +2802,7 @@ export function resultsHtml(result, month = '', options = {}) {
     const reported = 'דווח: '+shown(km??'—')+' ק״מ · '+shown(minutes??'—')+' דקות'+(fare>0?' · תחבורה ציבורית: ₪'+shown(fare):'');
     const totals = record.review_status === 'rejected' ? 'נדחה לתשלום' :
       (resolved?'מאושר: ':'מדווח: ')+shown(summaryKm??'—')+' ק״מ · '+shown(summaryMinutes??'—')+' דקות ביטול זמן'+(summaryFare>0?' · ₪'+shown(summaryFare):'');
-    return '<details class="attendance-control__day attendance-control__daily-travel'+(hasOpenOverlap?' attendance-control__daily-travel--overlap':'')+'"'+(hasOpenOverlap?' open':'')+'><summary><strong>נסיעות · '+shown(dateLabel(date))+'</strong><span>'+totals+'</span><span class="attendance-control__row-status'+(hasOpenOverlap?' attendance-control__row-status--issue':'')+'">'+shown(status)+'</span></summary>'+
+    return '<details class="attendance-control__day attendance-control__daily-travel'+(hasOpenOverlap?' attendance-control__daily-travel--overlap':'')+'"'+(hasOpenOverlap?' open':'')+'><summary><strong>נסיעות · '+shown(dateLabel(date))+'</strong><span>'+totals+'</span><span class="attendance-control__row-status'+(hasOpenOverlap?' attendance-control__row-status--issue':'')+'">'+shown(staleApproval ? 'מסלול השתנה · נדרש תיקון' : status)+'</span></summary>'+
       '<div class="attendance-control__reports"><p>'+reported+'</p>'+
       (record.no_travel?'<p>העובד דיווח שלא נסע ביום זה.</p>':'')+
       overlapHtml(employeeId, date)+
@@ -2843,7 +2850,7 @@ export function resultsHtml(result, month = '', options = {}) {
     const pendingTravelDays = [...employee.days.entries()].filter(([date,dayRows])=>{
       if(!needsDailyTravel(date,dayRows))return false;
       const r=dailyTravelByDay.get(employee.id+'|'+date);
-      return !r || !['approved','corrected','rejected'].includes(r.review_status);
+      return !isDailyTravelReadyForSignoff(r);
     }).length;
     const totalRecordCount = employeeEntries.length;
     const approvedRecordCount = employeeEntries.filter(attendanceEntryIsResolved).length;
@@ -2915,7 +2922,7 @@ export function resultsHtml(result, month = '', options = {}) {
     const dailyTravelIssue=[...employee.days.entries()].some(([date,dayRows])=>{
       if(!needsDailyTravel(date,dayRows))return false;
       const r=dailyTravelByDay.get(employee.id+'|'+date);
-      return !r||!['approved','corrected'].includes(r.review_status);
+      return !isDailyTravelReadyForSignoff(r);
     });
     const expensesNeedReview=(expenseReportsByEmployee.get(employee.id)||[])
       .some(expense=>expense.review_status==='pending_review');
@@ -3156,15 +3163,8 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
     if (!api?.attendanceControlUpdateRecord) throw new Error('עדכון רשומת הנוכחות אינו זמין.');
     await api.attendanceControlUpdateRecord(update.recordId, update.fields);
     syncEntryAfterPersistentWrite(entry);
-    // Writing bumps attendance_records.updated_at and invalidates any prior review;
-    // also clear the review row explicitly so reloads stay consistent.
-    if (api?.attendanceControlApproveRecord) {
-      try {
-        await api.attendanceControlApproveRecord(update.recordId, false);
-      } catch (error) {
-        console.warn('[attendance-control] clear record review after edit failed', error);
-      }
-    }
+    // Record review reads and deletion both check the saved version.
+    // A second write here could clear a newer review from another session.
     return { ...update, wrote: true };
   };
   const approvalFromButton = (button) => {
@@ -3571,6 +3571,26 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
     const findEntry = (entryId) => (
       [...(result?.comparisons || []), ...(result?.notCompared || [])].find((entry) => entry.id === entryId) || null
     );
+
+    const unapproveBtn = clickEl.closest('[data-attendance-unapprove-record]');
+    if (unapproveBtn && result && role === 'activities_manager') {
+      const entry = findEntry(txt(unapproveBtn.dataset.attendanceUnapproveRecord));
+      const recordId = attendanceEntryRecordId(entry);
+      if (!recordId || !entry.managerRecordApproved) return;
+      unapproveBtn.disabled = true;
+      try {
+        assertEmployeeMonthMutableForManager(entry);
+        await api.attendanceControlApproveRecord(recordId, false);
+        entry.managerRecordApproved = false;
+        paintResults();
+        setStatusMessage('אישור הרשומה בוטל. ניתן לבדוק את הרשומה שוב או למחוק אותה בכפוף להרשאות.');
+      } catch (error) {
+        setStatusMessage(error.message || 'ביטול אישור הרשומה נכשל.', { error: true });
+      } finally {
+        unapproveBtn.disabled = false;
+      }
+      return;
+    }
 
     const deleteRecordBtn = clickEl.closest('[data-attendance-delete-record]');
     if (deleteRecordBtn && result) {
@@ -4164,7 +4184,7 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
     }
     const pendingTravelCount=Number(finishBtn.dataset.payrollPendingTravel||0);
     if(pendingTravelCount>0){
-      showApprovalFeedback('לא ניתן לאשר את החודש: נותרו '+pendingTravelCount+' ימי נסיעות ללא אישור.');
+      showApprovalFeedback('לא ניתן לאשר את החודש: נותרו '+pendingTravelCount+' ימי נסיעות חסרים, ממתינים או שנדחו. אם נסיעה נדחתה, יש להחזיר את החודש לתיקון לפני הגשה מחדש.');
       return;
     }
     const pendingCount = Number(finishBtn.dataset.payrollPendingRecords || 0);
@@ -4244,6 +4264,10 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
         const dates = [...new Set(pending.map((row) => txt(row.report_date)).filter(Boolean))];
         const detail = dates.length ? ` בתאריכים ${dates.map(dateLabel).join(', ')}` : '';
         setStatusMessage(`לא ניתן לאשר את החודש: קיימות ${pending.length || 'כמה'} רשומות ביטול זמן שטרם נבדקו${detail}. פתח את הרשומות, בחר אישור / דחייה / תיקון של ביטול הזמן, ולאחר מכן אשר את החודש.`, { error: true });
+      } else if (txt(error?.message).includes('attendance_daily_travel_reviews_pending')) {
+        setStatusMessage('לא ניתן לחתום: לפחות יום פיזי אחד חסר דיווח נסיעות תקף ומאושר. רעננו את הבקרה ובדקו ימים שנדחו או שמסלולם השתנה.', { error: true });
+      } else if (txt(error?.message).includes('attendance_expense_reviews_pending')) {
+        setStatusMessage('לא ניתן לחתום: יש הוצאות שממתינות לבדיקה. רעננו את רשימת ההוצאות והשלימו את הבקרה.', { error: true });
       } else if (txt(error?.message).includes('attendance_records_not_fully_approved')) {
         await loadRecordReviews();
         paintResults();

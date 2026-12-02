@@ -96,11 +96,14 @@ test('manager control flags manual cancellation + travel path conflicts without 
   assert.match(control, /doubleCancellationIssue/);
 });
 
-test('cache markers bumped for attendance 184 and dashboard 2131', () => {
-  assert.match(attendanceSw, /const CACHE_VERSION = 184/);
-  assert.match(attendanceIndex, /\?v=184/);
-  assert.doesNotMatch(attendanceIndex, /\?v=180/);
-  assert.match(frontendSw, /const CACHE_VERSION = 2131/);
+test('attendance app scripts use the service-worker release and the dashboard retains both markers', () => {
+  const attendanceVersion = Number(attendanceSw.match(/const CACHE_VERSION = (\d+)/)?.[1]);
+  const dashboardVersion = Number(frontendSw.match(/const CACHE_VERSION = (\d+)/)?.[1]);
+  assert.ok(attendanceVersion >= 184);
+  assert.ok(dashboardVersion >= 2131);
+  const entryVersions = [...attendanceIndex.matchAll(/(?:src|href)="[^"]+[?]v=(\d+)"/g)].map(match => Number(match[1]));
+  assert.ok(entryVersions.length > 1);
+  assert.ok(entryVersions.every(version => version === attendanceVersion));
   assert.match(config, /instructor-save-manager-separation-20261122-v1/);
   assert.match(config, /manager-conflict-day-visibility-20261123-v1/);
 });

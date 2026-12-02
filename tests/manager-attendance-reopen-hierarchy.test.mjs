@@ -36,10 +36,13 @@ test('manager overview has the approved five columns and reopen action', () => {
   assert.match(workspace, /פתח חודש לעובד/);
 });
 
-test('manager and admin paths use separate server-authorized reopen RPCs', () => {
+test('manager and admin paths use separate server-authorized reopen RPCs', async () => {
   assert.match(api, /managerReopenAttendanceMonthForEmployee/);
   assert.match(api, /manager_reopen_attendance_month_for_employee/);
   assert.match(workspace, /role\(\) === 'admin'/);
   assert.match(workspace, /adminReopenAttendanceMonthForCorrection/);
-  assert.match(workspace, /managerReopenAttendanceMonthForEmployee/);
+  assert.match(workspace, /requestAttendanceCorrectionReason\(/);
+  assert.match(workspace, /managerReturnAttendanceMonthForCorrection/);
+  const returnMigration = await readFile(new URL('../supabase/migrations/20261125134500_manager_attendance_return_with_reason.sql', import.meta.url), 'utf8');
+  assert.match(returnMigration, /public\.manager_reopen_attendance_month_for_employee\(/);
 });

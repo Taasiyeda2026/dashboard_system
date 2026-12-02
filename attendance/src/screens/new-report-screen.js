@@ -39,6 +39,7 @@ import {
 } from '../services/activities.service.js';
 import {
   createRecord,
+  updateRecord,
   getMonthRecords,
   getMonthApproval,
   createAttachmentRecord,
@@ -1907,6 +1908,9 @@ export function renderNewReportScreen(container, {
     }
 
     function finishSuccessfulSave(record, reportDate) {
+      if (editingExisting) {
+        try { sessionStorage.removeItem('av2_edit_record_id'); } catch {}
+      }
       draftGuard.markClean();
       draftGuard.busy = false;
       saveBtn.disabled = true;
@@ -2232,7 +2236,9 @@ export function renderNewReportScreen(container, {
           payload.public_transport = false;
           payload.public_transport_cost = 0;
         }
-        const record = await createRecord(instructor.empId, payload, {requestId:creationRequestId});
+        const record = editingExisting
+          ? await updateRecord(prefill.id, instructor.empId, payload, { expectedUpdatedAt: prefill.updated_at })
+          : await createRecord(instructor.empId, payload, {requestId:creationRequestId});
         // Attendance is committed: drop stale travel readiness even if attachment
         // upload fails and finishSuccessfulSave (which rebuilds the form) is skipped.
         notifyTravelAttendanceChanged();

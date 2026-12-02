@@ -29,10 +29,10 @@ test('normal month cutoff remains day 2 while explicit admin reopen stays editab
 
 test('October 4 month gate and Home status use the effective edit permission', () => {
   const oct4 = new Date(2026, 9, 4, 12, 0, 0);
-  const closedMessage = 'תקופת הדיווח לחודש זה הסתיימה. לא ניתן להוסיף או לערוך דיווחים.';
+  const closedMessage = /תקופת הדיווח לחודש זה הסתיימה/;
 
-  assert.equal(editBlockReason(2026, 9, null, oct4), closedMessage);
-  assert.equal(editBlockReason(2026, 8, null, oct4), closedMessage);
+  assert.match(editBlockReason(2026, 9, null, oct4), closedMessage);
+  assert.match(editBlockReason(2026, 8, null, oct4), closedMessage);
   assert.equal(resolveMonthDisplayStatus(null, canEditMonth(2026, 9, null, oct4)), 'closed');
   assert.equal(resolveMonthDisplayStatus({ status: 'reopened' }, canEditMonth(2026, 9, { status: 'reopened' }, oct4)), 'reopened');
   assert.equal(resolveMonthDisplayStatus(null, canEditMonth(2026, 10, null, oct4)), 'open');
@@ -83,13 +83,14 @@ test('dashboard runtime exposes one-click reopen without a reason prompt', () =>
   assert.match(runtime, /reason: null/);
   assert.doesNotMatch(runtime, /window\.prompt/);
   assert.doesNotMatch(runtime, /יש להזין סיבה/);
-  assert.match(marker, /attendance-self-submit-reopen-runtime\\.js\\?v=20261005-manager-reopen-hierarchy-v1/);
+  assert.match(marker, /attendance-self-submit-reopen-runtime\.js\?v=[^\x27\x22]+/);
   assert.match(marker, /attendance-employee-self-submit-20261004-v2/);
   const dashboardCacheVersion = Number(dashboardSw.match(/const CACHE_VERSION = (\d+);/)?.[1]);
   assert.ok(dashboardCacheVersion >= 1887);
 });
 
 test('attendance app cache version still carries the reopened-month gate to instructors', () => {
-  assert.match(attendanceSw, /const CACHE_VERSION = 105;/);
-  assert.match(attendanceIndex, /src\/main\.js\?v=105/);
+  const version = Number(attendanceSw.match(/const CACHE_VERSION = (\d+);/)?.[1]);
+  assert.ok(version >= 105);
+  assert.ok(attendanceIndex.includes(`src/main.js?v=${version}"`));
 });

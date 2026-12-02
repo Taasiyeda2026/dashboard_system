@@ -109,8 +109,8 @@ async function loadAndRender({ instructor, year, month, statsEl, actionStripEl, 
   const monthKey = getMonthKey(year, month);
   try {
     const [records, approval] = await Promise.all([
-      getMonthRecords(instructor.empId, year, month),
-      getMonthApproval(instructor.empId, monthKey)
+      getMonthRecords(instructor.empId, year, month, { force: true }),
+      getMonthApproval(instructor.empId, monthKey, { force: true })
     ]);
 
     const sourceRecords = sourceAttendanceRecords(records);

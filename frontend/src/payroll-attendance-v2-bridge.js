@@ -313,6 +313,9 @@ api.attendanceControlUpdateRecord = async function (recordId, fields = {}) {
   if (!error && data?.success !== false) return data || { success: true, recordId: id };
 
   const message = text(error?.message || data?.message || data?.error || '');
+  if (message === 'attendance_record_changed') {
+    throw new Error('הרשומה השתנתה בזמן העריכה. רעננו את הבקרה ובדקו לפני שמירה נוספת.');
+  }
   const lockedMonth = /attendance_month_locked|attendance_month_not_submitted|attendance_permission_denied|manager_attendance/i.test(message);
   if (!lockedMonth) {
     if (error) throw new Error(error.message || 'attendance_record_supabase_update_failed');
@@ -425,7 +428,8 @@ api.attendanceControlDeleteRecord = async function (recordId) {
     const messages = {
       attendance_manager_delete_denied:'אין הרשאה למחוק את רשומת הנוכחות של מדריך זה.',
       attendance_manager_delete_month_protected:'לא ניתן למחוק רשומה בחודש שלא הוגש, אושר או ננעל לשכר.',
-      attendance_manager_delete_record_protected:'לא ניתן למחוק רשומה מאושרת או רשומה שנוצרה אוטומטית.',
+      attendance_manager_delete_record_protected:'אפשר למחוק רק רשומת נוכחות ידנית שאינה מאושרת. הוצאות ורשומות אוטומטיות מטופלות בנפרד.',
+      attendance_reopen_window_closed:'הרשומה נשארה ללא שינוי. המחיקה מחייבת החזרה לתיקון וחלון ההחזרה לחודש זה כבר נסגר.',
       attendance_manager_delete_record_changed:'הרשומה השתנתה. יש לרענן ולנסות שוב.'
     };
     throw new Error(messages[error.message] || error.message || 'מחיקת רשומת הנוכחות נכשלה.');
