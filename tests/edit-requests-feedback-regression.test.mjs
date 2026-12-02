@@ -213,14 +213,27 @@ test('approval list batches 298 activity lookups and preserves request context',
     requested_by_user_id: 'another-user'
   }));
   const activityBatches = [];
+  const noteBatches = [];
   const select = (table) => {
     if (table === 'edit_requests') return { order: async () => ({ data: rows }) };
+    if (table === 'operations_private_notes') return {
+      eq(column, value) {
+        assert.equal(column, 'source_sheet');
+        assert.equal(value, 'activities');
+        return this;
+      },
+      async in(column, ids) {
+        assert.equal(column, 'source_row_id');
+        noteBatches.push(ids.length);
+        return { data: ids.includes('A-297') ? [{ source_row_id: 'A-297', note_text: 'Restricted' }] : [] };
+      }
+    };
     assert.equal(table, 'activities');
     return {
       async in(column, ids) {
         assert.equal(column, 'row_id');
         activityBatches.push(ids.length);
-        return { data: ids.map(row_id => ({ row_id, activity_name: row_id })) };
+        return { data: ids.map(row_id => ({ row_id, activity_name: row_id, operations_private_notes: 'Legacy' })) };
       }
     };
   };
@@ -237,7 +250,10 @@ test('approval list batches 298 activity lookups and preserves request context',
   });
   const result = await editRequests();
   assert.deepEqual(activityBatches, [40, 40, 40, 40, 40, 40, 40, 18]);
+  assert.deepEqual(noteBatches, activityBatches);
   assert.equal(result.requests.length, 298);
   assert.equal(result.activities['A-297'].activity_name, 'A-297');
+  assert.equal(result.activities['A-297'].private_note, 'Restricted');
+  assert.equal(result.activities['A-297'].operations_private_notes, undefined);
   assert.equal(result.canReview, true);
 });

@@ -8441,13 +8441,22 @@ export const api = {
         continue;
       }
       const normalized = (activities || []).map(normalizeActivityRow);
-      const [fundedRows, contacts] = await Promise.all([
+      const [fundedRows, contacts, privateNotes] = await Promise.all([
         enrichActivitiesWithFundingSources(normalized),
-        readContactsForSchool2027Activities(normalized)
+        readContactsForSchool2027Activities(normalized),
+        role === 'operation_manager'
+          ? supabase.from('operations_private_notes').select('source_row_id,note_text')
+            .eq('source_sheet', 'activities').in('source_row_id', ids)
+          : Promise.resolve({ data: [] })
       ]);
+      if (privateNotes.error) {
+        console.warn('[edit-requests] private note context unavailable', privateNotes.error.code || privateNotes.error.message);
+        continue;
+      }
+      const notesById = new Map((privateNotes.data || []).map(note => [note.source_row_id, note.note_text]));
       for (const row of fundedRows) {
         const { operations_private_notes: _private, ...activity } = withResolvedSchool2027Contact(row, contacts);
-        activityByRowId[activity.row_id] = activity;
+        activityByRowId[activity.row_id] = { ...activity, private_note: notesById.get(activity.row_id) || '' };
       }
     }
     let fundingNamesById = {};
