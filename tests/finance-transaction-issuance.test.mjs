@@ -423,3 +423,34 @@ test('Gefen account heading includes authority, school and institution symbol',(
   assert.equal(dom.window.document.querySelector('.ds-fin-payer__title').textContent,'רחובות · בכור לוי · 413351');
   dom.window.close();
 });
+
+test('issued accounts render while billing is pending and after the preview fails', async () => {
+  const { ensureCollectionLoaded } = await import('../frontend/src/screens/finance.js');
+  const visit = { view: 'transactions', transactionTab: 'history' };
+  const account = {
+    id: 'issued',
+    transaction_account_number: 'P0-HISTORY-123',
+    document_status: 'issued',
+    finance_transaction_account_lines: [{ activity_row_id: 'a' }]
+  };
+  let rejectPreview;
+  let markAccountsReady;
+  const preview = new Promise((_, reject) => { rejectPreview = reject; });
+  const accountsReady = new Promise(resolve => { markAccountsReady = resolve; });
+  const api = {
+    listFinanceActivities: async () => ({ rows: [{ row_id: 'a', activity_season: 'school_2027' }] }),
+    financeTransactionContext: async () => ({ accounts: [account] }),
+    financePaymentContext: async () => ({ balances: [], receipts: [], allocations: [] }),
+    financeBillingPreview: () => preview
+  };
+  const load = ensureCollectionLoaded(visit, api, { onAccountsReady: markAccountsReady });
+  await accountsReady;
+  assert.equal(visit.billingPreviewLoading, true);
+  assert.match(html(visit), /P0-HISTORY-123/);
+  rejectPreview(new Error('statement timeout'));
+  await load;
+  assert.match(html(visit), /P0-HISTORY-123/);
+  visit.transactionTab = 'automatic';
+  assert.match(html(visit), /חישוב הזכאות להפקה נכשל/);
+  assert.doesNotMatch(html(visit), /data-finance-transaction-main-run/);
+});

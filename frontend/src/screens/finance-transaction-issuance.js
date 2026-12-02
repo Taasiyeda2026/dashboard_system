@@ -490,7 +490,15 @@ export function transactionAccountsViewHtml(data, backBarHtml) {
   const action = data.transactionActionMessage
     ? `<div class="ds-empty-state" style="margin-bottom:12px">${escapeHtml(data.transactionActionMessage)}</div>`
     : '';
-  const body = data.collectionError ? dsEmptyState(data.collectionError) : tab === 'history' ? historyView(data) : tab === 'editable' ? manualAccountViewHtml(data) : tab === 'completion' ? financeBillingCompletionHtml(data, 'editable') : billingView(data, tab);
+  let body;
+  if (data.collectionError) body = dsEmptyState(data.collectionError);
+  else if (data.collectionLoading) body = dsEmptyState('חשבונות העסקה נטענים…');
+  else if (tab === 'history') body = historyView(data);
+  else if (data.billingPreviewError) body = dsEmptyState(data.billingPreviewError);
+  else if (data.billingPreviewLoading) body = dsEmptyState('נתוני הזכאות להפקה נטענים…');
+  else if (tab === 'editable') body = manualAccountViewHtml(data);
+  else if (tab === 'completion') body = financeBillingCompletionHtml(data, 'editable');
+  else body = billingView(data, tab);
   const accountKind = text(data.transactionAccountKind || 'regular') === 'donation' ? 'donation' : 'regular';
   const donationEnabled = (data.accountNumberingSeries || []).some((s) => s.seriesKey === 'donation' && s.enabled);
   return dsScreenStack(`

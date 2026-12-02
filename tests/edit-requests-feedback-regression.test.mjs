@@ -202,3 +202,42 @@ test('non-reviewer with legacy flag gets requester-only approval data, not other
  const status=await readFile(EDIT_REQUESTS_FILE,'utf8');
  assert.match(status,/ownResolved:own\.filter\(g=>!isOpen\(g\)\)/);
 });
+
+test('approval list batches 298 activity lookups and preserves request context', async () => {
+  const source = await readFile(API_FILE, 'utf8');
+  const start = source.indexOf('  editRequests: async () => {');
+  const end = source.indexOf('  editRequestsBadgeCounts: async () => {', start);
+  const code = source.slice(start, end).trim().replace(/,$/, '');
+  const rows = Array.from({ length: 298 }, (_, index) => ({
+    source_row_id: 'A-' + index,
+    requested_by_user_id: 'another-user'
+  }));
+  const activityBatches = [];
+  const select = (table) => {
+    if (table === 'edit_requests') return { order: async () => ({ data: rows }) };
+    assert.equal(table, 'activities');
+    return {
+      async in(column, ids) {
+        assert.equal(column, 'row_id');
+        activityBatches.push(ids.length);
+        return { data: ids.map(row_id => ({ row_id, activity_name: row_id })) };
+      }
+    };
+  };
+  const { editRequests } = runInNewContext('({' + code + '})', {
+    supabase: { from: table => ({ select: () => select(table) }) },
+    state: { user: { role: 'operation_manager', user_id: 'reviewer' } },
+    canReviewEditRequestsUser: () => true,
+    normalizeActivityRow: row => row,
+    enrichActivitiesWithFundingSources: async rows => rows,
+    readContactsForSchool2027Activities: async () => [],
+    withResolvedSchool2027Contact: row => row,
+    parseJsonishArray: value => value || [],
+    buildEditRequestGroups: (requests, canReview, activities) => ({ requests, canReview, activities })
+  });
+  const result = await editRequests();
+  assert.deepEqual(activityBatches, [40, 40, 40, 40, 40, 40, 40, 18]);
+  assert.equal(result.requests.length, 298);
+  assert.equal(result.activities['A-297'].activity_name, 'A-297');
+  assert.equal(result.canReview, true);
+});

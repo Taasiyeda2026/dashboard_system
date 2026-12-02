@@ -1888,18 +1888,16 @@ export const activitiesScreen = {
     };
     const loadedRows = Array.isArray(result?.rows) ? result.rows : [];
     ensureActivityPeriodMonth(state, loadedRows);
-    // The all-activities 2027 tab displays the last update from the timeline,
-    // not the activities.notes field (which is now "מידע נוסף").
-    if (state.activityPeriodTab === ACTIVITY_SEASON_SCHOOL_2027) {
-      try {
-        state.latest2027ActivityNotes = await loadLatest2027ActivityUpdates(loadedRows);
-        state.latest2027ActivityNotesError = '';
-      } catch (error) {
-        state.latest2027ActivityNotes = Object.create(null);
-        state.latest2027ActivityNotesError = String(error?.message || error);
-        console.warn('[activities] 2027 notes load failed', error);
-      }
-    }
+    // The update timeline is supplemental to the activity list.
+    const latestNotes = state.activityPeriodTab === ACTIVITY_SEASON_SCHOOL_2027
+      ? loadLatest2027ActivityUpdates(loadedRows).then(
+        (notes) => ({ notes, failed: false }),
+        (error) => {
+          console.warn('[activities] 2027 notes load failed', error?.code || error?.message);
+          return { notes: null, failed: true };
+        }
+      )
+      : null;
     const contactEnrichment = Promise.resolve()
       .then(() => api.enrichActivitiesContacts?.(result))
       .then((enriched) => (enriched && Array.isArray(enriched.rows) ? enriched : result))
@@ -1909,6 +1907,8 @@ export const activitiesScreen = {
       });
     Object.defineProperties(result, {
       _activitiesLoadGeneration: { value: loadGeneration, enumerable: false },
+      _latestNotesPromise: { value: latestNotes, enumerable: false },
+      _latestNotes: { value: null, writable: true, enumerable: false },
       _contactEnrichmentPromise: { value: contactEnrichment, enumerable: false },
       _contactEnrichmentApplied: { value: false, writable: true, enumerable: false }
     });
@@ -2037,10 +2037,10 @@ export const activitiesScreen = {
           const nextDate = is2027ActivitiesTab ? nextMeetingDate(row) : '';
           const nextHe = nextDate ? (formatDateHe(nextDate) || nextDate) : '—';
           const latest = is2027AllTab
-            ? state?.latest2027ActivityNotes?.[String(row.RowID || row.row_id || '').trim()]
+            ? data?._latestNotes?.notes?.[String(row.RowID || row.row_id || '').trim()]
             : null;
           const noteOrInfo = is2027AllTab
-            ? (latestUpdateDisplay(latest) || (state.latest2027ActivityNotesError ? 'לא ניתן לטעון הערות' : '—'))
+            ? (latestUpdateDisplay(latest) || (data?._latestNotes?.failed ? 'לא ניתן לטעון הערות' : '—'))
             : String(row.notes || '—');
           const safeNoteOrInfo = escapeHtml(noteOrInfo);
           return `
@@ -2053,7 +2053,7 @@ export const activitiesScreen = {
         <td class="ds-activities-col ds-activities-col--date"><time class="ds-activities-date">${escapeHtml(startHe2027)}</time></td>
         ${is2027ActivitiesTab ? `<td class="ds-activities-col ds-activities-col--meetings"><time class="ds-activities-date" title="${escapeHtml(nextDate)}">${escapeHtml(nextHe)}</time></td>` : ''}
         <td class="ds-activities-col ds-activities-col--date"><time class="ds-activities-date">${escapeHtml(endHe2027)}</time></td>
-        <td class="ds-activities-col ds-activities-col--notes"><span class="ds-activities-cell-ellipsis" title="${safeNoteOrInfo}">${safeNoteOrInfo}</span></td>
+        <td class="ds-activities-col ds-activities-col--notes"${is2027AllTab ? ' data-activity-latest-note' : ''}><span class="ds-activities-cell-ellipsis" title="${safeNoteOrInfo}">${safeNoteOrInfo}</span></td>
       </tr>
     `;
         }
@@ -2265,6 +2265,18 @@ export const activitiesScreen = {
         throw new Error('הנתונים השתנו מאז פתיחת האישור. בדקו ובחרו מחדש.');
       }
       return fresh;
+    }
+    if (data?._latestNotesPromise && !data._latestNotes) {
+      data._latestNotesPromise.then((result) => {
+        data._latestNotes = result;
+        if (data._activitiesLoadGeneration !== activitiesLoadGeneration || state.route !== 'activities' || !root.isConnected) return;
+        root.querySelectorAll('[data-activity-latest-note] span').forEach((cell) => {
+          const id = cell.closest('[data-row-id]')?.dataset.rowId;
+          const label = latestUpdateDisplay(result.notes?.[id]) || (result.failed ? 'לא ניתן לטעון הערות' : '—');
+          cell.textContent = label;
+          cell.title = label;
+        });
+      });
     }
     const contactPromise = data?._contactEnrichmentPromise;
     const contactGeneration = data?._activitiesLoadGeneration;

@@ -8429,15 +8429,27 @@ export const api = {
         .map((r) => String(r?.source_row_id || '').trim())
         .filter((id) => id.length > 0)
     )];
-    const activityByRowId = {};
-    await Promise.all(uniqueIds.map(async (id) => {
-      try {
-        const rsp = await readActivityDetailFromSupabase(id, 'activities');
-        activityByRowId[id] = rsp?.row || null;
-      } catch {
-        activityByRowId[id] = null;
+    const activityByRowId = Object.create(null);
+    // Keep IN filters bounded and avoid one full drawer load per approval.
+    const batchSize = 40;
+    for (let offset = 0; offset < uniqueIds.length; offset += batchSize) {
+      const ids = uniqueIds.slice(offset, offset + batchSize);
+      const { data: activities, error: activityError } = await supabase.from('activities')
+        .select('*').in('row_id', ids);
+      if (activityError) {
+        console.warn('[edit-requests] activity context unavailable', activityError.code || activityError.message);
+        continue;
       }
-    }));
+      const normalized = (activities || []).map(normalizeActivityRow);
+      const [fundedRows, contacts] = await Promise.all([
+        enrichActivitiesWithFundingSources(normalized),
+        readContactsForSchool2027Activities(normalized)
+      ]);
+      for (const row of fundedRows) {
+        const { operations_private_notes: _private, ...activity } = withResolvedSchool2027Contact(row, contacts);
+        activityByRowId[activity.row_id] = activity;
+      }
+    }
     let fundingNamesById = {};
     if (rows.some((row) => parseJsonishArray(row?.changed_fields).includes('funding_sources'))) {
       const { data: sources, error: fundingNamesError } = await supabase.from('funding_sources').select('id,name');

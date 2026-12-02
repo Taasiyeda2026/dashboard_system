@@ -424,6 +424,9 @@ function updateFinanceCollectionBody(root, visit) {
 }
 
 function collectionViewHtml(data) {
+  if (data.collectionLoading || data.collectionError) {
+    return dsScreenStack(backBarHtml('מעקב גבייה') + dsEmptyState(data.collectionError || 'נתוני הגבייה נטענים…'));
+  }
   const accounts = financeAccountBalances(data);
   const totals = {
     totalAmount: accounts.reduce((sum, a) => sum + Number(a.total_amount), 0),
@@ -505,27 +508,30 @@ async function ensureAttendanceLoaded(data, api, monthKey) {
   }
 }
 
-async function ensureCollectionLoaded(data, api, { force = false } = {}) {
+export async function ensureCollectionLoaded(data, api, { force = false, onAccountsReady } = {}) {
   if (!force && data.collectionActivities && data.collectionPeriod === FINANCE_COLLECTION_ACTIVITY_PERIOD) return;
+  const request = Symbol();
+  data.collectionRequest = request;
+  const shouldLoadBilling = !data.financeTransactionsReadOnly && data.view === 'transactions';
   data.collectionLoading = true;
   data.collectionError = '';
+  data.billingPreviewError = '';
+  data.billingPreviewLoading = shouldLoadBilling;
   try {
     const transactionPromise = typeof api.financeTransactionContext === 'function'
       ? api.financeTransactionContext()
       : Promise.reject(new Error('נתוני חשבונות העסקה אינם זמינים; ההפקה חסומה.'));
-    const [activities, transactionContext] = await Promise.all([
+    const [activities, transactionContext, paymentContext] = await Promise.all([
       api.listFinanceActivities({ select: FINANCE_COLLECTION_ACTIVITY_COLUMNS }),
-      transactionPromise
+      transactionPromise,
+      api.financePaymentContext()
     ]);
+    if (data.collectionRequest !== request) return;
     // Finance is scoped to the current school year, NOT the calendar year.
     // Autumn 2026 meetings of school_2027 remain visible; school_2026 never enters billing.
     const currentActivities = (Array.isArray(activities?.rows) ? activities.rows : [])
       .filter((activity) => activity.activity_season === FINANCE_COLLECTION_ACTIVITY_PERIOD && isFinanceCollectionActivity(activity));
     const visibleActivityIds = new Set(currentActivities.map((activity) => String(activityRowId(activity))));
-    const [billingRows, paymentContext] = await Promise.all([
-      api.financeBillingPreview([...visibleActivityIds]),
-      api.financePaymentContext()
-    ]);
     if (!paymentContext || !Array.isArray(paymentContext.balances) || !Array.isArray(paymentContext.receipts) || !Array.isArray(paymentContext.allocations)) {
       throw new Error('נתוני התשלומים אינם זמינים');
     }
@@ -546,13 +552,6 @@ async function ensureCollectionLoaded(data, api, { force = false } = {}) {
     const visibleReceiptIds = new Set(visibleReceipts.map((receipt) => receipt.id));
     data.collectionPeriod = FINANCE_COLLECTION_ACTIVITY_PERIOD;
     data.collectionActivities = currentActivities;
-    if (typeof api.financeAccountNumberingSeriesStatus === 'function') {
-      try {
-        data.accountNumberingSeries = await api.financeAccountNumberingSeriesStatus();
-      } catch {
-        data.accountNumberingSeries = data.accountNumberingSeries || [];
-      }
-    }
     data.paymentContext = {
       ...paymentContext,
       balances: paymentContext.balances.filter((balance) => visibleAccountIds.has(balance.accountId)),
@@ -572,7 +571,19 @@ async function ensureCollectionLoaded(data, api, { force = false } = {}) {
       ...transactionContext,
       accounts: visibleAccounts,
       cancelled: (transactionContext.cancelled || []).filter((row) => visibleActivityIds.has(String(row.activity_id))),
-      billingRows: (billingRows || []).filter((row) => visibleActivityIds.has(String(row.activityRowId))).map(row => {
+      billingRows: []
+    };
+    data.collectionLoading = false;
+    onAccountsReady?.();
+    if (!shouldLoadBilling) return;
+    const numbering = api.financeAccountNumberingSeriesStatus?.().catch((error) => {
+      console.warn('[finance] numbering status unavailable', error?.code || error?.message);
+      return data.accountNumberingSeries || [];
+    });
+    try {
+      const billingRows = await api.financeBillingPreview([...visibleActivityIds]);
+      if (data.collectionRequest !== request) return;
+      data.transactionContext.billingRows = (billingRows || []).filter((row) => visibleActivityIds.has(String(row.activityRowId))).map(row => {
         const activity = activityById.get(String(row.activityRowId));
         return {
           ...row,
@@ -581,15 +592,25 @@ async function ensureCollectionLoaded(data, api, { force = false } = {}) {
             : row.payerKey?.startsWith('school:') && activity
               ? recipientList([activity.resolved_contact_email || activity.contact_email,activity.finance_administrator_email]) : ''
         };
-      })
-    };
+      });
+    } catch (error) {
+      if (data.collectionRequest !== request) return;
+      data.billingPreviewError = 'חישוב הזכאות להפקה נכשל. אפשר לצפות בחשבונות שהופקו. לחישוב מחדש יש לפתוח שוב את מסך חשבונות העסקה.';
+      console.warn('[finance] billing preview failed', error?.code || error?.message);
+    }
+    const series = await numbering;
+    if (data.collectionRequest === request) data.accountNumberingSeries = series || [];
   } catch (error) {
+    if (data.collectionRequest !== request) return;
     data.transactionContext = null;
     data.paymentContext = null;
     data.collectionError = financeError(error);
     throw error;
   } finally {
-    data.collectionLoading = false;
+    if (data.collectionRequest === request) {
+      data.collectionLoading = false;
+      data.billingPreviewLoading = false;
+    }
   }
 }
 
@@ -1005,7 +1026,7 @@ export const financeScreen = {
         if (nextView === 'collection' || nextView === 'transactions') {
           refresh();
           try {
-            await ensureCollectionLoaded(visit, api, { force: true });
+            await ensureCollectionLoaded(visit, api, { force: true, onAccountsReady: refresh });
             if (nextView === 'transactions') visit.transactionMonths.automatic = transactionMaxMonth(visit, 'automatic');
           }
           catch { /* shown via visit.collectionError */ }
