@@ -212,7 +212,9 @@ test('production attendance PDF uses Alef subset fonts and preserves one byte st
   assert.match(lifecycle, /manager_approved_at = p_expected_signed_at\s+for update/);
   assert.match(lifecycle, /return public.replace_manager_attendance_month_pdf/);
   assert.match(handler, /mailSent: !mailSuppressed && !mailError/);
-  assert.match(handler, /\(wantsForceRegenerate \|\| suppressEmail\) && !isRetryCaller/);
+  assert.match(handler, /if \(wantsForceRegenerate && !isRetryCaller\) throw new Error\("not_authorized"\)/);
+  assert.match(handler, /if \(suppressEmail && role !== "admin"\) throw new Error\("not_authorized"\)/);
+  assert.match(handler, /suppressEmail && !isRetryCaller && \(!isLockedApproval \|\| existingPdfUrl\)/);
   assert.match(handler, /function formatDurationHours\(value: unknown\)/);
   assert.match(handler, /formatDurationHours\(instruction\)/);
   assert.match(handler, /formatDurationHours\(row\.workHours\)/);
