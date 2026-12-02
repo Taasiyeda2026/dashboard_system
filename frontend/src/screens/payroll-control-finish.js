@@ -146,6 +146,7 @@ export function buildAttendanceUpdatePayload(entry) {
   const final = entry?.final || attendance;
   const source = originalAttendanceRecord(entry);
   const fields = copyOriginalLogicAppFields(source, attendance);
+  if (source.recordUpdatedAt) fields.expectedUpdatedAt = source.recordUpdatedAt;
   let changed = false;
   for (const [payloadKey, finalKey, numeric] of CORRECTION_FIELDS) {
     const prev = finalFieldValue(attendance, finalKey, numeric);

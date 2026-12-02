@@ -379,5 +379,10 @@ async function bootstrap() {
 export function startApp(root, nav) {
   appRoot = root;
   navRoot = nav;
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible' || !state.loggedIn || state.previewMode
+        || state.screen === 'new-report' || document.querySelector('.av2-modal-overlay, dialog[open]')) return;
+    renderScreen();
+  });
   bootstrap();
 }

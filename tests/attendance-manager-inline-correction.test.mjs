@@ -65,7 +65,7 @@ test('record approval is persisted and invalidated by later record writes', () =
 test('manager edits persist and use version invalidation; explicit cancellation uses the review RPC', () => {
   assert.match(control, /persistEntryCorrection/);
   assert.match(control, /attendanceControlUpdateRecord/);
-  assert.match(control, /attendanceControlApproveRecord\(recordId, false\)/);
+  assert.match(control, /attendanceControlApproveRecord\(recordId, false, entry\.attendance\?\._source\?\.recordUpdatedAt\)/);
   const correction = control.split('const persistEntryCorrection')[1].split('const approvalFromButton')[0];
   assert.doesNotMatch(correction, /attendanceControlApproveRecord/);
   assert.match(recordReviewMigration, /review\.approved_record_updated_at = ar\.updated_at/);
