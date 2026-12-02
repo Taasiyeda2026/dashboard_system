@@ -788,7 +788,7 @@ export async function mountGefenTender(root) {
         ${associations.length > 1
           ? `<label>תת סל <select data-submission-code-select>${scopeOptions(associations, submissionCode)}</select></label>`
           : association ? `<strong>${esc(association.code)} · ${esc(BASKETS[association.code] || '')}</strong>` : ''}
-        ${status ? statusText(status, needsSubmission(association) ? 'info' : 'muted') : ''}
+        ${status ? `<span class="gt-scope-status">סטטוס השיוך: ${statusText(status, needsSubmission(association) ? 'info' : 'muted')}</span>` : ''}
         ${hasStem ? stemMode
           ? '<button type="button" data-questionnaire-mode>לשאלון תת סל 706</button>'
           : '<button type="button" data-stem-mode>קריטריוני STEM · טופס 151</button>' : ''}
@@ -813,7 +813,7 @@ export async function mountGefenTender(root) {
       <nav class="gt-dossier-nav" aria-label="אזורי תיק התוכנית">${sections.map(([id, title]) => {
         const state = readiness.areas.find((item) => item.id === id)?.state || 'נדרשת בדיקה';
         return `<button type="button" data-dossier-toggle="${id}" aria-current="${id === area}" aria-controls="gt-dossier-content">
-          <span>${title}</span>${statusText(state)}</button>`;
+          <span>${title}</span>${id === 'questionnaires' ? `<span title="השלמת שאלונים בשיוכים המחייבים הגשה בלבד" aria-label="שיוכים להגשה: ${esc(state)}">${statusText(state)}</span>` : statusText(state)}</button>`;
       }).join('')}</nav>
       <section id="gt-dossier-content" class="gt-dossier-content" data-dossier-section="${esc(area)}" tabindex="-1">${content}</section>
     </div>`;
@@ -1334,7 +1334,7 @@ export async function mountGefenTender(root) {
     let h = '';
     const answers = activeAnswers(row);
     const approved = answers.filter(a => a.responseState === 'ok').length;
-    const missing = answers.findIndex(a => a.responseState === 'empty');
+    const missing = answers.findIndex(a => a.responseState !== 'ok');
     const over = answers.filter(a => a.responseState === 'over').length;
 
     const entries = answers.map((a, i) => ({ a, i }));
@@ -1356,10 +1356,10 @@ export async function mountGefenTender(root) {
     </div>`;
 
     h += `<div class="gt-toolbar gt-question-tools">
-      <strong>${approved} מתוך ${answers.length} מולאו</strong>
+      <strong>שאלון ${esc(submissionCode)}: ${approved} מתוך ${answers.length} מולאו</strong>
       <progress max="${answers.length || 1}" value="${approved}" aria-label="תשובות שמולאו"></progress>
       ${over ? statusText(`${over} חריגות`) : ''}
-      ${missing >= 0 ? `<button type="button" data-q-missing="${missing}">לשאלה חסרה</button>` : ''}
+      ${missing >= 0 ? `<button type="button" data-q-missing="${missing}">לשאלה להשלמה</button>` : ''}
       <button type="button" data-question-view="single"${questionView === 'single' ? ' disabled' : ''}>שאלה בודדת</button>
       <button type="button" data-question-view="all"${questionView === 'all' ? ' disabled' : ''}>כל השאלות</button>
     </div>`;
