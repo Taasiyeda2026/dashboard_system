@@ -15,14 +15,16 @@ create function public.scheduling_agent_team_assert_member() returns void langua
 end$$;
 create table public.scheduling_planning_run_leases(period_key text,district text,run_id uuid,owner_id uuid,expires_at timestamptz);
 create table public.scheduling_planning_source_state(singleton boolean,revision bigint);
-create table public.scheduling_planning_workspaces(id uuid,period_key text,district text,revision bigint);
+create table public.scheduling_planning_workspaces(id uuid,period_key text,district text,revision bigint,validated_source_revision bigint not null default 7);
 create table public.scheduling_planning_rows(workspace_id uuid,activity_id text,row_data jsonb,locked_option jsonb);
 create table public.fixture_saves(id bigint generated always as identity,run_id uuid);
 create table fixture_validation(dirty_count integer,engine_version text,reject_save boolean);
 insert into fixture_validation values(0,'planning-v38-20261015-transition-30-45',false);
 create function public.get_scheduling_planning_preflight(text,text) returns jsonb language sql as $$
- select jsonb_build_object('sourceRevision',revision,'dirtyCount',(select dirty_count from fixture_validation),'workspace',jsonb_build_object(
- 'revision',(select revision from scheduling_planning_workspaces limit 1),'validatedSourceRevision',revision,
+ select jsonb_build_object('sourceRevision',revision,'dirtyCount',(select dirty_count from fixture_validation),
+ 'serverTime',clock_timestamp(),'activeLease',(select jsonb_build_object('expires_at',expires_at) from scheduling_planning_run_leases
+   where period_key=$1 and district=$2 and expires_at>clock_timestamp() limit 1),'workspace',jsonb_build_object(
+ 'revision',(select revision from scheduling_planning_workspaces limit 1),'validatedSourceRevision',(select validated_source_revision from scheduling_planning_workspaces limit 1),
  'engineVersion',(select engine_version from fixture_validation))) from scheduling_planning_source_state limit 1
 $$;
 create function public.acquire_scheduling_planning_run_lease(text,text,uuid,integer) returns jsonb language plpgsql as $$begin

@@ -9,7 +9,7 @@ export function planningRefreshTargets({stored = [], activities = [], serverTime
     timeZone:'Asia/Jerusalem', year:'numeric', month:'2-digit', day:'2-digit'
   }).format(now);
   const cutoff = new Date(today + 'T12:00:00Z');
-  cutoff.setUTCDate(cutoff.getUTCDate() + 7);
+  cutoff.setUTCDate(cutoff.getUTCDate() + 14);
   const threshold = cutoff.toISOString().slice(0,10);
   const targets = new Set(stored.filter(x=>x.needs_recalc).map(x=>String(x.activity_id)));
   const activityById = new Map(activities.map(x=>[String(x.row_id),x]));

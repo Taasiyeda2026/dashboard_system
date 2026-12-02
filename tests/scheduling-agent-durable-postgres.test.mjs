@@ -45,12 +45,12 @@ test('durable queue on isolated PostgreSQL', {skip:!url},async t=>{
   await query(read('./fixtures/scheduling-agent-infra.sql'));
   // The durable fixture predates the production source freshness columns.
   await query("alter table scheduling_planning_source_state add column updated_at timestamptz not null default clock_timestamp()");
-  await query("alter table scheduling_planning_workspaces add column validated_source_revision bigint not null default 7");
   await query("alter table scheduling_planning_rows add column needs_recalc boolean not null default false");
   await query(read('../supabase/migrations/20261015121500_scheduling_agent_team_optimization_queue.sql'));
   await query(read('../supabase/migrations/20261015170000_scheduling_agent_worker_oidc_control.sql'));
   await query(read('../supabase/migrations/20261016000000_scheduling_agent_durable_wakeup.sql'));
   await query(read('../supabase/migrations/20261030172000_scheduling_agent_guarded_auto_enqueue.sql'));
+  await query(read('../supabase/migrations/20261202075513_scheduling_agent_fast_request.sql'));
   await query('insert into users(auth_user_id,is_active,role) values($1,true,\'admin\');',[owner]);
   await query('insert into scheduling_agent_control values(true,$1)',[owner]);
   await query("insert into scheduling_planning_workspaces values(gen_random_uuid(),'year','',1)");
@@ -61,12 +61,59 @@ test('durable queue on isolated PostgreSQL', {skip:!url},async t=>{
    assert.equal((await command('probe')).atomicCompletion,true);
    assert.equal((await command('claim')).claimed,false);
   });
-  await t.test('concurrent authenticated requests reuse one durable job',async()=>{
-   await reset();const ids=await Promise.all(Array.from({length:8},async()=>{
-    const c=await pool.connect();try{await c.query('begin');await c.query("select set_config('request.jwt.claim.sub',$1,true)",[owner]);
-     const r=await c.query("select scheduling_agent_team_request_optimization('incremental') result");await c.query('commit');return r.rows[0].result.jobId;
-    }catch(e){await c.query('rollback');throw e;}finally{c.release();}
-   }));assert.equal(new Set(ids).size,1);
+  async function request(mode='incremental') {
+   const c=await pool.connect();
+   try {
+    await c.query('begin');
+    await c.query("select set_config('request.jwt.claim.sub',$1,true)",[owner]);
+    const r=await c.query("select scheduling_agent_team_request_optimization($1) result",[mode]);
+    await c.query('commit');
+    return r.rows[0].result;
+   } catch(e) { await c.query('rollback'); throw e; } finally { c.release(); }
+  }
+  await t.test('current incremental returns no-op without a job, lease or dispatch',async()=>{
+   await reset();
+   const start=performance.now(), result=await request();
+   assert.deepEqual(result,{status:'no_op',mode:'incremental',accepted:true,jobId:null,
+    sourceRevision:'7',workspaceRevision:'1'});
+   assert.equal((await query('select count(*)::int n from scheduling_agent_team_optimization_jobs')).rows[0].n,0);
+   assert.equal((await query('select count(*)::int n from scheduling_planning_run_leases')).rows[0].n,0);
+   assert.equal((await query('select count(*)::int n from net.fixture_requests')).rows[0].n,0);
+   console.log('LOCAL_QUEUE_NOOP_MS',Math.round(100*(performance.now()-start))/100);
+  });
+  await t.test('source advance invalidates an otherwise clean incremental request',async()=>{
+   await reset();
+   await query('update scheduling_planning_source_state set revision=8');
+   assert.equal((await request()).status,'queued');
+  });
+  await t.test('explicit full request stays a full queued request on a clean workspace',async()=>{
+   await reset();
+   const result=await request('full');
+   assert.equal(result.status,'queued');
+   assert.equal(result.mode,'full');
+  });
+  await t.test('an active lease is reported before waiting for the transaction advisory lock',async()=>{
+   await reset();
+   await enqueue();
+   await claimed();
+   const locker=await pool.connect();
+   try {
+    await locker.query('begin');
+    await locker.query("select pg_advisory_xact_lock(hashtext('scheduling_planning_run'),hashtext('year|'))");
+    const result=await Promise.race([request(),new Promise((_,reject)=>{
+     setTimeout(()=>reject(Error('request waited for planning advisory lock')),300).unref();
+    })]);
+    assert.equal(result.status,'blocked');
+    assert.equal(result.reason,'planning_run_locked');
+    assert.ok(Date.parse(result.expiresAt)>Date.parse(result.serverTime));
+   } finally { await locker.query('rollback'); locker.release(); }
+  });
+  await t.test('concurrent authenticated dirty requests reuse one durable job',async()=>{
+   await reset();
+   await query('update fixture_validation set dirty_count=1');
+   const replies=await Promise.all(Array.from({length:8},()=>request()));
+   assert.ok(replies.every(reply=>reply.jobId && reply.status==='queued'));
+   assert.equal(new Set(replies.map(reply=>reply.jobId)).size,1);
   });
   await t.test('immediate wake is transactional and rolls back with enqueue',async()=>{
    await reset();await query("insert into vault.decrypted_secrets values('scheduling_agent_wakeup_secret',repeat('x',32))");
@@ -95,7 +142,7 @@ test('durable queue on isolated PostgreSQL', {skip:!url},async t=>{
   });
   await t.test('crash before lease recovers the same job and fences old attempt',async()=>{
    await reset();const id=await enqueue();const first=await command('claim',{runId:randomUUID()});
-   await query("update scheduling_agent_team_optimization_jobs set worker_heartbeat_at=now()-interval '16 minutes'");
+   await query("update scheduling_agent_team_optimization_jobs set worker_heartbeat_at=now()-interval '121 seconds'");
    await query('select scheduling_agent_recover_jobs()');
    await query("update scheduling_agent_team_optimization_jobs set next_attempt_at=now()-interval '1 second'");
    const next=await command('claim',{runId:randomUUID()});assert.equal(next.jobId,id);
@@ -103,7 +150,7 @@ test('durable queue on isolated PostgreSQL', {skip:!url},async t=>{
   });
   await t.test('active lease prevents stale heartbeat recovery',async()=>{
    await reset();await enqueue();await claimed();
-   await query("update scheduling_agent_team_optimization_jobs set worker_heartbeat_at=now()-interval '16 minutes'");
+   await query("update scheduling_agent_team_optimization_jobs set worker_heartbeat_at=now()-interval '121 seconds'");
    await query('select scheduling_agent_recover_jobs()');
    assert.equal((await query('select status from scheduling_agent_team_optimization_jobs')).rows[0].status,'running');
   });
@@ -115,7 +162,7 @@ test('durable queue on isolated PostgreSQL', {skip:!url},async t=>{
   });
   await t.test('third interrupted attempt exhausts retries',async()=>{
    await reset();await enqueue();await command('claim',{runId:randomUUID()});
-   await query("update scheduling_agent_team_optimization_jobs set attempt_count=3,worker_heartbeat_at=now()-interval '16 minutes'");
+   await query("update scheduling_agent_team_optimization_jobs set attempt_count=3,worker_heartbeat_at=now()-interval '121 seconds'");
    await query('select scheduling_agent_recover_jobs()');assert.equal((await query('select status from scheduling_agent_team_optimization_jobs')).rows[0].status,'failed');
   });
   await t.test('domain validator failure rolls back save and receipt together',async()=>{
@@ -289,6 +336,7 @@ test('durable queue on isolated PostgreSQL', {skip:!url},async t=>{
     end $$;
    `);
    await query(read('../supabase/migrations/20261126121317_manual_only_scheduling.sql'));
+   await query(read('../supabase/migrations/20261202075513_scheduling_agent_fast_request.sql'));
    assert.equal(running.jobId,existing);
    const jobs=await query("select status,failure_code from scheduling_agent_team_optimization_jobs where id=any($1::uuid[])",[[existing,queued]]);
    assert.deepEqual(jobs.rows,Array.from({length:2},()=>({status:'failed',failure_code:'scheduling_manual_only'})));

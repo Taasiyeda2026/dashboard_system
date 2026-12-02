@@ -83,7 +83,7 @@ function assertInput(snapshot, job) {
  * server-side gates with ownership fencing. Client-supplied snapshots are forbidden.
  */
 export async function runOneSchedulingAgentJob({
-  backend, computePlan=computeAgentSchedulingPlan, heartbeatIntervalMs=30000,
+  backend, computePlan=computeAgentSchedulingPlan, heartbeatIntervalMs=15000,
   createRunId=randomUUID, onProgress=()=>{}
 }={}) {
   requireBackend(backend);
@@ -94,7 +94,10 @@ export async function runOneSchedulingAgentJob({
   const jobId=String(job.jobId||'');
   let lease=false, timer=null, heartbeatFailure=null;
   const controller=new AbortController();
+  let renewing=false;
   const heartbeat=async()=>{
+    if (renewing || controller.signal.aborted) return;
+    renewing=true;
     try {
       const response=await backend.heartbeatLease({jobId,runId,ttlSeconds:120});
       if (!response || response.ok!==true)
@@ -102,6 +105,8 @@ export async function runOneSchedulingAgentJob({
     } catch (error) {
       heartbeatFailure=error;
       controller.abort();
+    } finally {
+      renewing=false;
     }
   };
   try {
@@ -119,13 +124,12 @@ export async function runOneSchedulingAgentJob({
 
     // The machine adapter must authenticate and load a consistent frozen input;
     // the ChatGPT tool must never supply activity rows or precomputed options.
+    const initial=validatedPreflight(await backend.readPreflight({jobId,runId}));
+    if (controller.signal.aborted) throw new SchedulingAgentRunError('planning_lease_lost');
     const input=await backend.loadSnapshot({jobId,runId,mode:job.mode});
     assertInput(input,job);
-    const initial=validatedPreflight(await backend.readPreflight({jobId,runId}));
+    if (controller.signal.aborted) throw new SchedulingAgentRunError('planning_lease_lost');
     assertRevision(input,initial,'snapshot_stale_before_computation');
-    if (initial.engineVersion===undefined) {
-      throw new SchedulingAgentRunError('planning_engine_version_missing');
-    }
     const validationOnly=job.mode==='incremental'&&input.targetCourseIds.length===0;
     if(validationOnly&&(initial.dirtyCount!==0||initial.engineVersion!==PLANNING_ENGINE_VERSION))
       throw new SchedulingAgentRunError('incremental_scope_unavailable');
@@ -134,7 +138,8 @@ export async function runOneSchedulingAgentJob({
     const output=validationOnly?{engineVersion:PLANNING_ENGINE_VERSION,
       diagnostics:{finalPlanValid:true},rows:[]}:await computePlan({
       ...input, mode:job.mode, signal:controller.signal,
-      onProgress:progress=>onProgress({jobId,phase:progress?.phase||'computing'})
+      onProgress:progress=>onProgress({jobId,phase:progress?.phase||'computing',
+        completed:progress?.completed,total:progress?.total})
     });
     if (controller.signal.aborted||heartbeatFailure) {
       throw new SchedulingAgentRunError('planning_lease_lost');
@@ -165,7 +170,7 @@ export async function runOneSchedulingAgentJob({
       throw new SchedulingAgentRunError('worker_receipt_required');
     return {status:'completed',jobId,engineVersion:output.engineVersion,rowCount:output.rows.length,
       sourceRevision:String(persisted.sourceRevision??input.sourceRevision),
-      workspaceRevision:String(persisted.revision??''),validationOnly};
+      workspaceRevision:String(persisted.revision??''),validationOnly,metrics:input.metrics};
   } catch (error) {
     const errorCode=String(error?.code||'planning_server_run_failed').slice(0,120);
     // Never report success. If owner fencing has expired, the backend must

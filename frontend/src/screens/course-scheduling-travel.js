@@ -167,6 +167,12 @@ export function createRouteClient({
   const maxConcurrentBatches = Math.max(1, Number(concurrency) || 4);
   let activeBatches = 0;
   let flushScheduled = false;
+  const drainWaiters = new Set();
+  const settleDrain = () => {
+    if (pendingByMatrixKey.size || activeBatches) return;
+    for (const resolve of drainWaiters) resolve();
+    drainWaiters.clear();
+  };
   /** @type {Map<string, { matrixKey: string, payload: Record<string, string>, waiters: Array<{ resolve: Function, reject: Function }> }>} */
   const pendingByMatrixKey = new Map();
   let unavailableReason = '';
@@ -184,6 +190,7 @@ export function createRouteClient({
       for (const waiter of entry.waiters) waiter.reject(cancelledError());
     }
     pendingByMatrixKey.clear();
+    settleDrain();
   };
   signal?.addEventListener?.('abort', rejectPending, { once: true });
 
@@ -256,6 +263,7 @@ export function createRouteClient({
         } finally {
           activeBatches -= 1;
           pumpBatches();
+          settleDrain();
         }
       })();
     }
@@ -355,15 +363,9 @@ export function createRouteClient({
   };
 
   const flush = () => new Promise((resolve) => {
-    const wait = () => {
-      if (pendingByMatrixKey.size === 0 && activeBatches === 0) {
-        resolve(undefined);
-        return;
-      }
-      queueMicrotask(wait);
-    };
+    drainWaiters.add(resolve);
     pumpBatches();
-    wait();
+    settleDrain();
   });
 
   return {
