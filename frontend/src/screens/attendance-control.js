@@ -3383,8 +3383,8 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
     try { openAttendanceControlWindow(api, state); } catch (error) { window.alert(error.message); }
   });
   panel.querySelector('[data-attendance-close]')?.addEventListener('click', () => typeof onClose === 'function' ? onClose() : standalone ? root.ownerDocument.defaultView.close() : (panel.hidden = true));
-  if (standalone) void refreshTeamRoster({ preserveSelection: false }).then(async () => {
-    if (!initialTarget || !employees) return;
+  const ready = standalone ? refreshTeamRoster({ preserveSelection: false }).then(async () => {
+    if (!initialTarget || !employees || !panel.isConnected) return;
     const employeeId = txt(initialTarget.employeeId);
     const employee = employees.find(row => txt(row.employeeId || row.EmployeeId || row.ID) === employeeId);
     if (!employee) { status.textContent = 'אין הרשאה לעובד או שהשיוך השתנה.'; return; }
@@ -3405,7 +3405,7 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
         record.classList.add('attendance-control__focused-record');
       } else detail.scrollIntoView?.({ block: 'start' });
     }
-  });
+  }) : undefined;
   const loadAttendanceReview = async ({ successMessage = '', force = false } = {}) => {
     run.disabled = true;
     status.classList.remove('is-error');
@@ -4378,4 +4378,5 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
       finishBtn.disabled = false;
     }
   });
+  return ready;
 }

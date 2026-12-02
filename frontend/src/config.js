@@ -782,3 +782,4 @@ config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-finance-scoped-account-deletio
 config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-attendance-admin-approval-refresh-20261202-v3`;
 config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-gefen-tender-ui-upgrade-r2-20261202-v1`;
 config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-gefen-tender-personal-access-20261202-v1`;
+config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-manager-attendance-open-20261202-v1`;

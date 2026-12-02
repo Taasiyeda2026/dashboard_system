@@ -8,10 +8,12 @@ const launcher = await readFile(new URL('../frontend/src/screens/shared/payroll-
 const index = await readFile(new URL('../index.html', import.meta.url), 'utf8');
 
 const version = '20261110-orphan-travel-delete-v1';
-const adminVersion = '20261110-orphan-travel-delete-v1';
+const managerVersion = '20261202-manager-attendance-open-v1';
+const adminVersion = '20261202-attendance-admin-approval-refresh-v2';
+const bridgeVersion = '20261125-manager-attendance-audit-v1';
 
 test('manager workspace imports the attendance control with the current cache-busting version', () => {
-  assert.match(workspace, new RegExp(`attendance-control\\.js\\?v=${version}`));
+  assert.match(workspace, new RegExp(`attendance-control\\.js\\?v=${managerVersion}`));
   assert.doesNotMatch(workspace, /from '.\/screens\/attendance-control\.js';/);
   assert.doesNotMatch(workspace, /import\('\.\/screens\/attendance-control\.js'\)/);
 });
@@ -22,7 +24,7 @@ test('other attendance entry points use the same attendance control module versi
 });
 
 test('direct index entrypoints are also cache-busted for the release', () => {
-  assert.match(index, new RegExp(`manager-board-workspace-runtime\\.js\\?v=${version}`));
+  assert.match(index, new RegExp(`manager-board-workspace-runtime\\.js\\?v=${managerVersion}`));
   assert.match(index, new RegExp(`admin-attendance-standalone\\.js\\?v=${adminVersion}`));
-  assert.match(index, new RegExp(`payroll-attendance-v2-bridge\\.js\\?v=${version}`));
+  assert.match(index, new RegExp(`payroll-attendance-v2-bridge\\.js\\?v=${bridgeVersion}`));
 });
