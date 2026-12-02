@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { runInNewContext } from 'node:vm';
+import { transformSync } from 'esbuild';
 import {
   ADMIN_FILE_RULES,
   GEFEN_DOC_MAX_BYTES,
@@ -88,7 +90,7 @@ test('edge function keeps Graph credentials server-side and maps tender folders'
   const src = readFileSync(join(root, 'supabase/functions/gefen-tender-sharepoint/index.ts'), 'utf8');
   assert.match(src, /MS_TENANT_ID/);
   assert.match(src, /MS_CLIENT_SECRET/);
-  assert.match(src, /assertAdmin/);
+  assert.match(src, /rpc\/gefen_tender_2027_can_access/);
   assert.match(src, /11 - טופס מנהלי והצהרות/);
   assert.match(src, /05 - המלצות/);
   assert.match(src, /07 - ניסיון בהפעלת תוכניות/);
@@ -108,4 +110,46 @@ test('screen wires upload zones across admin program operator and documents tabs
   assert.match(src, /data-doc-drop/);
   assert.match(src, /section\.documents = normalizeDocuments/);
   assert.doesNotMatch(src, /section\.status\s*=\s*['"]הושלם['"]/);
+});
+
+test('SharePoint gates the tender and rejects folder paths and deletions outside it', async () => {
+  const src = readFileSync(join(root, 'supabase/functions/gefen-tender-sharepoint/index.ts'), 'utf8');
+  const { code } = transformSync(src.replace(/^import .*;\n/, ''), { loader: 'ts' });
+  let handler;
+  let access = false;
+  let parentPath = '/drive/root:/ניהול/תיקיה אחרת';
+  const graphCalls = [];
+  const json = (body) => new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } });
+  runInNewContext(code, {
+    Deno: { serve: (fn) => { handler = fn; }, env: { get: () => 'https://supabase.test' } },
+    Response,
+    URLSearchParams,
+    fetch: async (url, options) => {
+      if (url.includes('/rpc/')) {
+        assert.equal(options.headers.Authorization, 'Bearer fixture');
+        return json(access);
+      }
+      if (url.includes('login.microsoftonline.com')) return json({ access_token: 'fixture-graph' });
+      graphCalls.push({ url, options });
+      if (options.method === 'DELETE') return new Response(null, { status: 204 });
+      return json({ file: {}, eTag: 'fixture-etag', parentReference: { path: parentPath } });
+    }
+  });
+  const call = (body) => handler(new Request('https://edge.test', {
+    method: 'POST',
+    headers: { Authorization: 'Bearer fixture' },
+    body: JSON.stringify(body)
+  }));
+
+  assert.equal((await call({ action: 'list_root' })).status, 403);
+  access = true;
+  for (const path of ['ניהול/תיקיה אחרת', 'ניהול/מכרז גפן 2027/../תיקיה אחרת']) {
+    assert.equal((await call({ action: 'list', folder_path: path })).status, 403);
+  }
+  assert.equal(graphCalls.length, 0);
+  assert.equal((await call({ action: 'delete', item_id: 'outside-id' })).status, 403);
+  assert.equal(graphCalls.length, 1);
+  parentPath = '/drive/root:/ניהול/מכרז גפן 2027/אסמכתאות';
+  assert.equal((await call({ action: 'delete', item_id: 'inside-id' })).status, 200);
+  assert.equal(graphCalls.at(-1).options.headers['If-Match'], 'fixture-etag');
 });

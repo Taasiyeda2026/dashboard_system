@@ -19,7 +19,7 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
           contents: 'export const supabase=window.tenderTestApi; export async function waitForSupabaseAuthSession(){}'
         }));
         builder.onLoad({ filter: /\/src\/state\.js$/ }, () => ({
-          contents: 'export const state={user:{role:"admin"}};'
+          contents: 'export const state={user:{role:"admin"}};window.tenderTestState=state;'
         }));
       }
     }]
@@ -91,6 +91,10 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
         };
       },
       async rpc(name, args) {
+        if (name === 'gefen_tender_2027_can_access') return { data: window.fixtureAccess };
+        if (name === 'gefen_tender_2027_history_actors') {
+          return { data: [{ auth_user_id: '00000000-0000-4000-8000-000000000001', full_name: 'משתמש בדיקה' }] };
+        }
         if (window.fixtureFailure) return { data: null, error: window.fixtureFailure };
         const restore = name === 'gefen_tender_2027_restore_history'
           ? window.fixtureHistory.find((entry) => entry.id === Number(args.p_history_id)) : null;
@@ -121,6 +125,28 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
     await page.addScriptTag({ content: bundle.outputFiles[0].text });
     await page.evaluate(() => window.TenderFixture.mountGefenTender(document.querySelector('#fixture')));
     await expect(page.locator('.gt-nav [data-tab]')).toHaveCount(4);
+    await page.evaluate(async () => {
+      const mount = window.TenderFixture.mountGefenTender;
+      const root = document.createElement('div');
+      const section = document.createElement('section');
+      section.dataset.gefenTenderSection = '';
+      section.append(root);
+      document.body.append(section);
+      window.tenderTestState.user = { role: 'business_development_manager', user_id: '3031', auth_user_id: 'fixture-peer' };
+      await mount(root);
+      if (root.childNodes.length) throw new Error('Same-role peer could mount the tender');
+      window.tenderTestState.user = { role: 'business_development_manager', user_id: '3030', auth_user_id: 'fixture-israa' };
+      window.fixtureAccess = false;
+      await mount(root);
+      if (!root.textContent.includes('אין הרשאה')) throw new Error('Negative server decision ignored');
+      window.fixtureAccess = true;
+      await mount(root);
+      if (root.querySelectorAll('.gt-nav [data-tab]').length !== 4 || root.querySelector('[data-return-to-admin]')) {
+        throw new Error('Personal tender workspace or return control is incorrect');
+      }
+      section.remove();
+      window.tenderTestState.user = { role: 'admin' };
+    });
     await expect(page.locator('.gt-metrics > div')).toHaveCount(6);
     await expect(page.locator('.gt-program-table tbody > tr')).toHaveCount(3);
     await expect(page.locator('.gt-program-table tbody > tr').first().locator('.gt-association-line')).toHaveCount(2);

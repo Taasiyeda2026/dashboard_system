@@ -1,12 +1,13 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
 /**
- * Admin-only SharePoint upload/link helper for Gefen tender 2027.
+ * Tender-only SharePoint upload/link helper for Gefen tender 2027.
  * Credentials stay in Edge Function secrets (MS_TENANT_ID / MS_CLIENT_ID / MS_CLIENT_SECRET).
  */
 
 const DRIVE = "b!7yHSW8aMokunngKw03vHhB5QSRQPWQ1JhXcgoDOvU2BFY5HnYLNMTZS2gZux2CMR";
-const ROOT = "ניהול/מכרז גפן 2027";
+const ROOT_SEGMENTS = ["ניהול", "מכרז גפן 2027"];
+const ROOT = ROOT_SEGMENTS.join("/");
 const GRAPH = "https://graph.microsoft.com/v1.0/drives/" + encodeURIComponent(DRIVE);
 const MAX_BYTES = 5 * 1024 * 1024;
 const CORS = {
@@ -41,25 +42,22 @@ function sanitizeSegment(value: string) {
   return safeName(value).replace(/^\.+/, "").slice(0, 90) || "כללי";
 }
 
-async function assertAdmin(req: Request) {
+async function assertTenderAccess(req: Request) {
   const authorization = txt(req.headers.get("authorization"));
   const url = txt(Deno.env.get("SUPABASE_URL"));
   const apikey = txt(Deno.env.get("SUPABASE_ANON_KEY"));
   if (!authorization.startsWith("Bearer ") || !url || !apikey) {
     throw new HttpFailure("נדרשת התחברות למערכת.", 401);
   }
-  const r = await fetch(`${url}/rest/v1/rpc/get_current_app_user`, {
+  const r = await fetch(`${url}/rest/v1/rpc/gefen_tender_2027_can_access`, {
     method: "POST",
     headers: { Authorization: authorization, apikey, "Content-Type": "application/json" },
     body: "{}"
   });
   if (!r.ok) throw new HttpFailure("לא ניתן לאמת הרשאה.", 403);
-  const payload = await r.json();
-  const user = Array.isArray(payload) ? payload[0] : payload;
-  if (user?.is_active !== true || txt(user?.role) !== "admin") {
-    throw new HttpFailure("העלאת מסמכי מכרז גפ״ן מותרת למנהלים בלבד.", 403);
+  if (await r.json() !== true) {
+    throw new HttpFailure("אין הרשאה למסמכי מכרז גפ״ן 2027.", 403);
   }
-  return user;
 }
 
 async function graphToken() {
@@ -104,7 +102,10 @@ async function graph(token: string, path: string, options: RequestInit = {}, all
 }
 
 async function ensureFolder(token: string, folderPath: string) {
-  const parts = folderPath.split("/").filter(Boolean).map(sanitizeSegment);
+  const parts = folderPath.split("/").map(sanitizeSegment);
+  if (parts.slice(0, 2).join("/") !== ROOT || parts.join("/") !== folderPath) {
+    throw new HttpFailure("התיקייה מחוץ לסביבת המכרז.", 403);
+  }
   let currentPath = "";
   let currentId = "root";
   for (const part of parts) {
@@ -119,6 +120,7 @@ async function ensureFolder(token: string, folderPath: string) {
       currentId = existing.id;
       continue;
     }
+    if (currentId === "root") throw new HttpFailure("תיקיית האב של המכרז אינה זמינה.", 502);
     const created = await graph(token, `/items/${encodeURIComponent(currentId)}/children`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -184,7 +186,7 @@ function guessMime(name: string, provided: string) {
 }
 
 async function handle(req: Request) {
-  await assertAdmin(req);
+  await assertTenderAccess(req);
   if (req.method !== "POST") throw new HttpFailure("שיטת בקשה לא נתמכת.", 405);
   const body = await req.json().catch(() => ({}));
   const action = txt(body.action) || "upload";
@@ -234,8 +236,19 @@ async function handle(req: Request) {
 
   if (action === "delete") {
     const itemId = txt(body.item_id);
-    if (!itemId) throw new HttpFailure("חסר מזהה מסמך.");
-    await graph(token, `/items/${encodeURIComponent(itemId)}`, { method: "DELETE" }, true);
+    if (!/^[A-Za-z0-9!_-]+$/.test(itemId)) throw new HttpFailure("מזהה המסמך אינו תקין.");
+    const path = `/items/${encodeURIComponent(itemId)}`;
+    const item = await graph(token, `${path}?$select=file,parentReference,eTag`, {}, true);
+    if (!item) return respond({ deleted: true });
+    const rawParentPath = txt(item.parentReference?.path).split("/root:/")[1] || "";
+    const parentParts = rawParentPath.split("/").map((part) => {
+      try { return decodeURIComponent(part); } catch { return part; }
+    });
+    const etag = txt(item.eTag);
+    if (!item.file || !etag || !ROOT_SEGMENTS.every((part, i) => part === parentParts[i])) {
+      throw new HttpFailure("המסמך מחוץ לסביבת המכרז.", 403);
+    }
+    await graph(token, path, { method: "DELETE", headers: { "If-Match": etag } }, true);
     return respond({ deleted: true });
   }
 
