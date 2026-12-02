@@ -83,7 +83,9 @@ Deno.serve(async(req:Request)=>{
   catch{return output({code:'invalid_worker_request'},400);}
   const action=String(body.action||'');
   if(!ALLOWED_ACTIONS.has(action))return output({code:'unknown_worker_command'},400);
+  let databaseRequests = 0;
   const command=async(name:string,payload:Record<string,unknown>={})=>{
+    databaseRequests++;
     const {data,error}=await client.rpc('scheduling_agent_worker_command',{p_action:name,p_payload:payload});
     if(error){
       const retryable=new Set(['planning_source_revision_conflict','planning_revision_conflict',
@@ -102,6 +104,7 @@ Deno.serve(async(req:Request)=>{
     const all:any[]=[];
     for(let offset=0;offset<max;offset+=500){
       const q=filters(client.from(table).select(cols).range(offset,offset+499));
+      databaseRequests++;
       const {data,error}=await q;
       if(error)throw Error('worker_snapshot_'+table+'_failed');
       if(!Array.isArray(data))throw Error('worker_snapshot_'+table+'_invalid');
@@ -123,6 +126,7 @@ Deno.serve(async(req:Request)=>{
     // Full snapshot uses multiple DB requests but protects against mixed
     // versions by comparing authoritative preflight both BEFORE and AFTER.
     const start=await (canary ? command('probe',{}).then(p=>({sourceRevision:p.sourceRevision,workspace:{revision:p.workspaceRevision}})) : command('preflight',args));
+    databaseRequests++;
     const {data:workspace,error:workspaceError}=await client.from('scheduling_agent_worker_workspaces')
       .select('id,revision').eq('period_key','year').eq('district','').single();
     if(workspaceError||!workspace?.id||String(workspace.revision)!==String(start?.workspace?.revision)){
@@ -154,7 +158,9 @@ Deno.serve(async(req:Request)=>{
       paged('scheduling_agent_worker_calendar','external_key,title,category,calendar_sector,start_date,end_date,resume_date,day_status,school_day_end_time,blocks_scheduling,enforce_end_time,show_on_main_calendar,is_active',
         q=>q.eq('is_active',true).eq('show_on_main_calendar',true).order('start_date'),5000),
       paged('scheduling_agent_worker_catalog','activity_name,activity_no,gefen_number,pricing_key,program_name,name,title,meetings_count,hours_count,unit_duration,is_active_for_proposals',q=>q.order('activity_name'),5000),
-      paged('scheduling_travel_cache','origin_key,destination_key,distance_km,duration_minutes,provider,calculated_at,expires_at,origin_address,destination_address,origin_entity_key,destination_entity_key',
+      paged('scheduling_travel_cache',canary
+        ? 'origin_key,destination_key,distance_km,duration_minutes,provider,calculated_at,expires_at,origin_address,destination_address,origin_entity_key,destination_entity_key'
+        : 'origin_key,destination_key,distance_km,duration_minutes,origin_address,destination_address',
         q=>q.eq('location_suspect',false).gt('expires_at',new Date().toISOString())
             .order('origin_key',{ascending:true}).order('destination_key',{ascending:true}),50000),
       paged('scheduling_agent_worker_rows','activity_id,row_data,activity_updated_at,locked_option,needs_recalc',
@@ -185,7 +191,8 @@ Deno.serve(async(req:Request)=>{
       existingRows:planningRows,cancellations,planningIntents,
       targetCourseIds:canary ? ['school_2027_096','ACT-6fb4456b-5d05-401d-904f-411c1d9562fb','ACT-9c40feb7-e990-4aa3-a59e-29cc111f496c'] : [...targets],
       sourceComplete:true,routesComplete:true,
-      schoolCalendarComplete:true,catalogComplete:true
+      schoolCalendarComplete:true,catalogComplete:true,
+      metrics:{databaseRequests,routeRows:routes.length}
     });
   }catch(error){
     // Never echo private source rows, tokens or raw database detail.

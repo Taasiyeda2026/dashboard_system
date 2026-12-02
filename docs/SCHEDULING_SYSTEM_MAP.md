@@ -15,6 +15,61 @@ The historical automatic engine described below remains available for offline
 tests. The production workflow no longer starts it.
 
 
+## Historical planner runtime verification (2026-12-02)
+
+The December runtime changes are staged for review against manual-only main.
+`20261202075513_scheduling_agent_fast_request.sql` replaces function bodies and
+preserves the cutover ACLs and disabled worker settings. For an authorized and
+enabled environment, a clean incremental request checks the existing authoritative
+preflight before queue admission and returns `no_op` without a job, lease,
+snapshot, route work or calculation. An active lease returns its exact expiry.
+Only queue admission takes the shared transaction lock. The queue may recover an
+interrupted attempt after two minutes without a heartbeat and no live lease.
+The worker serializes renewals every 15 seconds and the HTTPS renewal has a
+10-second request deadline. The existing revision and ownership fences remain.
+
+The new core reuses immutable anchor occupancy, forks scoring simulations using
+copy-on-write instructor/day buckets, and indexes baseline options by instructor.
+Course-level eligibility, calendar and availability checks preserve the same
+scoring and final validation. The generator yields during rejected days, ranking
+and final option alignment. Candidate route lookups group only missing pairs
+within each option. The worker snapshot still loads the cache for actual
+calculation, using a smaller route projection. Its refresh scope matches the
+14-day Israeli lead rule already enforced by production SQL. Worker logs emit
+phase progress, elapsed time, event-loop interval, Edge calls and the snapshot's
+database request and route row counts.
+
+Manual benchmark, Node 24.19.0 and warm synthetic routes, using
+`node scripts/benchmark-planning-runtime.mjs` before and after. Both runs used 175
+activities, 35 schools, 24 instructors and eight meetings per activity. The
+baseline planner files are byte-identical at `f5fa5e8a` and `5364b9db`.
+
+| Scenario | Before | After | Activities computed | Route service calls |
+|---|---:|---:|---:|---:|
+| Full | 287.983 s | 90.124 s | 175 → 175 | 0 → 0 |
+| One dirty | 0.989 s | 0.868 s | 1 → 1 | 0 → 0 |
+| Three dirty | 1.981 s | 1.608 s | 3 → 3 | 0 → 0 |
+
+The assignment/meeting signatures matched in all three scenarios. The full run
+evaluated 499,968 generated candidates on each version. Observed max delay above
+the 100 ms Node timer interval was 3,181 ms before and 125 ms after. The final
+run compiled the constraint context once. The engine fixture has zero database
+and Google calls. A live read-only query found 13,845 usable cached route rows
+and estimated a reduction from 6,053,606 to 3,424,012 JSON projection bytes.
+This is a payload estimate, with the same row count and pagination for actual
+calculation. The authorized queue no-op was tested on disposable PostgreSQL.
+
+Production SQL confirmed manual-only mode and the revoked optimization grant.
+The October 5 Edge logs corroborate the acquired lease, heartbeat at 23:59:21
+and second acquisition attempt at 00:11:42 Israel time. PostgREST timeouts were
+present in the same window. The client-side cause of termination after 50/175
+cannot be identified from these logs. The independently reproduced Chromium
+timer-priority starvation in the October engine is documented in
+[the October runtime report](PLANNING_RUNTIME_PERFORMANCE_20261006.md).
+The server worker does not yet persist or resume a partial calculation. Its
+interrupted queue attempts retry from a fresh snapshot. Active production timings
+and end-to-end checkpoint acceptance require a supported staging environment.
+
 ## Manual operator decisions / fixed agent anchors (staged 2026-10-21)
 
 See [SCHEDULING_MANUAL_CONTROL_CONTRACT.md](SCHEDULING_MANUAL_CONTROL_CONTRACT.md)

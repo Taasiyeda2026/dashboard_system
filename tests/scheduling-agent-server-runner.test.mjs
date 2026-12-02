@@ -57,7 +57,7 @@ test('successful result only after atomic persistence returns the matching recei
  });
  assert.equal(result.status,'completed');
  assert.deepEqual(f.events,[
-   'claim','lease','snapshot','preflight','compute','preflight','persist','release'
+   'claim','lease','preflight','snapshot','compute','preflight','persist','release'
  ]);
 });
 
@@ -133,4 +133,27 @@ for(const variant of ['dirty','old-engine'])test('empty incremental scope refuse
  if(variant==='dirty')f.pre.workspace.engineVersion='planning-v38-20261015-transition-30-45';else f.pre.dirtyCount=0;
  const r=await runOneSchedulingAgentJob({backend:f.backend,computePlan:()=>assert.fail('no compute')});
  assert.equal(r.failureCode,'incremental_scope_unavailable');assert.ok(!f.events.includes('persist'));
+});
+
+test('worker renewals are single-flight and a lost lease aborts before saving', async () => {
+ const f=fixture();
+ let renewals=0, finishRenewal, renewalStarted;
+ const started=new Promise(resolve=>{renewalStarted=resolve;});
+ f.backend.heartbeatLease=async()=>{
+  renewals++;
+  renewalStarted();
+  return new Promise(resolve=>{finishRenewal=resolve;});
+ };
+ const computePlan=async ({signal})=>{
+  await Promise.all([started, new Promise(resolve=>setTimeout(resolve,15))]);
+  assert.equal(renewals,1);
+  const aborted=new Promise(resolve=>signal.addEventListener('abort',resolve,{once:true}));
+  finishRenewal({ok:false});
+  await aborted;
+  return {engineVersion:'planning-v38',diagnostics:{finalPlanValid:true},rows:[]};
+ };
+ const result=await runOneSchedulingAgentJob({backend:f.backend,computePlan,heartbeatIntervalMs:2});
+ assert.equal(result.failureCode,'planning_lease_lost');
+ assert.ok(!f.events.includes('persist'));
+ assert.ok(f.events.includes('release'));
 });

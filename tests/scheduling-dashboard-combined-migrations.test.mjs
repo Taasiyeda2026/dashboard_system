@@ -19,7 +19,7 @@ test('PR 2372 then 2373 coexist on disposable PostgreSQL',{skip:!url||!infraRoot
    .replace(/create table users\([^\n]+\n/,'').replace(/create function app_has_permission\(text\)[^\n]+\n/,'')
    .replace(/create table scheduling_planning_(?:workspaces|rows|source_state)\([^\n]+\n/g,'');
   await c.query(domain);
-  await c.query("alter table scheduling_planning_workspaces add validated_source_revision bigint default 7,add engine_version text default 'planning-v38-20261015-transition-30-45';alter table scheduling_planning_rows add needs_recalc boolean default false");
+  await c.query("alter table scheduling_planning_workspaces add column if not exists validated_source_revision bigint default 7,add engine_version text default 'planning-v38-20261015-transition-30-45';alter table scheduling_planning_rows add needs_recalc boolean default false");
   for(const name of ['20261015121500_scheduling_agent_team_optimization_queue.sql','20261015170000_scheduling_agent_worker_oidc_control.sql'])
    await c.query(read(new URL('../supabase/migrations/'+name,import.meta.url)));
   await c.query(read(infraRoot+'/supabase/migrations/20261016000000_scheduling_agent_durable_wakeup.sql'));

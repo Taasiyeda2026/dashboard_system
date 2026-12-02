@@ -79,7 +79,7 @@ function scoring(context, occupancy, a, option) {
   return { ...option, ...scored, idleGapMinutes, eligible: true, instructor: context.byInstructor.get(empId), routeVerified: true,
     instructorName: context.byInstructor.get(empId)?.full_name || '', operationalMetrics: { ...scored } };
 }
-function* schedules(context, a, empId, spec, input, previous, occupancy) {
+function* schedules(context, a, empId, spec, input, previous, occupancy, checkMeeting = meetingFailures) {
   const official = officialMeetings(a);
   if (official.length) { yield official; return; }
   // A source start date/time is a fixed school anchor even if date_1 is absent.
@@ -106,6 +106,7 @@ function* schedules(context, a, empId, spec, input, previous, occupancy) {
     }
   }
   for (let date = start; date <= latestStart; date = addDays(date, 1)) {
+    yield null; // Give the runtime a chance to yield even if no schedule is valid.
     const day = weekday(date), dayRules = context.exceptions.get(empId)?.get(date) || context.rules.get(empId)?.get(day) || [];
     if (day === 5 && context.profiles[empId]?.friday_allowed !== true) continue;
     if (day === 6 && !['arab', 'druze'].includes(a.calendar_sector)) continue;
@@ -121,7 +122,7 @@ function* schedules(context, a, empId, spec, input, previous, occupancy) {
           const meeting = { date: next, meeting_no: meetings.length + 1, start_time: stamp(time), end_time: stamp(time + spec.durationMinutes) };
           // Flexible dates may skip school holidays and unavailable days, but
           // no official date is ever shifted by this generation path.
-          if (!meetingFailures(context, a, empId, meeting).length) meetings.push(meeting);
+          if (!checkMeeting(context, a, empId, meeting).length) meetings.push(meeting);
           next = addDays(next, 7);
         }
         if (meetings.length === spec.sessions && (!a.start_date || meetings[0].date === text(a.start_date).slice(0,10))) yield meetings;
@@ -163,9 +164,11 @@ export async function buildPlan(input = {}) {
     }
     else if (a.draft_emp_id && a.draft_proposed_meetings?.length) anchors.push({ ...rowFor(a, a.draft_proposed_meetings), instructorEmpId: text(a.draft_emp_id), kind: 'draft' });
   }
-  const occupancy = createOccupancy(context, anchors), queue = targets.filter(a => affected.has(activityId(a)) && !rows.has(activityId(a)));
+  const anchorOccupancy = createOccupancy(context, anchors);
+  const occupancy = createOccupancy(context, [], anchorOccupancy), queue = targets.filter(a => affected.has(activityId(a)) && !rows.has(activityId(a)));
   metrics.contextMs = performance.now() - started;
   const baselineOptions = new Map(), baselineInfo = new Map(), candidatePools = new Map();
+  const baselineInstructorOptions = new Map();
   const availability = availabilityByInstructor(context,input.periodKey || 'year');
   const quality = values => operationalQuality(values,input,context,availability);
   const incumbentExceptionInstructor=new Map(), incumbentExceptionIneligible=new Map();
@@ -174,7 +177,7 @@ export async function buildPlan(input = {}) {
   async function generatePool(a,scheduleState=null,occupancyRows=null) {
     // occupancyRows lets augmenting search build raw schedules against immovable
     // barriers only; movable flexible proposals stay displacement candidates.
-    const state = createOccupancy(context,occupancyRows||anchors);
+    const state = occupancyRows ? createOccupancy(context, occupancyRows) : anchorOccupancy;
     const id = activityId(a), spec = courseSpec(a, input), found = [], failures = new Set(); let incomplete = false;
     const missingData=staticFailures(context,a,'').filter(r=>['missing_school_data','missing_language'].includes(r));
     if(missingData.length)return {options:[],incomplete:false,missing:true,failures:missingData};
@@ -186,17 +189,16 @@ export async function buildPlan(input = {}) {
     // in the context for historical/protected assignments and validation.
     // Home-to-school verified road distance is a proximity ranking, not a hard
     // geographic partition: unknown routes remain eligible for route lookup.
-    const nearbyInstructors = [...context.byInstructor]
-      .filter(([, instructor]) => activeInstructor(instructor))
-      .sort(([leftId, left], [rightId, right]) => {
-        const leftRoute = knownRoute(context, left.address, a.school_address);
-        const rightRoute = knownRoute(context, right.address, a.school_address);
-        const leftDistance = leftRoute ? Number(leftRoute.distance_km) : Infinity;
-        const rightDistance = rightRoute ? Number(rightRoute.distance_km) : Infinity;
-        return leftDistance - rightDistance || leftId.localeCompare(rightId);
-      });
+    const nearbyInstructors = [];
+    for (const [empId, instructor] of context.byInstructor) {
+      await checkpoint();
+      if (!activeInstructor(instructor)) continue;
+      const route = knownRoute(context, instructor.address, a.school_address);
+      nearbyInstructors.push({empId, instructor, distance: route ? Number(route.distance_km) : Infinity});
+    }
+    nearbyInstructors.sort((left, right) => left.distance - right.distance || left.empId.localeCompare(right.empId));
     if (!nearbyInstructors.length && context.byInstructor.size) failures.add('inactive_instructor');
-    for (const [empId, instructor] of nearbyInstructors) {
+    for (const {empId, instructor} of nearbyInstructors) {
       if(incumbentExceptionInstructor.has(id)&&incumbentExceptionInstructor.get(id)!==empId)continue;
       if(incumbentExceptionIneligible.get(id)===empId)continue;
       if ((input.optimizationOnlyCourseIds || []).includes(id) && previous.get(id)?.instructorEmpId !== empId) continue;
@@ -205,15 +207,28 @@ export async function buildPlan(input = {}) {
       if(nonRouteFailures.length){planningPerfCount('staticCandidatePruned');nonRouteFailures.forEach(r=>failures.add(r));continue;}
       if (!knownRoute(context, instructor.address, a.school_address)) await ensureRoute(context, instructor.address, a.school_address);
       const rejected = staticFailures(context, a, empId); if (rejected.length) { planningPerfCount('staticCandidatePruned'); rejected.forEach(r => failures.add(r)); continue; }
+      // Calendar and availability depend on the instructor, date and time.
+      // Different starting weeks can reuse the same meeting; occupancy and
+      // travel still run against the current candidate and are never memoized here.
+      const meetingChecks = new Map();
+      const checkMeeting = (constraints, activity, instructorId, meeting) => {
+        const key = `${instructorId}|${meeting.date}|${meeting.start_time}|${meeting.end_time}`;
+        if (!meetingChecks.has(key)) {
+          meetingChecks.set(key, meetingFailures(constraints, activity, instructorId, meeting));
+        }
+        return meetingChecks.get(key);
+      };
       let attempted = 0;
-      for (const meetings of schedules(context, a, empId, spec, input, previous.get(id), scheduleState||state)) {
+      for (const meetings of schedules(context, a, empId, spec, input, previous.get(id), scheduleState||state, checkMeeting)) {
+        await checkpoint();
+        if (!meetings) continue;
         if (++attempted > limit) { incomplete = true; break; }
         if(!officialMeetings(a).length && meetings.length!==spec.sessions)continue;
-        metrics.generatedSchedules++; planningPerfCount("scenarioCount"); await checkpoint();
+        metrics.generatedSchedules++; planningPerfCount("scenarioCount");
         if ((input.optimizationOnlyCourseIds || []).includes(id) && JSON.stringify(meetings.map(m=>m.date))!==JSON.stringify((previous.get(id)?.meetings || []).map(m=>m.date))) continue;
         const option = { instructorEmpId: empId, meetings, startDate: meetings[0].date, endDate: meetings.at(-1).date, startTime: meetings[0].start_time, endTime: meetings[0].end_time };
         await ensureCandidateRoutes(context, state, a, option);
-        const issues = candidateFailures(context, state, a, option); metrics.candidateChecks++; planningPerfCount("candidateEvals");
+        const issues = candidateFailures(context, state, a, option, checkMeeting); metrics.candidateChecks++; planningPerfCount("candidateEvals");
         if (issues.length) { issues.forEach(f => failures.add(f.reason)); continue; }
         found.push(option);
       }
@@ -231,12 +246,33 @@ export async function buildPlan(input = {}) {
     }return {newDays,waiting,sameSchool};
   }
   const overlapOptions=(a,b)=>a.instructorEmpId===b.instructorEmpId&&a.meetings.some(m=>b.meetings.some(n=>m.date===n.date&&minute(m.start_time)<minute(n.end_time)&&minute(m.end_time)>minute(n.start_time)));
-  function opportunityCost(a,option){let cost=0;for(const [id,alternatives] of baselineOptions){if(id===activityId(a)||rows.has(id)||!alternatives.length)continue;const count=new Set(alternatives.map(o=>o.instructorEmpId)).size;if(count>2)continue;
-      cost+=alternatives.filter(other=>overlapOptions(option,other)).length/alternatives.length;
-    }return cost;}
+  function opportunityCost(a, option) {
+    let cost = 0;
+    const courseId = activityId(a);
+    for (const [id, byInstructor] of baselineInstructorOptions) {
+      if (id === courseId || rows.has(id) || byInstructor.size === 0 || byInstructor.size > 2) continue;
+      const competing = byInstructor.get(option.instructorEmpId) || [];
+      cost += competing.filter(other => overlapOptions(option, other)).length / baselineOptions.get(id).length;
+    }
+    return cost;
+  }
   const comparePlacement=(a,b)=>a.blockers-b.blockers||a.placement.newDays-b.placement.newDays||a.placement.waiting-b.placement.waiting||b.placement.sameSchool-a.placement.sameSchool||a.option.startDate.localeCompare(b.option.startDate)||a.option.startTime.localeCompare(b.option.startTime)||a.option.instructorEmpId.localeCompare(b.option.instructorEmpId);
-  function shortlist(a,options,state,count=4){const ranked=options.map(option=>({option,blockers:0,placement:placement(a,option,state)})).sort(comparePlacement),counts=new Map(),kept=[];
-    for(const {option} of ranked){const n=counts.get(option.instructorEmpId)||0;if(n<count){kept.push(option);counts.set(option.instructorEmpId,n+1);}}return kept;
+  async function shortlist(a, options, state, count = 4) {
+    const ranked = [];
+    for (const option of options) {
+      await checkpoint();
+      ranked.push({option, blockers: 0, placement: placement(a, option, state)});
+    }
+    ranked.sort(comparePlacement);
+    const counts = new Map(), kept = [];
+    for (const {option} of ranked) {
+      const n = counts.get(option.instructorEmpId) || 0;
+      if (n < count) {
+        kept.push(option);
+        counts.set(option.instructorEmpId, n + 1);
+      }
+    }
+    return kept;
   }
   async function candidates(a,state,baseOnly=false) {
     const id=activityId(a);if(!candidatePools.has(id))candidatePools.set(id,await generatePool(a));
@@ -252,7 +288,7 @@ export async function buildPlan(input = {}) {
       const extra=await generatePool(a,state),seen=new Set(pool.options.map(o=>JSON.stringify([o.instructorEmpId,o.meetings]))),fresh=extra.options.filter(o=>!seen.has(JSON.stringify([o.instructorEmpId,o.meetings])));
       pool={...pool,options:[...pool.options,...fresh],incomplete:pool.incomplete||extra.incomplete};candidatePools.set(id,pool);await collect(fresh);
     }
-    const finalists=baseOnly?options:shortlist(a,options,state,8).map(raw=>scoring(context,state,a,raw));
+    const finalists=baseOnly?options:(await shortlist(a,options,state,8)).map(raw=>scoring(context,state,a,raw));
     if(!baseOnly)for(const option of finalists)option.opportunityCost=opportunityCost(a,option);
     finalists.sort(baseOnly?(a,b)=>a.instructorEmpId.localeCompare(b.instructorEmpId):(a,b)=>a.opportunityCost-b.opportunityCost||compareCandidatesStable(a,b));
     return {...pool,options:finalists,failures:[...failures]};
@@ -271,7 +307,13 @@ export async function buildPlan(input = {}) {
       const profile = {gender: ['male','female'].includes(a.required_instructor_gender) ? a.required_instructor_gender : 'female', instruction_languages:[a.instruction_language],friday_allowed:false};
       const hypothetical = {...context,profiles:{...context.profiles,__recruitment:profile},rules:new Map(context.rules),exceptions:new Map(context.exceptions)};
       hypothetical.rules.set('__recruitment',new Map(Array.from({length:5},(_,day)=>[day,[{weekday:day,available:true,start_time:'08:00',end_time:'16:00'}]])));
-      const choices=[];for(const meetings of schedules(hypothetical,a,'__recruitment',courseSpec(a,input),input,null)){choices.push({meetings,startDate:meetings[0].date,endDate:meetings.at(-1).date,startTime:meetings[0].start_time,endTime:meetings[0].end_time});if(choices.length>=16)break;}
+      const choices=[];
+      for (const meetings of schedules(hypothetical,a,'__recruitment',courseSpec(a,input),input,null)) {
+        await checkpoint();
+        if (!meetings) continue;
+        choices.push({meetings,startDate:meetings[0].date,endDate:meetings.at(-1).date,startTime:meetings[0].start_time,endTime:meetings[0].end_time});
+        if (choices.length>=16) break;
+      }
       if(choices.length){Object.assign(row,choices[0],{scheduleOptions:choices,diagnostics:{...row.diagnostics,hypotheticalRecruitmentSchedule:true}});}
       else {row.kind='missing';row.status='נדרש בירור מועדים';row.diagnostics.recruitmentCertified=false;}
     }
@@ -298,6 +340,7 @@ export async function buildPlan(input = {}) {
   // without ordering allowed flexible courses to consume scarce instructors.
   // Prepare one regional batch at a time; never precompute the entire country.
   async function* orderedRegionalBlocks() {
+    let prepared = 0;
     for (const stage of [0, 1, 2]) {
       const stageBlocks = stagedBlocks.filter(entry => entry.stage === stage);
       if (!stageBlocks.length) continue;
@@ -307,16 +350,28 @@ export async function buildPlan(input = {}) {
         if (baselineOptions.has(id)) continue;
         const result = await candidates(activity, occupancy, true);
         baselineOptions.set(id, result.options);
+        const byInstructor = new Map();
+        for (const option of result.options) {
+          const group = byInstructor.get(option.instructorEmpId) || [];
+          group.push(option);
+          byInstructor.set(option.instructorEmpId, group);
+        }
+        baselineInstructorOptions.set(id, byInstructor);
         baselineInfo.set(id, result);
+        prepared++;
+        if (prepared % 10 === 0 || prepared === queue.length) {
+          await report('בדיקת מועמדים ואילוצים', prepared, queue.length);
+        }
       }
       const priority = ({ block }) => {
         const activities = block.results.map(item => item.course);
-        const scarcity = Math.min(...activities.map(activity => new Set((baselineOptions.get(activityId(activity)) || []).map(option => option.instructorEmpId)).size));
+        const scarcity = Math.min(...activities.map(activity => baselineInstructorOptions.get(activityId(activity)).size));
         const urgent = Math.min(...activities.map(activity => urgencyOrder[urgency.get(activityId(activity)).urgencyBand] ?? 3));
         return { scarcity, urgent };
       };
+      const priorities = new Map(stageBlocks.map(entry => [entry, priority(entry)]));
       stageBlocks.sort((left, right) => {
-        const a = priority(left), b = priority(right);
+        const a = priorities.get(left), b = priorities.get(right);
         return a.urgent - b.urgent || a.scarcity - b.scarcity || left.index - right.index;
       });
       for (const entry of stageBlocks) yield entry;
@@ -326,12 +381,14 @@ export async function buildPlan(input = {}) {
     await checkpoint(); const activities = block.results.map(r => r.course);
     let acceptedBlock = false;
     if (activities.length > 1) {
-      const common = activities.map(a => new Set(baselineOptions.get(activityId(a)).map(o => o.instructorEmpId))).reduce((a, b) => new Set([...a].filter(id => b.has(id))));
+      const common = activities.map(a => new Set(baselineInstructorOptions.get(activityId(a)).keys())).reduce((a, b) => new Set([...a].filter(id => b.has(id))));
       const choices = [];
+      const simulationBase = common.size ? createOccupancy(context, [...anchors, ...rows.values()]) : null;
       for (const empId of common) {
-        const state = createOccupancy(context, [...anchors, ...rows.values()]), simulation = []; let valid = true;
+        await checkpoint();
+        const state = createOccupancy(context, [], simulationBase), simulation = []; let valid = true;
         for (const a of activities) {
-          const option = baselineOptions.get(activityId(a)).find(o => o.instructorEmpId === empId);
+          const option = baselineInstructorOptions.get(activityId(a)).get(empId)?.[0];
           if (!option || candidateFailures(context, state, a, option).length) { valid = false; break; }
           const scored = scoring(context, state, a, option); simulation.push({ a, scored }); state.add(optionRow(a, scored, []));
         }
@@ -483,9 +540,11 @@ export async function buildPlan(input = {}) {
   // re-scored against final occupancy so the UI never shows a stale score.
   {
     const finalState=createOccupancy(context,base);
-    base=base.map(row=>{
-      if(!['proposal','fixed-proposal'].includes(row.kind)||!row.instructorEmpId)return row;
-      const a=context.byActivity.get(row.courseId);if(!a)return row;
+    for (const [index, row] of base.entries()) {
+      await checkpoint();
+      if (!['proposal','fixed-proposal'].includes(row.kind) || !row.instructorEmpId) continue;
+      const a = context.byActivity.get(row.courseId);
+      if (!a) continue;
       finalState.remove(row.courseId);
       const chosenRaw={instructorEmpId:row.instructorEmpId,meetings:row.meetings||[],instructorName:row.instructorName||''};
       const chosen=scoring(context,finalState,a,chosenRaw);
@@ -493,9 +552,9 @@ export async function buildPlan(input = {}) {
         .map(option=>scoring(context,finalState,a,{instructorEmpId:option.instructorEmpId,meetings:option.meetings||[],instructorName:option.instructorName||''}));
       const options=[chosen,...legalOthers].slice(0,12);
       finalState.add(optionRow(a,chosen,options));
-      return {...row,...chosen,kind:row.kind,status:chosen.score>=60?'הצעה מוכנה':'מתאים טכנית ונדרש טיפול',options,
+      base[index] = {...row,...chosen,kind:row.kind,status:chosen.score>=60?'הצעה מוכנה':'מתאים טכנית ונדרש טיפול',options,
         diagnostics:{...row.diagnostics,chosenScore:chosen.score,chosenInOptions:true,candidateAlternatives:options.length,optionsAlignedWithFinalPlan:true,optionsRescoredAgainstFinalPlan:true}};
-    });
+    }
     bestVerified=base;bestQuality=quality(base);
   }
   await report('אימות סופי — מנוע חדש', base.length, base.length, '', null, base);

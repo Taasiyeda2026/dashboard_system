@@ -3,13 +3,20 @@
  * v38 trusted database transition gate now matches the approved 30km automatic limit.
  * Disabled means idle on EVERY trigger; no implicit shadow calculation.
  */
+import {monitorEventLoopDelay} from 'node:perf_hooks';
+import {setPlanningPerfEnabled, resetPlanningPerfReport, flushPlanningPerfReport} from '../../frontend/src/screens/course-scheduling-perf.js';
 import {runOneSchedulingAgentJob} from './runner.mjs';
 import {
   createGithubWorkerTransport,createGithubAgentBackend
 } from './github-adapter.mjs';
 
 async function main(){
-  const transport=createGithubWorkerTransport();
+  const requests = {};
+  const transport=createGithubWorkerTransport({onRequest(action, elapsedMs) {
+    const stats = requests[action] ||= {calls:0,totalMs:0};
+    stats.calls++;
+    stats.totalMs += Math.round(elapsedMs);
+  }});
   const probe=await transport.call('probe');
   if(probe?.ready!==true)throw Error('worker_oidc_probe_failed');
   if(probe.enabled!==true || probe.atomicCompletion!==true) {
@@ -17,7 +24,34 @@ async function main(){
   }
 
   const backend=createGithubAgentBackend(transport);
-  return runOneSchedulingAgentJob({backend});
+  const delay = monitorEventLoopDelay({resolution:20});
+  const start = performance.now();
+  let lastPhase = '', lastPhaseAt = start, lastReported = 0;
+  const phases = [];
+  delay.enable();
+  setPlanningPerfEnabled(true);
+  resetPlanningPerfReport('server-worker');
+  let result;
+  try {
+    result = await runOneSchedulingAgentJob({backend, onProgress({phase, completed, total}) {
+      const now = performance.now();
+      if (phase !== lastPhase) {
+        if (lastPhase) phases.push({phase:lastPhase,ms:Math.round(now-lastPhaseAt)});
+        lastPhase = phase;
+        lastPhaseAt = now;
+        lastReported = 0;
+      } else if (completed !== total && completed < lastReported + 10) return;
+      lastReported = completed;
+      process.stdout.write(JSON.stringify({event:'planning_progress',phase,completed,total})+'\n');
+    }});
+    return result;
+  } finally {
+    delay.disable();
+    if (lastPhase) phases.push({phase:lastPhase,ms:Math.round(performance.now()-lastPhaseAt)});
+    const {counters} = flushPlanningPerfReport({log:false});
+    process.stdout.write(JSON.stringify({event:'planning_metrics',wallMs:Math.round(performance.now()-start),
+      maxEventLoopIntervalMs:delay.max/1e6, phases, requests, counters, snapshot:result?.metrics})+'\n');
+  }
 }
 
 try{

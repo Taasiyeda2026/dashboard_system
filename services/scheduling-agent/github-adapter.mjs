@@ -65,8 +65,9 @@ export function prepareServerPlanningSnapshot(payload, {now = new Date()} = {}) 
   }
   const withCancellations=rows=>rows.map(row=>cancelled.has(trim(row.row_id))
     ? {...row,cancelled_meeting_dates:[...cancelled.get(trim(row.row_id))]}:row);
+  const historyByActivity=Object.groupBy(history,row=>row.activity_id);
   const baseActivities=[...withCancellations(enriched.activities),...withCancellations(externalBlockers)]
-    .map(a=>({...a,meeting_instructor_overrides:history.filter(h=>h.activity_id===a.row_id)}));
+    .map(a=>({...a,meeting_instructor_overrides:historyByActivity[a.row_id] || []}));
   const fingerprintInput={
     activities:baseActivities,instructors:activeSchedulingInstructors(contacts),
     profiles,rules,exceptions,schoolCalendar:calendar,catalog,periodKey:'year'
@@ -91,6 +92,7 @@ export function prepareServerPlanningSnapshot(payload, {now = new Date()} = {}) 
     invoke:async ()=>({data:{calculated:false},error:{code:'travel_unverified'}})
   });
   return {
+    metrics:payload.metrics,
     sourceRevision:trim(payload.sourceRevision),
     workspaceRevision:trim(payload.workspace.revision),
     dataFingerprint:planningDataFingerprint(fingerprintInput),
@@ -113,7 +115,7 @@ export function prepareServerPlanningSnapshot(payload, {now = new Date()} = {}) 
 export function createGithubWorkerTransport({
   env=process.env,fetchImpl=fetch,
   baseUrl=DEFAULT_BASE,
-  now=()=>Date.now()
+  now=()=>Date.now(), onRequest=()=>{}
 }={}) {
   if(!/^https:\/\//.test(baseUrl))throw new WorkerTransportError('worker_api_https_required');
   const requestUrl=trim(env.ACTIONS_ID_TOKEN_REQUEST_URL);
@@ -138,11 +140,13 @@ export function createGithubWorkerTransport({
   async function call(action,payload={}){
     const token=await oidc();
     let response;
+    const started=performance.now();
     try {response=await fetchImpl(baseUrl,{
       method:'POST',
       headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
-      body:JSON.stringify({action,...payload}),signal:AbortSignal.timeout(120000)
+      body:JSON.stringify({action,...payload}),signal:AbortSignal.timeout(action==='heartbeat'?10000:120000)
     });}catch{throw new WorkerTransportError('worker_transport_failed');}
+    finally {onRequest(action,performance.now()-started);}
     if(!response.ok) {
       let code='worker_api_unavailable';
       try{const body=await response.json();if(typeof body?.code==='string')code=body.code;}catch{}
@@ -163,13 +167,20 @@ export function createGithubAgentBackend(transport) {
     loadSnapshot:async({jobId,runId,mode})=>prepareServerPlanningSnapshot(await call('snapshot',{jobId,runId,mode})),
     readPreflight:({jobId,runId})=>call('preflight',{jobId,runId}),
     persistProposals:({jobId,runId,mode,validationOnly=false,sourceRevision,workspaceRevision,dataFingerprint,
-      contextFingerprint,engineVersion,rows,activities})=>call('persist',{
+      contextFingerprint,engineVersion,rows,activities})=>{
+      const updatedAtById = new Map();
+      for (const activity of activities) {
+        const id = trim(activity.row_id);
+        if (!updatedAtById.has(id)) updatedAtById.set(id, activity.updated_at || null);
+      }
+      return call('persist',{
        jobId,runId,mode,validationOnly,sourceRevision,workspaceRevision,dataFingerprint,contextFingerprint,
        engineVersion, rows:rows.map(row=>({
           activityId:trim(row.courseId),row,
-          activityUpdatedAt:activities.find(a=>trim(a.row_id)===trim(row.courseId))?.updated_at||null
+          activityUpdatedAt:updatedAtById.get(trim(row.courseId)) || null
        }))
-     }),
+      });
+    },
     finishJob:({jobId,runId,success,failureCode})=>call('finish',{jobId,runId,success,failureCode}),
     releaseLease:({jobId,runId})=>call('release',{jobId,runId})
   };

@@ -72,3 +72,14 @@ test('planning run lease migration defines acquire and release RPCs', async () =
   assert.match(source, /'reason', 'planning_run_locked'/);
   assert.doesNotMatch(source, /set run_id = v_run_id/);
 });
+
+test('flush while a route request is in flight lets timers and I/O complete', async () => {
+  const client = createRouteClient({invoke: async ({pairs}) => {
+    await new Promise(resolve => setTimeout(resolve, 5));
+    return {data: {results: {[pairs[0].route_key]: {calculated: true, cached: true, distance_km: 3, duration_minutes: 6}}}};
+  }});
+  const route = client.request('origin', 'destination');
+  await Promise.all([client.flush(), client.flush()]);
+  assert.equal((await route).duration_minutes, 6);
+  assert.equal(client.batchInvokes, 1);
+});

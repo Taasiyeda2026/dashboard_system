@@ -1,3 +1,4 @@
+import { planningPerfCount } from '../course-scheduling-perf.js';
 import { activityMeetings } from '../instructor-scheduling-load.js';
 import { isCourseBlocked } from '../instructor-matching-engine.js';
 import { isFullDaySchedulingActivity } from '../shared/activity-scheduling-eligibility.js';
@@ -26,14 +27,16 @@ export function officialMeetings(a) {
     start_time: canonicalTime(m.start_time || a.start_time), end_time: canonicalTime(m.end_time || a.end_time) }));
 }
 export function knownRoute(context, from, to) {
-  if (!address(from) || !address(to)) return null;
-  if (address(from) === address(to)) return { distance_km: 0, duration_minutes: 0 };
-  const route = context.routeClient?.peek?.(from, to) || context.verifiedRoutes?.get(`${address(from)}→${address(to)}`);
+  const origin = address(from), destination = address(to);
+  if (!origin || !destination) return null;
+  if (origin === destination) return { distance_km: 0, duration_minutes: 0 };
+  const route = context.routeClient?.peek?.(from, to) || context.verifiedRoutes?.get(`${origin}→${destination}`);
   return route && route.distance_km != null && route.duration_minutes != null
     && Number.isFinite(+route.distance_km) && Number.isFinite(+route.duration_minutes)
     && +route.distance_km >= 0 && +route.duration_minutes >= 0 ? route : null;
 }
 export function compileConstraints(input) {
+  planningPerfCount('contextRebuilds');
   const byActivity = new Map((input.activities || []).map(a => [activityId(a), a]));
   const byInstructor = new Map((input.instructors || []).map(i => [text(i.emp_id), i]));
   const profiles = input.profiles || {}, rules = new Map(), exceptions = new Map();
@@ -60,15 +63,34 @@ export async function ensureRoute(context, from, to) {
   return knownRoute(context, from, to);
 }
 export async function ensureCandidateRoutes(context, occupancy, activity, option) {
-  await ensureRoute(context, context.byInstructor.get(text(option.instructorEmpId))?.address, activity.school_address);
+  const schoolAddress = activity.school_address;
+  const courseId = activityId(activity);
+  const schoolId = text(activity.school_id);
+  const missing = new Map();
+  const addMissing = (from, to) => {
+    const origin = address(from), destination = address(to);
+    if (!origin || !destination) return;
+    const key = `${origin}→${destination}`;
+    if (!missing.has(key) && !knownRoute(context, from, to)) missing.set(key, [from, to]);
+  };
+  const instructors = new Set([text(option.instructorEmpId)]);
   for (const meeting of option.meetings || []) {
     const empId = meetingEmpId(meeting, option.instructorEmpId);
-    await ensureRoute(context, context.byInstructor.get(empId)?.address, activity.school_address);
-    const list = (occupancy.days.get(`${empId}|${meeting.date}`) || []).filter(m => m.courseId !== activityId(activity));
-    const before = list.filter(m => m.end <= minute(meeting.start_time)).at(-1), after = list.find(m => m.start >= minute(meeting.end_time));
-    if (before && before.schoolId !== text(activity.school_id)) await ensureRoute(context, before.address, activity.school_address);
-    if (after && after.schoolId !== text(activity.school_id)) await ensureRoute(context, activity.school_address, after.address);
+    instructors.add(empId);
+    const list = occupancy.days.get(`${empId}|${meeting.date}`) || [];
+    if (!list.length) continue;
+    const start = minute(meeting.start_time), end = minute(meeting.end_time);
+    let before, after;
+    for (const item of list) {
+      if (item.courseId === courseId) continue;
+      if (item.end <= start) before = item;
+      if (!after && item.start >= end) after = item;
+    }
+    if (before && before.schoolId !== schoolId) addMissing(before.address, schoolAddress);
+    if (after && after.schoolId !== schoolId) addMissing(schoolAddress, after.address);
   }
+  for (const empId of instructors) addMissing(context.byInstructor.get(empId)?.address, schoolAddress);
+  if (missing.size) await Promise.all([...missing.values()].map(([from, to]) => ensureRoute(context, from, to)));
 }
 export async function validatePlanWithRoutes(input, checkpoint = async () => {}) {
   const context = input.constraintContext || compileConstraints(input), occupancy = createOccupancy(context, input.rows || []);
@@ -116,8 +138,9 @@ export function meetingFailures(context, activity, empId, meeting) {
   }
   return [...new Set(failures)];
 }
-export function createOccupancy(context, rows = []) {
-  const days = new Map(), byCourse = new Map();
+export function createOccupancy(context, rows = [], base = null) {
+  planningPerfCount(base ? 'occupancyForks' : 'occupancyBuilds');
+  const days = new Map(base?.days), byCourse = new Map(base?.byCourse);
   const remove = id => { for (const key of byCourse.get(id) || []) { const list = days.get(key).filter(m => m.courseId !== id); if (list.length) days.set(key, list); else days.delete(key); } byCourse.delete(id); };
   const add = row => {
     remove(row.courseId); const a = context.byActivity.get(row.courseId); if (!a || !row.instructorEmpId) return;
@@ -127,7 +150,7 @@ export function createOccupancy(context, rows = []) {
       for (const empId of ids) {
         const key = `${empId}|${m.date}`, item = { ...m, empId, courseId: row.courseId, schoolId: text(a.school_id), address: a.school_address,
           authority: a.authority, start: minute(m.start_time), end: minute(m.end_time), fullDay: isFullDaySchedulingActivity(a) };
-        const list = days.get(key) || []; list.push(item); list.sort((a, b) => a.start - b.start || a.courseId.localeCompare(b.courseId)); days.set(key, list); keys.add(key);
+        const list = [...(days.get(key) || []), item]; list.sort((a, b) => a.start - b.start || a.courseId.localeCompare(b.courseId)); days.set(key, list); keys.add(key);
       }
     }
     byCourse.set(row.courseId, keys);
@@ -142,14 +165,14 @@ export function transitionFailure(context, previous, next) {
   const required = +route.duration_minutes + (+route.distance_km <= 5 ? 5 : 15);
   return next.start - previous.end < required ? 'transition_time' : null;
 }
-export function candidateFailures(context, occupancy, activity, option) {
+export function candidateFailures(context, occupancy, activity, option, checkMeeting = meetingFailures) {
   const primary = text(option.instructorEmpId);
   const failures = staticFailures(context, activity, primary).map(reason => ({ reason, empId: primary })), id = activityId(activity), checkedIds = new Set([primary]);
   for (const m of option.meetings || []) {
     if ((activity.start_time && minute(m.start_time) !== minute(activity.start_time)) || (activity.end_time && minute(m.end_time) !== minute(activity.end_time))) failures.push({reason:'fixed_time_changed',date:m.date});
     const empId = meetingEmpId(m, option.instructorEmpId);
     if (!checkedIds.has(empId)) { checkedIds.add(empId); failures.push(...staticFailures(context, activity, empId).map(reason => ({ reason, empId }))); }
-    failures.push(...meetingFailures(context, activity, empId, m).map(reason => ({ reason, empId, date: m.date })));
+    failures.push(...checkMeeting(context, activity, empId, m).map(reason => ({ reason, empId, date: m.date })));
     const list = (occupancy.days.get(`${empId}|${m.date}`) || []).filter(x => x.courseId !== id);
     const item = { start: minute(m.start_time), end: minute(m.end_time), address: activity.school_address, schoolId: text(activity.school_id) };
     if (list.some(x => isFullDaySchedulingActivity(activity) || x.fullDay || (item.start < x.end && item.end > x.start))) { failures.push({ reason: 'overlap', empId, date: m.date }); continue; }
