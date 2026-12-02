@@ -156,6 +156,10 @@ test('opens the selected manager report from its snapshot and reloads it across 
     await firstRow.getByText('1 הוצאות לבדיקה', { exact: true }).waitFor();
     assert.equal(await firstRow.getByText('נותר אישור חודשי', { exact: true }).count(), 0);
     const first = await openReport('101', '2026-12');
+    const compactRow = first.locator('.attendance-control__compact-row');
+    assert.match(await compactRow.innerText(), /Attendance 101 2026-12/);
+    assert.equal(await compactRow.locator('> span').count(), 8);
+    assert.equal(await first.locator('.attendance-control__expense--compact').count(), 1);
     await first.locator('[data-expense-review="approve"]').click();
     await firstRow.getByText('נותר אישור חודשי', { exact: true }).waitFor();
     assert.match(await first.locator('.attendance-control__expense').textContent(), /Expense 101/);

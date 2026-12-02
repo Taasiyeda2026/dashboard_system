@@ -918,7 +918,10 @@ async function bindEmbeddedAttendance(report, roster, context, onWrite) {
     @media (max-width: 760px) {
       [data-manager-attendance-host] .attendance-control__compact-columns { display:none; }
       [data-manager-attendance-host] .attendance-control__day > .attendance-control__compact-row {
-        grid-template-columns: repeat(2,minmax(0,1fr));
+        grid-template-columns: repeat(4,minmax(0,1fr)); gap: 3px 5px; font-size: .78rem;
+      }
+      [data-manager-attendance-host] .attendance-control__compact-row > :is(:nth-child(3), :nth-child(4), :nth-child(7), :nth-child(8)) {
+        grid-column: span 2;
       }
       [data-manager-attendance-host] .attendance-control__expense--compact { grid-template-columns: repeat(2,minmax(0,1fr)); }
     }
