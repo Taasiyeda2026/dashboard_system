@@ -27,7 +27,7 @@ test('admin attendance asset and cache markers are bumped', async () => {
   const index = await readFile(new URL('../index.html', import.meta.url), 'utf8');
   const sw = await readFile(new URL('../frontend/sw.js', import.meta.url), 'utf8');
   const config = await readFile(new URL('../frontend/src/config.js', import.meta.url), 'utf8');
-  assert.match(index, /admin-attendance-standalone\.js\?v=20260916-admin-attendance-summary-count-v2/);
-  assert.match(sw, /const CACHE_VERSION = 1735;/);
-  assert.match(config, /attendance-cancellation-summary-parity-20260922-v1/);
+  assert.match(index, /admin-attendance-standalone\.js\?v=20261202-attendance-admin-approval-refresh-v2/);
+  assert.ok(Number(sw.match(/const CACHE_VERSION = (\d+);/)?.[1]) >= 2229);
+  assert.match(config, /attendance-admin-approval-refresh-20261202-v3/);
 });

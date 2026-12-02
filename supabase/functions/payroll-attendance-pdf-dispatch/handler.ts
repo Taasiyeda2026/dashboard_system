@@ -427,7 +427,10 @@ function rtlVisual(value: unknown) {
 }
 
 function pdfRtlText(value: unknown) {
-  const visual = rtlVisual(value);
+  const source = clean(value).replace(/\s+/g, " ");
+  // Fontkit lays out numeric and Latin-only text left to right.
+  if (!/[\u0590-\u05FF]/u.test(source)) return source;
+  const visual = rtlVisual(source);
   if (!visual) return "";
   // pdf-lib/fontkit applies RTL glyph ordering for the embedded Hebrew font.
   // Feed it the reverse of the Unicode visual order so the final PDF renders
@@ -542,10 +545,10 @@ async function buildPdfBytes(payload: {
       const firstDay = parts ? `01.${String(parts.month).padStart(2, '0')}.${parts.year}` : '';
       const lastDay = parts ? `${new Date(Number(parts.year), parts.month, 0).getDate()}.${String(parts.month).padStart(2, '0')}.${parts.year}` : '';
       page.drawRectangle({ x: LEFT, y: 696, width: CONTENT_W, height: 29, color: paleBlue });
-      drawCentered(`${payload.employeeName} | מספר עובד ${payload.employeeId} | חודש ${hebrewMonthName(payload.monthKey)} (${firstDay}–${lastDay})`, PAGE_W / 2, 705, 10.1, bold);
+      drawCentered(`שם העובד: ${payload.employeeName} | מספר עובד ${payload.employeeId} | חודש ${hebrewMonthName(payload.monthKey)} (${firstDay}–${lastDay})`, PAGE_W / 2, 705, 10.1, bold);
       y = 685;
     } else {
-      drawRtl(`${payload.employeeName} | ${hebrewMonthYearLabel(payload.monthKey)}`, RIGHT, 711, 9, regular, darkNavy);
+      drawRtl(`שם העובד: ${payload.employeeName} | ${hebrewMonthYearLabel(payload.monthKey)}`, RIGHT, 711, 9, regular, darkNavy);
       y = 690;
     }
   };
@@ -811,11 +814,15 @@ Deno.serve(async (req) => {
     // After manager approval the month is locked. PDF generation/retry must use
     // the locked approved snapshot so artifacts cannot drift from the approval.
     if (isLockedApproval) {
+      const signedAt = clean(approvalRow.manager_approved_at);
+      if (managerApprovalAt && Date.parse(managerApprovalAt) !== Date.parse(signedAt)) {
+        throw new Error("attendance_manager_signature_changed");
+      }
+      managerApprovalAt = signedAt;
       if (approvalRow.manager_approved_snapshot && typeof approvalRow.manager_approved_snapshot === "object") {
         approvedSnapshot = approvalRow.manager_approved_snapshot as Record<string, unknown>;
       }
       managerApprovalName = managerApprovalName || clean(approvalRow.manager_approved_by_name);
-      managerApprovalAt = managerApprovalAt || clean(approvalRow.manager_approved_at);
       employeeApprovalName = employeeApprovalName || clean(approvalRow.submitted_by_name);
       employeeApprovalAt = employeeApprovalAt || clean(approvalRow.submitted_at);
       if (isRetryCaller) {
@@ -934,13 +941,12 @@ Deno.serve(async (req) => {
 
     let attachedToApproval = false;
     if (isLockedApproval) {
-      const attachRpc = wantsForceRegenerate
-        ? "replace_manager_attendance_month_pdf"
-        : "attach_manager_attendance_month_pdf";
       diagnosticStage = "attach-pdf-to-approval";
-      const attached = await restRpcService(supabaseUrl, supabaseServiceRole, attachRpc, {
+      const attached = await restRpcService(supabaseUrl, supabaseServiceRole, "store_manager_attendance_pdf_for_approval", {
         p_employee_id: employeeId,
         p_month_key: monthKey,
+        p_expected_signed_at: clean(approvalRow.manager_approved_at),
+        p_replace: wantsForceRegenerate,
         p_manager_pdf_sharepoint_url: uploaded.sharepointWebUrl,
         p_manager_pdf_sharepoint_item_id: uploaded.sharepointItemId,
         p_manager_pdf_file_name: uploaded.fileName,

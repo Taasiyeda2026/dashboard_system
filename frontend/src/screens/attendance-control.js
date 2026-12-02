@@ -1,5 +1,6 @@
 import * as XLSX from 'xlsx';
 import { escapeHtml } from './shared/html.js';
+import { requestAttendanceCorrectionReason } from '../manager-attendance-return-dialog.js';
 import { activityMeetings } from './instructor-scheduling-load.js';
 import { activityTypeDisplayLabel, isOneDayActivityType, normalizeActivityTypeKey } from './shared/activity-options.js';
 import {
@@ -70,6 +71,11 @@ const number = (value) => {
   const parsed = Number(txt(value).replace(/[₪,\s]/g, ''));
   return Number.isFinite(parsed) ? parsed : 0;
 };
+const dateLabel = (value) => {
+  const match = txt(value).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return match ? `${match[3]}.${match[2]}.${match[1]}` : txt(value);
+};
+const shown = (value, fallback = '—') => escapeHtml(txt(value) || fallback);
 const optionalNumber = (value) => txt(value) === '' || value == null ? null : number(value);
 const asBoolean = (value) => value === true || value === 'true' || value === 1 || value === '1' || value === 'yes';
 const ATTENDANCE_ONLY_ACTIVITY_TYPES = new Set(['ביטולזמן', 'הכשרה', 'תפעול']);
@@ -1150,36 +1156,33 @@ export function resolvePayrollMonthWorkflow(workflow = {}) {
 }
 
 /**
- * Central team-manager month write gate for edit + add-record flows.
- * Requires an explicit employee month state of submitted or admin-reopened.
- * Open months stay read-only; locked / final payroll stay blocked.
+ * Existing write gate for scoped record review. Activity managers can also
+ * work on a returned month; final approval still requires resubmission.
  */
-export function teamManagerEmployeeMonthWriteAllowed(workflow = {}) {
+export function teamManagerEmployeeMonthWriteAllowed(workflow = {}, { allowReopened = false } = {}) {
   const resolved = resolvePayrollMonthWorkflow(workflow);
   if (resolved.status === 'manager_approved' || resolved.status === 'approved') return false;
   const submissionStatus = normalizeAttendanceSubmissionStatus(
     workflow.attendance_submission_status || workflow.attendanceSubmissionStatus
   );
   if (submissionStatus === 'locked') return false;
-  if (submissionStatus === 'submitted') return true;
+  if (submissionStatus === 'submitted' || (allowReopened && submissionStatus === 'reopened')) return true;
   return txt(workflow.workflow_status || workflow.workflowStatus).toLowerCase() === 'submitted';
 }
 
 /**
- * Team managers may edit/approve records only while the employee month is submitted.
- * A reopened month belongs to the employee until they submit it again.
- * Admin / operation_manager may mutate before submission via bypassMonthSubmissionGate,
- * but locked / final-payroll months stay read-only for everyone (DB lifecycle matches).
+ * Record corrections and final signoff use separate gates. The server remains
+ * authoritative for the resolved workflow and the current record version.
  */
-export function canManagerMutatePayrollEmployeeMonth(workflow = {}, { bypassMonthSubmissionGate = false } = {}) {
+export function canManagerMutatePayrollEmployeeMonth(workflow = {}, { bypassMonthSubmissionGate = false, allowReopened = false } = {}) {
   const resolved = resolvePayrollMonthWorkflow(workflow);
   if (resolved.status === 'manager_approved' || resolved.status === 'approved') return false;
   if (bypassMonthSubmissionGate) return true;
-  return teamManagerEmployeeMonthWriteAllowed(workflow);
+  return teamManagerEmployeeMonthWriteAllowed(workflow, {allowReopened});
 }
 
-export function canManagerAddMissingAttendanceRecord(workflow = {}) {
-  return teamManagerEmployeeMonthWriteAllowed(workflow);
+export function canManagerAddMissingAttendanceRecord(workflow = {}, { allowReopened = false } = {}) {
+  return teamManagerEmployeeMonthWriteAllowed(workflow, {allowReopened});
 }
 
 /** Monthly manager finalize requires employee re-submission after admin reopen. */
@@ -2219,6 +2222,7 @@ export function resultsHtml(result, month = '', options = {}) {
     return training;
   };
   const bypassMonthSubmissionGate = Boolean(options.bypassMonthSubmissionGate);
+  const allowReopened = Boolean(options.allowReopened);
   let currentEmployeeCanMutate = true;
   const employees = new Map();
   const ensureEmployee = (id, name = '') => {
@@ -2263,11 +2267,6 @@ export function resultsHtml(result, month = '', options = {}) {
     addRow(row.employeeId || item.attendance.employeeId, row.employeeName || item.attendance.employeeName, row.date || item.attendance.date, row.startTime || item.attendance.startTime, 'attendance', item);
   });
 
-  const dateLabel = (value) => {
-    const match = txt(value).match(/^(\d{4})-(\d{2})-(\d{2})$/);
-    return match ? `${match[3]}.${match[2]}.${match[1]}` : txt(value);
-  };
-  const shown = (value, fallback = '—') => escapeHtml(txt(value) || fallback);
   const hasValue = (value) => value != null && txt(value) !== '';
   const hasMeaningfulValue = (value) => {
     if (!hasValue(value)) return false;
@@ -2671,7 +2670,8 @@ export function resultsHtml(result, month = '', options = {}) {
           ${options.canDeleteAttendance && !approved && attendanceEntryRecordId(item) && !exportGenerationKind(item.attendance || row, (item.attendance || row)?._source) && !exportSourceRecordId(item.attendance || row, (item.attendance || row)?._source)
             ? `<button type="button" class="ds-btn ds-btn--sm" data-attendance-delete-record="${escapeHtml(item.id)}">מחיקת רשומה</button>` : ''}
           ${approved
-            ? '<span class="attendance-control__record-approved-indicator" aria-label="רשומה אושרה">✓ רשומה אושרה</span>'
+            ? `<span class="attendance-control__record-approved-indicator" aria-label="רשומה אושרה">✓ רשומה אושרה</span>${options.canDeleteAttendance && item.managerRecordApproved && attendanceEntryRecordId(item) && exportGenerationKind(item.attendance || row, (item.attendance || row)?._source) !== 'daily_travel_cancellation'
+              ? `<button type="button" class="ds-btn ds-btn--sm" data-attendance-unapprove-record="${escapeHtml(item.id)}">ביטול אישור רשומה</button>` : ''}`
             : `<button type="button" class="ds-btn ds-btn--sm ds-btn--primary" data-attendance-approve-reported="${escapeHtml(item.id)}">אישור רשומה</button>`}
         </div>`;
     const editFooter = editing
@@ -2710,10 +2710,14 @@ export function resultsHtml(result, month = '', options = {}) {
     }).join('');
   const dailyTravelByDay = new Map((result.dailyTravelReports || [])
     .map(row => [txt(row.emp_id) + '|' + txt(row.travel_date), row]));
+  const isDailyTravelReadyForSignoff = (report) => Boolean(report
+    && (report.eligible_for_signoff ?? ['approved', 'corrected'].includes(report.review_status)));
   const needsDailyTravel = (date,rows=[]) => date >= '2026-11-01' && rows.some(({item})=>{
     const row=item?.attendance || item?.final || {};
     const activity=normalizeAttendanceName(row.activityType);
-    return Boolean(row.date) && row.isRemoteDestination !== true
+    return Boolean(row.date) && Boolean(row.activityType)
+      && !exportGenerationKind(row, row._source) && row.isRemoteDestination !== true
+      && txt(row.operationMeetingMode || row._source?.operation_meeting_mode || row._source?.operationMeetingMode) !== 'online'
       && activity !== normalizeAttendanceName('זום')
       && activity !== normalizeAttendanceName('ביטול זמן')
       && txt(row.trainingMode) !== 'online';
@@ -2772,7 +2776,8 @@ export function resultsHtml(result, month = '', options = {}) {
       .filter((row) => ['conflict', 'no_travel_vs_legacy', 'legacy_only_with_daily_zero'].includes(txt(row.status)));
     const hasOpenOverlap = dayOverlaps.length > 0;
     const status = record.review_status === 'corrected' ? 'תוקן ואושר' : record.review_status === 'approved'
-      ? 'אושר' : record.review_status === 'rejected' ? 'נדחה' : (hasOpenOverlap ? 'ממתין להכרעת חריגה' : 'ממתין לאישור');
+      ? 'אושר' : record.review_status === 'rejected' ? 'נדחה · לא לתשלום' : (hasOpenOverlap ? 'ממתין להכרעת חריגה' : 'ממתין לאישור');
+    const staleApproval = ['approved','corrected'].includes(record.review_status) && record.eligible_for_signoff === false;
     const km = record.no_travel ? 0 : optionalNumber(record.total_km);
     const minutes = record.no_travel ? 0 : optionalNumber(record.cancellation_minutes);
     const fare=record.no_travel ? 0 : optionalNumber(record.public_transport_cost);
@@ -2795,7 +2800,7 @@ export function resultsHtml(result, month = '', options = {}) {
     const reported = 'דווח: '+shown(km??'—')+' ק״מ · '+shown(minutes??'—')+' דקות'+(fare>0?' · תחבורה ציבורית: ₪'+shown(fare):'');
     const totals = record.review_status === 'rejected' ? 'נדחה לתשלום' :
       (resolved?'מאושר: ':'מדווח: ')+shown(summaryKm??'—')+' ק״מ · '+shown(summaryMinutes??'—')+' דקות ביטול זמן'+(summaryFare>0?' · ₪'+shown(summaryFare):'');
-    return '<details class="attendance-control__day attendance-control__daily-travel'+(hasOpenOverlap?' attendance-control__daily-travel--overlap':'')+'"'+(hasOpenOverlap?' open':'')+'><summary><strong>נסיעות · '+shown(dateLabel(date))+'</strong><span>'+totals+'</span><span class="attendance-control__row-status'+(hasOpenOverlap?' attendance-control__row-status--issue':'')+'">'+shown(status)+'</span></summary>'+
+    return '<details class="attendance-control__day attendance-control__daily-travel'+(hasOpenOverlap?' attendance-control__daily-travel--overlap':'')+'"'+(hasOpenOverlap?' open':'')+'><summary><strong>נסיעות · '+shown(dateLabel(date))+'</strong><span>'+totals+'</span><span class="attendance-control__row-status'+(hasOpenOverlap?' attendance-control__row-status--issue':'')+'">'+shown(staleApproval ? 'מסלול השתנה · נדרש תיקון' : status)+'</span></summary>'+
       '<div class="attendance-control__reports"><p>'+reported+'</p>'+
       (record.no_travel?'<p>העובד דיווח שלא נסע ביום זה.</p>':'')+
       overlapHtml(employeeId, date)+
@@ -2807,7 +2812,7 @@ export function resultsHtml(result, month = '', options = {}) {
     const workflow = resolvePayrollMonthWorkflow(hasWorkflowRow ? workflowByEmployee[employee.id] : { workflow_status: 'not_submitted' });
     currentEmployeeCanMutate = canManagerMutatePayrollEmployeeMonth(
       hasWorkflowRow ? workflowByEmployee[employee.id] : { workflow_status: 'not_submitted' },
-      { bypassMonthSubmissionGate }
+      { bypassMonthSubmissionGate, allowReopened }
     );
     const employeeEntries = allAttendanceEntries.filter((entry) => txt(entry.attendance?.employeeId) === employee.id);
     const doubleCancellationKeys = listManualCancellationTravelConflictDays(
@@ -2843,7 +2848,7 @@ export function resultsHtml(result, month = '', options = {}) {
     const pendingTravelDays = [...employee.days.entries()].filter(([date,dayRows])=>{
       if(!needsDailyTravel(date,dayRows))return false;
       const r=dailyTravelByDay.get(employee.id+'|'+date);
-      return !r || !['approved','corrected','rejected'].includes(r.review_status);
+      return !isDailyTravelReadyForSignoff(r);
     }).length;
     const totalRecordCount = employeeEntries.length;
     const approvedRecordCount = employeeEntries.filter(attendanceEntryIsResolved).length;
@@ -2857,7 +2862,7 @@ export function resultsHtml(result, month = '', options = {}) {
     const managerApprovedBy = workflowByEmployee[employee.id]?.manager_approved_by_name;
     const managerPdfUrl = workflowByEmployee[employee.id]?.manager_pdf_sharepoint_url;
     const managerApprovedHtml = workflow.status === 'manager_approved'
-      ? `<div class="attendance-control__approved"><span>אושר על ידי המנהל · ממתין לבקרה סופית</span><span>${shown(managerApprovedBy)}</span><span>${shown(managerApprovedAt ? new Date(managerApprovedAt).toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' }) : '')}</span>${managerPdfUrl ? `<button type="button" class="ds-btn ds-btn--sm" data-payroll-open-sharepoint="${escapeHtml(String(managerPdfUrl))}">צפייה בדוח</button>` : '<span class="attendance-control__manual-note">PDF בהפקה / ממתין ל־retry</span>'}</div>`
+      ? `<div class="attendance-control__approved"><span>אושר על ידי המנהל · ממתין לבקרה סופית</span><span>${shown(managerApprovedBy)}</span><span>${shown(managerApprovedAt ? new Date(managerApprovedAt).toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' }) : '')}</span>${managerPdfUrl ? `<button type="button" class="ds-btn ds-btn--sm" data-payroll-open-sharepoint="${escapeHtml(String(managerPdfUrl))}">צפייה בדוח</button>` : '<span class="attendance-control__manual-note">PDF בהפקה / ממתין ל־retry</span>'}${options.canCancelSignature && !approval && managerApprovedAt ? `<button type="button" class="ds-btn ds-btn--sm" data-attendance-cancel-signature="${escapeHtml(employee.id)}">ביטול חתימת מנהל</button>` : ''}</div>`
       : '';
     const approvedHtml = approval
       ? `<div class="attendance-control__approved"><span>${approval.status === 'approved_for_payroll' ? 'הועבר לשכר' : 'אושר סופית · ממתין להעברה לשכר'}</span><span>${shown(approval.approved_by_name)}</span><span>${shown(approval.approved_at ? new Date(approval.approved_at).toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' }) : '')}</span><button type="button" class="ds-btn ds-btn--sm" data-payroll-view-pdf="${escapeHtml(String(approval.id || ''))}">צפייה בדוח</button></div>`
@@ -2865,7 +2870,7 @@ export function resultsHtml(result, month = '', options = {}) {
     let finishControls = '';
     if (!approval) {
       const workflowRow = hasWorkflowRow ? workflowByEmployee[employee.id] : { workflow_status: 'not_submitted' };
-      const writeAllowed = canManagerMutatePayrollEmployeeMonth(workflowRow, { bypassMonthSubmissionGate });
+      const writeAllowed = canManagerMutatePayrollEmployeeMonth(workflowRow, { bypassMonthSubmissionGate, allowReopened });
       const submissionStatus = normalizeAttendanceSubmissionStatus(
         workflowRow.attendance_submission_status || workflowRow.attendanceSubmissionStatus
       );
@@ -2873,7 +2878,7 @@ export function resultsHtml(result, month = '', options = {}) {
       if (!writeAllowed && workflow.status === 'not_submitted') {
         finishControls = `<div class="attendance-control__employee-actions"><span class="attendance-control__manual-note" data-payroll-readonly-notice>${escapeHtml(EMPLOYEE_MONTH_NOT_SUBMITTED_READONLY_MESSAGE)}</span></div>`;
       } else if (writeAllowed) {
-        const addRecordBtn = canManagerAddMissingAttendanceRecord(workflowRow)
+        const addRecordBtn = canManagerAddMissingAttendanceRecord(workflowRow, { allowReopened })
           ? `<button type="button" class="ds-btn" data-attendance-add-record="${escapeHtml(employee.id)}" data-attendance-add-employee-name="${escapeHtml(employee.name)}" title="הוספת רשומה" aria-label="הוספת רשומה">+</button>`
           : '';
         const finalizeBtn = finalizeAllowed
@@ -2890,7 +2895,9 @@ export function resultsHtml(result, month = '', options = {}) {
         const pendingNotice = finalizeAllowed && blockerParts.length
           ? `<span class="attendance-control__manual-note" data-attendance-month-blockers>חוסם סגירת חודש: ${blockerParts.join(' · ')}. השלימו אישור/תיקון/דחייה לפני אישור מנהל.</span>`
           : '';
-        finishControls = `<div class="attendance-control__employee-actions">${addRecordBtn}${finalizeBtn}${reopenNotice}${pendingNotice}</div>`;
+        const returnBtn = options.canReturnMonth && submissionStatus === 'submitted'
+          ? `<button type="button" class="ds-btn" data-attendance-return-month="${escapeHtml(employee.id)}" data-employee-name="${escapeHtml(employee.name)}">החזרה לתיקון</button>` : '';
+        finishControls = `<div class="attendance-control__employee-actions">${addRecordBtn}${returnBtn}${finalizeBtn}${reopenNotice}${pendingNotice}</div>`;
       }
     }
     const readonlyAttr = currentEmployeeCanMutate ? '' : ' data-payroll-employee-readonly="1"';
@@ -2915,7 +2922,7 @@ export function resultsHtml(result, month = '', options = {}) {
     const dailyTravelIssue=[...employee.days.entries()].some(([date,dayRows])=>{
       if(!needsDailyTravel(date,dayRows))return false;
       const r=dailyTravelByDay.get(employee.id+'|'+date);
-      return !r||!['approved','corrected'].includes(r.review_status);
+      return !isDailyTravelReadyForSignoff(r);
     });
     const expensesNeedReview=(expenseReportsByEmployee.get(employee.id)||[])
       .some(expense=>expense.review_status==='pending_review');
@@ -2999,6 +3006,53 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
   const isManager = ['manager', 'instructor_manager', 'activities_manager'].includes(role);
   const canChooseTeam = ['operations_controller', 'system_admin', 'operation_manager', 'admin'].includes(role);
   const bypassMonthSubmissionGate = ['admin', 'operation_manager'].includes(role);
+  const allowReopened = ['activities_manager','admin'].includes(role);
+  if (allowReopened && api.attendanceControlArchive) {
+    const archive = root.ownerDocument.createElement('details');
+    archive.className = 'attendance-control__employee';
+    archive.innerHTML = '<summary>ארכיון רשומות שנמחקו</summary><div data-attendance-archive></div>';
+    results.before(archive);
+    const content = archive.querySelector('[data-attendance-archive]');
+    let request = 0;
+    const loadArchive = async (offset = 0) => {
+      const monthKey = monthInput.value;
+      const runId = ++request;
+      content.textContent = 'טוען ארכיון…';
+      try {
+        const rows = await api.attendanceControlArchive({monthKey,offset});
+        if (runId !== request) return;
+        content.innerHTML = (rows.length ? rows.slice(0,100).map(row => `<p>
+          ${shown(dateLabel(row.report_date))} · עובד ${shown(row.employee_id)} · ${shown(row.activity_type)}
+          · ${shown(row.start_time)}–${shown(row.end_time)}
+          ${row.restored_at ? '· שוחזר' : role === 'admin' ? `<button type="button" class="ds-btn ds-btn--sm" data-archive-restore="${escapeHtml(row.deletion_id)}">שחזור רשומה</button>` : ''}
+        </p>`).join('') : '<p>אין רשומות בארכיון לחודש זה.</p>')
+          + (offset > 0 ? `<button type="button" data-archive-page="${offset-100}">הקודם</button>` : '')
+          + (rows.length > 100 ? `<button type="button" data-archive-page="${offset+100}">הבא</button>` : '');
+      } catch (error) {
+        if (runId === request) content.textContent = error.message;
+      }
+    };
+    archive.addEventListener('toggle', () => { if (archive.open) void loadArchive(); });
+    monthInput.addEventListener('change', () => { if (archive.open) void loadArchive(); });
+    content.addEventListener('click', async event => {
+      const button = eventTargetElement(event)?.closest('button');
+      if (!button || button.disabled) return;
+      if (button.hasAttribute('data-archive-page')) {
+        await loadArchive(Number(button.dataset.archivePage));
+        return;
+      }
+      if (role !== 'admin' || !button.dataset.archiveRestore) return;
+      if (!root.ownerDocument.defaultView.confirm('לשחזר את הרשומה לדוח פתוח? אישורי שכר ונסיעות קודמים לא ישוחזרו.')) return;
+      button.disabled = true;
+      try {
+        await api.attendanceControlRestoreRecord(button.dataset.archiveRestore);
+        await loadArchive();
+        await loadAttendanceReview({successMessage:'הרשומה שוחזרה וממתינה לבדיקה מחדש.'});
+      } catch (error) {
+        setStatusMessage(error.message, {error:true});
+      } finally { button.disabled = false; }
+    });
+  }
   const fillInstructorOptions = (selectedTeam) => {
     if (!instructorInput) return;
     const rows = (employees || []).filter((employee) => {
@@ -3041,7 +3095,10 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
         approvalsByEmployee,
         workflowByEmployee,
         bypassMonthSubmissionGate,
-        canDeleteAttendance: role === 'activities_manager'
+        allowReopened,
+        canCancelSignature: allowReopened,
+        canReturnMonth: role === 'activities_manager' && typeof api.managerReturnAttendanceMonthForCorrection === 'function',
+        canDeleteAttendance: allowReopened
       })
       : '';
 
@@ -3129,8 +3186,9 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
       throw new Error('טעינת אישורי הרשומות נכשלה. יש לנסות שוב לפני אישור החודש.', { cause: error });
     }
   };
-  const syncEntryAfterPersistentWrite = (entry) => {
-    const source = entry.attendance?._source;
+  const syncEntryAfterPersistentWrite = (entry, saved) => {
+    const source = { ...entry.attendance?._source };
+    if (saved?.updatedAt) source.recordUpdatedAt = saved.updatedAt;
     entry.attendance = { ...(entry.attendance || {}), ...(entry.final || {}), _source: source };
     entry.final = { ...entry.attendance };
     entry.managerRecordApproved = false;
@@ -3139,7 +3197,7 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
     if (bypassMonthSubmissionGate) return;
     const employeeId = txt(entry?.attendance?.employeeId || entry?.final?.employeeId);
     const workflowRow = workflowByEmployee[employeeId];
-    if (!canManagerMutatePayrollEmployeeMonth(workflowRow || { workflow_status: 'not_submitted' })) {
+    if (!canManagerMutatePayrollEmployeeMonth(workflowRow || { workflow_status: 'not_submitted' }, { allowReopened })) {
       throw new Error(EMPLOYEE_MONTH_NOT_SUBMITTED_READONLY_MESSAGE);
     }
   };
@@ -3154,17 +3212,10 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
       return { ...update, wrote: false };
     }
     if (!api?.attendanceControlUpdateRecord) throw new Error('עדכון רשומת הנוכחות אינו זמין.');
-    await api.attendanceControlUpdateRecord(update.recordId, update.fields);
-    syncEntryAfterPersistentWrite(entry);
-    // Writing bumps attendance_records.updated_at and invalidates any prior review;
-    // also clear the review row explicitly so reloads stay consistent.
-    if (api?.attendanceControlApproveRecord) {
-      try {
-        await api.attendanceControlApproveRecord(update.recordId, false);
-      } catch (error) {
-        console.warn('[attendance-control] clear record review after edit failed', error);
-      }
-    }
+    const saved = await api.attendanceControlUpdateRecord(update.recordId, update.fields);
+    syncEntryAfterPersistentWrite(entry, saved);
+    // Record review reads and deletion both check the saved version.
+    // A second write here could clear a newer review from another session.
     return { ...update, wrote: true };
   };
   const approvalFromButton = (button) => {
@@ -3355,7 +3406,7 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
       } else detail.scrollIntoView?.({ block: 'start' });
     }
   });
-  const loadAttendanceReview = async ({ successMessage = '' } = {}) => {
+  const loadAttendanceReview = async ({ successMessage = '', force = false } = {}) => {
     run.disabled = true;
     status.classList.remove('is-error');
     status.textContent = 'טוען את נתוני הנוכחות והדשבורד ומבצע בקרת נוכחות…';
@@ -3365,7 +3416,7 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
       const selectedTeam = teamInput.value;
       const selectedInstructor = txt(instructorInput?.value);
       const { fromDate, toDate } = attendanceMonthDateRange(month);
-      const records = await api.attendanceControlRecords({ fromDate, toDate });
+      const records = await api.attendanceControlRecords({ fromDate, toDate, force });
       const attendanceRows = filterAttendanceControlScopeRows(
         filterAttendanceRowsByMonth(normalizeAttendanceApiRows(records)
           .filter(row=>normalizeAttendanceName(row.activityType)!==normalizeAttendanceName('הוצאות')), month),
@@ -3431,7 +3482,18 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
     }
     finally { update(); }
   };
-  run.addEventListener('click', () => { loadAttendanceReview(); });
+  run.addEventListener('click', () => { loadAttendanceReview({force:true}); });
+  const viewDocument = root.ownerDocument;
+  const refreshVisibleReview = () => {
+    if (!panel.isConnected) {
+      viewDocument.removeEventListener('visibilitychange',refreshVisibleReview);
+      return;
+    }
+    if (viewDocument.visibilityState !== 'visible' || !result || panel.hidden || run.disabled
+      || panel.querySelector('dialog[open], [data-record-editing="1"]')) return;
+    void loadAttendanceReview({force:true});
+  };
+  viewDocument.addEventListener('visibilitychange',refreshVisibleReview);
   const setStatusMessage = (message, { error = false } = {}) => {
     status.textContent = message || '';
     status.classList.toggle('is-error', Boolean(error && message));
@@ -3572,10 +3634,64 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
       [...(result?.comparisons || []), ...(result?.notCompared || [])].find((entry) => entry.id === entryId) || null
     );
 
+    const returnMonth = clickEl.closest('[data-attendance-return-month]');
+    if (returnMonth && role === 'activities_manager' && result) {
+      const monthKey = result.month;
+      returnMonth.disabled = true;
+      try {
+        const reason = await requestAttendanceCorrectionReason({documentRef:root.ownerDocument,
+          employeeName:returnMonth.dataset.employeeName,monthKey});
+        if (reason === null) return;
+        await api.managerReturnAttendanceMonthForCorrection({
+          employee_id:returnMonth.dataset.attendanceReturnMonth,month_key:monthKey,reason
+        });
+        await loadAttendanceReview({successMessage:'הדוח הוחזר לתיקון. המדריך יידרש להגיש אותו מחדש.'});
+      } catch (error) {
+        setStatusMessage(error.message === 'attendance_reopen_window_closed'
+          ? 'חלון ההחזרה לתיקון לחודש זה נסגר.' : error.message,{error:true});
+      } finally { returnMonth.disabled = false; }
+      return;
+    }
+
+    const cancelSignature = clickEl.closest('[data-attendance-cancel-signature]');
+    if (cancelSignature && allowReopened && result) {
+      const employeeId = cancelSignature.dataset.attendanceCancelSignature;
+      if (!root.ownerDocument.defaultView.confirm('לבטל את חתימת המנהל ולהחזיר את הדוח לבקרת מנהל?')) return;
+      cancelSignature.disabled = true;
+      try {
+        await api.attendanceControlCancelSignature({employeeId,monthKey:result.month,
+          signedAt:workflowByEmployee[employeeId]?.manager_approved_at});
+        await loadAttendanceReview({successMessage:'החתימה בוטלה. הדוח חזר לבקרת מנהל.'});
+      } catch (error) {
+        setStatusMessage(error.message, {error:true});
+      } finally { cancelSignature.disabled = false; }
+      return;
+    }
+
+    const unapproveBtn = clickEl.closest('[data-attendance-unapprove-record]');
+    if (unapproveBtn && result && allowReopened) {
+      const entry = findEntry(txt(unapproveBtn.dataset.attendanceUnapproveRecord));
+      const recordId = attendanceEntryRecordId(entry);
+      if (!recordId || !entry.managerRecordApproved) return;
+      unapproveBtn.disabled = true;
+      try {
+        assertEmployeeMonthMutableForManager(entry);
+        await api.attendanceControlApproveRecord(recordId, false, entry.attendance?._source?.recordUpdatedAt);
+        entry.managerRecordApproved = false;
+        paintResults();
+        setStatusMessage('אישור הרשומה בוטל. ניתן לבדוק את הרשומה שוב או למחוק אותה בכפוף להרשאות.');
+      } catch (error) {
+        setStatusMessage(error.message || 'ביטול אישור הרשומה נכשל.', { error: true });
+      } finally {
+        unapproveBtn.disabled = false;
+      }
+      return;
+    }
+
     const deleteRecordBtn = clickEl.closest('[data-attendance-delete-record]');
     if (deleteRecordBtn && result) {
       const entry = findEntry(txt(deleteRecordBtn.dataset.attendanceDeleteRecord));
-      if (role !== 'activities_manager' || !entry) return;
+      if (!allowReopened || !entry) return;
       const recordId = attendanceEntryRecordId(entry);
       if (!recordId || attendanceEntryIsResolved(entry)) {
         setStatusMessage('לא ניתן למחוק רשומה מאושרת או חסרת מזהה.', { error: true });
@@ -3586,7 +3702,7 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
       if (!root.ownerDocument.defaultView.confirm('למחוק את רשומת הנוכחות? המחיקה אינה הפיכה. דיווח הנסיעות הקשור ליום עשוי להתאפס והחודש עשוי לחזור למדריך לתיקון.')) return;
       deleteRecordBtn.disabled = true;
       try {
-        const response = await api.attendanceControlDeleteRecord(recordId);
+        const response = await api.attendanceControlDeleteRecord(recordId, entry.attendance?._source?.recordUpdatedAt);
         await loadAttendanceReview({ successMessage: response.reopened
           ? 'הרשומה נמחקה והחודש הוחזר למדריך להשלמת נסיעות והגשה מחדש.'
           : 'רשומת הנוכחות נמחקה בהצלחה.' });
@@ -3730,7 +3846,7 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
     if (addRecordBtn && result) {
       const employeeId = txt(addRecordBtn.dataset.attendanceAddRecord);
       const workflowRow = workflowByEmployee[employeeId] || {};
-      if (!canManagerAddMissingAttendanceRecord(workflowRow)) {
+      if (!canManagerAddMissingAttendanceRecord(workflowRow, { allowReopened })) {
         setStatusMessage('ניתן להוסיף דיווח שנשכח רק כשהחודש הוגש לבקרה או נפתח מחדש לתיקון, ולפני אישור מנהל/שכר.', { error: true });
         return;
       }
@@ -3853,10 +3969,12 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
       try {
         assertEmployeeMonthMutableForManager(entry);
         const changes = {};
+        const current = entry.final || entry.attendance || {};
         const inputs = [...report.querySelectorAll('[data-attendance-manual-input]')];
         for (const input of inputs) {
           const field = txt(input.dataset.fieldKey);
-          if (!field) continue;
+          if (!field || input.disabled) continue;
+          if ((field === 'kilometers' || field === 'publicTransportCost') && !input.value && !input.validity.badInput) continue;
           const parsed = parseManualCorrectionValue(field, input.value);
           if (!parsed.valid) {
             const message = field === 'workHours'
@@ -3864,10 +3982,11 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
               : `הערך בשדה "${input.getAttribute('aria-label')?.replace(/^עריכת\s+/, '') || field}" אינו תקין.`;
             throw new Error(message);
           }
+          if (field === 'publicTransport' && parsed.value === asBoolean(current.publicTransport)) continue;
+          if ((field === 'publicTransportCost' || field === 'kilometers') && parsed.value === optionalNumber(current[field])) continue;
           changes[field] = parsed.value;
         }
 
-        const current = entry.final || entry.attendance || {};
         const startTime = changes.startTime ?? timeText(current.startTime);
         const endTime = changes.endTime ?? timeText(current.endTime);
         if (!attendanceTimeRangeIsValid(startTime, endTime)) {
@@ -4005,12 +4124,12 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
         if (!update.recordId) throw new Error('חסר מזהה רשומת נוכחות לאישור.');
         if (update.changed) {
           if (!api?.attendanceControlUpdateRecord) throw new Error('עדכון רשומת הנוכחות אינו זמין.');
-          await api.attendanceControlUpdateRecord(update.recordId, update.fields);
+          const saved = await api.attendanceControlUpdateRecord(update.recordId, update.fields);
           writeSucceeded = true;
-          syncEntryAfterPersistentWrite(entry);
+          syncEntryAfterPersistentWrite(entry, saved);
         }
         if (!api?.attendanceControlApproveRecord) throw new Error('שמירת אישור הרשומה אינה זמינה.');
-        await api.attendanceControlApproveRecord(update.recordId, true);
+        await api.attendanceControlApproveRecord(update.recordId, true, entry.attendance?._source?.recordUpdatedAt);
         entry.managerRecordApproved = true;
         paintResults();
         setStatusMessage('הרשומה אושרה ונשמרה.');
@@ -4164,7 +4283,7 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
     }
     const pendingTravelCount=Number(finishBtn.dataset.payrollPendingTravel||0);
     if(pendingTravelCount>0){
-      showApprovalFeedback('לא ניתן לאשר את החודש: נותרו '+pendingTravelCount+' ימי נסיעות ללא אישור.');
+      showApprovalFeedback('לא ניתן לאשר את החודש: נותרו '+pendingTravelCount+' ימי נסיעות חסרים, ממתינים או שדורשים בדיקה מחדש.');
       return;
     }
     const pendingCount = Number(finishBtn.dataset.payrollPendingRecords || 0);
@@ -4244,6 +4363,10 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
         const dates = [...new Set(pending.map((row) => txt(row.report_date)).filter(Boolean))];
         const detail = dates.length ? ` בתאריכים ${dates.map(dateLabel).join(', ')}` : '';
         setStatusMessage(`לא ניתן לאשר את החודש: קיימות ${pending.length || 'כמה'} רשומות ביטול זמן שטרם נבדקו${detail}. פתח את הרשומות, בחר אישור / דחייה / תיקון של ביטול הזמן, ולאחר מכן אשר את החודש.`, { error: true });
+      } else if (txt(error?.message).includes('attendance_daily_travel_reviews_pending')) {
+        setStatusMessage('לא ניתן לחתום: לפחות יום פיזי אחד חסר דיווח נסיעות תקף ומאושר. רעננו את הבקרה ובדקו ימים חסרים או ימים שמסלולם השתנה.', { error: true });
+      } else if (txt(error?.message).includes('attendance_expense_reviews_pending')) {
+        setStatusMessage('לא ניתן לחתום: יש הוצאות שממתינות לבדיקה. רעננו את רשימת ההוצאות והשלימו את הבקרה.', { error: true });
       } else if (txt(error?.message).includes('attendance_records_not_fully_approved')) {
         await loadRecordReviews();
         paintResults();

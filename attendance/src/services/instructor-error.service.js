@@ -14,9 +14,14 @@ export function instructorAttendanceError(error, fallback = 'הפעולה נכש
   const compact = raw.replace(/\s+/g, ' ').trim();
   const haystack = `${compact} ${String(error?.code || '')}`.toLowerCase();
 
-  if (/attendance_month_locked|av2_can_write_month|month_locked/.test(haystack)
-    || /42501/.test(haystack) && /month|attendance|policy|rls/.test(haystack)) {
+  if (/attendance_month_locked|attendance_month_not_open_for_submission|av2_can_write_month|month_locked/.test(haystack)) {
     return 'החודש נעול לעריכה. פנו למנהל לפתיחה מחדש או עברו לחודש הפתוח.';
+  }
+  if (/row.level security|permission denied/.test(haystack)) {
+    return 'השרת לא התיר את הפעולה. בדקו שהדיווח שייך לכם ושהחודש פתוח לעריכה.';
+  }
+  if (/pgrst116|attendance_record_changed/.test(haystack)) {
+    return 'הרשומה אינה זמינה או השתנתה. רעננו את הדיווחים ובדקו לפני ניסיון חוזר.';
   }
   if (/attendance_month_submission_required|not_submitted/.test(haystack)) {
     return 'יש להגיש את החודש לפני המשך הבקרה.';

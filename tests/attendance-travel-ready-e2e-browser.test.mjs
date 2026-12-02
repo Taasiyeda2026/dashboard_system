@@ -4,12 +4,14 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
 import { build } from 'esbuild';
 
-const ARTIFACTS = '/opt/cursor/artifacts';
+const ARTIFACTS = await mkdtemp(join(tmpdir(), 'attendance-browser-'));
 const entry = fileURLToPath(new URL('../attendance/src/screens/daily-travel-tab.js', import.meta.url));
 const syncEntry = fileURLToPath(new URL('../attendance/src/services/travel-readiness-sync.js', import.meta.url));
 
@@ -292,7 +294,7 @@ test('E2E Chromium: Mohammed flow travel→attendance→travel unlocks ready and
   await writeFile(`${ARTIFACTS}/e2e-travel-ready-evidence.json`, JSON.stringify({ evidence, at: new Date().toISOString() }, null, 2));
 });
 
-test('E2E Chromium: multi-activity day, delete attendance, timeout, draft preservation, PWA marker', async () => {
+test('E2E Chromium: multi-activity day, delete attendance, draft preservation and PWA marker', async () => {
   await withBrowser([viewports[0]], async (page) => {
     await page.evaluate(() => window.travel.load());
     await page.evaluate(() => {
@@ -320,15 +322,25 @@ test('E2E Chromium: multi-activity day, delete attendance, timeout, draft preser
     assert.equal(await page.locator('[data-daily-travel-leg="0"][data-field="kilometers"]').inputValue(), '55');
     await shot(page, 'desktop-09-draft-preserved');
 
-    // Delete attendance for current ready day → blocked again.
+    // Move away from the draft before opening the changed day again.
     await page.evaluate(() => {
+      window.travel.setDate('2026-11-09');
       window.__store.deleteAttendance('2026-11-10');
       window.travel.panel.hidden = true;
       const result = window.travel.invalidateAttendanceContext();
       window.travel.panel.hidden = false;
       return result;
     });
-    await page.evaluate(() => window.travel.load());
+    await page.evaluate(() => {
+      window.travel.setDate('2026-11-10');
+      return window.travel.load({force:true});
+    });
+    // A refresh gives priority to a ready day. Select the now blocked day
+    // explicitly from the refreshed options, as the instructor would.
+    await page.evaluate(() => {
+      window.travel.setDate('2026-11-10');
+      return window.travel.load();
+    });
     await page.waitForFunction(() => (document.querySelector('.av2-daily-travel__status')?.textContent || '').includes('יש להשלים'));
     await shot(page, 'desktop-10-after-delete-blocked');
 
@@ -338,5 +350,79 @@ test('E2E Chromium: multi-activity day, delete attendance, timeout, draft preser
       return { helper: typeof window.TravelSync?.shouldRefreshTravelDays };
     });
     assert.equal(versions.helper, 'function');
+  });
+});
+
+test('E2E Chromium: activity manager cancels a review, corrects without kilometers, deletes and reloads the detail', async () => {
+  const managerBundle = await build({
+    entryPoints: [fileURLToPath(new URL('../frontend/src/screens/attendance-control.js', import.meta.url))],
+    bundle: true, write: false, format: 'iife', platform: 'browser', globalName: 'ManagerAttendance'
+  });
+  await withBrowser(viewports, async page => {
+    await page.setContent('<main id="host"></main>');
+    await page.addScriptTag({ content: managerBundle.outputFiles[0].text });
+    await page.evaluate(() => {
+      const host = document.querySelector('#host');
+      host.innerHTML = window.ManagerAttendance.attendanceControlHtml();
+      host.querySelector('[data-attendance-control]').hidden = false;
+      const employeeId = '1507';
+      const recordId = '11111111-2222-4333-8444-555555555555';
+      const roster = [{employeeId,employeeName:'מדריך לבדיקה',team:'בדיקה',role:'instructor'}];
+      const row = { ID:recordId,recordId,employeeId,employeeName:'מדריך לבדיקה',team:'בדיקה',
+        attendanceDate:'2026-11-15',startTime:'10:00',endTime:'11:00',workHours:1,
+        activityType:'תפעול',programName:'צוות',notes:'',attachments:[],
+        attachmentsNames:'', status:'', approvedBy:'', approvedDate:'' };
+      const fixture = window.reviewFixture = { approved: true, deleted: false, calls: [] };
+      const api = {
+        attendanceControlTeams: async () => roster,
+        attendanceControlRecords: async () => fixture.deleted ? [] : [row],
+        attendanceControlDashboardSources: async () => ({activities:[],contacts:[],travelCache:[],expenses:[]}),
+        attendanceControlExpenseReports: async () => [],
+        attendanceControlOrphanDailyTravelReports: async () => [],
+        attendanceControlDailyTravelReports: async () => [],
+        attendanceControlMonthWorkflowStatuses: async () => [
+          {employee_id:employeeId,workflow_status:'submitted',attendance_submission_status:'submitted'}
+        ],
+        attendanceControlRecordReviews: async () => fixture.approved ? [{record_id:recordId}] : [],
+        listPayrollControlApprovals: async () => [],
+        attendanceControlApproveRecord: async (id, approved) => {
+          fixture.calls.push(['review', id, approved]);
+          fixture.approved = approved;
+        },
+        attendanceControlArchive: async () => fixture.deleted
+          ? [{deletion_id:'archive-1',employee_id:employeeId,report_date:row.attendanceDate,
+            activity_type:row.activityType,start_time:row.startTime,end_time:row.endTime}]
+          : [],
+        attendanceControlUpdateRecord: async (id, fields) => {
+          fixture.calls.push(['edit', id, fields.startTime]);
+          row.startTime = fields.startTime;
+          return { success:true };
+        },
+        attendanceControlDeleteRecord: async id => {
+          if (fixture.approved) throw Error('record approved');
+          fixture.calls.push(['delete', id]); fixture.deleted = true;
+          return {deleted:true};
+        }
+      };
+      window.ManagerAttendance.bindAttendanceControl(host, {api,standalone:true,
+        state:{user:{role:'activities_manager',full_name:'בדיקה'}},
+        initialTarget:{monthKey:'2026-11',employeeId,recordId}});
+    });
+    await page.locator('[data-attendance-unapprove-record]').waitFor();
+    assert.equal(await page.locator('[data-attendance-delete-record]').count(), 0);
+    await page.locator('[data-attendance-unapprove-record]').click();
+    await page.locator('[data-attendance-delete-record]').waitFor();
+    await page.locator('[data-attendance-edit-record]').click();
+    await page.locator('[data-field-key="startTime"]').fill('10:15');
+    await page.locator('[data-attendance-save-record]').click();
+    await page.getByText('השינויים נשמרו ברשומת הנוכחות. הרשומה ממתינה לאישור מחדש.', {exact:true}).waitFor();
+    assert.equal(await page.evaluate(() => window.reviewFixture.calls[1][2]), '10:15');
+    page.once('dialog', dialog => dialog.accept());
+    await page.locator('[data-attendance-delete-record]').click();
+    await page.getByText('אין דיווחים להצגה בחודש זה.').waitFor();
+    assert.deepEqual(await page.evaluate(() => window.reviewFixture.calls.map(call => call[0])), ['review','edit','delete']);
+    await page.getByText('ארכיון רשומות שנמחקו', {exact:true}).click();
+    await page.locator('[data-attendance-archive]').getByText(/15\.11\.2026.*1507/).waitFor();
+    assert.equal(await page.locator('[data-archive-restore]').count(), 0);
   });
 });

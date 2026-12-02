@@ -206,9 +206,15 @@ test('production attendance PDF uses Alef subset fonts and preserves one byte st
   assert.match(handler, /attachments:[\s\S]*?contentBytes: toBase64\(pdfBytes\)/);
   assert.match(handler, /wantsForceRegenerate/);
   assert.match(handler, /suppressEmail/);
-  assert.match(handler, /replace_manager_attendance_month_pdf/);
+  assert.match(handler, /store_manager_attendance_pdf_for_approval/);
+  assert.match(handler, /p_expected_signed_at: clean\(approvalRow.manager_approved_at\)/);
+  const lifecycle = await readFile(new URL('../supabase/migrations/20261202131932_attendance_review_lifecycle.sql', import.meta.url), 'utf8');
+  assert.match(lifecycle, /manager_approved_at = p_expected_signed_at\s+for update/);
+  assert.match(lifecycle, /return public.replace_manager_attendance_month_pdf/);
   assert.match(handler, /mailSent: !mailSuppressed && !mailError/);
-  assert.match(handler, /\(wantsForceRegenerate \|\| suppressEmail\) && !isRetryCaller/);
+  assert.match(handler, /if \(wantsForceRegenerate && !isRetryCaller\) throw new Error\("not_authorized"\)/);
+  assert.match(handler, /if \(suppressEmail && role !== "admin"\) throw new Error\("not_authorized"\)/);
+  assert.match(handler, /suppressEmail && !isRetryCaller && \(!isLockedApproval \|\| existingPdfUrl\)/);
   assert.match(handler, /function formatDurationHours\(value: unknown\)/);
   assert.match(handler, /formatDurationHours\(instruction\)/);
   assert.match(handler, /formatDurationHours\(row\.workHours\)/);
@@ -298,4 +304,42 @@ test('manager approval PDF artifact migration decouples finalize from PDF and re
   assert.match(migration, /create or replace function public\.av2_retry_missing_pdfs/);
   assert.match(migration, /manager_pdf_sharepoint_url/);
   assert.match(migration, /av2_request_manager_pdf/);
+});
+
+test('the production renderer shows the new approval time range and preserves digit order', async () => {
+  const { transform } = await import('esbuild');
+  const handler = await readFile(new URL('../supabase/functions/payroll-attendance-pdf-dispatch/handler.ts', import.meta.url), 'utf8');
+  const source = handler
+    .replace(/^import "jsr:.*";$/m, '')
+    .replace(/npm:(pdf-lib|@pdf-lib\/fontkit|bidi-js)@[^"]+/g, '$1');
+  const { code } = await transform(source + '\nexport { buildPdfBytes };', { loader: 'ts', format: 'cjs' });
+  const edgeModule = { exports: {} };
+  const fetchFixture = async (url) => {
+    const filename = String(url).split('/').at(-1);
+    const folder = filename.endsWith('.ttf') ? 'fonts' : 'invitations/logos';
+    const bytes = await readFile(new URL(`../frontend/assets/${folder}/${filename}`, import.meta.url));
+    return new Response(bytes);
+  };
+  new Function('module', 'exports', 'require', 'Deno', 'fetch', code)(
+    edgeModule, edgeModule.exports, require, { serve() {} }, fetchFixture
+  );
+  for (const startTime of ['08:00', '07:15']) {
+    const bytes = await edgeModule.exports.buildPdfBytes({
+      employeeName: 'Synthetic Instructor',
+      employeeId: '101',
+      monthKey: '2026-12',
+      employeeApprovalName: 'Synthetic Instructor',
+      employeeApprovalAt: '2027-01-01T09:00:00Z',
+      managerApprovalName: 'Synthetic Manager',
+      managerApprovalAt: '2027-01-01T10:00:00Z',
+      approvedSnapshot: {
+        rows: [{ date: '2026-12-01', activityType: 'תפעול', startTime, endTime: '09:45', workHours: 1 }]
+      }
+    });
+    assert.equal(Buffer.from(bytes).subarray(0, 5).toString(), '%PDF-');
+    const { extracted } = await inspectRenderedPdf(bytes);
+    assert.ok(extracted.includes(`${startTime}–09:45`), extracted);
+    assert.ok(extracted.includes('01.12.2026'), extracted);
+    assert.equal(extracted.includes(startTime === '08:00' ? '07:15–09:45' : '08:00–09:45'), false);
+  }
 });

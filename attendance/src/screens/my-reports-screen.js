@@ -25,7 +25,7 @@ import { createMiniCalendar } from '../components/mini-calendar.js';
 import { openAttendanceCalendarDay } from '../components/calendar-day-drawer.js';
 import { loadAttendanceCalendarContext } from '../services/calendar.service.js';
 import { getMonthRecords, calcMonthSummary, updateRecord, deleteRecord,
-         getMonthApproval, getActivityTypes, getOperationOptions, deleteAttachmentRecord, sourceAttendanceRecords,
+         getMonthApproval, getActivityTypes, getOperationOptions, sourceAttendanceRecords,
          generatedCancellationFor, reportTravelTime, reconcileTravelCompensation,
          getMonthDashboardValidation } from '../services/attendance.service.js';
 import { canEditMonth, editBlockReason, getMonthKey, formatMonthLabel, latestReportDate } from '../services/month-gate.service.js';
@@ -110,8 +110,8 @@ async function loadAndRender({ instructor, year, month, contentArea, toolbar, on
 
   try {
     const [records, approval, activityTypes, calendarContext, dashboardValidation] = await Promise.all([
-      getMonthRecords(instructor.empId, year, month),
-      getMonthApproval(instructor.empId, monthKey),
+      getMonthRecords(instructor.empId, year, month, { force: true }),
+      getMonthApproval(instructor.empId, monthKey, { force: true }),
       getActivityTypes(),
       loadAttendanceCalendarContext(year, month, { scope: instructor.empId }),
       getMonthDashboardValidation(instructor.empId, year, month),
@@ -677,30 +677,29 @@ async function handleDelete({ record, instructor, row, onRefresh, hasDailyTravel
     && record.operation_meeting_mode!=='online';
   const [year, month, day] = String(record.report_date || '').slice(0,10).split('-');
   const reportDate = year && month && day ? `${day}.${month}.${year}` : formatDateHeb(record.report_date);
-  if (!(await confirmSystemMessage(
-    `האם הינך בטוח/ה שברצונך למחוק את רשומת הנוכחות מתאריך ${reportDate}?`,
-    { destructive:true, confirmLabel:'כן', cancelLabel:'לא', compact:true }
-  ))) return;
-
   row.dataset.deleting = 'true';
-  row.style.opacity = '0.5';
   try {
+    if (!(await confirmSystemMessage(
+      `האם הינך בטוח/ה שברצונך למחוק את רשומת הנוכחות מתאריך ${reportDate}?`,
+      { destructive:true, confirmLabel:'כן', cancelLabel:'לא', compact:true }
+    ))) return;
+    row.style.opacity = '0.5';
+    await deleteRecord(record.id, instructor.empId);
     const attachments = record.attendance_record_attachments || [];
     for (const att of attachments) {
       try {
         await deleteAttachment(att.storage_path);
-        await deleteAttachmentRecord(att.id, instructor.empId);
       } catch (e) {
         console.warn('attachment delete failed:', e.message);
       }
     }
-    await deleteRecord(record.id, instructor.empId);
     await onRefresh({ deletedTravelDate: physicalTravel && hasDailyTravel
       && record.report_date >= '2026-11-01' ? record.report_date : null });
   } catch (err) {
+    void showSystemMessage(`שגיאה במחיקה: ${err.message}`);
+  } finally {
     delete row.dataset.deleting;
     row.style.opacity = '1';
-    void showSystemMessage(`שגיאה במחיקה: ${err.message}`);
   }
 }
 
@@ -1080,7 +1079,7 @@ function showEditModal({ record, instructor, activityTypes, onRefresh }) {
         expenses:                reportDateField.input.value >= '2026-11-01' ? 0 : (expField.input.value ? Number(expField.input.value) : 0),
         expense_details:         reportDateField.input.value >= '2026-11-01' ? null : (expDField.input.value.trim() || null),
         notes:                   notesField.input.value.trim() || null
-      });
+      }, { expectedUpdatedAt: record.updated_at });
       draftGuard.markClean();
       overlay.remove();
       onRefresh();

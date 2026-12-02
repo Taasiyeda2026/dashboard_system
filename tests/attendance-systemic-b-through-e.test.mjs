@@ -63,13 +63,17 @@ test('C: manager travel review hides approve without guide report and surfaces m
   assert.match(control, /calculationStatus === 'unavailable'/);
 });
 
-test('D: admin pinpoint edit uses correction RPC with audit and does not auto-reopen', () => {
+test('D: admin correction is audited, versioned and requires explicit reopening when locked', async () => {
+  const lifecycle = await readFile(
+    new URL('../supabase/migrations/20261202131932_attendance_review_lifecycle.sql', import.meta.url), 'utf8'
+  );
   assert.match(migration, /admin_correct_attendance_record/);
   assert.match(migration, /attendance_record_correction_audit/);
   assert.match(migration, /Keep month approvals intact \(no reopen\)/);
-  assert.match(admin, /Point edits stay on the locked\/approved month/);
-  assert.match(admin, /לא יבטל אישורים/);
-  assert.match(admin, /שחרור הנעילה/);
+  assert.match(admin, /כדי לערוך אותם, שחררו את נעילת החודש/);
+  assert.match(admin, /await api.adminReopenAttendanceMonthForCorrection/);
+  assert.match(lifecycle, /attendance_manager_month_allows_mutation\(before_row.emp_id,before_row.report_date\)/);
+  assert.match(lifecycle, /expectedUpdatedAt[\s\S]+before_row.updated_at/);
   assert.match(bridge, /admin_correct_attendance_record/);
   assert.match(bridge, /adminCorrectPatchFromFields/);
 });

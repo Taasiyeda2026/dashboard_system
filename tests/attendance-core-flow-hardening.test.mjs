@@ -10,6 +10,7 @@ import {
 } from '../attendance/src/services/travel-compensation.js';
 
 const attendanceService = await readFile(new URL('../attendance/src/services/attendance.service.js', import.meta.url), 'utf8');
+const reportScreen = await readFile(new URL('../attendance/src/screens/new-report-screen.js', import.meta.url), 'utf8');
 const home = await readFile(new URL('../attendance/src/screens/home-screen.js', import.meta.url), 'utf8');
 const followup = await readFile(new URL('../attendance/src/attendance-followup-runtime-v2.js', import.meta.url), 'utf8');
 const control = await readFile(new URL('../frontend/src/screens/attendance-control.js', import.meta.url), 'utf8');
@@ -94,11 +95,15 @@ function hoursOnlyEntry(overrides = {}) {
   };
 }
 
-test('1 create attendance record stays atomic whole-payload save', () => {
-  assert.match(attendanceService, /normalizeRecordPayload\(payload\)/);
-  assert.match(attendanceService, /createRecord[\s\S]*activeEditRecordId/);
-  assert.match(attendanceService, /if \(editRecordId\)[\s\S]*updateRecord/);
-  assert.match(attendanceService, /sessionStorage\.getItem\(EDIT_RECORD_KEY\)/);
+test('1 create attendance stays an atomic insert and edits use the displayed version', () => {
+  const create = attendanceService.split('export async function createRecord(')[1]
+    .split('export async function reconcileTravelCompensation(')[0];
+  assert.match(create, /normalizeRecordPayload\(payload\)/);
+  assert.match(create, /row\.id = requestId/);
+  assert.match(create, /from\('attendance_records'\)\.insert\(\[row\]\)\.select\(\)\.single\(\)/);
+  assert.doesNotMatch(create, /updateRecord|sessionStorage|document/);
+  assert.match(reportScreen, /editingExisting\s*\? await updateRecord\(prefill\.id,[\s\S]*expectedUpdatedAt: prefill\.updated_at[\s\S]*: await createRecord/);
+  assert.match(attendanceService, /current\.updated_at !== expectedUpdatedAt/);
 });
 
 test('2 manager record edit remains one local draft and one atomic save', () => {

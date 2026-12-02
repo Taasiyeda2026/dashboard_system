@@ -67,6 +67,7 @@ function legacyRecord(row = {}, travel = null, { generated = false, location = n
     schoolName: text(row.school_name),
     SchoolName: text(row.school_name),
     municipality: text(row.municipality),
+    recordUpdatedAt: text(row.record_updated_at),
     Municipality: text(row.municipality),
     programName: text(row.program_name),
     ProgramName: text(row.program_name),
@@ -210,7 +211,7 @@ api.attendanceControlRecords = async function ({ employeeIds = [], fromDate = ''
     p_to_date: text(toDate) || null
   };
   const [{ data, error }, travelResult, locationResult] = await Promise.all([
-    supabase.rpc('get_payroll_attendance_records', params),
+    supabase.rpc('get_attendance_review_records', params),
     supabase.rpc('get_payroll_attendance_travel_compensations', params),
     supabase.rpc('get_payroll_attendance_location_contexts', params)
   ]);
@@ -280,6 +281,7 @@ api.attendanceControlTeams = async function ({ monthKey = '' } = {}) {
 
 function adminCorrectPatchFromFields(fields = {}) {
   const patch = {};
+  if (fields.expectedUpdatedAt) patch.expectedUpdatedAt = fields.expectedUpdatedAt;
   if (Object.hasOwn(fields, 'startTime') || Object.hasOwn(fields, 'start_time')) {
     patch.start_time = fields.startTime ?? fields.start_time ?? null;
   }
@@ -313,6 +315,9 @@ api.attendanceControlUpdateRecord = async function (recordId, fields = {}) {
   if (!error && data?.success !== false) return data || { success: true, recordId: id };
 
   const message = text(error?.message || data?.message || data?.error || '');
+  if (message === 'attendance_record_changed') {
+    throw new Error('הרשומה השתנתה בזמן העריכה. רעננו את הבקרה ובדקו לפני שמירה נוספת.');
+  }
   const lockedMonth = /attendance_month_locked|attendance_month_not_submitted|attendance_permission_denied|manager_attendance/i.test(message);
   if (!lockedMonth) {
     if (error) throw new Error(error.message || 'attendance_record_supabase_update_failed');
@@ -373,13 +378,14 @@ api.attendanceControlRecordReviews = async function ({ recordIds = [] } = {}) {
   return Array.isArray(data) ? data : [];
 };
 
-api.attendanceControlApproveRecord = async function (recordId, approved = true) {
+api.attendanceControlApproveRecord = async function (recordId, approved = true, expectedUpdatedAt = null) {
   const id = text(recordId);
   if (!id) throw new Error('חסר מזהה רשומת נוכחות לאישור.');
   await waitForSupabaseAuthSession({ timeoutMs: 7000 }).catch(() => null);
   const { data, error } = await supabase.rpc('set_manager_attendance_record_review', {
     p_record_id: id,
-    p_approved: approved !== false
+    p_approved: approved !== false,
+    p_expected_updated_at: expectedUpdatedAt
   });
   if (error) throw new Error(error.message || 'attendance_record_review_save_failed');
   if (data?.success === false) throw new Error(text(data.message || data.error) || 'שמירת אישור הרשומה נכשלה.');
@@ -417,20 +423,49 @@ api.attendanceControlOrphanDailyTravelReports = async function ({fromDate='',toD
   return Array.isArray(data)?data:[];
 };
 
-api.attendanceControlDeleteRecord = async function (recordId) {
+api.attendanceControlDeleteRecord = async function (recordId, expectedUpdatedAt = null) {
   await waitForSupabaseAuthSession({timeoutMs:7000}).catch(()=>null);
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(recordId || ''))) throw new Error('מזהה רשומת נוכחות לא תקין.');
-  const {data,error}=await supabase.rpc('delete_manager_attendance_record',{p_record_id:recordId});
+  const {data,error}=await supabase.rpc('delete_manager_attendance_record',{p_record_id:recordId,p_expected_updated_at:expectedUpdatedAt});
   if (error) {
     const messages = {
       attendance_manager_delete_denied:'אין הרשאה למחוק את רשומת הנוכחות של מדריך זה.',
       attendance_manager_delete_month_protected:'לא ניתן למחוק רשומה בחודש שלא הוגש, אושר או ננעל לשכר.',
-      attendance_manager_delete_record_protected:'לא ניתן למחוק רשומה מאושרת או רשומה שנוצרה אוטומטית.',
+      attendance_manager_delete_record_protected:'אפשר למחוק רק רשומת נוכחות ידנית שאינה מאושרת. הוצאות ורשומות אוטומטיות מטופלות בנפרד.',
+      attendance_reopen_window_closed:'הרשומה נשארה ללא שינוי. המחיקה מחייבת החזרה לתיקון וחלון ההחזרה לחודש זה כבר נסגר.',
       attendance_manager_delete_record_changed:'הרשומה השתנתה. יש לרענן ולנסות שוב.'
     };
     throw new Error(messages[error.message] || error.message || 'מחיקת רשומת הנוכחות נכשלה.');
   }
   if (!data?.deleted) throw new Error('לא התקבל אישור מחיקה.');
+  return data;
+};
+
+api.attendanceControlCancelSignature = async function ({employeeId,monthKey,signedAt}) {
+  const {data,error} = await supabase.rpc('cancel_manager_attendance_signature',{
+    p_employee_id:Number(employeeId),p_month_key:monthKey,p_expected_signed_at:signedAt
+  });
+  if (error) throw new Error(error.message === 'attendance_month_locked'
+    ? 'החודש כבר אושר סופית. רעננו את הבקרה.' : 'החתימה השתנתה או שאין הרשאה לבטלה. רעננו את הבקרה.');
+  return data;
+};
+
+api.attendanceControlArchive = async function ({monthKey,offset=0}) {
+  const {data,error}=await supabase.rpc('list_attendance_record_deletions',{p_month_key:monthKey,p_offset:offset});
+  if(error) throw new Error('טעינת ארכיון המחיקות נכשלה.');
+  return Array.isArray(data)?data:[];
+};
+
+api.attendanceControlRestoreRecord = async function (deletionId) {
+  const {data,error}=await supabase.rpc('restore_attendance_record',{p_deletion_id:deletionId});
+  if(error) {
+    const messages={
+      attendance_restore_requires_open_month:'יש לפתוח את החודש לפני השחזור. שחזור לחודש נעול או לחודש שהוגש חסום.',
+      attendance_restore_duplicate:'קיימת רשומת נוכחות תואמת. השחזור נעצר כדי למנוע כפל.',
+      attendance_archive_already_restored:'הרשומה כבר שוחזרה.'
+    };
+    throw new Error(messages[error.message]||'שחזור הרשומה נכשל או שאין הרשאה לבצע אותו.');
+  }
   return data;
 };
 

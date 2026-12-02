@@ -42,7 +42,6 @@ const LEGACY_SUMMER_WORKSHOP = 'סדנאות קיץ';
 const WORKSHOP_LABEL = 'סדנה';
 const LEGACY_ONLINE_LABEL = 'מקוון';
 const ZOOM_LABEL = 'זום';
-const EDIT_RECORD_KEY = 'av2_edit_record_id';
 
 const ATTENDANCE_READ_CACHE_TTL_MS = 60_000;
 const CACHE_MISS = Symbol('attendance-cache-miss');
@@ -134,27 +133,6 @@ function normalizeRecordPayload(payload = {}) {
     // Inline cancellation only belongs to a physical source activity.
     ...(onlineLocation ? { cancellation_before_minutes: null, cancellation_after_minutes: null } : {}),
   };
-}
-
-function activeEditRecordId() {
-  try {
-    const form = document.querySelector('.av2-report__form[data-av2-edit-record-id]');
-    const fromDom = String(form?.dataset?.av2EditRecordId || '').trim();
-    if (fromDom) return fromDom;
-    // Fallback: edit-report-runtime stores the id before the form is decorated.
-    // Without this, a lagging MutationObserver can cause createRecord to insert a duplicate.
-    return String(sessionStorage.getItem(EDIT_RECORD_KEY) || '').trim();
-  } catch {
-    return '';
-  }
-}
-
-function clearActiveEditRecord() {
-  try {
-    sessionStorage.removeItem(EDIT_RECORD_KEY);
-    const form = document.querySelector('.av2-report__form[data-av2-edit-record-id]');
-    if (form) delete form.dataset.av2EditRecordId;
-  } catch {}
 }
 
 export const ATTENDANCE_ACTIVITY_TYPES = ['קורס','סדנה','סיור','זום','חדר בריחה','הכשרה','ביטול זמן','תפעול'];
@@ -251,21 +229,9 @@ export function calcMonthSummary(records) {
   };
 }
 
-/**
- * Create a new attendance record. When the full report form is explicitly in
- * edit mode, the same payload updates the existing record instead of inserting
- * a second row. This keeps new/edit forms functionally identical.
- */
+/** Create a new attendance record with a stable request ID for confirmation. */
 export async function createRecord(empId, payload, {requestId=null}={}) {
   const normalizedPayload = normalizeRecordPayload(payload);
-  const editRecordId = activeEditRecordId();
-
-  if (editRecordId) {
-    const updated = await updateRecord(editRecordId, empId, normalizedPayload);
-    clearActiveEditRecord();
-    return updated;
-  }
-
   if (isAdminPreviewRequested()) return createPreviewRecord(normalizedPayload);
 
   // Manual ביטול זמן may be saved even when a same-day system travel path
@@ -403,7 +369,7 @@ export async function getOperationOptions() {
  * Update an existing record. emp_id must match the authenticated instructor
  * (RLS enforces this server-side; we also pass it for the WHERE clause).
  */
-export async function updateRecord(recordId, empId, payload) {
+export async function updateRecord(recordId, empId, payload, { expectedUpdatedAt = null } = {}) {
   const normalizedPayload = normalizeRecordPayload(payload);
   if (isAdminPreviewRequested()) return updatePreviewRecord(recordId, normalizedPayload);
 
@@ -411,7 +377,7 @@ export async function updateRecord(recordId, empId, payload) {
   // committed update must not run approval/cancellation triggers a second time.
   const current=await withTravelDeadline(async signal=>{
     const result=await supabase.from('attendance_records').select().eq('id',recordId).eq('emp_id',empId).single().abortSignal(signal);
-    if(result.error)throw new Error('לא ניתן לבדוק את מצב הדיווח. השינויים נשארו בטופס; בדקו חיבור ונסו שוב.');
+    if (result.error) throw new Error(instructorAttendanceError(result.error, 'לא ניתן לטעון את גרסת הדיווח העדכנית. השינויים נשארו בטופס.'));
     return result.data;
   },{action:'בדיקת מצב הדיווח לפני עדכון'});
   if(recordMatchesPayload(current,normalizedPayload)){
@@ -419,6 +385,9 @@ export async function updateRecord(recordId, empId, payload) {
     return normalizeAttendanceRecord(current);
   }
   if(!current?.updated_at)throw new Error('לא התקבלה גרסת הדיווח מהשרת. השינויים נשארו בטופס.');
+  if (expectedUpdatedAt && current.updated_at !== expectedUpdatedAt) {
+    throw new Error('הדיווח השתנה מאז שנפתח לעריכה. פתחו את הגרסה העדכנית לפני שמירה נוספת.');
+  }
 
   const data = await confirmedMutation(async signal => {
     const result = await supabase.from('attendance_records')
@@ -437,7 +406,7 @@ export async function updateRecord(recordId, empId, payload) {
 
 /**
  * Delete a record and all its attachments (CASCADE handles DB side).
- * Storage files are deleted separately in storage.service.js before calling this.
+ * Storage files are cleaned up after the caller confirms the database deletion.
  */
 export async function deleteRecord(recordId, empId) {
   if (isAdminPreviewRequested()) {

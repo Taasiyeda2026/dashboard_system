@@ -647,7 +647,6 @@ async function renderData(root, monthKey, message = '') {
   if (body) body.innerHTML = '<div class="admin-attendance-loading">טוען את כלל הצוותים וסטטוסי הנוכחות…</div>';
   setMessage(root, message, false);
   try {
-    const previousContext = root.__adminAttendanceContext || {};
     const employees = await loadEmployees(monthKey);
     const ids = employees.map(employeeId).filter(Boolean);
     const { fromDate, toDate } = attendanceMonthDateRange(monthKey);
@@ -667,11 +666,8 @@ async function renderData(root, monthKey, message = '') {
       const id = text(row.employee_id || row.employeeId);
       if (id && !dispatchByEmployee.has(id)) dispatchByEmployee.set(id, row);
     }
-    const approvedSnapshots = previousContext.monthKey === monthKey && previousContext.approvedSnapshots instanceof Map
-      ? previousContext.approvedSnapshots
-      : new Map();
     const totals = buildAdminAttendanceTotals(records || [], { monthKey, employeeIds: ids });
-    root.__adminAttendanceContext = { employees, workflowByEmployee, finalByEmployee, dispatchByEmployee, approvedSnapshots, monthKey, totals };
+    root.__adminAttendanceContext = { employees, workflowByEmployee, finalByEmployee, dispatchByEmployee, monthKey, totals };
     const modeEl = root.querySelector('[data-admin-attendance-mode]');
     if (modeEl) modeEl.textContent = monthMode(monthKey).label;
     if (body) body.innerHTML = employees.length
@@ -698,34 +694,37 @@ async function toggleApprovedSnapshot(root, button, empId) {
   row.hidden = false;
   button.setAttribute('aria-expanded', 'true');
   const cell = row.querySelector('td');
-  const cache = context.approvedSnapshots instanceof Map ? context.approvedSnapshots : new Map();
-  context.approvedSnapshots = cache;
-  let result = cache.get(empId);
-  if (!result) {
-    if (cell) cell.innerHTML = '<div class="admin-attendance-preview__empty">טוען את ה-snapshot שאושר על ידי המנהל…</div>';
-    button.disabled = true;
-    const originalHtml = button.innerHTML;
-    button.innerHTML = '<span aria-hidden="true">…</span>';
-    try {
-      result = await api.adminAttendanceApprovedSnapshot({ employee_id: empId, month_key: context.monthKey });
-      if (!result) throw new Error('לא נמצא snapshot מאושר לעובד ולחודש שנבחרו.');
-      cache.set(empId, result);
-    } catch (error) {
-      if (cell) cell.innerHTML = `<div class="admin-attendance-preview__empty">${escapeHtml(error?.message || 'טעינת הרשומות המאושרות נכשלה.')}</div>`;
-      return;
-    } finally {
-      button.disabled = false;
-      button.innerHTML = originalHtml;
-    }
+  if (cell) cell.innerHTML = '<div class="admin-attendance-preview__empty">טוען את הרשומות שאושרו…</div>';
+  button.disabled = true;
+  let result;
+  try {
+    result = await api.adminAttendanceApprovedSnapshot({ employee_id: empId, month_key: context.monthKey });
+    if (!result) throw new Error('האישור השתנה. רעננו את רשימת הדוחות.');
+  } catch (error) {
+    if (cell) cell.innerHTML = `<div class="admin-attendance-preview__empty">${escapeHtml(error?.message || 'טעינת הרשומות המאושרות נכשלה.')}</div>`;
+    return;
+  } finally {
+    button.disabled = false;
   }
+  if (root.__adminAttendanceContext !== context || row.hidden) return;
   const employee = (context.employees || []).find((item) => employeeId(item) === empId) || {};
   if (cell) cell.innerHTML = approvedSnapshotPreviewHtml(result, employee, context.monthKey);
 }
 
 async function openPdf(root, empId) {
   const context = root.__adminAttendanceContext || {};
-  const workflow = context.workflowByEmployee?.get(empId) || {};
-  const finalApproval = context.finalByEmployee?.get(empId) || null;
+  const monthKey = context.monthKey;
+  const employeeIds = [empId];
+  const [workflows, approvals] = await Promise.all([
+    api.attendanceControlMonthWorkflowStatuses({ monthKey, employeeIds }),
+    api.listPayrollControlApprovals({ monthKey, employeeIds, statuses: ['admin_approved', 'approved_for_payroll'] })
+  ]);
+  if (root.__adminAttendanceContext !== context) return;
+  const workflow = (workflows || []).find((row) => text(row.employee_id || row.employeeId) === empId) || {};
+  const finalApproval = (approvals || []).find((row) => text(row.employee_id || row.employeeId) === empId);
+  if (!['manager_approved', 'admin_approved', 'sent_to_payroll'].includes(workflowStatus(workflow, finalApproval, monthKey).raw)) {
+    throw new Error('האישור השתנה. רעננו את רשימת הדוחות.');
+  }
   const managerPdfUrl = text(workflow.manager_pdf_sharepoint_url);
   if (managerPdfUrl) {
     window.open(managerPdfUrl, '_blank', 'noopener');
@@ -832,13 +831,11 @@ async function handleAction(button, root) {
       const final = context.finalByEmployee?.get(editEmpId) || {};
       const dispatch = context.dispatchByEmployee?.get(editEmpId) || {};
       const status = workflowStatus(workflow, final, monthKey, dispatch);
-      // Point edits stay on the locked/approved month. Explicit reopen remains
-      // only on the dedicated release/unlock control — never automatic here.
       if (['manager_approved', 'admin_approved', 'sent_to_payroll'].includes(status.raw)) {
         window.alert(
           status.raw === 'sent_to_payroll'
-            ? 'החודש כבר הועבר לשכר. תיקון נקודתי יתועד וישהה העברה חוזרת עד רענון הדוח. לפתיחה מלאה מחדש השתמשו בשחרור הנעילה.'
-            : 'החודש כבר אושר. תיקון נקודתי יתועד ולא יבטל אישורים. לפתיחה מלאה מחדש השתמשו בשחרור הנעילה.'
+            ? 'החודש כבר הועבר לשכר. אפשר לצפות בדיווחים. תיקון מחייב טיפול לפי נוהל תיקון לאחר העברה לשכר.'
+            : 'החודש כבר אושר. אפשר לצפות בדיווחים. כדי לערוך אותם, שחררו את נעילת החודש.'
         );
       }
       openAdminAttendanceEmployeeEditor(root, editEmpId, monthKey, text(root.__adminAttendanceReviewRecordId || ''));

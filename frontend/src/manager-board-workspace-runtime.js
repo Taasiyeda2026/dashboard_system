@@ -751,6 +751,10 @@ function buildScopedAttendanceApi(roster, snapshot = null, preloadedRecords = nu
         return async (opts = {}) => {
           const employeeIds = [...rosterIds];
           if (!employeeIds.length) return [];
+          if (opts.force) {
+            snapshot = null;
+            scopedPreloadedRecords = null;
+          }
           const records = scopedPreloadedRecords ?? await target.attendanceControlRecords({
             ...opts,
             employeeIds
@@ -780,7 +784,10 @@ function buildScopedAttendanceApi(roster, snapshot = null, preloadedRecords = nu
         return async () => Array.isArray(snapshot.workflow) ? snapshot.workflow : [];
       }
       if (prop === 'attendanceControlUpdateRecord' || prop === 'attendanceControlApproveRecord'
-          || prop === 'reviewAttendanceTravelCompensation') {
+          || prop === 'reviewAttendanceTravelCompensation' || prop === 'attendanceControlDeleteRecord'
+          || prop === 'attendanceControlCancelSignature' || prop === 'attendanceControlRestoreRecord'
+          || prop === 'attendanceControlCreateRecord' || prop === 'attendanceControlReviewExpense'
+          || prop === 'attendanceControlReviewDailyTravel' || prop === 'managerReturnAttendanceMonthForCorrection') {
         return async (...args) => {
           const value = await target[prop](...args);
           attendanceReviewSnapshotCache.clear();
@@ -801,7 +808,7 @@ function scopedAttendanceState() {
     ...state,
     user: {
       ...(state?.user || {}),
-      role: 'manager',
+      role: ['activities_manager', 'admin'].includes(role()) ? role() : 'manager',
       emp_id: SYNTHETIC_MANAGER_ID,
       employee_id: SYNTHETIC_MANAGER_ID,
       user_id: SYNTHETIC_MANAGER_ID
