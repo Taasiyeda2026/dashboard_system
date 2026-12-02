@@ -9,7 +9,7 @@ import { workspaceReadiness, workspaceMetrics, questionnaireAssessment, requires
 import {
   ADMIN_SECTIONS, ADMIN_STATUSES, BASKETS, EXCEL_FORMS, GOOGLE_DRIVE_PROGRAMS,
   KNOWLEDGE_TYPES, PROGRAM_DETAIL_FIELDS, RECOMMENDATION_FOLDER_BY_PROGRAM,
-  SHAREPOINT_BASE, SHAREPOINT_FOLDERS, TABLE, VERIFICATION_STATUSES,
+  SHAREPOINT_BASE, SHAREPOINT_FOLDERS, TABLE,
   recommendationsFolderUrl
 } from '../gefen-tender/constants.js';
 import { buildContextPacket, relevantKnowledge } from '../gefen-tender/context-packet.js';
@@ -63,8 +63,6 @@ const SP_ROOT = 'ניהול/מכרז גפן 2027';
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => (
   { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
 ));
-const verificationOptions = (current) => VERIFICATION_STATUSES.map((value) =>
-  `<option value="${esc(value)}"${value === current ? ' selected' : ''}>${esc(value === 'אומת' ? 'נבדק' : value === 'לא אומת' ? 'נדרשת בדיקה' : value)}</option>`).join('');
 const savedChoices = (value) => Array.isArray(value) ? value : typeof value === 'string' && value.trim() ? [value] : [];
 const isAdmin = () => state?.user?.role === 'admin';
 const canUseTender = () => isAdmin() || hasPersonalGefenTenderAccess(state.user);
@@ -712,7 +710,7 @@ export async function mountGefenTender(root) {
     ${!items.length
       ? `<div class="gt-empty">${showUnassigned ? 'אין פריטים ממתינים לשיוך.' : 'טרם נוסף מידע.'}</div>`
       : `<div class="gt-overflow gt-overflow--sticky"><table class="gt-table gt-table--compact"><thead><tr>
-          <th>כותרת / שאלה</th><th>נושא</th><th>סוג</th><th>תקציר</th><th>מקור</th><th>שאלות</th><th>סטטוס</th><th></th>
+          <th>כותרת / שאלה</th><th>נושא</th><th>סוג</th><th>תקציר</th><th>מקור</th><th>שאלות</th><th></th>
         </tr></thead><tbody>${items.map((item) => {
           const open = knowledgeOpen === item.id;
           const hist = Boolean(item._historical || item.type === 'היסטורי' || item.info_kind === 'היסטורי');
@@ -726,9 +724,8 @@ export async function mountGefenTender(root) {
             <td title="${esc(String(item.content || ''))}">${esc(String(item.content || '').slice(0, 72))}${String(item.content || '').length > 72 ? '…' : ''}</td>
             <td title="${esc(src)}">${esc(srcShort || '—')}</td>
             <td>${esc(related.length ? related.join(', ') : '—')}</td>
-            <td>${statusText(item.verification_status === 'אומת' ? 'נבדק' : 'נדרשת בדיקה', item.verification_status === 'אומת' ? 'ok' : 'warn')}</td>
             <td><button type="button" class="gt-btn--sm" data-k-open="${esc(item.id)}">${open ? 'סגירה' : 'פתיחה'}</button></td>
-          </tr>${open ? `<tr><td colspan="8"><div class="gt-panel">
+          </tr>${open ? `<tr><td colspan="7"><div class="gt-panel">
             ${item.original_question ? `<p><strong>שאלה במקור:</strong> ${esc(item.original_question)}</p>` : ''}
             <pre style="white-space:pre-wrap;margin:0;font:inherit">${esc(item.content)}</pre>
             <p class="gt-header__sub">${esc(item.source || '')}</p>
@@ -754,7 +751,6 @@ export async function mountGefenTender(root) {
         <div class="gt-field"><label>מקור</label><input data-k-source></div>
         <div class="gt-field"><label>קישור</label><input data-k-url type="url"></div>
         <div class="gt-field"><label>תאריך מקור</label><input data-k-date type="date"></div>
-        <div class="gt-field"><label>מצב בדיקה</label><select data-k-ver>${verificationOptions('לא אומת')}</select></div>
       </div>
       <div class="gt-edit-grid gt-edit-grid--2">
         <div class="gt-field"><label>תוכן</label><textarea data-k-content rows="4"></textarea></div>
@@ -1027,7 +1023,6 @@ export async function mountGefenTender(root) {
               !detail.experience && !normalizePersonExperienceRecords(detail.person_experience_records).length ? 'ניסיון חסר' : ''
             ].filter(Boolean);
             return `<li><button type="button" class="gt-text-action" data-person-dossier="${esc(person.id)}">${esc(person.title)}</button>
-              ${statusText(detail.verification_status || 'נדרשת בדיקה', detail.verification_status === 'נבדק' ? 'ok' : 'warn')}
               <span class="gt-header__sub">${esc(gaps.join(' · '))}</span></li>`;
           }).join('')}</ul>` : '<p class="gt-empty">טרם שויכו אנשי צוות.</p>'}
         </section>`;
@@ -1262,17 +1257,15 @@ export async function mountGefenTender(root) {
       <strong>${items.length}</strong>
     </div>
     <div class="gt-overflow"><table class="gt-table"><thead><tr>
-      <th>שם</th><th>תפקיד</th><th>השכלה</th><th>ניסיון</th><th>שעות הכשרה</th><th>סטטוס בדיקה</th><th>פעולות</th>
+      <th>שם</th><th>תפקיד</th><th>השכלה</th><th>ניסיון</th><th>שעות הכשרה</th><th>פעולות</th>
     </tr></thead><tbody>${items.map((r) => `<tr class="gt-row--clickable">
       <td><button type="button" class="gt-text-action gt-program-name" data-select="${esc(r.id)}">${esc(r.title)}</button></td>
       <td>${esc(r.payload?.roles || '—')}</td>
       <td class="gt-cell--wrap">${esc(r.payload?.education || '—')}</td>
       <td class="gt-cell--wrap">${esc(r.payload?.experience || '—')}</td>
       <td>${esc(r.payload?.training_hours ?? '—')}</td>
-      <td>${statusText(r.payload?.verification_status || 'נדרשת בדיקה',
-        r.payload?.verification_status === 'נבדק' ? 'ok' : 'warn')}</td>
       <td><button type="button" class="gt-icon-action" data-select="${esc(r.id)}" aria-label="פתיחת תיק ${esc(r.title)}" title="פתיחת תיק">${icon('people')}</button></td>
-    </tr>`).join('') || '<tr><td colspan="7"><div class="gt-empty">אין רשומות</div></td></tr>'}</tbody></table></div>`;
+    </tr>`).join('') || '<tr><td colspan="6"><div class="gt-empty">אין רשומות</div></td></tr>'}</tbody></table></div>`;
   }
 
   function formPreparation(stored) {
@@ -1473,14 +1466,8 @@ export async function mountGefenTender(root) {
       ? `${reqCodes}: ${reqTotals.filled}/${reqTotals.total} (${reqState})`
       : 'אין שיוך המחייב הגשה';
 
-    const readinessText = readiness.complianceVerified
-      ? 'אומת ומוכן להגשה'
-      : readiness.reviews.length
-        ? `${readiness.reviews.length} לבדיקה מקצועית${readiness.gaps.length ? ` · ${readiness.gaps.length} להשלמה` : ''}`
-        : readiness.gaps.length
-          ? `${readiness.gaps.length} להשלמה`
-          : 'מולא · נדרש אימות מקצועי';
-    const readinessTone = readiness.complianceVerified ? 'ok' : readiness.gaps.length ? 'warn' : 'info';
+    const readinessText = readiness.gaps.length ? `${readiness.gaps.length} להשלמה` : 'מולא';
+    const readinessTone = readiness.gaps.length ? 'warn' : 'ok';
 
     let h = `<div class="gt-q-controlbar gt-submission-scope gt-question-tools">
       <div class="gt-q-controlbar__start">
@@ -1515,7 +1502,7 @@ export async function mountGefenTender(root) {
         ${statusText(requiredText, requiredAssocs.length ? statusToneFor(reqState, 'muted') : 'muted')}
       </div>
       <div class="gt-status-strip__item" data-status-readiness>
-        <span class="gt-status-strip__label">מוכנות ואימות:</span>
+        <span class="gt-status-strip__label">שלמות המידע:</span>
         ${statusText(readinessText, readinessTone)}
       </div>
     </div>`;
@@ -2478,7 +2465,6 @@ export async function mountGefenTender(root) {
         source: root.querySelector('[data-k-source]')?.value,
         source_url: root.querySelector('[data-k-url]')?.value,
         source_date: root.querySelector('[data-k-date]')?.value,
-        verification_status: root.querySelector('[data-k-ver]')?.value,
         notes: root.querySelector('[data-k-notes]')?.value,
         program_id: row.id,
         assignment_status: 'assigned',
