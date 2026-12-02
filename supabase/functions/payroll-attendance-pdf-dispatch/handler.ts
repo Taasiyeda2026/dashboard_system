@@ -568,10 +568,13 @@ async function buildPdfBytes(payload: {
     })
     .map(({ row }) => row);
   const totalHours = rows.reduce((sum, row) => sum + toNumber(row.workHours), 0);
+  const usesPublicTransport = (row: Record<string, unknown>) =>
+    row.publicTransport === true || row.publicTransport === "true" || row.publicTransport === 1;
   const totalKm = rows.reduce((sum, row) => {
-    const usesPt = row.publicTransport === true || row.publicTransport === "true" || row.publicTransport === 1;
-    return usesPt ? sum : sum + toNumber(row.kilometers);
+    return usesPublicTransport(row) ? sum : sum + toNumber(row.kilometers);
   }, 0);
+  const totalPublicTransportCost = rows.reduce((sum, row) =>
+    usesPublicTransport(row) ? sum + toNumber(row.publicTransportCost) : sum, 0);
   const totalExpenses = rows.reduce((sum, row) => sum + toNumber(row.expenses), 0);
   // Six summary boxes, arranged RTL in two rows like the shared reference.
   // Only source-approved values are used. Cancellation remains a separate type.
@@ -608,6 +611,7 @@ async function buildPdfBytes(payload: {
   // Additional work categories are retained in the detailed rows.
   // Do not silently fold travel cancellation into teaching/training.
   const extras = [
+    rows.some(usesPublicTransport) ? `סה״כ עלות תחבורה ציבורית: ₪${totalPublicTransportCost.toFixed(2)}` : '',
     cancellation > 0 ? `ביטול זמן: ${formatDurationHours(cancellation)}` : '',
     other > 0.001 ? `סוגי פעילות נוספים: ${formatDurationHours(other)}` : '',
   ].filter(Boolean);
@@ -615,7 +619,7 @@ async function buildPdfBytes(payload: {
   drawRtl('פירוט דיווחי נוכחות:', RIGHT, 489, 12.5, bold, darkNavy);
   y = 474;
   const cellEdges = [RIGHT, 490, 429, 230, 145, 90, LEFT];
-  const headers = ['תאריך', 'סוג', 'פעילות / פרטים', 'שעות דיווח', 'משך', 'ק״מ'];
+  const headers = ['תאריך', 'סוג', 'פעילות / פרטים', 'שעות דיווח', 'משך', 'נסיעה'];
   const headerTable = () => {
     page.drawRectangle({ x: LEFT, y: y - 25, width: CONTENT_W, height: 25, color: paleBlue });
     for (let i = 0; i < headers.length; i += 1) {
@@ -687,9 +691,14 @@ async function buildPdfBytes(payload: {
     drawCentered(formatDurationHours(row.workHours),
       (cellEdges[4] + cellEdges[5]) / 2, baseline, 8);
     const km = toNumber(row.kilometers);
-    const usesPt = row.publicTransport === true || row.publicTransport === 'true';
-    drawCentered(usesPt || km <= 0 ? '—' : String(Number(km.toFixed(1))),
-      (cellEdges[5] + cellEdges[6]) / 2, baseline, 8);
+    const travelCenter = (cellEdges[5] + cellEdges[6]) / 2;
+    if (usesPublicTransport(row)) {
+      const fare = `₪${toNumber(row.publicTransportCost).toFixed(2)}`;
+      page.drawText(fare, { x: travelCenter - regular.widthOfTextAtSize(fare, 8) / 2,
+        y: baseline, size: 8, font: regular, color: darkNavy });
+    } else {
+      drawCentered(km > 0 ? `${Number(km.toFixed(1))} ק״מ` : '—', travelCenter, baseline, 8);
+    }
     page.drawLine({ start: { x: LEFT, y: y - rowHeight },
       end: { x: RIGHT, y: y - rowHeight }, thickness: 0.4, color: rgb(0.83, 0.88, 0.9) });
     y -= rowHeight;
