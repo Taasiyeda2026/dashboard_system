@@ -2207,7 +2207,6 @@ async function mountScreen() {
       }, 3000);
     }
   } catch (err) {
-    inflightRequests.delete(cacheKey);
     endPerfTimer('route:loadData');
     endPerfTimer('route:renderScreen');
     endPerfTimer('route:bindScreen');
@@ -2223,14 +2222,15 @@ async function mountScreen() {
         : (translateApiErrorForUser(err?.message) || 'אירעה שגיאה בטעינת הדף');
       const rawErrCode = String(err?.message || '').trim();
       const debugLine = rawErrCode && rawErrCode !== msg
-        ? `<p style="font-size:0.78rem;color:#888;margin-top:4px;direction:ltr;text-align:start;">[${rawErrCode}]</p>`
+        ? `<p style="font-size:0.78rem;color:#888;margin-top:4px;direction:ltr;text-align:start;">[${escapeHtml(rawErrCode)}]</p>`
         : '';
       screenRoot.innerHTML = `<div class="ds-loading-card" dir="rtl" role="alert">
         <p style="color:var(--ds-color-danger,#c0392b);font-weight:600;">⚠ שגיאה בטעינת הדף</p>
-        <p>${msg}</p>
+        <p>${escapeHtml(msg)}</p>
         ${debugLine}
-        <button type="button" class="ds-btn ds-btn--sm" style="margin-top:8px" onclick="window.location.reload()">נסה שוב</button>
+        <button type="button" class="ds-btn ds-btn--sm" style="margin-top:8px" data-route-load-retry>נסה שוב</button>
       </div>`;
+      screenRoot.querySelector('[data-route-load-retry]')?.addEventListener('click', () => { void render(); }, { once: true });
     }
     // eslint-disable-next-line no-console
     console.warn('[route-load:failed]', {

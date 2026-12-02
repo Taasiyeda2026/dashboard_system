@@ -107,8 +107,10 @@ test('workshop PDF rows expose quantity without hourly columns', () => {
   assert.doesNotMatch(pdf, /compactWidths, otherFunding/);
 });
 
-test('deployable frontend cache markers were bumped for this stabilize release', () => {
-  assert.match(sw, /const CACHE_VERSION = 2092;/);
+test('deployable frontend cache retains the finance release markers and allows subsequent releases', () => {
+  const cacheVersion = sw.match(/^const CACHE_VERSION = (\d+);$/m);
+  assert.ok(cacheVersion, 'the service worker defines the shared cache version');
+  assert.ok(Number(cacheVersion[1]) >= 2092, 'the cache version must include the finance release');
   assert.match(config, /finance-transaction-accounts-stabilize-20261104-v1/);
   assert.match(config, /finance-transaction-accounts-ux-upgrade-20261105-v1/);
   assert.match(config, /finance-rokhim-olam-gefen-46091-20261104-v1/);

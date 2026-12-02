@@ -775,3 +775,4 @@ config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-gefen-tender-question-status-c
 config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-gefen-tender-answer-progress-20261201-v1`;
 config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-central-poster-management-20261202-v1`;
 config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-poster-school-logos-20261202-v1`;
+config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-p0-dashboard-resilience-20261202-v1`;
