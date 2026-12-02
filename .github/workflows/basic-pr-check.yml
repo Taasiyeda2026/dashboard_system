@@ -401,6 +401,11 @@ jobs:
         if: steps.account.outputs.configured == 'true'
         with:
           node-version: '22'
+      - name: Install Chromium for the read-only smoke
+        if: steps.account.outputs.configured == 'true'
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npx playwright install --with-deps chromium
       - name: Verify manager opens a report using the existing test account
         if: steps.account.outputs.configured == 'true'
         env:
@@ -408,37 +413,53 @@ jobs:
           E2E_PASSWORD: ${{ secrets.E2E_PASSWORD }}
         run: |
           set -euo pipefail
-          npm ci --ignore-scripts --no-audit --no-fund
-          npx playwright install --with-deps chromium
           node --input-type=module <<'JS'
           import { chromium } from '@playwright/test';
           const browser = await chromium.launch();
+          let stage = 'login page';
           try {
             const page = await browser.newPage();
             page.setDefaultTimeout(20000);
             await page.goto('https://taasiyeda2026.github.io/dashboard_system/');
             await page.locator('#userId').fill(process.env.E2E_USERNAME);
             await page.locator('#entryCode').fill(process.env.E2E_PASSWORD);
+            stage = 'authentication';
             await page.locator('.login-submit').click();
             await page.locator('.app-shell #screenRoot').waitFor();
-            await page.locator('[data-manager-board-open]:visible').first().click();
+            stage = 'manager role';
+            const managerRole = await page.evaluate(() => {
+              const profile = JSON.parse(localStorage.getItem('dashboard_user') || '{}');
+              return ['activities_manager', 'manager', 'instructor_manager'].includes(profile?.role);
+            });
+            if (!managerRole) throw new Error('Manager role unavailable');
+            stage = 'manager board';
+            const board = page.locator('[data-manager-board-open]:visible').first();
+            const management = page.locator('[data-route="admin-home"]:visible').first();
+            if (!(await board.count()) && await management.count()) await management.click();
+            await board.click();
+            stage = 'attendance tab';
             await page.locator('[data-manager-workspace-tab="attendance"]').click();
             const host = page.locator('[data-manager-attendance-host]');
             for (let attempt = 0; attempt < 3; attempt += 1) {
+              stage = 'attendance overview';
               await host.waitFor({ state: 'attached' });
               const review = page.locator('[data-manager-attendance-open-employee][data-manager-attendance-action-kind="review"]').first();
               if (await review.count()) {
+                stage = 'opening submitted report';
                 await review.click();
                 await host.locator('[data-payroll-employee][open] [data-attendance-row-id]').first().waitFor();
                 console.log('Manager review opened and displayed an attendance record.');
                 break;
               }
-              if (attempt === 2) throw new Error('No submitted report available to the configured test account.');
+              if (attempt === 2) {
+                stage = 'submitted report absent';
+                throw new Error('No submitted report available to the configured test account.');
+              }
               await page.locator('.manager-board-month-nav [data-manager-board-month="-1"]').click();
             }
           } catch {
             process.exitCode = 1;
-            console.error('Authenticated production manager report opening could not be verified.');
+            console.error('Authenticated production manager report opening could not be verified at: ' + stage);
           } finally {
             await browser.close();
           }
