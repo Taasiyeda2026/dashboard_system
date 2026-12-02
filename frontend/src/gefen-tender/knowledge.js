@@ -95,7 +95,7 @@ export function knowledgeFromCatalog(details) {
       source,
       source_url: '',
       verification_status: 'ממתין לאימות',
-      notes: 'יובא מקטלוג הדשבורד — יש לאמת לפני שימוש כתשובה סופית'
+      notes: 'יובא מקטלוג הדשבורד'
     }));
 }
 
@@ -103,8 +103,6 @@ export function summarizeGaps(payload, answers) {
   const gaps = [];
   const items = payload?.knowledge_items || [];
   if (!items.length && !payload?.knowledge_notes) gaps.push('מאגר ידע מצטבר ריק');
-  const unverified = items.filter((i) => i.verification_status !== 'אומת');
-  if (unverified.length) gaps.push(`${unverified.length} פריטי ידע שטרם אומתו`);
   for (const a of answers || []) {
     if (a.unmapped || a.mapping_verified === false) {
       gaps.push(`מיפוי לא מאומת: ${a.label}`);

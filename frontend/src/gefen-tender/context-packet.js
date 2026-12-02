@@ -11,7 +11,7 @@ export const CHATGPT_SYSTEM_PROMPT_112 = `עליך להכין תשובה מקצ�
 התבסס על נוסח השאלה, דרישות המענה, מגבלות התווים והמילים, תנאי המכרז והמידע המצטבר במערכת.
 
 בחן תשובות היסטוריות ופריטי מאגר ידע מצטבר, ככל שקיימים, והתאם אותם לדרישות המכרז הנוכחי.
-מאגר הידע הוא בסיס לניסוח בלבד — אינו תשובה סופית ואינו אסמכתה מאומתת למכרז 2027.
+כל מידע שהוזן ומסמך ששויך לתוכנית זמין לניסוח תשובות ללא דרישת אימות נוספת. אין להמציא מידע.
 
 השתמש במידע הקיים ב־Supabase, בחומרי התוכנית ב־Google Drive ובמסמכים הרלוונטיים ב־SharePoint, בהתאם להרשאות הגישה הזמינות.
 
@@ -29,7 +29,7 @@ export const CHATGPT_SYSTEM_PROMPT_112 = `עליך להכין תשובה מקצ�
 1. תשובה מוצעת בהתאם לדרישות ולמגבלות השאלה.
 2. ספירת תווים או מילים, ככל שנדרש.
 3. מקורות שעליהם התבססה התשובה.
-4. מידע חסר או תנאים שטרם אומתו.
+4. מידע חסר או סתירות מהותיות.
 5. מידע חדש שניתן להוסיף למאגר הידע, בצירוף מקור.
 
 יש להפריד בין נוסח התשובה המיועד למערכת גפ״ן לבין ההערות, המקורות והחוסרים.
@@ -44,7 +44,7 @@ function filled(v) {
 }
 
 function show(v) {
-  if (!filled(v)) return 'לא נאסף / לא אומת';
+  if (!filled(v)) return 'לא נאסף';
   if (typeof v === 'string') return v;
   return JSON.stringify(v, null, 2);
 }
@@ -65,10 +65,7 @@ function knowledgeCard(item) {
     content: item.content,
     source: item.source,
     related_questions: item.related_questions || [],
-    verification_status: item.verification_status,
-    note: item.verification_status === 'אומת'
-      ? 'מידע מאומת במערכת — עדיין אינו תשובה מאושרת למכרז 2027'
-      : 'מידע מצטבר ממקורות קודמים — אינו מאומת ואינו תשובה מאושרת למכרז 2027'
+    note: 'מידע ממאגר התוכנית הזמין לניסוח תשובה'
   };
 }
 
@@ -93,8 +90,6 @@ export function scoreKnowledgeRelevance(item, answer) {
   const linked = Array.isArray(item.related_questions)
     && item.related_questions.some((r) => r === qid || r === answer.key || r === String(answer.number));
   if (linked) score += 100;
-  if (item.verification_status === 'אומת') score += 25;
-  else if (item.verification_status === 'ממתין לאימות') score += 8;
   if (item.topic && chapter && (item.topic.includes(chapter.slice(0, 4)) || chapter.includes(item.topic.slice(0, 4)))) {
     score += 40;
   }
@@ -130,8 +125,6 @@ export function relevantKnowledge(items, answer, row = null) {
   return {
     linked_to_question: linkedSlice.map(knowledgeCard),
     additional_program_knowledge: additionalSlice.map(knowledgeCard),
-    verified_count: factual.filter((i) => i.verification_status === 'אומת').length,
-    unverified_count: factual.filter((i) => i.verification_status !== 'אומת').length,
     non_factual_excluded: nonFactualCount,
     total_factual_in_program: factual.length,
     total_in_program: all.filter((i) => i && i.assignment_status !== 'inactive').length,
@@ -169,7 +162,7 @@ function peopleForProgram(row, latestRows) {
       ...pick(r.payload || {}, [
         'roles', 'education', 'degrees', 'training', 'training_hours',
         'experience', 'teaching_experience', 'development_experience',
-        'eligibility', 'verified_sources', 'verification_status'
+        'eligibility', 'verified_sources'
       ])
     }));
 }
@@ -289,7 +282,7 @@ export function buildContextPacket(row, answer, latestRows = []) {
     ['Google Drive — תוכניות תעשיידע', GOOGLE_DRIVE_PROGRAMS],
     ['תיקיית Google Drive של התוכנית', p.drive_folder_url || 'לא שויכה עדיין'],
     ['מסמכי SharePoint של התוכנית', p.sharepoint_urls || p.sharepoint_notes || p.documents || 'לא תועדו'],
-    ['מידע חסר או שטרם אומת', gaps]
+    ['מידע חסר', gaps]
   ];
 
   const prompt = for112 ? CHATGPT_SYSTEM_PROMPT_112 : CHATGPT_SYSTEM_PROMPT_112;

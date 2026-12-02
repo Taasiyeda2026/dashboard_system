@@ -322,7 +322,6 @@ export function filterKnowledgeItems(items, {
   search = '',
   topic = '',
   type = '',
-  verification = '',
   assignment = '',
   includeInactive = false
 } = {}) {
@@ -339,7 +338,6 @@ export function filterKnowledgeItems(items, {
   }
   if (topic) list = list.filter((i) => i.topic === topic);
   if (type) list = list.filter((i) => i.type === type || i.info_kind === type);
-  if (verification) list = list.filter((i) => i.verification_status === verification);
   if (assignment) list = list.filter((i) => i.assignment_status === assignment);
   return list;
 }
