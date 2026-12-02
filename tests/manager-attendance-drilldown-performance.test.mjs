@@ -10,9 +10,9 @@ const bridge = await readFile(new URL('../frontend/src/payroll-attendance-v2-bri
 const snapshotMigration = await readFile(new URL('../supabase/migrations/20260926203000_manager_attendance_review_snapshot.sql', import.meta.url), 'utf8');
 
 test('manager attendance drilldown loads only the clicked instructor on demand', () => {
-  assert.match(workspace, /async function openEmployeeAttendance\(host, empId, roster, context\)/);
+  assert.match(workspace, /async function openEmployeeAttendance\(host, empId, roster, context, onWrite\)/);
   assert.match(workspace, /selectedRoster = roster\.filter\(\(row\) => text\(row\.emp_id\) === text\(empId\)\)/);
-  assert.match(workspace, /bindEmbeddedAttendance\(report, selectedRoster, context\)/);
+  assert.match(workspace, /bindEmbeddedAttendance\(report, selectedRoster, context, onWrite\)/);
   assert.match(workspace, /initialTarget: \{ employeeId, monthKey: context\.ym \}/);
   assert.match(workspace, /button\.textContent = 'טוען דוח…'/);
   assert.match(workspace, /overview\.actionLabel/);
@@ -36,7 +36,7 @@ test('manager attendance overview derives status and action from workflow in the
 
 
 test('manager detail uses the snapshot and falls back to live scoped records', () => {
-  assert.match(workspace, /function buildScopedAttendanceApi\(roster, snapshot = null\)/);
+  assert.match(workspace, /function buildScopedAttendanceApi\(roster, snapshot = null, onWrite = null\)/);
   assert.match(workspace, /const records = snapshot\?\.records \?\? await target\.attendanceControlRecords/);
   assert.match(workspace, /if \(snapshot\?\.sources\) return snapshot\.sources/);
   assert.match(workspace, /prop === 'listPayrollControlApprovals' && snapshot/);

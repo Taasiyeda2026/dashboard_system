@@ -85,9 +85,10 @@ test('attendance presentation removes repeated school and keeps distinct hierarc
     activity: 'מקיף א', secondary: 'חיפה'
   });
   assert.equal(reportPresentation({ activity_name_snapshot: 'ביומימיקרי — מקיף אבו גוש — אבו גוש', school_name_snapshot: 'מקיף אבו גוש', authority_name_snapshot: 'אבו גוש' }).activity, 'ביומימיקרי');
-  assert.match(summaryRow, /addDetail\(details, 'שם פעילות', presentation\.activity/);
-  assert.match(reports, /schoolCell\.textContent = record\.school_name_snapshot/);
-  assert.match(reports, /authCell\.textContent = record\.authority_name_snapshot/);
+  assert.match(summaryRow, /activity\.textContent = presentation\.activity/);
+  assert.doesNotMatch(summaryRow, /addDetail\(details, 'שם פעילות', presentation\.activity/);
+  assert.match(reports, /schoolCell\.textContent = locationOrSchoolForRecord\(record, baseTraining\)/);
+  assert.match(reports, /authCell\.textContent = baseTraining \? '—' : \(record\.authority_name_snapshot \|\| '—'\)/);
 });
 
 test('home attendance click expands details and edit remains an explicit permitted action', () => {

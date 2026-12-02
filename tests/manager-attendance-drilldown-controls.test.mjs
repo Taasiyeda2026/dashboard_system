@@ -9,13 +9,10 @@ test('manager employee attendance drilldown hides duplicate month/team/instructo
     workspace,
     /\[data-manager-attendance-host\] \.attendance-control__uploads,[\s\S]*display:none !important;/
   );
-  assert.match(workspace, /const controls = host\.querySelector\('\.attendance-control__uploads'\);/);
-  assert.match(workspace, /if \(controls\) controls\.hidden = true;/);
 });
 
 test('manager drilldown still preselects the board month behind the scenes', () => {
-  assert.match(workspace, /monthInput\.value = context\.ym/);
-  assert.match(workspace, /monthInput\.dispatchEvent\(new Event\('change'/);
+  assert.match(workspace, /initialTarget: \{ employeeId, monthKey: context\.ym \}/);
 });
 
 test('manager drilldown keeps monthly manager approval available after record review', () => {

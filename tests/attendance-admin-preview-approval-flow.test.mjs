@@ -79,6 +79,6 @@ test('attendance edit window distinguishes normal grace and explicit reopen', ()
   assert.equal(canEditMonth(...current, { status: 'locked' }, at(15)), false, 'locked blocked');
   assert.equal(canEditMonth(...current, { status: 'approved_for_payroll' }, at(15)), false, 'payroll-approved blocked');
   assert.match(editBlockReason(2026, 10, null, at(15)), /תאריך עתידי/);
-  assert.equal(editBlockReason(...previous, null, at(15)), 'תקופת הדיווח לחודש זה הסתיימה. לא ניתן להוסיף או לערוך דיווחים.');
-  assert.equal(editBlockReason(...older, null, at(15)), 'תקופת הדיווח לחודש זה הסתיימה. לא ניתן להוסיף או לערוך דיווחים.');
+  assert.equal(editBlockReason(...previous, null, at(15)), 'תקופת הדיווח לחודש זה הסתיימה. חודש שנפתח מחדש ניתן לבחור ידנית מהניווט החודשי.');
+  assert.equal(editBlockReason(...older, null, at(15)), 'תקופת הדיווח לחודש זה הסתיימה. חודש שנפתח מחדש ניתן לבחור ידנית מהניווט החודשי.');
 });

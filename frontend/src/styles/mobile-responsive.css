@@ -1597,6 +1597,19 @@
     box-shadow: 0 1px 3px rgba(15, 23, 42, .04);
   }
 
+  #app .manager-board-screen .manager-workspace-attendance-table tbody > .manager-workspace-attendance-detail-row {
+    display: block;
+  }
+
+  #app .manager-board-screen .manager-workspace-attendance-table tbody > .manager-workspace-attendance-detail-row[hidden] {
+    display: none;
+  }
+
+  #app .manager-board-screen .manager-workspace-attendance-table tbody > .manager-workspace-attendance-detail-row > td {
+    display: block;
+    padding: 4px;
+  }
+
   #app .manager-board-screen .manager-workspace-attendance-table tbody > tr:hover {
     background: #fff;
   }

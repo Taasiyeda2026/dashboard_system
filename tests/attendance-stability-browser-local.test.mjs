@@ -56,8 +56,11 @@ test('real services and browser: complete reporting with lost responses, offline
   for(const [name,viewport,isMobile] of [['desktop Chrome',{width:1366,height:900},false],['Android-sized Chromium',{width:412,height:915},true],['iPhone-sized Chromium',{width:390,height:844},true]]){
    await t.test(name,async()=>{
     const emp=await instructor(name.startsWith('desktop')?99004:name.startsWith('Android')?99005:99006,null);
-    const context=await browser.newContext({viewport,isMobile,hasTouch:isMobile,locale:'he-IL'});
+    // Keep this November fixture writable when the suite runs after the ordinary cutoff.
+    await db.query("insert into attendance_month_approvals(emp_id,month_key,status)values($1,'2026-11','reopened')",[emp.emp]);
+    const context=await browser.newContext({viewport,isMobile,hasTouch:isMobile,locale:'he-IL',timezoneId:'Asia/Jerusalem'});
     const page=await context.newPage();page.setDefaultTimeout(10000);
+    await page.clock.setFixedTime(new Date('2026-11-15T10:00:00Z'));
     const errors=[];page.on('pageerror',error=>errors.push(error.message));
     await page.route('**/*',async route=>{
      assert.ok(['127.0.0.1','localhost'].includes(new URL(route.request().url()).hostname),'Production/external request forbidden');

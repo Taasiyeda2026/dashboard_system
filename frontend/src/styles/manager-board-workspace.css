@@ -245,6 +245,10 @@
 .manager-workspace-attendance-host .attendance-control__uploads label{min-width:180px}
 .manager-workspace-attendance-host [data-attendance-results]{scroll-margin-top:16px}
 .manager-workspace-attendance-host details[data-payroll-employee]{scroll-margin-top:18px}
+@media(min-width:1051px){
+  .manager-workspace-alert-strip:has(> article:nth-of-type(6)){grid-template-columns:max-content repeat(6,minmax(0,1fr))}
+  .manager-workspace-alert-strip:has(> article:nth-of-type(7)){grid-template-columns:max-content repeat(7,minmax(0,1fr))}
+}
 @media(max-width:1050px){
   .manager-workspace-alert-strip{grid-template-columns:repeat(2,minmax(140px,1fr))}
   .manager-workspace-alert-strip__title{grid-column:1/-1}

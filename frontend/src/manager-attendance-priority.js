@@ -23,6 +23,8 @@ export function managerAttendancePriorityRows(roster = [], summary = {}, resolve
     const submitted = overview.status === 'submitted';
     const recordsToReview = submitted ? number(summary.pendingRecordsByEmployee?.get(employeeId)) : 0;
     const travelToReview = submitted ? number(summary.pendingTravelByEmployee?.get(employeeId)) : 0;
+    const missingTravel = submitted ? number(summary.missingTravelByEmployee?.get(employeeId)) : 0;
+    const expensesToReview = submitted ? number(summary.pendingExpensesByEmployee?.get(employeeId)) : 0;
 
     // An approved month with edits after sign-off is a higher-priority audit exception.
     const priority = auditCount > 0 ? 0
@@ -33,7 +35,7 @@ export function managerAttendancePriorityRows(roster = [], summary = {}, resolve
 
     return {
       row, employeeId, recordCount, overview, auditCount,
-      recordsToReview, travelToReview, priority,
+      recordsToReview, travelToReview, missingTravel, expensesToReview, priority,
       needsAttention: priority < 4
     };
   });
@@ -49,6 +51,8 @@ export function managerAttendanceAttentionTotals(rows = []) {
       totals.awaitingManager += 1;
       totals.pendingRecords += item.recordsToReview;
       totals.pendingTravel += item.travelToReview;
+      totals.missingTravel += item.missingTravel;
+      totals.pendingExpenses += item.expensesToReview;
     } else if (item.overview.status === 'no_report'
       || item.overview.status === 'awaiting_employee'
       || item.overview.status === 'reopened') {
@@ -62,6 +66,8 @@ export function managerAttendanceAttentionTotals(rows = []) {
     awaitingManager: 0,
     pendingRecords: 0,
     pendingTravel: 0,
+    missingTravel: 0,
+    pendingExpenses: 0,
     awaitingInstructor: 0,
     postApprovalChanges: 0,
     attentionCount: 0

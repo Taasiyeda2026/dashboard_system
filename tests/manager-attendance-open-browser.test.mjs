@@ -19,6 +19,9 @@ const fixtureApi = `
 const removed = new Set();
 const approved = new Set(['00000000-0000-4000-8000-000000000101']);
 const updated = new Map();
+const signed = new Set();
+const reviewedExpenses = new Set();
+window.qaReads = [];
 const recordId = id => '00000000-0000-4000-8000-000000000' + id;
 const records = (ids, date) => ids.filter(id => !removed.has(recordId(id))).map(id => ({
   employeeId: id, employeeName: 'Instructor ' + id, attendanceDate: date.slice(0, 7) + '-09',
@@ -29,9 +32,13 @@ const records = (ids, date) => ids.filter(id => !removed.has(recordId(id))).map(
   recordId: recordId(id), workHours: 1, recordUpdatedAt: '2026-12-10T10:00:00Z',
   programName: 'Attendance ' + id + ' ' + date.slice(0, 7), ...updated.get(recordId(id))
 }));
-const workflow = ids => ids.map(employee_id => ({ employee_id, attendance_submission_status: 'submitted' }));
+const workflow = ids => ids.map(employee_id => ({
+  employee_id, attendance_submission_status: signed.has(employee_id) ? 'locked' : 'submitted',
+  ...(signed.has(employee_id) ? { workflow_status: 'manager_approved', manager_approved_at: '2026-12-15T12:00:00Z' } : {})
+}));
 export const api = {
   async attendanceControlRecords({ employeeIds = ['101', '102'], fromDate, force }) {
+    window.qaReads.push([...employeeIds]);
     if (force && location.pathname !== '/admin') throw new Error('Standalone forced read rejected');
     return records(employeeIds, fromDate);
   },
@@ -54,9 +61,12 @@ export const api = {
     return employeeIds.map(emp_id => ({
       emp_id, id: 'expense-' + emp_id, employee_name: 'Instructor ' + emp_id, team: 'Manager',
       expense_date: fromDate.slice(0, 7) + '-09', amount: 23, details: 'Expense ' + emp_id,
-      review_status: 'approved'
+      review_status: emp_id === '101' && !reviewedExpenses.has(emp_id) ? 'pending_review' : 'approved'
     }));
   },
+  async attendanceControlReviewExpense({ id }) { reviewedExpenses.add(id.replace('expense-', '')); },
+  async managerFinalizeAttendanceMonthReview({ employee_id }) { signed.add(employee_id); return {}; },
+  async attendanceManagerApprovalArtifacts() { return {}; },
   async attendanceControlDashboardSources() {
     return { activities: [], trainingSchedule: [], travelSourceAvailable: true, expenseSourceAvailable: true };
   },
@@ -134,15 +144,26 @@ test('opens the selected manager report from its snapshot and reloads it across 
       await detail.waitFor();
       assert.match(await detail.textContent(), new RegExp('Attendance ' + id + ' ' + month));
       assert.equal(await page.locator('[data-payroll-employee]').count(), 1);
+      assert.equal(await page.locator('.attendance-control__uploads').isVisible(), false);
+      assert.equal(await page.locator('[data-manager-attendance-detail-row]').evaluate(row =>
+        row.previousElementSibling.dataset.managerAttendanceEmployee), id);
       assert.equal(await page.locator('[data-manager-attendance-host]').getAttribute('aria-busy'), null);
       return detail;
     };
+    const attention = page.locator('[data-manager-attendance-filter="attention"]');
+    await attention.click();
+    const firstRow = page.locator('[data-manager-attendance-employee="101"]');
+    await firstRow.getByText('1 הוצאות לבדיקה', { exact: true }).waitFor();
+    assert.equal(await firstRow.getByText('נותר אישור חודשי', { exact: true }).count(), 0);
     const first = await openReport('101', '2026-12');
+    await first.locator('[data-expense-review="approve"]').click();
+    await firstRow.getByText('נותר אישור חודשי', { exact: true }).waitFor();
     assert.match(await first.locator('.attendance-control__expense').textContent(), /Expense 101/);
     assert.match(await first.locator('.attendance-control__daily-travel:not(.attendance-control__expense)').first().textContent(), /13.*אושר|אושר.*13/);
     const row = first.locator('details[data-attendance-row-id]');
     await row.locator('summary').click();
     await row.locator('[data-attendance-unapprove-record]').click();
+    await firstRow.getByText('1 רשומות לאישור', { exact: true }).waitFor();
     await row.getByRole('button', { name: 'אישור רשומה', exact: true }).click();
     await row.locator('[data-attendance-unapprove-record]').click();
     await row.locator('[data-attendance-edit-record]').click();
@@ -153,6 +174,13 @@ test('opens the selected manager report from its snapshot and reloads it across 
     page.once('dialog', dialog => dialog.accept());
     await row.locator('[data-attendance-delete-record]').click();
     await row.waitFor({ state: 'detached' });
+    await firstRow.getByText('קיים · 0 דיווחים').waitFor();
+    assert.equal(await first.isVisible(), true);
+    assert.equal(await attention.getAttribute('aria-pressed'), 'true');
+    const reads = await page.evaluate(() => window.qaReads);
+    assert.deepEqual(reads[0], ['101','102']);
+    assert.ok(reads.slice(1).every(ids => ids.length === 1 && String(ids[0]) === '101'));
+
     assert.match(await first.locator('.attendance-control__expense').textContent(), /Expense 101/);
 
     await openReport('102', '2026-12');
@@ -182,6 +210,15 @@ test('opens the selected manager report from its snapshot and reloads it across 
     assert.match(await host.getByRole('alert').textContent(), /טעינת הדוח ארכה זמן רב מדי/);
     assert.equal(await host.getAttribute('aria-busy'), null);
     assert.equal(await openSecond.isEnabled(), true);
+    holdSnapshot = false;
+    const signedReport = await openReport('102', '2026-11');
+    await signedReport.locator('details[data-attendance-row-id] summary').click();
+    await signedReport.getByRole('button', { name: 'אישור רשומה', exact: true }).click();
+    await signedReport.locator('[data-payroll-finish]').click();
+    await page.locator('[data-payroll-sign]').click();
+    await page.locator('[data-manager-attendance-employee="102"][data-manager-attendance-status="manager_approved"]').waitFor();
+    assert.equal(await signedReport.isVisible(), true);
+    await page.locator('[data-attendance-status]').getByText(/אישור המנהל נשמר/).waitFor();
     await page.goto(origin + '/admin');
     await page.locator('[data-admin-attendance-open]').click();
     await page.locator('[data-admin-attendance-body]').getByText('Instructor 101', { exact: true }).first().waitFor();
