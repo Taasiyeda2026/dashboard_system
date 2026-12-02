@@ -23,7 +23,7 @@ const historySnapshotSql = `select jsonb_build_object(
     from finance_transaction_accounts a where generated_filename='original.pdf'),
   'payments',finance_payment_context()
 ) snapshot`;
-const deletionPermissionMigration = '../supabase/migrations/20261202122138_finance_scoped_account_deletion.sql';
+const deletionPermissionMigration = '../supabase/migrations/20261202122633_finance_scoped_account_deletion.sql';
 const migration = '../supabase/migrations/20261115080018_finance_gefen_semimonthly_cutoff.sql';
 async function at(value) { await db.query("select set_config('test.clock',$1,false)",[value]); }
 async function rows() { return (await db.query("select finance_billing_preview(array['a']) r")).rows[0].r; }
