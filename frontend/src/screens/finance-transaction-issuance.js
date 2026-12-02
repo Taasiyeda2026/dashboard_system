@@ -446,7 +446,7 @@ function historyView(data) {
         ${!data.financeTransactionsReadOnly && account.replaces_account_id?`<button class="ds-btn ds-btn--ghost" data-invoice-revision-open="${escapeHtml(account.replaces_account_id)}">חשבון מקורי שבוטל</button>`:''}
         ${!data.financeTransactionsReadOnly && account.replaced_by_account_id?`<button class="ds-btn ds-btn--ghost" data-invoice-revision-open="${escapeHtml(account.replaced_by_account_id)}">חשבון חלופי</button>`:''}
         ${!data.financeTransactionsReadOnly && ['issued','mail_draft_ready'].includes(account.document_status) && ['pending','failed','missing_recipient','needs_review'].includes(account.outlook_status) ? `<button type="button" class="ds-btn ds-btn--ghost ds-btn--sm" data-finance-account-draft="${escapeHtml(account.id)}"${data.financeBusy ? ' disabled' : ''}>נסה להשלים את טיוטת הדוא״ל</button>` : ''}
-        ${data.financeAdmin ? `<button class="ds-btn ds-btn--ghost" data-finance-account-delete="${escapeHtml(account.id)}">מחיקת חשבון</button>` : ''}
+        ${data.financeCanDeleteAccount ? `<button class="ds-btn ds-btn--ghost" data-finance-account-delete="${escapeHtml(account.id)}">מחיקת חשבון</button>` : ''}
         ${account.cancellation_reason ? `<span>${escapeHtml(account.cancellation_reason)}</span>` : ''}
       </div>
       ${dsTableWrap(`<table class="ds-table" dir="rtl"><thead><tr><th>פעילות</th><th>גורם מימון</th><th>שעות</th><th>סכום</th></tr></thead><tbody>${lines}</tbody></table>`)}

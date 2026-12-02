@@ -35,6 +35,14 @@ export function hasPermission(user = {}, key) {
   return true;
 }
 
+export function canDeleteFinanceTransactionAccounts(user = {}) {
+  return user?.role === 'admin' || (
+    user?.role === 'finance' && String(user.emp_id) === '7000'
+    && hasPermission(user, 'finance_access')
+    && hasPermission(user, 'delete_finance_transaction_accounts')
+  );
+}
+
 export const MANAGED_ROUTE_PERMISSIONS = Object.freeze(Object.fromEntries(
   CAPABILITY_REGISTRY
     .filter((item) => item.permission && (item.route || item.routes) && !item.context)

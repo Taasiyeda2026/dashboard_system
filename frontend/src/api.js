@@ -27,7 +27,7 @@ import { mapWithConcurrency } from './bounded-concurrency.js';
 import { config } from './config.js';
 import { catalogActivityChangesFromRows, catalogText } from './activity-catalog-identity.js';
 import { separateFundingSourceChange, displayFundingSourcesForApproval } from './activity-edit-funding-request.js';
-import { enforceManagedRoutes, hasPermission } from './permission-policy.js';
+import { canDeleteFinanceTransactionAccounts, enforceManagedRoutes, hasPermission } from './permission-policy.js';
 import { ALL_PERMISSION_KEYS, ROLE_PERMISSION_TEMPLATES } from './capability-registry.js';
 import { isAssociationChairViewer, restrictRoutesForAssociationChair } from './association-chair-access.js';
 import { endDateExceptionThresholdForPeriod } from './exception-end-date-threshold-by-period.js';
@@ -7712,6 +7712,7 @@ export const api = {
     return data || [];
   },
   deleteFinanceTransactionAccount: async accountId => {
+    if (!canDeleteFinanceTransactionAccounts(state.user)) throw new Error('finance_transactions_permission_denied');
     const { data, error } = await supabase.functions.invoke('finance-transaction-accounts', {
       body: { accountId, deleteAccount: true }
     });

@@ -23,6 +23,7 @@ const historySnapshotSql = `select jsonb_build_object(
     from finance_transaction_accounts a where generated_filename='original.pdf'),
   'payments',finance_payment_context()
 ) snapshot`;
+const deletionPermissionMigration = '../supabase/migrations/20261202122138_finance_scoped_account_deletion.sql';
 const migration = '../supabase/migrations/20261115080018_finance_gefen_semimonthly_cutoff.sql';
 async function at(value) { await db.query("select set_config('test.clock',$1,false)",[value]); }
 async function rows() { return (await db.query("select finance_billing_preview(array['a']) r")).rows[0].r; }
@@ -53,6 +54,12 @@ before(async()=>{
   await db.query(`alter table activities add activity_type text default 'course',add activity_season text default 'school_2027',add school_contact_id bigint;
     create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz);
     create table public.users(auth_user_id uuid primary key,email text,is_active boolean,role text,permissions jsonb);
+    alter table public.users add column emp_id bigint;
+    create or replace function public.app_has_permission(text) returns boolean language sql stable as $$
+      select case when $1='delete_finance_transaction_accounts'
+        then exists(select 1 from public.users u where u.auth_user_id=auth.uid() and u.is_active and u.permissions->>$1='yes')
+        else coalesce(current_setting('test.permission',true),'false')::boolean end
+    $$;
     create function public.app_permission_parent(text) returns text language sql as $$select case when $1='manage_finance_transactions' then 'finance_access' end$$;
     create table contacts_schools(id bigint primary key,school_id bigint,authority_id bigint,client_type text,client_name text,email text,active text);
     create table contact_emails(contact_id bigint,email text,active boolean);
@@ -116,6 +123,7 @@ before(async()=>{
       assert.equal(historicalMigrationSnapshot.payments.balances[0].balance,550);
     } else await load(path);
   }
+  await load(deletionPermissionMigration);
   const after = (await db.query(historySnapshotSql)).rows[0].snapshot;
   assert.deepEqual(after,historicalMigrationSnapshot);
 });
@@ -288,6 +296,46 @@ check('correction below allocated receipts is blocked and deletion releases allo
   assert.ok(!(await db.query('select finance_payment_context() payment')).rows[0].payment.balances.some(row=>row.accountId===account.id));
   assert.equal((await db.query("select set_config('test.role','authenticated',false)")).rowCount,1);
   await assert.rejects(db.query('select finance_invoice_revision_context($1)',[account.id]),/invoice_not_editable/);
+});
+
+check('scoped finance deletion preserves receipts, reopens billing and audits the initiator', async () => {
+  const toni = '70000000-0000-4000-8000-000000000001';
+  const other = '70000000-0000-4000-8000-000000000002';
+  await db.query(`insert into public.users(auth_user_id,email,is_active,role,permissions,emp_id) values
+    ('${toni}','toni@example.test',true,'finance','{"finance_access":"yes"}',7000),
+    ('${other}','other@example.test',true,'finance','{"finance_access":"yes"}',7001)`);
+  await db.query(await read(deletionPermissionMigration));
+  const grants = (await db.query('select emp_id,permissions from public.users where emp_id is not null order by emp_id')).rows;
+  assert.deepEqual(grants, [
+    {emp_id:'7000',permissions:{finance_access:'yes',delete_finance_transaction_accounts:'yes'}},
+    {emp_id:'7001',permissions:{finance_access:'yes'}}
+  ]);
+
+  await addPayerEmail();
+  const account = await reserve(row(await rows(),'2026-10-01'));
+  await finish(account.id);
+  const receipt = (await db.query('select finance_record_receipt($1,$2,$3) id', [
+    crypto.randomUUID(), {funding_source_id:gefen,payer_name:'בית ספר',activity_row_id:'a',amount:500,received_date:'2026-11-15'},
+    JSON.stringify([{account_id:account.id,activity_row_id:'a',amount:500}])
+  ])).rows[0].id;
+
+  await db.query("select set_config('test.app_role','finance',false),set_config('test.permission','true',false),set_config('test.uid',$1,false)",[other]);
+  await assert.rejects(db.query('select begin_finance_account_deletion($1)', [account.id]), {code:'42501'});
+  await db.query("select set_config('test.uid',$1,false)",[toni]);
+  await assert.rejects(db.query("select finance_cancel_issued_account($1,'test')",[account.id]), {code:'42501'});
+  const {operationId} = (await db.query('select begin_finance_account_deletion($1) r',[account.id])).rows[0].r;
+  await assert.rejects(db.query('select finish_finance_account_deletion($1,$2)',[account.id,operationId]), {code:'42501'});
+
+  await db.query("select set_config('test.role','service_role',false)");
+  await db.query('select finish_finance_account_deletion($1,$2)',[account.id,operationId]);
+  await db.query("select set_config('test.role','authenticated',false)");
+  const audit = (await db.query("select actor_id from finance_audit_events where event_type='account_deleted' and account_id=$1",[account.id])).rows;
+  assert.deepEqual(audit,[{actor_id:toni}]);
+  assert.ok((await db.query('select deleted_at from finance_transaction_accounts where id=$1',[account.id])).rows[0].deleted_at);
+  assert.ok((await db.query('select released_at from finance_receipt_allocations where receipt_id=$1',[receipt])).rows[0].released_at);
+  assert.equal((await db.query('select voided_at from finance_receipts where id=$1',[receipt])).rows[0].voided_at,null);
+  assert.ok(!(await db.query('select finance_payment_context() payment')).rows[0].payment.balances.some(row=>row.accountId===account.id));
+  assert.equal(row(await rows(),'2026-10-01').issuableAmount,3000);
 });
 
 check('two account dispatches reserve distinct numbers concurrently and deleting a non-last account does not recycle', async () => {
