@@ -320,7 +320,6 @@ export const monthScreen = {
       </nav>
       ${toolbarHtml}
       ${emptyNotice}
-      <p class="mobile-month-hint">לחצו על יום בלוח להצגת הפעילויות שלו</p>
       ${dsCard({
         body: gridHtml,
         padded: false
