@@ -84,3 +84,11 @@ test('admin SpaceTech course cards use central module destinations directly', ()
   assert.ok(!admin.includes('פתיחת ניהול הפוסטרים הקיים'));
   assert.ok(!admin.includes('spin-off/poster.html'));
 });
+
+test('Gefen 9545 dashboard card exposes only the shared poster', () => {
+  const admin = readFileSync(new URL('../frontend/src/screens/admin-home.js', import.meta.url), 'utf8');
+  assert.ok(admin.includes("CENTRAL_POSTER_APP + 'artificial-intelligence/?mode=cloud&view=management'"));
+  assert.ok(admin.includes("isAiPoster ? tile.dataset.courseModule !== 'poster'"));
+  assert.ok(admin.includes("selected === 'artificial-intelligence' && module === 'poster'"));
+  assert.ok(admin.includes("window.open(AI_POSTER_ADMIN_URL, '_blank', 'noopener,noreferrer')"));
+});

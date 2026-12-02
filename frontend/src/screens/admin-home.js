@@ -5,6 +5,7 @@ import { state } from '../state.js';
 import { SPACETECH_CENTRAL_MANAGEMENT_URL, posterNavigationPlacement } from '../poster-navigation.js';
 
 const CENTRAL_POSTER_APP = 'https://taasiyeda2026.github.io/poster-prompt-pitch/app/';
+const AI_POSTER_ADMIN_URL = CENTRAL_POSTER_APP + 'artificial-intelligence/?mode=cloud&view=management';
 const SPACETECH_ADMIN_MODULES = Object.freeze({
   groups: SPACETECH_CENTRAL_MANAGEMENT_URL,
   research: CENTRAL_POSTER_APP + 'spacetech/research/',
@@ -445,12 +446,19 @@ export const adminHomeScreen = {
         courseSection.querySelectorAll('[data-course-manage]').forEach(button=>button.addEventListener('click',()=>{
           if(!isAllowed()||!Object.hasOwn(names,button.dataset.courseManage))return;
           selected=button.dataset.courseManage; title.textContent=names[selected];title.hidden=false;catalogBack.hidden=false;catalog.hidden=true;detail.hidden=false;content.hidden=true;content.replaceChildren();
-           courseSection.querySelectorAll('[data-course-module]').forEach(tile=>{tile.disabled=selected!=='spacetech';});
-           if(selected!=='spacetech'){content.hidden=false;content.textContent='טרם חובר למערכת הניהול המרכזית';}
+           const isAiPoster = selected === 'artificial-intelligence';
+           courseSection.querySelectorAll('[data-course-module]').forEach(tile => {
+             tile.disabled = isAiPoster ? tile.dataset.courseModule !== 'poster' : selected !== 'spacetech';
+           });
+           if(selected!=='spacetech' && !isAiPoster){content.hidden=false;content.textContent='טרם חובר למערכת הניהול המרכזית';}
         }));
         courseSection.querySelectorAll('[data-course-module]').forEach(button=>button.addEventListener('click',()=>{
           if(!isAllowed()||!selected)return;
           const module=button.dataset.courseModule;
+           if (selected === 'artificial-intelligence' && module === 'poster') {
+             window.open(AI_POSTER_ADMIN_URL, '_blank', 'noopener,noreferrer');
+             return;
+           }
            if(selected!=='spacetech'||!Object.hasOwn(SPACETECH_ADMIN_MODULES,module))return;
            window.open(SPACETECH_ADMIN_MODULES[module], '_blank', 'noopener,noreferrer');
          }));
