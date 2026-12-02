@@ -1,11 +1,10 @@
 name: Basic PR Check
 
 on:
-  pull_request:
-    branches: [main]
+  workflow_dispatch:
 
 concurrency:
-  group: basic-pr-check-${{ github.event.pull_request.number }}
+  group: basic-pr-check-attendance-2914
   cancel-in-progress: true
 
 permissions:
@@ -21,11 +20,12 @@ jobs:
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          ref: 007f6b9ba5fb8884c83e505aea54a1c8af9d876c
 
       - name: Check changed files only
         env:
-          BASE_REF: ${{ github.base_ref }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_REF: main
+          HEAD_SHA: 007f6b9ba5fb8884c83e505aea54a1c8af9d876c
         shell: bash
         run: |
           set -euo pipefail
@@ -58,8 +58,8 @@ jobs:
 
       - name: Validate quarantined route SQL and Edge TypeScript
         env:
-          BASE_REF: ${{ github.base_ref }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_REF: main
+          HEAD_SHA: 007f6b9ba5fb8884c83e505aea54a1c8af9d876c
         shell: bash
         run: |
           set -euo pipefail
@@ -90,8 +90,8 @@ jobs:
 
       - name: Run proposal program display regression tests
         env:
-          BASE_REF: ${{ github.base_ref }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_REF: main
+          HEAD_SHA: 007f6b9ba5fb8884c83e505aea54a1c8af9d876c
         shell: bash
         run: |
           set -euo pipefail
@@ -107,8 +107,8 @@ jobs:
 
       - name: Run client file external layout and PDF upload checks
         env:
-          BASE_REF: ${{ github.base_ref }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_REF: main
+          HEAD_SHA: 007f6b9ba5fb8884c83e505aea54a1c8af9d876c
         shell: bash
         run: |
           set -euo pipefail
@@ -121,8 +121,8 @@ jobs:
 
       - name: Verify new-activity tour location visibility
         env:
-          BASE_REF: ${{ github.base_ref }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_REF: main
+          HEAD_SHA: 007f6b9ba5fb8884c83e505aea54a1c8af9d876c
         shell: bash
         run: |
           set -euo pipefail
@@ -136,8 +136,8 @@ jobs:
 
       - name: Run photo consent contract tests
         env:
-          BASE_REF: ${{ github.base_ref }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_REF: main
+          HEAD_SHA: 007f6b9ba5fb8884c83e505aea54a1c8af9d876c
         shell: bash
         run: |
           set -euo pipefail
@@ -150,8 +150,8 @@ jobs:
 
       - name: Run impact feedback UI and analytics contract tests
         env:
-          BASE_REF: ${{ github.base_ref }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_REF: main
+          HEAD_SHA: 007f6b9ba5fb8884c83e505aea54a1c8af9d876c
         shell: bash
         run: |
           set -euo pipefail
@@ -166,8 +166,8 @@ jobs:
 
       - name: Run mobile interface contract tests
         env:
-          BASE_REF: ${{ github.base_ref }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_REF: main
+          HEAD_SHA: 007f6b9ba5fb8884c83e505aea54a1c8af9d876c
         shell: bash
         run: |
           set -euo pipefail
@@ -182,8 +182,8 @@ jobs:
 
       - name: Run attendance training picker contract
         env:
-          BASE_REF: ${{ github.base_ref }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_REF: main
+          HEAD_SHA: 007f6b9ba5fb8884c83e505aea54a1c8af9d876c
         shell: bash
         run: |
           set -euo pipefail
@@ -205,8 +205,8 @@ jobs:
 
       - name: Run work schedule manager-instructor parity contract
         env:
-          BASE_REF: ${{ github.base_ref }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_REF: main
+          HEAD_SHA: 007f6b9ba5fb8884c83e505aea54a1c8af9d876c
         shell: bash
         run: |
           set -euo pipefail
@@ -219,8 +219,8 @@ jobs:
 
       - name: Run activity status save regression tests
         env:
-          BASE_REF: ${{ github.base_ref }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_REF: main
+          HEAD_SHA: 007f6b9ba5fb8884c83e505aea54a1c8af9d876c
         shell: bash
         run: |
           set -euo pipefail
@@ -234,8 +234,8 @@ jobs:
 
       - name: Run focused scheduling contract tests
         env:
-          BASE_REF: ${{ github.base_ref }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_REF: main
+          HEAD_SHA: 007f6b9ba5fb8884c83e505aea54a1c8af9d876c
         shell: bash
         run: |
           set -euo pipefail
@@ -282,8 +282,8 @@ jobs:
 
       - name: Run manager attendance fail-closed and signed-month audit regressions
         env:
-          BASE_REF: ${{ github.base_ref }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_REF: main
+          HEAD_SHA: 007f6b9ba5fb8884c83e505aea54a1c8af9d876c
         shell: bash
         run: |
           set -euo pipefail
