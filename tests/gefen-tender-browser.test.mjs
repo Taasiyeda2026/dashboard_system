@@ -171,8 +171,9 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
       assert.equal(widths.length, columns);
       assert.ok(Math.max(...widths) - Math.min(...widths) < 1);
     }
-    assert.equal((await editor.locator('select[data-field="domain"]').boundingBox()).height, 32);
-    assert.equal((await editor.locator('[data-knowledge-fill]').boundingBox()).height, 32);
+    assert.equal((await editor.locator('select[data-field="domain"]').boundingBox()).height, 34);
+    assert.equal((await editor.locator('input[data-field="name"]').boundingBox()).height, 34);
+    assert.equal((await editor.locator('[data-knowledge-fill]').boundingBox()).height, 34);
     await page.setViewportSize({ width: 1366, height: 560 });
     await page.evaluate(() => window.scrollTo(0, 500));
     await expect.poll(() => page.locator('.gt-dossier-nav').evaluate((el) => Math.round(el.getBoundingClientRect().top))).toBe(8);
@@ -237,8 +238,9 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
     await page.locator('[data-question-view="single"]').click();
     const nav = page.locator('.gt-qnav');
     await expect(nav.getByRole('button')).toHaveCount(3);
-    await expect(nav.getByRole('button').first()).toHaveCSS('text-decoration-line', 'underline');
-    await expect(nav.getByRole('button').first()).toHaveCSS('border-top-width', '0px');
+    await expect(nav.getByRole('button').first()).toHaveAttribute('aria-current', 'step');
+    await expect(nav.getByRole('button').first()).toHaveCSS('background-color', 'rgb(204, 251, 241)');
+    await expect(page.locator('.gt-qwork .gt-q-actions')).toHaveCSS('position', 'static');
     for (const width of [1366, 390]) {
       await page.setViewportSize({ width, height: 844 });
       assert.ok(await nav.evaluate((el) => el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth));
@@ -340,12 +342,11 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
     await expect(page.getByText('תבניות וטפסים', { exact: true })).toBeVisible();
     await expect(page.locator('[data-export-dialog]')).toBeDisabled();
     await page.locator('[data-tab="program"]').click();
-    for (const [width, height] of [[1366, 768], [1600, 900], [1920, 1080], [390, 844]]) {
+    for (const [width, height] of [[1366, 768], [1440, 900], [1600, 900], [1920, 1080], [390, 844]]) {
       await page.setViewportSize({ width, height });
       await expect(filters).toHaveCount(0);
       const frame = await page.locator('#fixture > .gt').boundingBox();
-      assert.ok(frame.width <= 1280);
-      assert.ok(Math.abs(frame.x + frame.width / 2 - width / 2) < 1);
+      assert.ok(frame.width >= width - 20, `workspace must use full available width at ${width}, got ${frame.width}`);
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
       assert.equal(overflow, false, `page must fit viewport ${width}`);
     }
@@ -353,6 +354,248 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
     await expect(page.locator('[data-dossier-toggle="details"]')).toBeVisible();
     await expect(page.locator('#fixture')).not.toContainText(/מיפוי|לא מופה|תבנית לא אומתה/);
     await expect(filters).toHaveCount(0);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('Round 2 shell layout, full-width workspace, status clarity and non-overlapping save bar', { timeout: 60000 }, async () => {
+  const adminCss = (await readFile('frontend/src/screens/admin-home.js', 'utf8'))
+    .match(/<style>([\s\S]*?)<\/style>/)?.[1] || '';
+  const mainCss = await readFile('frontend/src/styles/main.css', 'utf8');
+  const tenderCss = await readFile('frontend/src/styles/gefen-tender-2027.css', 'utf8');
+  const bundled = await build({
+    stdin: {
+      contents: `import { mountGefenTender } from './frontend/src/screens/gefen-tender-2027.js';
+      window.mountGefenTender = mountGefenTender;`,
+      resolveDir: process.cwd(),
+      loader: 'js'
+    },
+    bundle: true,
+    write: false,
+    format: 'iife',
+    plugins: [{
+      name: 'mock-gefen-round2-deps',
+      setup(api) {
+        api.onResolve({ filter: /^\.\.\/(supabase-client|state)\.js$/ }, (args) => ({ path: args.path, namespace: 'mock' }));
+        api.onResolve({ filter: /gefen-tender-2027\.css$/ }, () => ({ path: 'css', namespace: 'mock' }));
+        api.onLoad({ filter: /state\.js/, namespace: 'mock' }, () => ({ contents: `export const state = { user: { role: 'admin', name: 'משתמש בדיקה' } };` }));
+        api.onLoad({ filter: /css/, namespace: 'mock' }, () => ({ contents: '' }));
+        api.onLoad({ filter: /supabase-client\.js/, namespace: 'mock' }, () => ({
+          contents: `
+          window.r2Rows = [{
+            id: 'prog-6089',
+            kind: 'program',
+            title: 'יזמות ביומימיקרי (יסודי)',
+            revision: 1,
+            updated_at: '2026-12-01T10:00:00Z',
+            payload: {
+              number: 6089,
+              details: { name: 'יזמות ביומימיקרי (יסודי)', domain: 'לימודי', summary: 'תקציר בדיקה' },
+              associations: [
+                {
+                  code: 112,
+                  validity: '2027',
+                  status: 'בתוקף',
+                  questions: [
+                    { id: '112.1', number: 1, label: 'שאלה ארוכה עם דרישות מקצועיות', answer_type: 'text', limit: 2000,
+                      requirements: 'פירוט מתודולוגיה ורציונל פדגוגי מלא', threshold_conditions: 'עמידה בדרישות תת סל 112',
+                      answer: 'תשובה מפורטת לבדיקה. '.repeat(60) },
+                    { id: '112.2', number: 2, label: 'שאלה חלקית כן/לא + טקסט', answer_type: 'yes_no_text',
+                      answer: 'כן', answer_extra: '' },
+                    { id: '112.6', number: 6, label: 'שאלת בחירה ותיבות סימון', answer_type: 'multi_choice',
+                      choices: ['חטיבה צעירה', 'יסודי', 'חט״ב', 'חט״ע', 'חינוך מיוחד'], answer: ['יסודי'] },
+                    { id: '112.8', number: 8, label: 'שאלה חסרה לבדיקה', answer_type: 'text', limit: 500, answer: '' },
+                    { id: '112.12', number: 12, label: 'שאלה בחריגה לבדיקה', answer_type: 'text', limit: 10, answer: 'טקסט ארוך החורג מהמגבלה' }
+                  ]
+                },
+                {
+                  code: 706,
+                  validity: '2027',
+                  status: 'להגיש',
+                  questions: [
+                    { id: '706.1', number: 1, label: 'שאלת STEM 1', answer: 'מענה מלא 1' },
+                    { id: '706.2', number: 2, label: 'שאלת STEM 2', answer: 'מענה מלא 2' }
+                  ]
+                }
+              ],
+              knowledge_items: [{ id: 'k1', title: 'מסמך תכנית', content: 'מידע רלוונטי', related_questions: ['112.1'] }],
+              historical_answers: [{ id: 'h1', tender_year: '2026', question_id: '112.1', answer: 'תשובה קודמת' }]
+            }
+          }, {
+            id: 'admin',
+            kind: 'administrative',
+            title: 'הגשה מנהלית',
+            revision: 1,
+            updated_at: '2026-12-01T10:00:00Z',
+            payload: { sections: {} }
+          }];
+          export const waitForSupabaseAuthSession = async () => ({ user: { id: 'u1' }, access_token: 'tok' });
+          export const supabase = {
+            from(table) {
+              let id;
+              const filters = [];
+              return {
+                select() { return this; },
+                order() { return this; },
+                limit() { return this; },
+                range() { return this; },
+                in(key, values) { filters.push([key, values]); return this; },
+                gte() { return this; },
+                eq(key, value) { if (key === 'id') id = value; filters.push([key, value]); return this; },
+                single() { return Promise.resolve({ data: structuredClone(window.r2Rows.find((r) => r.id === id)), error: null }); },
+                then(resolve) {
+                  const src = table === 'gefen_tender_2027_history' ? [] : table === 'users'
+                    ? [{ auth_user_id: 'u1', full_name: 'משתמש בדיקה' }] : window.r2Rows;
+                  const selected = src.filter((row) => filters.every(([k, v]) => Array.isArray(v) ? v.includes(row[k]) : row[k] === v));
+                  return Promise.resolve(resolve({ data: structuredClone(selected), error: null }));
+                }
+              };
+            },
+            async rpc(_fn, args) {
+              const row = window.r2Rows.find((r) => r.id === args.p_id);
+              row.payload = structuredClone(args.p_payload);
+              row.revision++;
+              row.updated_at = new Date().toISOString();
+              return { data: structuredClone(row), error: null };
+            }
+          };`
+        }));
+      }
+    }]
+  });
+
+  const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined });
+  const errors = [];
+  try {
+    const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.setContent(`<!doctype html><html lang="he" dir="rtl"><head><style>${mainCss}</style><style>${adminCss}</style><style>${tenderCss}</style></head>
+      <body><div class="app-shell route-admin-home"><aside class="shell-sidebar"></aside><div class="shell-main"><header class="shell-top"></header>
+      <main class="shell-stage"><div id="screenRoot" class="screen-root"><div class="ds-screen-stack"><section class="admin-management-home">
+        <header class="ds-page-header"><div><h1 class="ds-page-title">ניהול</h1><p class="ds-page-subtitle">כלי הניהול המרכזיים במקום אחד</p></div></header>
+        <div data-course-results-main><button type="button" data-gefen-tender-open>מכרז גפ״ן 2027</button></div>
+        <section data-gefen-tender-section hidden><button type="button" data-gefen-tender-back>חזרה לניהול</button><h2>מכרז גפן 2027</h2><div data-gefen-tender-workspace></div></section>
+      </section></div></div></main></div></div></body></html>`);
+    await page.addScriptTag({ content: bundled.outputFiles[0].text });
+    await page.evaluate(() => {
+      const pageHeader = document.querySelector('.admin-management-home > .ds-page-header');
+      const main = document.querySelector('[data-course-results-main]');
+      const tender = document.querySelector('[data-gefen-tender-section]');
+      document.querySelector('[data-gefen-tender-open]').addEventListener('click', () => {
+        pageHeader.hidden = true;
+        main.hidden = true;
+        tender.hidden = false;
+        window.mountGefenTender(tender.querySelector('[data-gefen-tender-workspace]'));
+      });
+      document.querySelector('[data-gefen-tender-back]').addEventListener('click', () => {
+        tender.hidden = true;
+        main.hidden = false;
+        pageHeader.hidden = false;
+      });
+    });
+
+    // Banner visible on admin home before opening tender
+    await expect(page.locator('.admin-management-home > .ds-page-header')).toBeVisible();
+    await page.locator('[data-gefen-tender-open]').click();
+    await expect(page.locator('.gt-header__title')).toHaveText('מכרז גפ״ן 2027');
+
+    // Banner and duplicate outer heading hidden when tender is active, full width without 1120px cap
+    await expect(page.locator('.admin-management-home > .ds-page-header')).toBeHidden();
+    await expect(page.locator('[data-gefen-tender-section] > h2')).toBeHidden();
+    for (const [width, height] of [[1366, 768], [1440, 900], [1600, 900], [1920, 1080], [390, 844]]) {
+      await page.setViewportSize({ width, height });
+      const metrics = await page.evaluate(() => {
+        const gt = document.querySelector('.gt')?.getBoundingClientRect();
+        const stage = document.querySelector('.shell-stage')?.getBoundingClientRect();
+        return { gtW: gt?.width || 0, stageW: stage?.width || 0, overflowX: document.documentElement.scrollWidth > window.innerWidth };
+      });
+      assert.equal(metrics.overflowX, false, `no horizontal overflow at ${width}x${height}`);
+      assert.ok(metrics.gtW >= metrics.stageW - 24, `gt must fill shell-stage at ${width}x${height} (${metrics.gtW} vs ${metrics.stageW})`);
+    }
+
+    // Open Program 6089 questionnaire (basket 112 is valid, basket 706 is required)
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await page.locator('[data-goto-submission="prog-6089"][data-submission-code="112"]').click();
+    await expect(page.locator('[data-dossier-section="questionnaires"]')).toBeVisible();
+
+    // Sidebar blends naturally (transparent background) and clarifies required scope explicitly
+    await expect(page.locator('.gt-dossier-nav')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    await expect(page.locator('.gt-dossier-nav [data-dossier-toggle="questionnaires"]')).toContainText('להגשה 2/2');
+
+    // All 4 status distinctions are visibly rendered (not hover-only)
+    const strip = page.locator('[data-status-clarification]');
+    await expect(strip).toBeVisible();
+    await expect(strip.locator('[data-status-validity]')).toContainText('בתוקף');
+    await expect(strip.locator('[data-status-validity]')).toContainText('אינו להגשה');
+    await expect(strip.locator('[data-status-selected]')).toContainText('2/5 מולאו');
+    await expect(strip.locator('[data-status-selected]')).toContainText('1 חלקי');
+    await expect(strip.locator('[data-status-selected]')).toContainText('1 חסר');
+    await expect(strip.locator('[data-status-selected]')).toContainText('1 חריגות');
+    await expect(strip.locator('[data-status-required]')).toContainText('706: 2/2');
+    await expect(strip.locator('[data-status-readiness]')).toBeVisible();
+
+    // Collapsible requirements starts closed and opens on click
+    const reqDetails = page.locator('details.gt-question-requirements');
+    await expect(reqDetails).toHaveCount(1);
+    assert.equal(await reqDetails.evaluate((el) => el.open), false);
+    await reqDetails.locator('summary').click();
+    assert.equal(await reqDetails.evaluate((el) => el.open), true);
+    await expect(reqDetails).toContainText('פירוט מתודולוגיה ורציונל פדגוגי מלא');
+    await reqDetails.locator('summary').click();
+
+    // Save bar NEVER overlaps answer area on long question (top & scrolled), choice question, or mobile
+    const assertNoOverlap = async (label) => {
+      const check = await page.evaluate(() => {
+        const actions = document.querySelector('.gt-qwork .gt-q-actions');
+        const answer = document.querySelector('.gt-qwork .gt-answer-area');
+        const refs = document.querySelector('.gt-qwork .gt-question-references');
+        const ar = actions.getBoundingClientRect();
+        const an = answer.getBoundingClientRect();
+        const rf = refs.getBoundingClientRect();
+        return {
+          pos: getComputedStyle(actions).position,
+          overlapsAnswer: ar.top < an.bottom - 1 && ar.bottom > an.top + 1,
+          overlapsRefs: ar.top < rf.bottom - 1 && ar.bottom > rf.top + 1
+        };
+      });
+      assert.equal(check.pos, 'static', `${label}: save bar must be in-flow (static)`);
+      assert.equal(check.overlapsAnswer, false, `${label}: save bar must not overlap answer area`);
+      assert.equal(check.overlapsRefs, false, `${label}: save bar must not overlap helper bar`);
+    };
+
+    await assertNoOverlap('long-question-top');
+    await page.evaluate(() => {
+      const stage = document.querySelector('.shell-stage');
+      if (stage) stage.scrollTop = 260;
+      window.scrollTo(0, 260);
+    });
+    await assertNoOverlap('long-question-scrolled');
+
+    // Choice question + all 4 state markers across chaptered grid
+    await expect(page.locator('.gt-qnav .gt-qnav__chapter')).toHaveCount(2);
+    await expect(page.locator('.gt-qnav [data-q-goto="0"]')).toHaveAttribute('data-q-state', 'ok');
+    await expect(page.locator('.gt-qnav [data-q-goto="1"]')).toHaveAttribute('data-q-state', 'draft');
+    await expect(page.locator('.gt-qnav [data-q-goto="3"]')).toHaveAttribute('data-q-state', 'empty');
+    await expect(page.locator('.gt-qnav [data-q-goto="4"]')).toHaveAttribute('data-q-state', 'over');
+    await page.locator('.gt-qnav [data-q-goto="2"]').click();
+    await assertNoOverlap('multi-choice-question');
+
+    // Mobile 390x844 check
+    await page.setViewportSize({ width: 390, height: 844 });
+    await assertNoOverlap('mobile-390');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
+
+    // Dark mode renders cleanly without JS errors
+    await page.evaluate(() => document.documentElement.classList.add('dark'));
+    await expect(page.locator('.gt-qwork')).toHaveCSS('background-color', 'rgb(17, 28, 45)');
+
+    // Return to admin restores the admin banner
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await page.locator('[data-return-to-admin]').click();
+    await expect(page.locator('.admin-management-home > .ds-page-header')).toBeVisible();
+
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();
