@@ -32,6 +32,8 @@ test('bulk approval rechecks the live meeting, travel, scope and version and com
         returns boolean language sql stable as $$ select $1.no_travel and $1.review_status='approved' $$;
     `);
     await db.query(lifecycle.slice(0, lifecycle.indexOf('do $migration$')));
+    await db.query(reviews.slice(reviews.indexOf('create or replace function public.get_manager_attendance_record_reviews'),
+      reviews.indexOf('comment on table public.attendance_manager_record_reviews')));
     await db.query(await migration('20261203210000_manager_bulk_course_review.sql'));
     const worker = await instructor(99061, null);
     await db.query("update contacts_instructors set direct_manager='Bulk QA manager' where emp_id=$1", [worker.emp]);
@@ -41,17 +43,25 @@ test('bulk approval rechecks the live meeting, travel, scope and version and com
     await db.query("insert into users(user_id,auth_user_id,username,role,full_name,emp_id,auth_email) values('99062',$1,'99062','activities_manager','Bulk QA manager','99062',$2)", [actor.user.id,email]);
     const manager = anonymous();
     ok(await manager.auth.signInWithPassword({email,password}), 'manager sign-in');
-    await db.query("insert into attendance_month_approvals(emp_id,month_key,status) values($1,'2026-11','submitted')", [worker.emp]);
+    const adminEmail = 'travel-qa-99063@example.test';
+    const adminActor = ok(await admin.auth.admin.createUser({email: adminEmail,password,email_confirm:true}), 'create admin fixture');
+    await db.query("insert into users(user_id,auth_user_id,username,role,full_name,emp_id,auth_email) values('99063',$1,'99063','admin','QA admin','99063',$2)", [adminActor.user.id,adminEmail]);
+    const qaAdmin = anonymous();
+    ok(await qaAdmin.auth.signInWithPassword({email: adminEmail,password}), 'admin sign-in');
+    await db.query("insert into attendance_month_approvals(emp_id,month_key,status) values($1,'2026-11','reopened')", [worker.emp]);
     for (const [day,end] of [[10,'10:00'],[11,'10:30'],[12,'10:00']]) {
       const date = `2026-11-${day}`;
       const meeting = {row_id: 'fixture-course', meeting_date: date, meeting_no: day, activity_type: 'קורס',
         start_time: '09:00', end_time: end, school: 'בית ספר בדיקה', authority: 'רשות בדיקה', program_name: 'קורס בדיקה'};
       await db.query('insert into bulk_fixture_meetings values($1,$2,$3)', [worker.emp,date,meeting]);
-      await db.query(`insert into attendance_records(emp_id,report_date,activity_type,activity_row_id,
-        meeting_no,start_time,end_time,total_hours,school_name_snapshot,authority_name_snapshot,program_name_snapshot)
-        values($1,$2,'קורס','fixture-course',$3,'09:00','10:00',1,'בית ספר בדיקה','רשות בדיקה','קורס בדיקה')`, [worker.emp,date,day]);
+      ok(await worker.client.from('attendance_records').insert({
+        emp_id: worker.emp, report_date: date, activity_type: 'קורס', activity_row_id: 'fixture-course',
+        meeting_no: day, start_time: '09:00', end_time: '10:00', total_hours: 1,
+        school_name_snapshot: 'בית ספר בדיקה', authority_name_snapshot: 'רשות בדיקה', program_name_snapshot: 'קורס בדיקה'
+      }), 'instructor writes own attendance');
       await db.query("insert into attendance_daily_travel_reports(emp_id,travel_date,no_travel,review_status,cancellation_minutes) values($1,$2,true,'approved',$3)", [worker.emp,date,day === 12 ? 20 : 0]);
     }
+    await db.query("update attendance_month_approvals set status='submitted' where emp_id=$1", [worker.emp]);
     await db.query("notify pgrst, 'reload schema'");
     const { rows } = await db.query('select id as record_id, updated_at::text from attendance_records where emp_id=$1 order by report_date', [worker.emp]);
     const request = (client, records, apply = false) => client.rpc('manager_bulk_course_review', {
@@ -69,7 +79,15 @@ test('bulk approval rechecks the live meeting, travel, scope and version and com
     await db.query("update bulk_fixture_meetings set payload = jsonb_set(payload,'{end_time}','\"10:00\"') where meeting_date='2026-11-10'");
     assert.match((await request(manager, [{...rows[0],updated_at:'2020-01-01T00:00:00Z'}], true)).error.message, /selection_changed/);
     assert.equal(ok(await request(manager, [rows[0]], true), 'persist eligible record').length, 1);
-    assert.equal((await db.query('select count(*)::int as n from attendance_manager_record_reviews')).rows[0].n, 1);
+    const readReviews = client => client.rpc('get_manager_attendance_record_reviews', {
+      p_record_ids: rows.map(row => row.record_id)
+    });
+    assert.deepEqual(ok(await readReviews(qaAdmin), 'admin reads manager approval').map(row => row.record_id), [rows[0].record_id]);
+    assert.deepEqual(ok(await readReviews(manager), 'manager reads approval').map(row => row.record_id), [rows[0].record_id]);
+
+    await db.query('drop function public.manager_bulk_course_review(bigint,date,jsonb,boolean)');
+    assert.equal((await db.query("select to_regprocedure('public.manager_bulk_course_review(bigint,date,jsonb,boolean)') as rpc")).rows[0].rpc, null);
+    assert.deepEqual(ok(await readReviews(qaAdmin), 'admin reads approval after rollback').map(row => row.record_id), [rows[0].record_id]);
   } finally {
     await db.end();
   }
