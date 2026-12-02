@@ -70,7 +70,7 @@ test('Manager/admin Nov+ review model uses daily travel, not legacy compensation
   assert.match(bridge, /attendanceDate < '2026-11-01'/);
   assert.match(bridge, /useLegacyTravel/);
   assert.match(control, /txt\(display\.date \|\| row\.date\) < '2026-11-01'/);
-  assert.match(control, /needsDailyTravel = \(date,rows=\[\]\) => date >= '2026-11-01'/);
+  assert.match(control, /export function attendanceNeedsDailyTravel[\s\S]*?return date >= '2026-11-01'/);
   assert.match(control, /av2_list_daily_travel_for_review|dailyTravelReports/);
 });
 

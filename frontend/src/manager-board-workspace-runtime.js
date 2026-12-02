@@ -321,6 +321,10 @@ function rawRecordMonth(row) {
 
 async function loadAttendanceSummary(roster, ym, force = false) {
   const ids = roster.map((row) => text(row.emp_id)).filter(Boolean).sort();
+  const numericIds = ids.map(Number);
+  if (numericIds.some(id => !Number.isSafeInteger(id) || id <= 0)) {
+    return { recordsError: 'מזהי צוות המדריכים אינם תקינים.' };
+  }
   const key = `${ym}|${ids.join(',')}`;
   const cached = attendanceSummaryCache.get(key);
   if (!force && cached && Date.now() - cached.loadedAt < ATTENDANCE_SUMMARY_TTL_MS) return cached.value;
@@ -420,7 +424,6 @@ async function loadAttendanceSummary(roster, ym, force = false) {
     .filter(row => recordCounts.has(row.employeeId) && row.date.slice(0, 7) === ym);
   const recordIds = [...new Set(reviewRows.map(row => row.recordId)
     .filter(id => /^[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(id)))];
-  const numericIds = ids.map(Number);
   const [reviews, travel, expenses] = await Promise.allSettled([
     recordIds.length ? Promise.resolve().then(() => api.attendanceControlRecordReviews({ recordIds })) : [],
     ids.length ? Promise.resolve().then(() => api.attendanceControlDailyTravelReports({ employeeIds: numericIds, fromDate, toDate })) : [],

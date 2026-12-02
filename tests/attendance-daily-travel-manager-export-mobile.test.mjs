@@ -1,3 +1,4 @@
+import { attendanceNeedsDailyTravel } from '../frontend/src/screens/attendance-control.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as XLSX from 'xlsx';
@@ -56,7 +57,10 @@ test('November travel begins on first of month while historical payroll remains 
   assert.match(entry,/DAILY_TRAVEL_START_DATE = '2026-11-01'/);
   assert.match(report,/isLegacyDay=date=>String\(date\|\|''\)<'2026-11-01'/);
   assert.match(report,/historicalTravelDays\(historical.rows,\[\]\)/);
-  assert.match(control,/needsDailyTravel = \(date,rows=\[\]\) => date >= '2026-11-01'/);
+  assert.equal(attendanceNeedsDailyTravel({ date: '2026-10-31', activityType: 'קורס' }), false);
+  assert.equal(attendanceNeedsDailyTravel({ date: '2026-11-01', activityType: 'קורס' }), true);
+  assert.equal(attendanceNeedsDailyTravel({ date: '2026-11-01', activityType: 'זום' }), false);
+  assert.match(control, /attendanceNeedsDailyTravel\(item\?\.attendance \|\| item\?\.final, date\)/);
   assert.match(migration,/november_cutover_existing_payable_requires_reconciliation/);
   assert.match(migration,/av2_november_travel_legacy_conflict/);
 });
