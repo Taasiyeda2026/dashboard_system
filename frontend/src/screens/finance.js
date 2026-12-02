@@ -11,7 +11,7 @@ import {
   dsTableWrap
 } from './shared/layout.js';
 import { attendanceMonthLabel } from './attendance-control.js';
-import { hasPermission } from '../permission-policy.js';
+import { canDeleteFinanceTransactionAccounts, hasPermission } from '../permission-policy.js';
 import {
   FINANCE_ATTENDANCE_EXPORT_OPTIONS,
   FINANCE_HOUR_CATEGORIES,
@@ -622,6 +622,7 @@ export const financeScreen = {
       return dsScreenStack(`${dsPageHeader('כספים', 'גישה מוגבלת')} ${dsEmptyState('אין הרשאה לצפייה בעמוד כספים.')}`);
     }
     data.financeAdmin = state?.user?.role === 'admin';
+    data.financeCanDeleteAccount = canDeleteFinanceTransactionAccounts(state?.user);
     data.financeCanComplete = data.financeAdmin || hasPermission(state?.user,'manage_finance_transactions');
     data.financeTransactionsReadOnly = !data.financeCanComplete;
     data.financeAuthUserId = state?.user?.auth_user_id || '';
@@ -888,7 +889,7 @@ export const financeScreen = {
       if (correction) { const reason = window.prompt('סיבת תיקון התקבול'); if (reason?.trim()) await financeAction(correction, () => api.voidFinanceReceipt(correction.dataset.financeReceiptCorrect, reason)); return; }
       const deleteAccount = ev.target.closest('[data-finance-account-delete]');
       if (deleteAccount) {
-        if (!visit.financeAdmin || visit.financeBusy) return;
+        if (!canDeleteFinanceTransactionAccounts(state?.user) || visit.financeBusy) return;
         const id = deleteAccount.dataset.financeAccountDelete;
         const account = visit.transactionContext?.accounts?.find(item => item.id === id);
         const allocations = (visit.paymentContext?.allocations || []).filter(item => item.account_id === id && !item.released_at);

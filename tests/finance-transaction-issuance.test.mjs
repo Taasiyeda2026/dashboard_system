@@ -454,3 +454,24 @@ test('issued accounts render while billing is pending and after the preview fail
   assert.match(html(visit), /חישוב הזכאות להפקה נכשל/);
   assert.doesNotMatch(html(visit), /data-finance-transaction-main-run/);
 });
+
+test('account history exposes deletion to admin and the scoped finance employee only', async () => {
+  const { financeScreen } = await import('../frontend/src/screens/finance.js');
+  const shared = { finance_access: 'yes', manage_finance_transactions: 'yes' };
+  const deletion = { ...shared, delete_finance_transaction_accounts: 'yes' };
+  const account = { id: 'fixture', transaction_account_number: 'Pl100', document_status: 'issued' };
+  const profiles = [
+    [{ role: 'admin' }, true],
+    [{ role: 'finance', emp_id: '7000', permissions: deletion }, true],
+    [{ role: 'finance', emp_id: '7000', permissions: shared }, false],
+    [{ role: 'finance', emp_id: '7001', permissions: deletion }, false],
+    [{ role: 'activities_manager', emp_id: '7000', permissions: deletion }, false]
+  ];
+  for (const [user, allowed] of profiles) {
+    const visit = { view: 'transactions', transactionTab: 'history', transactionContext: { accounts: [account] } };
+    const markup = financeScreen.render(visit, { state: { user } });
+    assert.match(markup, /Pl100/);
+    assert.equal(markup.includes('data-finance-account-delete="fixture"'), allowed, user.role);
+    assert.equal(visit.financeAdmin, user.role === 'admin');
+  }
+});
