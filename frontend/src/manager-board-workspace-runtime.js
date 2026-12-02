@@ -25,7 +25,7 @@ import {
   attendanceMonthDateRange,
   bindAttendanceControl,
   resolveManagerAttendanceOverviewState
-} from './screens/attendance-control.js?v=20261203-compact-manager-review-v1';
+} from './screens/attendance-control.js?v=20261203-manager-bulk-review-v1';
 import { tableHtml as trackingTableHtml } from './manager-board-employee-file-tracking.js?v=20261004-overdue-date-red-v1';
 
 const MANAGER_WORKSPACE_TAB_KEY = 'manager_board_workspace_tab';
@@ -805,6 +805,17 @@ function buildScopedAttendanceApi(roster, snapshot = null, onWrite = null) {
           const value = await target[prop](...args);
           snapshot = null;
           attendanceSummaryCache.clear();
+          return value;
+        };
+      }
+      if (prop === 'managerBulkCourseReview' && typeof target[prop] === 'function') {
+        return async (request) => {
+          const value = await target[prop](request);
+          if (request.apply) {
+            snapshot = null;
+            attendanceSummaryCache.clear();
+            onWrite?.();
+          }
           return value;
         };
       }

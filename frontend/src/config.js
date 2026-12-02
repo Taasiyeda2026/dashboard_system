@@ -786,3 +786,4 @@ config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-manager-attendance-open-202612
 config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-20261203-compact-attendance-copy-v1`;
 config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-20261203-manager-attendance-continuity-v1`;
 config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-20261203-compact-manager-review-v1`;
+config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-20261203-manager-bulk-review-v1`;

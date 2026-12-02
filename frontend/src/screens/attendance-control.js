@@ -2236,6 +2236,14 @@ export function attendanceControlStylesHtml() {
 </style>`;
 }
 
+function bulkCourseCandidate(entry) {
+  const row = entry.attendance;
+  return row?.activityType === 'קורס' && entry.dashboard && !entry.unmatched
+    && !entry.differences?.length && !attendanceEntryIsResolved(entry)
+    && !entry.__recordEditing && !hasReviewExpense(row)
+    && attendanceEntryRecordId(entry) && row._source?.recordUpdatedAt;
+}
+
 export function resultsHtml(result, month = '', options = {}) {
   const totals = attendanceAuditSummary(result);
   const compact = options.compactManagerReview === true;
@@ -2882,8 +2890,13 @@ export function resultsHtml(result, month = '', options = {}) {
           : (item.differences || []).length
             ? 'פער: ' + item.differences.map(difference => difference.label).filter(Boolean).join(', ')
             : 'תואם לדשבורד';
+        const canSelect = compact && currentEmployeeCanMutate && bulkCourseCandidate(item)
+          && options.bulkEligible?.has(attendanceEntryRecordId(item));
+        const selection = canSelect
+          ? `<input type="checkbox" data-attendance-bulk-record="${escapeHtml(item.id)}" aria-label="בחירה לאישור: ${shown(current.program)} · ${shown(dateLabel(date))}">`
+          : '';
         const summary = compact
-          ? `<span>${shown(dateLabel(date))}</span><span>${shown(label)}</span>
+          ? `<span>${selection}${shown(dateLabel(date))}</span><span>${shown(label)}</span>
              <span>${shown(current.program || '—')}</span><span>${shown(current.school || '—')}</span>
              <span dir="ltr">${shown(current.startTime || '—')}–${shown(current.endTime || '—')}</span>
              <span>${formatDurationHours(hours)} שעות</span>
@@ -2892,6 +2905,10 @@ export function resultsHtml(result, month = '', options = {}) {
         return `<details class="attendance-control__day${needsApproval || hasDoubleCancellation ? '' : ' attendance-control__day--ok'}"${hasDoubleCancellation ? ' open' : ''} data-payroll-date="${escapeHtml(date)}" data-attendance-row-id="${escapeHtml(entryRecordId(item))}"${hasDoubleCancellation ? ' data-double-cancellation-day="1"' : ''}><summary${compact ? ' class="attendance-control__compact-row"' : ''}>${summary}<span class="attendance-control__row-status ${dataIssue ? 'attendance-control__row-status--issue' : needsApproval ? '' : 'attendance-control__row-status--ok'}">${rowStatus}</span></summary><div class="attendance-control__reports">${conflictNote}${reportHtml({ ...row, employeeId: employee.id, date })}</div></details>`;
       }).join('');
     }).join('');
+    const bulkAction = compact && currentEmployeeCanMutate && employeeEntries.some(entry =>
+      bulkCourseCandidate(entry) && options.bulkEligible?.has(attendanceEntryRecordId(entry)))
+      ? '<button type="button" class="ds-btn ds-btn--sm" data-attendance-bulk-approve disabled>אישור רשומות שנבחרו</button>'
+      : '';
     const expenses = expenseReviewHtml(employee.id,true);
     const expenseHtml = compact && expenses ? `<section aria-label="הוצאות"><h3 class="attendance-control__compact-heading">הוצאות</h3>${expenses}</section>` : expenses;
     const attendanceHead = compact && employeeEntries.length
@@ -2955,7 +2972,7 @@ export function resultsHtml(result, month = '', options = {}) {
       }
     }
     const readonlyAttr = currentEmployeeCanMutate ? '' : ' data-payroll-employee-readonly="1"';
-    return `<details class="attendance-control__employee" data-payroll-employee="${escapeHtml(employee.id)}"${readonlyAttr}><summary><strong>${shown(employee.name)}</strong>${recordProgressHtml}</summary>${workflowHtml}${managerApprovedHtml}${approvedHtml}${finishControls}${expenseHtml}${attendanceHead}<div class="attendance-control__employee-days">${days}</div></details>`;
+    return `<details class="attendance-control__employee" data-payroll-employee="${escapeHtml(employee.id)}"${readonlyAttr}><summary><strong>${shown(employee.name)}</strong>${recordProgressHtml}</summary>${workflowHtml}${managerApprovedHtml}${approvedHtml}${finishControls}${expenseHtml}${bulkAction}${attendanceHead}<div class="attendance-control__employee-days">${days}</div></details>`;
   }).join('');
   const reviewEmployees = [...employees.values()].filter((employee) => {
     const hasWorkflowRow = Object.prototype.hasOwnProperty.call(workflowByEmployee, employee.id);
@@ -3127,6 +3144,26 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
     instructorInput.innerHTML = `<option value="">כל המדריכים</option>${options.map((item) => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name)}</option>`).join('')}`;
     instructorInput.value = '';
   };
+  let bulkEligible = new Set();
+  const toBulkRecord = (entry) => ({
+    record_id: attendanceEntryRecordId(entry), updated_at: entry.attendance._source.recordUpdatedAt
+  });
+  const loadBulkEligibility = async () => {
+    bulkEligible = new Set();
+    if (!compactManagerReview || role !== 'activities_manager' || !api.managerBulkCourseReview || !initialTarget?.employeeId) return;
+    const candidates = (result.comparisons || []).filter(bulkCourseCandidate).map(toBulkRecord);
+    try {
+      for (let i = 0; i < candidates.length; i += 100) {
+        const eligible = await api.managerBulkCourseReview({
+          employeeId: initialTarget.employeeId, monthKey: result.month, records: candidates.slice(i, i + 100)
+        });
+        for (const item of eligible) bulkEligible.add(item.record_id);
+      }
+    } catch {
+      // A missing or unavailable eligibility service leaves individual review available.
+      bulkEligible.clear();
+    }
+  };
   const paintResults = () => {
     // Save open state of employees, days, metrics and record edit mode before replacing innerHTML.
     const openEmployees = new Set();
@@ -3148,6 +3185,7 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
       ? resultsHtml(result, result.month, {
         approvalsByEmployee,
         compactManagerReview,
+        bulkEligible,
         workflowByEmployee,
         bypassMonthSubmissionGate,
         allowReopened,
@@ -3527,6 +3565,7 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
       await loadApprovals();
       await loadWorkflowStatuses(month, employeeIds);
       await loadRecordReviews();
+      await loadBulkEligibility();
       paintResults();
       status.textContent = successMessage;
     } catch (error) {
@@ -3656,6 +3695,12 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
 
   results.addEventListener('change',(event)=>{
     const target=eventTargetElement(event);
+    if (target?.matches('[data-attendance-bulk-record]')) {
+      const count = results.querySelectorAll('[data-attendance-bulk-record]:checked').length;
+      const button = results.querySelector('[data-attendance-bulk-approve]');
+      if (button) button.disabled = count === 0 || count > 100;
+      return;
+    }
     if(!target?.matches?.('[data-orphan-travel-select]'))return;
     const action=results.querySelector('[data-orphan-travel-delete-selected]');
     if(action)action.disabled=!results.querySelector('[data-orphan-travel-select]:checked');
@@ -3663,6 +3708,27 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
   results.addEventListener('click', async (event) => {
     const clickEl = eventTargetElement(event);
     if (!clickEl) return;
+    if (clickEl.matches('[data-attendance-bulk-record]')) {
+      event.stopPropagation();
+      return;
+    }
+    const bulkButton = clickEl.closest('[data-attendance-bulk-approve]');
+    if (bulkButton && result) {
+      const selected = [...results.querySelectorAll('[data-attendance-bulk-record]:checked')]
+        .map(input => (result.comparisons || []).find(entry => entry.id === input.dataset.attendanceBulkRecord));
+      if (!selected.length || selected.length > 100
+        || selected.some(entry => !entry || !bulkCourseCandidate(entry) || !bulkEligible.has(attendanceEntryRecordId(entry)))) return;
+      bulkButton.disabled = true;
+      try {
+        await api.managerBulkCourseReview({ employeeId: initialTarget.employeeId, monthKey: result.month,
+          records: selected.map(toBulkRecord), apply: true });
+        await loadAttendanceReview({ successMessage: `אושרו ${selected.length} רשומות.` });
+      } catch {
+        await loadAttendanceReview();
+        setStatusMessage('האישור לא הושלם. יש לבדוק שוב את הרשומות שנבחרו.', { error: true });
+      }
+      return;
+    }
     const deleteOrphans=clickEl.closest('[data-orphan-travel-delete-selected]');
     if(deleteOrphans){
       const selected=[...results.querySelectorAll('[data-orphan-travel-select]:checked')]

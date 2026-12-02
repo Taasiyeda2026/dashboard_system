@@ -16,6 +16,7 @@ const html = `<div id="app"><section class="manager-board-screen" data-manager-b
 </section></div>${importMap}<script type="module" src="/frontend/src/manager-board-workspace-runtime.js"></script>`;
 
 const fixtureApi = `
+const bulkScenario = location.search.includes("bulk");
 const removed = new Set();
 const approved = new Set(['00000000-0000-4000-8000-000000000101']);
 const updated = new Map();
@@ -30,13 +31,25 @@ const records = (ids, date) => ids.filter(id => !removed.has(recordId(id))).map(
   publicTransport: false, publicTransportCost: 0, expensesDetails: '', notes: '',
   employmentType: '', attachmentsNames: '', status: '', approvedBy: '', approvedDate: '',
   recordId: recordId(id), workHours: 1, recordUpdatedAt: '2026-12-10T10:00:00Z',
-  programName: 'Attendance ' + id + ' ' + date.slice(0, 7), ...updated.get(recordId(id))
+  programName: 'Attendance ' + id + ' ' + date.slice(0, 7),
+  ...(bulkScenario ? {activityType:'קורס', activityRowId:'bulk-course', sessionNumber:'1', schoolName:'School'} : {}),
+  ...updated.get(recordId(id))
 }));
 const workflow = ids => ids.map(employee_id => ({
   employee_id, attendance_submission_status: signed.has(employee_id) ? 'locked' : 'submitted',
   ...(signed.has(employee_id) ? { workflow_status: 'manager_approved', manager_approved_at: '2026-12-15T12:00:00Z' } : {})
 }));
+const sources = (id, monthKey) => ({ activities: bulkScenario ? [{
+  row_id:'bulk-course', emp_id:Number(id), school:'School', activity_type:'course',
+  activity_name:'Attendance ' + id + ' ' + monthKey, start_time:'09:00', end_time:'10:00',
+  meetings:[{date:monthKey+'-09',meeting_no:1,start_time:'09:00',end_time:'10:00'}]
+}] : [], trainingSchedule: [], travelSourceAvailable:true, expenseSourceAvailable:true });
 export const api = {
+  async managerBulkCourseReview({employeeId, records, apply}) {
+    if (!bulkScenario || employeeId !== '102') throw new Error('Unexpected bulk request');
+    if (apply) for (const row of records) approved.add(row.record_id);
+    return records;
+  },
   async attendanceControlRecords({ employeeIds = ['101', '102'], fromDate, force }) {
     window.qaReads.push([...employeeIds]);
     if (force && location.pathname !== '/admin') throw new Error('Standalone forced read rejected');
@@ -67,8 +80,8 @@ export const api = {
   async attendanceControlReviewExpense({ id }) { reviewedExpenses.add(id.replace('expense-', '')); },
   async managerFinalizeAttendanceMonthReview({ employee_id }) { signed.add(employee_id); return {}; },
   async attendanceManagerApprovalArtifacts() { return {}; },
-  async attendanceControlDashboardSources() {
-    return { activities: [], trainingSchedule: [], travelSourceAvailable: true, expenseSourceAvailable: true };
+  async attendanceControlDashboardSources({employeeIds, fromDate}) {
+    return sources(employeeIds[0], fromDate.slice(0,7));
   },
   async listPayrollControlApprovals() { return []; },
   async attendanceControlApproveRecord(id, decision) {
@@ -86,7 +99,7 @@ export const api = {
     if (!response.ok) throw new Error('Snapshot rejected');
     return {
       employeeId, monthKey, records: records([employeeId], monthKey),
-      sources: { activities: [], trainingSchedule: [], travelSourceAvailable: true, expenseSourceAvailable: true },
+      sources: sources(employeeId, monthKey),
       approvals: [], workflow: workflow([employeeId])
     };
   }
@@ -223,6 +236,15 @@ test('opens the selected manager report from its snapshot and reloads it across 
     await page.locator('[data-manager-attendance-employee="102"][data-manager-attendance-status="manager_approved"]').waitFor();
     assert.equal(await signedReport.isVisible(), true);
     await page.locator('[data-attendance-status]').getByText(/אישור המנהל נשמר/).waitFor();
+    await page.goto(origin + '/?bulk=1');
+    await page.locator('[data-manager-workspace-tab="attendance"]').click();
+    const bulkReport = await openReport('102', '2026-12');
+    await bulkReport.getByRole('checkbox', { name: /בחירה לאישור/ }).check();
+    await bulkReport.getByRole('button', { name: 'אישור רשומות שנבחרו' }).click();
+    await page.locator('[data-attendance-status]').getByText('אושרו 1 רשומות.').waitFor();
+    assert.equal(await bulkReport.isVisible(), true);
+    assert.equal(await bulkReport.locator('[data-attendance-bulk-record]').count(), 0);
+
     await page.goto(origin + '/admin');
     await page.locator('[data-admin-attendance-open]').click();
     await page.locator('[data-admin-attendance-body]').getByText('Instructor 101', { exact: true }).first().waitFor();
