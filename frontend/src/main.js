@@ -26,6 +26,7 @@ import { resumeSpinOffBridge } from './spin-off-session-bridge.js';
 import { POSTER_MANAGEMENT_URL, posterNavigationPlacement } from './poster-navigation.js';
 import { permissionFlagYes as permissionEnabled } from './permissions.js';
 import { hasPermission } from './permission-policy.js';
+import { GEFEN_TENDER_ROUTE, hasPersonalGefenTenderAccess } from './gefen-tender/access.js';
 import { canViewImpactFeedback, isFeedbackInstructor } from './impact-feedback/feedback-access.js';
 import { ASSOCIATION_CHAIR_ROUTES, isAssociationChairViewer } from './association-chair-access.js';
 import { PERSONAL_EDUCATION_ROUTE, isPersonalEducationViewer, withPersonalEducationRoute } from './personal-education-access.js';
@@ -533,6 +534,7 @@ const screenLabels = {
   workshops: 'סדנאות',
   'edit-requests': 'אישורים',
   permissions: 'הרשאות',
+  [GEFEN_TENDER_ROUTE]: 'מכרז גפ״ן 2027',
   'admin-home': 'בית — ניהול',
   'admin-settings': 'הגדרות מערכת',
   'admin-lists': 'ניהול רשימות',
@@ -699,6 +701,7 @@ const screenLoaders = {
   'instructor-guidelines': () => import('./screens/instructor-guidelines.js').then((m) => m.instructorGuidelinesScreen),
   'edit-requests': () => import('./screens/edit-requests.js').then((m) => m.editRequestsScreen),
   permissions: () => import('./screens/permissions.js').then((m) => m.permissionsScreen),
+  [GEFEN_TENDER_ROUTE]: () => import('./screens/gefen-tender-2027.js').then((m) => m.gefenTenderScreen),
   'admin-home': () => import('./screens/admin-home.js').then((m) => m.adminHomeScreen),
   'admin-settings': () => import('./screens/admin-settings.js').then((m) => m.adminSettingsScreen),
   'admin-lists': () => import('./screens/admin-lists.js').then((m) => m.adminListsScreen),
@@ -791,6 +794,7 @@ function isAdminRole(user = state?.user || {}) {
 }
 
 function routeAllowedByRole(route, user = state?.user || {}) {
+  if (route === GEFEN_TENDER_ROUTE) return hasPersonalGefenTenderAccess(user);
   if (route === PERSONAL_EDUCATION_ROUTE) return isPersonalEducationViewer(user);
   // The legacy reports route is not part of the instructor experience, on either viewport.
   if (route === 'instructor-reports' && String(user?.role || '').trim() === 'instructor') return false;
@@ -825,7 +829,11 @@ function applySettingsToRoutes(routes, settings = state.clientSettings) {
 
 function effectiveRoutes() {
   const routes = Array.isArray(state.effectiveRoutes) && state.effectiveRoutes.length ? state.effectiveRoutes : (Array.isArray(state.routes) ? state.routes : []);
-  return withPersonalEducationRoute(routes, state.user);
+  const available = withPersonalEducationRoute(routes, state.user);
+  if (hasPersonalGefenTenderAccess(state.user) && !available.includes(GEFEN_TENDER_ROUTE)) {
+    return [...available, GEFEN_TENDER_ROUTE];
+  }
+  return available;
 }
 
 function currentUserRoutesForAccess() {
@@ -1164,7 +1172,7 @@ function shell(content) {
   const regularNav = effectiveRoutes()
     .filter((route) =>
       routeAllowedByRole(route) && (
-        route === 'impact-feedback' || route === PERSONAL_EDUCATION_ROUTE || (
+        route === 'impact-feedback' || route === PERSONAL_EDUCATION_ROUTE || route === GEFEN_TENDER_ROUTE || (
           !hiddenSet.has(route) &&
           !contextualSet.has(route) &&
           !ACTIVITIES_CHILD_ROUTES.has(route) &&

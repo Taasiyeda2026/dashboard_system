@@ -1,4 +1,5 @@
 import './../styles/gefen-tender-2027.css';
+import { hasPersonalGefenTenderAccess } from '../gefen-tender/access.js';
 import { supabase, waitForSupabaseAuthSession } from '../supabase-client.js';
 import { state } from '../state.js';
 import { createSaveCoordinator, mergeEditedRecords, compareDraft } from '../gefen-tender/save-coordinator.js';
@@ -65,7 +66,8 @@ const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => (
 const verificationOptions = (current) => VERIFICATION_STATUSES.map((value) =>
   `<option value="${esc(value)}"${value === current ? ' selected' : ''}>${esc(value === 'אומת' ? 'נבדק' : value === 'לא אומת' ? 'נדרשת בדיקה' : value)}</option>`).join('');
 const savedChoices = (value) => Array.isArray(value) ? value : typeof value === 'string' && value.trim() ? [value] : [];
-const isAdmin = () => String(state?.user?.role || state?.user?.display_role || '').trim() === 'admin';
+const isAdmin = () => state?.user?.role === 'admin';
+const canUseTender = () => isAdmin() || hasPersonalGefenTenderAccess(state.user);
 const link = (folder, label) =>
   `<a class="gt-doc-link" target="_blank" rel="noopener noreferrer" href="${SHAREPOINT_BASE}/${folder.split('/').map(encodeURIComponent).join('/')}">${icon('folder')}${esc(label)}</a>`;
 const opts = (values, current) => values.map((v) =>
@@ -218,8 +220,27 @@ function fmtDate(iso) {
   }
 }
 
+export const gefenTenderScreen = {
+  render() {
+    return '<section data-gefen-tender-section aria-label="מכרז גפ״ן 2027"><div data-gefen-tender-workspace></div></section>';
+  },
+  bind({ root }) {
+    const workspace = root.querySelector('[data-gefen-tender-workspace]');
+    void mountGefenTender(workspace).catch(() => {
+      workspace.textContent = 'טעינת הממשק נכשלה';
+    });
+  }
+};
+
 export async function mountGefenTender(root) {
-  if (!root || !isAdmin()) return;
+  if (!root || !canUseTender()) return;
+  if (!isAdmin()) {
+    const { data } = await supabase.rpc('gefen_tender_2027_can_access');
+    if (data !== true || !canUseTender() || !root.isConnected) {
+      root.textContent = 'אין הרשאה למכרז גפ״ן 2027.';
+      return;
+    }
+  }
   root.innerHTML = '<p role="status">טוען נתונים...</p>';
 
   let rows = [];
@@ -353,7 +374,7 @@ export async function mountGefenTender(root) {
   });
 
   async function saveViaRpc(row, payload, mode = 'save_payload') {
-    if (!isAdmin() || !row) return false;
+    if (!canUseTender() || !row) return false;
     const version = editVersion;
     const base = saves.baseline(row.id) || structuredClone(row.payload || {});
     sessionDrafts.set(row.id, structuredClone(payload));
@@ -561,7 +582,7 @@ export async function mountGefenTender(root) {
         ${tabsHtml()}
         <div class="gt-topbar__meta">
           <time class="gt-header__sub" ${latest ? `datetime="${new Date(latest).toISOString()}"` : ''}>עדכון ${latest ? fmtDate(new Date(latest).toISOString()) : '—'}</time>
-          ${root.closest('[data-gefen-tender-section]') ? '<button type="button" class="gt-btn--ghost" data-return-to-admin>חזרה לניהול</button>' : ''}
+          ${isAdmin() && root.closest('[data-gefen-tender-section]') ? '<button type="button" class="gt-btn--ghost" data-return-to-admin>חזרה לניהול</button>' : ''}
         </div>
       </div>
       ${!selected ? `<dl class="gt-metrics">${scores.map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join('')}</dl>` : ''}
@@ -1608,7 +1629,7 @@ export async function mountGefenTender(root) {
   }
 
   function draw() {
-    if (!isAdmin() || !root.isConnected) return;
+    if (!canUseTender() || !root.isConnected) return;
     if (contextPreview && (contextPreview.recordId !== submissionId || contextPreview.code !== submissionCode)) contextPreview = null;
     let body = '';
     if (tab === 'administrative') body = adminTab();
@@ -1989,7 +2010,9 @@ export async function mountGefenTender(root) {
     const actors = new Map();
     if (actorIds.length && actorIds.every((id) => /^[\da-f-]{36}$/i.test(id))) {
       try {
-        const { data: users } = await supabase.from('users').select('auth_user_id,full_name,name').in('auth_user_id', actorIds);
+        const { data: users } = await supabase.rpc('gefen_tender_2027_history_actors', {
+          p_record_id: row.id, p_actor_ids: actorIds
+        });
         for (const user of users || []) actors.set(user.auth_user_id, user.full_name || user.name);
       } catch {
         // History remains available if the directory cannot be loaded.
@@ -2156,7 +2179,7 @@ export async function mountGefenTender(root) {
       }
       return;
     }
-    if (ev.target.closest('[data-return-to-admin]')) {
+    if (isAdmin() && ev.target.closest('[data-return-to-admin]')) {
       if (await saveQuestionBeforeNavigation()) root.closest('[data-gefen-tender-section]')?.querySelector('[data-gefen-tender-back]')?.click();
       return;
     }
