@@ -160,16 +160,16 @@ test('detailRowValues matches DETAIL_HEADERS order including PT and attachments'
   assert.equal(row.length, DETAIL_HEADERS.length);
   assert.deepEqual(DETAIL_HEADERS.slice(-7), [
     'קילומטרים',
-    'תחבורה ציבורית',
-    'עלות תחבורה ציבורית',
+    'שימוש בתחבורה ציבורית',
+    'תחבורה ציבורית (₪)',
     'הוצאות',
     'פירוט הוצאות',
     'הערות',
     'אסמכתאות'
   ]);
   assert.equal(row[DETAIL_HEADERS.indexOf('קילומטרים')], 0);
-  assert.equal(row[DETAIL_HEADERS.indexOf('תחבורה ציבורית')], 'כן');
-  assert.equal(row[DETAIL_HEADERS.indexOf('עלות תחבורה ציבורית')], 14.5);
+  assert.equal(row[DETAIL_HEADERS.indexOf('שימוש בתחבורה ציבורית')], 'כן');
+  assert.equal(row[DETAIL_HEADERS.indexOf('תחבורה ציבורית (₪)')], 14.5);
   assert.equal(row[DETAIL_HEADERS.indexOf('הוצאות')], 20);
   assert.equal(row[DETAIL_HEADERS.indexOf('פירוט הוצאות')], 'חניה');
   assert.equal(row[DETAIL_HEADERS.indexOf('הערות')], 'הערה');
@@ -325,8 +325,7 @@ test('manager role in attendance-control includes activities_manager and keeps t
 });
 
 test('payroll-control-launcher path auto-selects server-scoped team when manager is absent from roster', async () => {
-  // Mirrors payroll-control-launcher.js: bindAttendanceControl(popupRoot, { api, state, standalone: true })
-  assert.match(launcherSource, /bindAttendanceControl\(popupRoot, \{ api, state, standalone: true \}\)/);
+  assert.match(launcherSource, /bindAttendanceControl\(popupRoot, \{ api, state, standalone: true, initialTarget: target \}\)/);
   assert.doesNotMatch(launcherSource, /buildScopedAttendanceApi|scopedAttendanceState/);
 
   const managerEmpId = '9001';
@@ -344,8 +343,12 @@ test('payroll-control-launcher path auto-selects server-scoped team when manager
   const root = dom.window.document.querySelector('[data-payroll-window]');
   root.querySelector('[data-attendance-control]').hidden = false;
 
+  const rosterMonths = [];
   const api = {
-    attendanceControlTeams: async () => roster
+    attendanceControlTeams: async ({ monthKey }) => {
+      rosterMonths.push(monthKey);
+      return roster;
+    }
   };
   const state = {
     user: {
@@ -374,6 +377,9 @@ test('payroll-control-launcher path auto-selects server-scoped team when manager
 
   monthInput.value = '2026-09';
   monthInput.dispatchEvent(new dom.window.Event('change'));
+  await Promise.resolve();
+  assert.equal(rosterMonths.at(-1), '2026-09');
+  assert.equal(teamInput.value, teamName);
   assert.equal(run.disabled, false);
 });
 
@@ -668,7 +674,7 @@ test('admin standalone exposes an inline record editor and guards approved month
   assert.match(adminStandalone, /data-admin-attendance-edit/);
   assert.match(adminStandalone, /openAdminAttendanceEmployeeEditor/);
   assert.match(adminStandalone, /bindAttendanceControl\(host/);
-  assert.match(adminStandalone, /initialTarget: \{ employeeId: empId, monthKey \}/);
+  assert.match(adminStandalone, /initialTarget: \{ employeeId: empId, monthKey, recordId \}/);
   assert.match(adminStandalone, /adminReopenAttendanceMonthForCorrection/);
   assert.match(adminStandalone, /status\.raw === 'sent_to_payroll'/);
 });
