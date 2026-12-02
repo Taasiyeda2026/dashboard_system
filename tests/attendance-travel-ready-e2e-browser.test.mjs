@@ -370,7 +370,8 @@ test('E2E Chromium: activity manager cancels a review, corrects without kilomete
       const roster = [{employeeId,employeeName:'מדריך לבדיקה',team:'בדיקה',role:'instructor'}];
       const row = { ID:recordId,recordId,employeeId,employeeName:'מדריך לבדיקה',team:'בדיקה',
         attendanceDate:'2026-11-15',startTime:'10:00',endTime:'11:00',workHours:1,
-        activityType:'תפעול',programName:'צוות',notes:'',attachments:[] };
+        activityType:'תפעול',programName:'צוות',notes:'',attachments:[],
+        attachmentsNames:'', status:'', approvedBy:'', approvedDate:'' };
       const fixture = window.reviewFixture = { approved: true, deleted: false, calls: [] };
       const api = {
         attendanceControlTeams: async () => roster,
