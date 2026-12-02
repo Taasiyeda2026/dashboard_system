@@ -597,10 +597,12 @@ select {
   zoom: 0.85;
 }
 
-/* Gefen tender workspace needs full usable width — do not force browser zoom-out. */
+/* Gefen tender workspace needs full usable width and tight shell chrome — scoped strictly to active tender section. */
 .screen-root:has([data-gefen-tender-section]:not([hidden])) {
-  max-width: 100%;
+  width: 100%;
+  max-width: none;
   margin-inline: 0;
+  padding: 0;
   zoom: 1;
 }
 
@@ -608,9 +610,17 @@ select {
 .shell-stage:has([data-gefen-tender-section]:not([hidden])),
 .ds-screen-stack:has([data-gefen-tender-section]:not([hidden])) {
   width: 100%;
-  max-width: 100%;
+  max-width: none;
   min-width: 0;
   box-sizing: border-box;
+}
+
+.shell-stage:has([data-gefen-tender-section]:not([hidden])) {
+  padding: 6px 10px 14px;
+}
+
+.ds-screen-stack:has([data-gefen-tender-section]:not([hidden])) {
+  gap: 0;
 }
 
 /* The tracking table owns its horizontal overflow; every shell ancestor must be shrinkable. */
