@@ -44,25 +44,35 @@ export function renderStemCriteria(payload, escape) {
   const groups = Array.isArray(payload.stem_criteria) ? payload.stem_criteria : [];
   const stats = stemAssessment(payload);
   if (!groups.length) return '<div class="gt-empty" data-stem-empty>קריטריוני STEM טרם הוזנו.</div>';
-  return `<div data-stem-workspace>
+  return `<div class="gt-stem-workspace" data-stem-workspace>
     ${groups.map((group, gi) => {
       const stat = stats.groups[gi];
       const title = /[א-ת]/.test(group.group || '') ? group.group : `תחום ${gi + 1}`;
-      return `<details class="gt-details" data-stem-group-panel="${gi}"><summary>
-        <strong>${escape(title)}</strong> · ${stat.filled}/${stat.total} מולאו
-        · ${stat.mappingVerified ? `מינימום ${stat.minimum} · ${stat.quotaMet ? 'עומד בדרישה' : 'מתחת למינימום'}` : 'נדרשת בדיקה'}
+      const statusLabel = stat.mappingVerified
+        ? `מינימום ${stat.minimum} · ${stat.quotaMet ? 'עומד בדרישה' : 'מתחת למינימום'}`
+        : 'נדרשת בדיקה';
+      const statusTone = stat.mappingVerified ? (stat.quotaMet ? 'ok' : 'warn') : 'warn';
+      return `<details class="gt-details gt-stem-group" data-stem-group-panel="${gi}"><summary>
+        <span class="gt-stem-group__title"><strong>${escape(title)}</strong><span class="gt-header__sub">${stat.filled}/${stat.total} מולאו</span></span>
+        <span class="gt-status-text gt-status-text--${statusTone}">${statusLabel}</span>
       </summary>
         ${(group.criteria || []).map((criterion, ci) => {
           const attrs = (field) => `data-stem-group="${gi}" data-stem-criterion="${ci}" data-stem-field="${field}"`;
           const hasAnswer = Boolean(String(criterion.students || '').trim() || String(criterion.educators || '').trim());
           const evidenceChecked = criterion.verified === true && Boolean(String(criterion.evidence || '').trim());
-          return `<details class="gt-details"><summary>${escape(criterion.label || 'נוסח הקריטריון חסר')} · ${hasAnswer ? 'מולא' : 'חסר'} · ${evidenceChecked ? 'עומד בדרישה' : 'נדרשת בדיקה'}</summary>
-            <div class="gt-grid-2">
-              <label>מענה לתלמידים<textarea rows="4" ${attrs('students')}>${escape(criterion.students || '')}</textarea></label>
-              <label>מענה לצוותי חינוך<textarea rows="4" ${attrs('educators')}>${escape(criterion.educators || '')}</textarea></label>
-              <label>אסמכתאות לתוכנית<textarea rows="3" ${attrs('evidence')}>${escape(criterion.evidence || '')}</textarea></label>
-              <label>בדיקת עמידה בדרישה<select ${attrs('verified')}><option value="false"${criterion.verified !== true ? ' selected' : ''}>נדרשת בדיקה</option><option value="true"${criterion.verified === true ? ' selected' : ''}>עומד בדרישה</option></select></label>
-              <label>הערות<textarea rows="2" ${attrs('notes')}>${escape(criterion.notes || '')}</textarea></label>
+          return `<details class="gt-details gt-stem-criterion"><summary>
+            <span class="gt-stem-criterion__title">${escape(criterion.label || 'נוסח הקריטריון חסר')}</span>
+            <span class="gt-stem-criterion__meta">
+              <span class="gt-status-text gt-status-text--${hasAnswer ? 'ok' : 'danger'}">${hasAnswer ? 'מולא' : 'חסר'}</span>
+              <span class="gt-status-text gt-status-text--${evidenceChecked ? 'ok' : 'warn'}">${evidenceChecked ? 'עומד בדרישה' : 'נדרשת בדיקה'}</span>
+            </span>
+          </summary>
+            <div class="gt-details__body gt-edit-grid gt-edit-grid--2">
+              <div class="gt-field"><label>מענה לתלמידים</label><textarea rows="4" ${attrs('students')}>${escape(criterion.students || '')}</textarea></div>
+              <div class="gt-field"><label>מענה לצוותי חינוך</label><textarea rows="4" ${attrs('educators')}>${escape(criterion.educators || '')}</textarea></div>
+              <div class="gt-field"><label>אסמכתאות לתוכנית</label><textarea rows="3" ${attrs('evidence')}>${escape(criterion.evidence || '')}</textarea></div>
+              <div class="gt-field"><label>בדיקת עמידה בדרישה</label><select ${attrs('verified')}><option value="false"${criterion.verified !== true ? ' selected' : ''}>נדרשת בדיקה</option><option value="true"${criterion.verified === true ? ' selected' : ''}>עומד בדרישה</option></select></div>
+              <div class="gt-field gt-field--span-2"><label>הערות</label><textarea rows="2" ${attrs('notes')}>${escape(criterion.notes || '')}</textarea></div>
             </div>
           </details>`;
         }).join('')}</details>`;

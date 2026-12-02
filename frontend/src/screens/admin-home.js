@@ -279,6 +279,14 @@ function stylesHtml() {
         width: min(100%, 1120px);
         margin-inline: auto;
       }
+      .admin-management-home:has([data-gefen-tender-section]:not([hidden])) {
+        width: 100%;
+        max-width: none;
+        margin-inline: 0;
+      }
+      .admin-management-home:has([data-gefen-tender-section]:not([hidden])) > .ds-page-header {
+        display: none;
+      }
       .admin-management-grid {
         display: grid;
         grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -463,11 +471,12 @@ export const adminHomeScreen = {
            window.open(SPACETECH_ADMIN_MODULES[module], '_blank', 'noopener,noreferrer');
          }));
       }
+      const pageHeader = root?.querySelector('.admin-management-home > .ds-page-header');
       root?.querySelector('[data-gefen-tender-open]')?.addEventListener('click', () => {
-        if (canViewAdminOnlyTools() && main && tender) { main.hidden = true; tender.hidden = false; const workspace=tender.querySelector('[data-gefen-tender-workspace]'); void import('./gefen-tender-2027.js').then(m=>m.mountGefenTender(workspace)).catch(()=>{workspace.textContent='טעינת הממשק נכשלה';}); }
+        if (canViewAdminOnlyTools() && main && tender) { if (pageHeader) pageHeader.hidden = true; main.hidden = true; tender.hidden = false; const workspace=tender.querySelector('[data-gefen-tender-workspace]'); void import('./gefen-tender-2027.js').then(m=>m.mountGefenTender(workspace)).catch(()=>{workspace.textContent='טעינת הממשק נכשלה';}); }
       });
       root?.querySelector('[data-gefen-tender-back]')?.addEventListener('click', () => {
-        if (main && tender) { tender.hidden = true; main.hidden = false; }
+        if (main && tender) { tender.hidden = true; main.hidden = false; if (pageHeader) pageHeader.hidden = false; }
       });
     }
     const budgetEntry = root?.querySelector('[data-budget-entry]');
