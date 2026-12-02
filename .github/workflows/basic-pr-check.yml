@@ -381,3 +381,65 @@ jobs:
           curl --fail --silent --show-error --retry 5 --retry-delay 10 "$base/frontend/sw.js?verify=${GITHUB_RUN_ID}" -o "$RUNNER_TEMP/sw.js"
           grep -Fx 'const CACHE_VERSION = 2231;' "$RUNNER_TEMP/sw.js"
           cmp "$RUNNER_TEMP/sw-entry.js" "$RUNNER_TEMP/sw.js"
+      - name: Check for existing E2E account
+        id: account
+        env:
+          E2E_USERNAME: ${{ secrets.E2E_USERNAME }}
+          E2E_PASSWORD: ${{ secrets.E2E_PASSWORD }}
+        run: |
+          if [[ -n "$E2E_USERNAME" && -n "$E2E_PASSWORD" ]]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::No existing E2E account is configured for this workflow."
+          fi
+      - uses: actions/checkout@v7
+        if: steps.account.outputs.configured == 'true'
+        with:
+          ref: 46cd3880d1ebdce72596840259d510feec88bf9e
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        if: steps.account.outputs.configured == 'true'
+        with:
+          node-version: '22'
+      - name: Verify manager opens a report using the existing test account
+        if: steps.account.outputs.configured == 'true'
+        env:
+          E2E_USERNAME: ${{ secrets.E2E_USERNAME }}
+          E2E_PASSWORD: ${{ secrets.E2E_PASSWORD }}
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts --no-audit --no-fund
+          npx playwright install --with-deps chromium
+          node --input-type=module <<'JS'
+          import { chromium } from '@playwright/test';
+          const browser = await chromium.launch();
+          try {
+            const page = await browser.newPage();
+            page.setDefaultTimeout(20000);
+            await page.goto('https://taasiyeda2026.github.io/dashboard_system/');
+            await page.locator('#userId').fill(process.env.E2E_USERNAME);
+            await page.locator('#entryCode').fill(process.env.E2E_PASSWORD);
+            await page.locator('.login-submit').click();
+            await page.locator('.app-shell #screenRoot').waitFor();
+            await page.locator('[data-manager-board-open]:visible').first().click();
+            await page.locator('[data-manager-workspace-tab="attendance"]').click();
+            const host = page.locator('[data-manager-attendance-host]');
+            for (let attempt = 0; attempt < 3; attempt += 1) {
+              await host.waitFor({ state: 'attached' });
+              const review = page.locator('[data-manager-attendance-open-employee][data-manager-attendance-action-kind="review"]').first();
+              if (await review.count()) {
+                await review.click();
+                await host.locator('[data-payroll-employee][open] [data-attendance-row-id]').first().waitFor();
+                console.log('Manager review opened and displayed an attendance record.');
+                break;
+              }
+              if (attempt === 2) throw new Error('No submitted report available to the configured test account.');
+              await page.locator('.manager-board-month-nav [data-manager-board-month="-1"]').click();
+            }
+          } catch {
+            process.exitCode = 1;
+            console.error('Authenticated production manager report opening could not be verified.');
+          } finally {
+            await browser.close();
+          }
+          JS
