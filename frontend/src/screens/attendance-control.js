@@ -71,6 +71,11 @@ const number = (value) => {
   const parsed = Number(txt(value).replace(/[₪,\s]/g, ''));
   return Number.isFinite(parsed) ? parsed : 0;
 };
+const dateLabel = (value) => {
+  const match = txt(value).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return match ? `${match[3]}.${match[2]}.${match[1]}` : txt(value);
+};
+const shown = (value, fallback = '—') => escapeHtml(txt(value) || fallback);
 const optionalNumber = (value) => txt(value) === '' || value == null ? null : number(value);
 const asBoolean = (value) => value === true || value === 'true' || value === 1 || value === '1' || value === 'yes';
 const ATTENDANCE_ONLY_ACTIVITY_TYPES = new Set(['ביטולזמן', 'הכשרה', 'תפעול']);
@@ -2262,11 +2267,6 @@ export function resultsHtml(result, month = '', options = {}) {
     addRow(row.employeeId || item.attendance.employeeId, row.employeeName || item.attendance.employeeName, row.date || item.attendance.date, row.startTime || item.attendance.startTime, 'attendance', item);
   });
 
-  const dateLabel = (value) => {
-    const match = txt(value).match(/^(\d{4})-(\d{2})-(\d{2})$/);
-    return match ? `${match[3]}.${match[2]}.${match[1]}` : txt(value);
-  };
-  const shown = (value, fallback = '—') => escapeHtml(txt(value) || fallback);
   const hasValue = (value) => value != null && txt(value) !== '';
   const hasMeaningfulValue = (value) => {
     if (!hasValue(value)) return false;

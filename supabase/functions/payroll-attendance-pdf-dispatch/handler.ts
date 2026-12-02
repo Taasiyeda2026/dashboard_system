@@ -427,7 +427,10 @@ function rtlVisual(value: unknown) {
 }
 
 function pdfRtlText(value: unknown) {
-  const visual = rtlVisual(value);
+  const source = clean(value).replace(/\s+/g, " ");
+  // Fontkit lays out numeric and Latin-only text left to right.
+  if (!/[\u0590-\u05FF]/u.test(source)) return source;
+  const visual = rtlVisual(source);
   if (!visual) return "";
   // pdf-lib/fontkit applies RTL glyph ordering for the embedded Hebrew font.
   // Feed it the reverse of the Unicode visual order so the final PDF renders
@@ -542,10 +545,10 @@ async function buildPdfBytes(payload: {
       const firstDay = parts ? `01.${String(parts.month).padStart(2, '0')}.${parts.year}` : '';
       const lastDay = parts ? `${new Date(Number(parts.year), parts.month, 0).getDate()}.${String(parts.month).padStart(2, '0')}.${parts.year}` : '';
       page.drawRectangle({ x: LEFT, y: 696, width: CONTENT_W, height: 29, color: paleBlue });
-      drawCentered(`${payload.employeeName} | מספר עובד ${payload.employeeId} | חודש ${hebrewMonthName(payload.monthKey)} (${firstDay}–${lastDay})`, PAGE_W / 2, 705, 10.1, bold);
+      drawCentered(`שם העובד: ${payload.employeeName} | מספר עובד ${payload.employeeId} | חודש ${hebrewMonthName(payload.monthKey)} (${firstDay}–${lastDay})`, PAGE_W / 2, 705, 10.1, bold);
       y = 685;
     } else {
-      drawRtl(`${payload.employeeName} | ${hebrewMonthYearLabel(payload.monthKey)}`, RIGHT, 711, 9, regular, darkNavy);
+      drawRtl(`שם העובד: ${payload.employeeName} | ${hebrewMonthYearLabel(payload.monthKey)}`, RIGHT, 711, 9, regular, darkNavy);
       y = 690;
     }
   };

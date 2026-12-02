@@ -389,6 +389,10 @@ test('E2E Chromium: activity manager cancels a review, corrects without kilomete
           fixture.calls.push(['review', id, approved]);
           fixture.approved = approved;
         },
+        attendanceControlArchive: async () => fixture.deleted
+          ? [{deletion_id:'archive-1',employee_id:employeeId,report_date:row.attendanceDate,
+            activity_type:row.activityType,start_time:row.startTime,end_time:row.endTime}]
+          : [],
         attendanceControlUpdateRecord: async (id, fields) => {
           fixture.calls.push(['edit', id, fields.startTime]);
           row.startTime = fields.startTime;
@@ -417,5 +421,8 @@ test('E2E Chromium: activity manager cancels a review, corrects without kilomete
     await page.locator('[data-attendance-delete-record]').click();
     await page.getByText('אין דיווחים להצגה בחודש זה.').waitFor();
     assert.deepEqual(await page.evaluate(() => window.reviewFixture.calls.map(call => call[0])), ['review','edit','delete']);
+    await page.getByText('ארכיון רשומות שנמחקו', {exact:true}).click();
+    await page.locator('[data-attendance-archive]').getByText(/15\.11\.2026.*1507/).waitFor();
+    assert.equal(await page.locator('[data-archive-restore]').count(), 0);
   });
 });
