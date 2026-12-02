@@ -305,3 +305,41 @@ test('manager approval PDF artifact migration decouples finalize from PDF and re
   assert.match(migration, /manager_pdf_sharepoint_url/);
   assert.match(migration, /av2_request_manager_pdf/);
 });
+
+test('the production renderer shows the new approval time range and preserves digit order', async () => {
+  const { transform } = await import('esbuild');
+  const handler = await readFile(new URL('../supabase/functions/payroll-attendance-pdf-dispatch/handler.ts', import.meta.url), 'utf8');
+  const source = handler
+    .replace(/^import "jsr:.*";$/m, '')
+    .replace(/npm:(pdf-lib|@pdf-lib\/fontkit|bidi-js)@[^"]+/g, '$1');
+  const { code } = await transform(source + '\nexport { buildPdfBytes };', { loader: 'ts', format: 'cjs' });
+  const edgeModule = { exports: {} };
+  const fetchFixture = async (url) => {
+    const filename = String(url).split('/').at(-1);
+    const folder = filename.endsWith('.ttf') ? 'fonts' : 'invitations/logos';
+    const bytes = await readFile(new URL(`../frontend/assets/${folder}/${filename}`, import.meta.url));
+    return new Response(bytes);
+  };
+  new Function('module', 'exports', 'require', 'Deno', 'fetch', code)(
+    edgeModule, edgeModule.exports, require, { serve() {} }, fetchFixture
+  );
+  for (const startTime of ['08:00', '07:15']) {
+    const bytes = await edgeModule.exports.buildPdfBytes({
+      employeeName: 'Synthetic Instructor',
+      employeeId: '101',
+      monthKey: '2026-12',
+      employeeApprovalName: 'Synthetic Instructor',
+      employeeApprovalAt: '2027-01-01T09:00:00Z',
+      managerApprovalName: 'Synthetic Manager',
+      managerApprovalAt: '2027-01-01T10:00:00Z',
+      approvedSnapshot: {
+        rows: [{ date: '2026-12-01', activityType: 'תפעול', startTime, endTime: '09:45', workHours: 1 }]
+      }
+    });
+    assert.equal(Buffer.from(bytes).subarray(0, 5).toString(), '%PDF-');
+    const { extracted } = await inspectRenderedPdf(bytes);
+    assert.ok(extracted.includes(`${startTime}–09:45`), extracted);
+    assert.ok(extracted.includes('01.12.2026'), extracted);
+    assert.equal(extracted.includes(startTime === '08:00' ? '07:15–09:45' : '08:00–09:45'), false);
+  }
+});
