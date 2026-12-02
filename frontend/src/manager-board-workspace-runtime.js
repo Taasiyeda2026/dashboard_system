@@ -609,7 +609,7 @@ function managementAlertsHtml(roster, summary) {
   const rows = managerAttendancePriorityRows(roster, summary, resolveManagerAttendanceOverviewState);
   const totals = managerAttendanceAttentionTotals(rows);
   return `<div class="manager-workspace-alert-strip" dir="rtl" aria-label="סיכום בקרת נוכחות">
-    <div class="manager-workspace-alert-strip__title"><strong>מה ממתין לבקרה?</strong><span>לפי צוות המנהל והחודש שנבחר. ספירות רשומות ונסיעות מוצגות רק עבור חודשים שהמדריך הגיש.</span></div>
+    <div class="manager-workspace-alert-strip__title"><strong>מה ממתין לבקרה?</strong></div>
     <article><span>מדריכים לבקרת מנהל</span><strong>${totals.awaitingManager}</strong></article>
     <article class="${totals.pendingRecords ? 'is-warning' : ''}"><span>רשומות לאישור</span><strong>${totals.pendingRecords}</strong></article>
     <article class="${totals.pendingTravel ? 'is-warning' : ''}"><span>נסיעות יומיות לבדיקה</span><strong>${totals.pendingTravel}</strong></article>
@@ -634,7 +634,7 @@ function managerAttendanceHandoffSummaryHtml(roster, summary) {
   });
   const totals = managerAttendanceHandoffTotals(phases);
   return `<section class="manager-workspace-handoff-strip" dir="rtl" aria-label="התקדמות הבקרה עד השכר">
-    <div class="manager-workspace-handoff-strip__title"><strong>לאחר אישור המנהל</strong><span>אישור מנהל ← בקרה סופית ← העברה לשכר. השלבים האחרונים מבוצעים בנפרד על ידי מנהל המערכת.</span></div>
+    <div class="manager-workspace-handoff-strip__title"><strong>לאחר אישור המנהל</strong></div>
     <div><strong>${totals.awaitingAdmin}</strong><span>ממתינים לבקרה סופית</span></div>
     <div><strong>${totals.pdfPending}</strong><span>PDF חסר אחרי חתימה</span></div>
     <div><strong>${totals.adminApproved}</strong><span>אושרו סופית</span></div>
@@ -908,7 +908,7 @@ async function renderAttendance(boardRoot, context, roster, renderToken) {
   view.innerHTML = `${managementAlertsHtml(roster, summary)}
     ${managerAttendanceHandoffSummaryHtml(roster, summary)}
     <section class="manager-workspace-panel manager-workspace-attendance" dir="rtl">
-    <header class="manager-workspace-panel__head"><div><h2>בקרת נוכחות</h2><p>${escapeHtml(context.manager)} · ${escapeHtml(context.ym)} · ${escapeHtml(attendanceMonthMode(context.ym).label)}</p></div><button type="button" class="manager-workspace-link-button" data-manager-attendance-refresh>רענון נתונים</button></header>
+    <header class="manager-workspace-panel__head"><h2>בקרת נוכחות</h2><span>${escapeHtml(attendanceMonthMode(context.ym).label)}</span><button type="button" class="manager-workspace-link-button" data-manager-attendance-refresh>רענון נתונים</button></header>
     ${attendanceSummaryTableHtml(roster, summary, context.ym)}
   </section>`;
 

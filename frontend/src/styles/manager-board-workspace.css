@@ -36,11 +36,11 @@
 .manager-workspace-management-alerts{margin:0 0 16px}
 .manager-workspace-alert-strip{
   display:grid;
-  grid-template-columns:minmax(170px,1.35fr) repeat(4,minmax(110px,.75fr));
-  gap:10px;
+  grid-template-columns:max-content repeat(4,minmax(0,1fr));
+  gap:6px;
   align-items:stretch;
-  margin:0 0 16px;
-  padding:12px;
+  margin:0 0 6px;
+  padding:6px;
   border:1px solid #dbe3ee;
   border-radius:14px;
   background:#fff;
@@ -60,7 +60,7 @@
   align-items:center;
   justify-content:space-between;
   gap:8px;
-  padding:10px 12px;
+  padding:5px 7px;
   border:1px solid #e2e8f0;
   border-radius:10px;
   background:#f8fafc;
@@ -90,6 +90,8 @@
   background:#fff;
 }
 .manager-workspace-panel__head h2{margin:0;color:#0f172a;font-size:1.18rem}
+.manager-workspace-attendance .manager-workspace-panel__head{padding:6px 10px;flex-direction:row;align-items:center;gap:6px}
+.manager-workspace-attendance .manager-workspace-panel__head>span{margin-inline-end:auto;font-size:.8rem;color:#475569}
 .manager-workspace-panel__head p{margin:4px 0 0;color:#64748b;font-size:.88rem}
 .manager-workspace-table-wrap{width:100%;overflow:auto}
 .manager-workspace-table{width:100%;border-collapse:collapse;min-width:760px}
@@ -250,18 +252,14 @@
 @media(max-width:720px){
   .manager-workspace-tabs{width:100%;display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin-top:10px}
   .manager-workspace-tab{min-width:0;padding:8px 6px;font-size:.82rem}
-  .manager-workspace-alert-strip{grid-template-columns:1fr 1fr;padding:9px;gap:7px}
-  .manager-workspace-alert-strip article{padding:8px 9px}
+  .manager-workspace-alert-strip{grid-template-columns:repeat(2,minmax(0,1fr));padding:5px;gap:4px}
+  .manager-workspace-alert-strip article{padding:4px 6px}
   .manager-workspace-panel__head{align-items:flex-start;flex-direction:column;padding:14px}
   .manager-workspace-run-team,.manager-workspace-sharepoint-root{width:100%;box-sizing:border-box}
   .manager-workspace-table{min-width:680px}
   .manager-workspace-table th,.manager-workspace-table td{padding:9px 10px}
   .manager-workspace-attendance-host{padding:0 8px 10px}
   .manager-workspace-attendance-host .attendance-control{padding:12px}
-}
-@media(max-width:460px){
-  .manager-workspace-alert-strip{grid-template-columns:1fr}
-  .manager-workspace-alert-strip__title{grid-column:auto}
 }
 
 /* Manager return-for-correction modal; only appears on explicit manager action. */
@@ -299,16 +297,16 @@
 
 /* Read-only manager handoff: signoff, admin review and explicit payroll dispatch. */
 .manager-workspace-handoff-strip{
-  display:flex;align-items:center;gap:10px;flex-wrap:wrap;
-  padding:10px 14px;margin:0 0 14px;
+  display:flex;align-items:center;gap:6px;flex-wrap:wrap;
+  padding:6px;margin:0 0 6px;
   border:1px solid #dbe3ee;border-radius:12px;background:#f8fafc;
   color:#334155;
 }
-.manager-workspace-handoff-strip__title{flex:1 1 240px;display:flex;flex-direction:column;gap:3px}
+.manager-workspace-handoff-strip__title{flex:1 1 auto}
 .manager-workspace-handoff-strip__title strong{font-size:.9rem;color:#172033}
 .manager-workspace-handoff-strip__title span{font-size:.76rem;color:#64748b;line-height:1.5}
 .manager-workspace-handoff-strip>div:not(:first-child){
-  display:flex;align-items:center;gap:6px;padding:5px 8px;
+  display:flex;align-items:center;gap:4px;padding:3px 6px;
   background:white;border-radius:8px;border:1px solid #e2e8f0;
 }
 .manager-workspace-handoff-strip>div:not(:first-child) strong{font-size:.95rem;color:#1a3358;font-variant-numeric:tabular-nums}
@@ -319,7 +317,7 @@
 }
 .manager-workspace-handoff-note.is-warning{color:#9a3412}
 @media(max-width:720px){
-  .manager-workspace-handoff-strip{gap:7px;padding:9px}
+  .manager-workspace-handoff-strip{gap:4px;padding:5px}
   .manager-workspace-handoff-strip__title{flex-basis:100%}
   .manager-workspace-handoff-strip>div:not(:first-child){flex:1 1 calc(50% - 7px);min-width:0;box-sizing:border-box}
   .manager-workspace-handoff-strip>div:not(:first-child) span{overflow-wrap:anywhere}

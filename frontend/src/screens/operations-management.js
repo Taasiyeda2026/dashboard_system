@@ -1831,7 +1831,6 @@ function opsManagementStylesHtml() {
     .ds-ops-mgmt-screen .ds-ops-stock-input { width:64px; text-align:center; font-size:12px; padding:2px 4px; border:1px solid #94a3b8; border-radius:4px; background:#fff; }
     .ds-ops-mgmt-screen .ds-ops-stock-save-btn { background:#0369a1; color:#fff; border:none; border-radius:4px; padding:2px 6px; cursor:pointer; font-size:11px; margin-inline-start:2px; }
     .ds-ops-mgmt-screen .ds-ops-stock-cancel-btn { background:#94a3b8; color:#fff; border:none; border-radius:4px; padding:2px 6px; cursor:pointer; font-size:11px; margin-inline-start:2px; }
-    .ds-ops-mgmt-screen .ds-ops-stock-edit-intro { margin:0 0 10px; font-size:0.84rem; }
     .ds-ops-mgmt-screen .ds-ops-stock-edit-search { margin-bottom:10px; }
     .ds-ops-mgmt-screen .ds-ops-stock-edit-table-wrap { max-height:min(62vh,520px); overflow:auto; margin-bottom:12px; }
     .ds-ops-mgmt-screen .ds-ops-stock-edit-table td, .ds-ops-mgmt-screen .ds-ops-stock-edit-table th { white-space:nowrap; }
@@ -2527,7 +2526,6 @@ function workshopStockEditDrawerHtml(items = [], searchQuery = '') {
       }).join('')
     : `<tr><td colspan="3">${dsEmptyState(q ? 'לא נמצאו פריטים בחיפוש' : 'אין פריטי מלאי לעריכה')}</td></tr>`;
   return `<div class="ds-ops-stock-edit-drawer" data-ops-stock-edit-drawer dir="rtl">
-    <p class="ds-muted ds-ops-stock-edit-intro">עדכון הכמות יישמר ב-Supabase וישפיע על חישובי ציוד ומלאי.</p>
     <label class="ds-filter-field ds-ops-stock-edit-search"><span class="ds-filter-field__label">חיפוש</span><input class="ds-input ds-input--sm" type="search" data-ops-stock-edit-search value="${escapeHtml(searchQuery)}" placeholder="שם פעילות / פריט"></label>
     <div class="ds-ops-stock-edit-table-wrap">${dsTableWrap(`<table class="ds-table ds-table--compact ds-ops-stock-edit-table"><thead><tr><th>פריט מלאי</th><th>מלאי נוכחי</th><th>כמות חדשה</th></tr></thead><tbody>${rowsHtml}</tbody></table>`)}</div>
     <p class="ds-ops-stock-edit-status" data-ops-stock-edit-status hidden role="status"></p>

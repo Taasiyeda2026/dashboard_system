@@ -47,7 +47,7 @@ function profileCanManagePersonalReports(profile = {}) {
 }
 
 function personalReportsAccessDeniedHtml() {
-  return dsScreenStack(`${dsPageHeader('דוחות אישיים', 'גישה מוגבלת')} ${dsEmptyState('אין הרשאה לצפייה בדוחות אישיים.')}`);
+  return dsScreenStack(`${dsPageHeader('דוחות אישיים')} ${dsEmptyState('אין הרשאה לצפייה בדוחות אישיים.')}`);
 }
 
 function personalReportsPermissionsPending(appState) {
@@ -55,7 +55,7 @@ function personalReportsPermissionsPending(appState) {
 }
 
 function personalReportsPermissionsLoadingHtml() {
-  return dsScreenStack(`${dsPageHeader('דוחות אישיים', 'טוען הרשאות…')} <div class="pr-loading-placeholder">טוען…</div>`);
+  return dsScreenStack(`${dsPageHeader('דוחות אישיים')} <div class="pr-loading-placeholder">טוען…</div>`);
 }
 
 // ─── constants ────────────────────────────────────────────────────────────────
