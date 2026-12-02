@@ -111,7 +111,7 @@ export const myDataScreen = {
 
     return dsScreenStack(`
       <section class="instructor-area instructor-area--table">
-        ${dsPageHeader('הפעילויות שלי', 'כל הפעילויות שמשויכות אליך')}
+        ${dsPageHeader('הפעילויות שלי')}
         <div class="instr-my-data-actions">
           ${renderSummerContactsButton()}
         </div>
@@ -131,7 +131,7 @@ export const myDataScreen = {
             <button type="button" class="ds-btn ds-btn--sm ds-btn--ghost instr-filter-btn" data-instr-clear>ניקוי</button>
           </div>
         </div>
-        ${dsCard({ title: 'הפעילויות שלי', badge: String(preparedRows.length), body: listBlock, padded: preparedRows.length === 0 })}
+        ${dsCard({ badge: String(preparedRows.length), body: listBlock, padded: preparedRows.length === 0 })}
       </section>
     `);
   },
