@@ -206,7 +206,11 @@ test('production attendance PDF uses Alef subset fonts and preserves one byte st
   assert.match(handler, /attachments:[\s\S]*?contentBytes: toBase64\(pdfBytes\)/);
   assert.match(handler, /wantsForceRegenerate/);
   assert.match(handler, /suppressEmail/);
-  assert.match(handler, /replace_manager_attendance_month_pdf/);
+  assert.match(handler, /store_manager_attendance_pdf_for_approval/);
+  assert.match(handler, /p_expected_signed_at: clean\(approvalRow.manager_approved_at\)/);
+  const lifecycle = await readFile(new URL('../supabase/migrations/20261202131932_attendance_review_lifecycle.sql', import.meta.url), 'utf8');
+  assert.match(lifecycle, /manager_approved_at = p_expected_signed_at\s+for update/);
+  assert.match(lifecycle, /return public.replace_manager_attendance_month_pdf/);
   assert.match(handler, /mailSent: !mailSuppressed && !mailError/);
   assert.match(handler, /\(wantsForceRegenerate \|\| suppressEmail\) && !isRetryCaller/);
   assert.match(handler, /function formatDurationHours\(value: unknown\)/);

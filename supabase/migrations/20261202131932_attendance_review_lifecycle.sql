@@ -489,3 +489,39 @@ begin
 $guard$||anchor);
 end
 $migration$;
+
+-- Uploads can finish after a month was reopened and signed again. Attach only
+-- while the exact approval that supplied the rendered snapshot is still active.
+create function public.store_manager_attendance_pdf_for_approval(
+  p_employee_id text, p_month_key text, p_expected_signed_at timestamptz,
+  p_manager_pdf_sharepoint_url text, p_manager_pdf_sharepoint_item_id text,
+  p_manager_pdf_file_name text, p_manager_pdf_version integer, p_replace boolean
+)
+returns jsonb
+language plpgsql
+security invoker
+set search_path = public, pg_temp
+as $$
+begin
+  perform 1
+  from public.attendance_month_approvals
+  where emp_id::text = p_employee_id and month_key = p_month_key
+    and status = 'locked' and manager_approved_at = p_expected_signed_at
+  for update;
+  if not found then
+    raise exception 'attendance_manager_signature_changed' using errcode = '55000';
+  end if;
+  if p_replace then
+    return public.replace_manager_attendance_month_pdf(
+      p_employee_id, p_month_key, p_manager_pdf_sharepoint_url,
+      p_manager_pdf_sharepoint_item_id, p_manager_pdf_file_name, p_manager_pdf_version);
+  end if;
+  return public.attach_manager_attendance_month_pdf(
+    p_employee_id, p_month_key, p_manager_pdf_sharepoint_url,
+    p_manager_pdf_sharepoint_item_id, p_manager_pdf_file_name, p_manager_pdf_version);
+end;
+$$;
+revoke all on function public.store_manager_attendance_pdf_for_approval(
+  text, text, timestamptz, text, text, text, integer, boolean) from public, anon, authenticated;
+grant execute on function public.store_manager_attendance_pdf_for_approval(
+  text, text, timestamptz, text, text, text, integer, boolean) to service_role;

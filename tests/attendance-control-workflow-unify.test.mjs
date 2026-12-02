@@ -231,13 +231,13 @@ test('admin final approval refreshes pending badge and keeps payroll transfer se
   assert.match(adminStandalone, /manager_approved[^\n]+ממתין לאדמין/);
   assert.match(adminStandalone, /אישור סופי/);
   assert.match(adminStandalone, /העבר לשכר/);
-  assert.match(adminStandalone, /<th>עובד<\/th><th>אישור עובד<\/th><th>אישור מנהל<\/th><th>אישור אדמין<\/th><th>סטטוס<\/th><th>פעולות<\/th>/);
+  assert.match(adminStandalone, /<th>שם העובד<\/th><th>מספר עובד<\/th><th>סוג העסקה<\/th><th>אישור עובד<\/th><th>אישור מנהל<\/th><th>אישור אדמין<\/th><th>סטטוס<\/th><th>פעולות<\/th>/);
   assert.doesNotMatch(adminStandalone, /<th>דיווח<\/th>/);
   assert.doesNotMatch(adminStandalone, /<th>ביטול זמן<\/th>/);
   assert.match(adminStandalone, /data-admin-attendance-approval-check/);
   assert.match(adminStandalone, /data-admin-attendance-approval-popover/);
   assert.match(adminStandalone, /table-layout:fixed/);
-  assert.match(adminStandalone, /<col style="width:25%">/);
+  assert.match(adminStandalone, /<col style="width:17%">/);
   assert.match(adminStandalone, /background:transparent; color:#166534/);
   assert.doesNotMatch(adminStandalone, /await api\.adminSendAttendanceMonthToPayroll\(\{[\s\S]*adminFinalize/);
   assert.match(adminStandalone, /window\.setTimeout\(\(\) => void handleBatchPayroll\(root\), 0\)/);
@@ -255,7 +255,8 @@ test('admin super-control previews the immutable approved snapshot inline with e
   assert.match(adminStandalone, /iconActionButton\(\{ label: 'פתיחת PDF', icon: 'pdf'/);
   assert.match(adminStandalone, /title="\$\{escapeHtml\(label\)\}" aria-label="\$\{escapeHtml\(label\)\}"/);
   assert.match(adminStandalone, /admin-attendance-icon-action/);
-  assert.match(adminStandalone, /flex-wrap:nowrap/);
+  assert.match(adminStandalone, /await api.adminAttendanceApprovedSnapshot\(\{ employee_id: empId, month_key: context.monthKey \}\)/);
+  assert.doesNotMatch(adminStandalone, /approvedSnapshots/);
   assert.match(adminStandalone, /approvedSnapshotPreviewHtml/);
   assert.match(adminStandalone, /הוצאות ופירוט/);
   assert.match(adminStandalone, /אסמכתאות/);

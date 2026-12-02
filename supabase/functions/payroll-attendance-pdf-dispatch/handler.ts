@@ -811,11 +811,15 @@ Deno.serve(async (req) => {
     // After manager approval the month is locked. PDF generation/retry must use
     // the locked approved snapshot so artifacts cannot drift from the approval.
     if (isLockedApproval) {
+      const signedAt = clean(approvalRow.manager_approved_at);
+      if (managerApprovalAt && Date.parse(managerApprovalAt) !== Date.parse(signedAt)) {
+        throw new Error("attendance_manager_signature_changed");
+      }
+      managerApprovalAt = signedAt;
       if (approvalRow.manager_approved_snapshot && typeof approvalRow.manager_approved_snapshot === "object") {
         approvedSnapshot = approvalRow.manager_approved_snapshot as Record<string, unknown>;
       }
       managerApprovalName = managerApprovalName || clean(approvalRow.manager_approved_by_name);
-      managerApprovalAt = managerApprovalAt || clean(approvalRow.manager_approved_at);
       employeeApprovalName = employeeApprovalName || clean(approvalRow.submitted_by_name);
       employeeApprovalAt = employeeApprovalAt || clean(approvalRow.submitted_at);
       if (isRetryCaller) {
@@ -934,13 +938,12 @@ Deno.serve(async (req) => {
 
     let attachedToApproval = false;
     if (isLockedApproval) {
-      const attachRpc = wantsForceRegenerate
-        ? "replace_manager_attendance_month_pdf"
-        : "attach_manager_attendance_month_pdf";
       diagnosticStage = "attach-pdf-to-approval";
-      const attached = await restRpcService(supabaseUrl, supabaseServiceRole, attachRpc, {
+      const attached = await restRpcService(supabaseUrl, supabaseServiceRole, "store_manager_attendance_pdf_for_approval", {
         p_employee_id: employeeId,
         p_month_key: monthKey,
+        p_expected_signed_at: clean(approvalRow.manager_approved_at),
+        p_replace: wantsForceRegenerate,
         p_manager_pdf_sharepoint_url: uploaded.sharepointWebUrl,
         p_manager_pdf_sharepoint_item_id: uploaded.sharepointItemId,
         p_manager_pdf_file_name: uploaded.fileName,
