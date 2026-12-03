@@ -4,12 +4,16 @@ import { api } from './api.js';
 import { supabase, waitForSupabaseAuthSession } from './supabase-client.js';
 import { escapeHtml } from './screens/shared/html.js';
 import { buildAdminAttendanceTotals, adminAttendanceTotalsHtml } from './admin-attendance-totals.js';
-import { buildDailyCanonicalDaySet, projectedPayrollKilometers } from './attendance-travel-payroll-exclusivity.js';
-import { attendanceControlHtml, attendanceControlStylesHtml, bindAttendanceControl } from './screens/attendance-control.js?v=20261204-attendance-system-stabilization-v1';
+import {
+  buildDailyCanonicalDaySet,
+  projectedPayrollKilometers,
+  projectedPayrollPublicTransportCost
+} from './attendance-travel-payroll-exclusivity.js';
+import { attendanceControlHtml, attendanceControlStylesHtml, bindAttendanceControl } from './screens/attendance-control.js?v=20261204-attendance-v2-canonical-v1';
 import {
   resolveAdminAttendanceDefaultMonth,
   attendanceMonthDateRange
-} from './screens/attendance-control.js?v=20261204-attendance-system-stabilization-v1';
+} from './screens/attendance-control.js?v=20261204-attendance-v2-canonical-v1';
 
 const ADMIN_ROLE = 'admin';
 const LEGACY_MANAGER_TAB = 'payroll-attendance';
@@ -68,7 +72,7 @@ function ensureStyles() {
   style.textContent = `
     .${HIDDEN_CLASS} { display: none !important; }
     [data-manager-workspace-tab="${LEGACY_MANAGER_TAB}"] { display: none !important; }
-    .admin-attendance-standalone { width: min(100%, 1280px); margin-inline: auto; direction: rtl; }
+    .admin-attendance-standalone { width: min(100%, 1600px); min-width: 0; max-width: 100%; margin-inline: auto; direction: rtl; }
     .admin-attendance-standalone__top { display:flex; align-items:flex-start; justify-content:space-between; gap:18px; margin-bottom:18px; }
     .admin-attendance-standalone__title-wrap { display:flex; align-items:flex-start; gap:12px; min-width:0; }
     .admin-attendance-standalone__back { appearance:none; border:1px solid var(--color-border,#dbe3ec); background:var(--color-surface,#fff); color:var(--color-text,#172033); border-radius:10px; padding:8px 11px; cursor:pointer; font:inherit; }
@@ -115,18 +119,19 @@ function ensureStyles() {
     .admin-attendance-totals__review-table button { padding:5px 10px; border:1px solid #93c5fd; border-radius:7px; color:#075985; background:#f0f9ff; cursor:pointer; font:inherit; white-space:nowrap; }
 
     .admin-attendance-totals__empty { margin:0; color:var(--color-text-secondary,#64748b); font-size:13px; }
-    .admin-attendance-standalone__batch { min-width:180px; border:1px solid var(--color-primary,#2563eb); border-radius:10px; padding:8px 14px; background:var(--color-primary,#2563eb); color:#fff; cursor:pointer; font:inherit; font-weight:700; }
+    .admin-attendance-standalone__batch { min-width:max-content; white-space:nowrap; flex:0 0 auto; border:1px solid var(--color-primary,#2563eb); border-radius:10px; padding:8px 14px; background:var(--color-primary,#2563eb); color:#fff; cursor:pointer; font:inherit; font-weight:700; }
     .admin-attendance-standalone__batch:disabled { opacity:.45; cursor:not-allowed; }
-    .admin-attendance-team { border:1px solid var(--color-border,#dbe3ec); border-radius:16px; background:var(--color-surface,#fff); margin-bottom:14px; overflow:hidden; }
+    .admin-attendance-team { border:1px solid var(--color-border,#dbe3ec); border-radius:16px; background:var(--color-surface,#fff); margin-bottom:14px; overflow:hidden; min-width:0; max-width:100%; }
     .admin-attendance-team__head { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:14px 16px; border-bottom:1px solid var(--color-border,#e5e7eb); background:var(--color-surface-muted,#f8fafc); }
     .admin-attendance-team__head h2 { margin:0; font-size:16px; }
     .admin-attendance-team__head span { color:var(--color-text-secondary,#64748b); font-size:12px; }
-    .admin-attendance-table-wrap { overflow-x:auto; overflow-y:visible; max-width:100%; }
-    .admin-attendance-table { width:100%; border-collapse:collapse; table-layout:fixed; min-width:1040px; }
-    .admin-attendance-table th,.admin-attendance-table td { text-align:right; padding:10px 12px; border-bottom:1px solid var(--color-border,#edf1f5); border-inline-end:1px solid #dce5ef; vertical-align:middle; font-size:13px; }
+    .admin-attendance-table-wrap { overflow-x:auto; overflow-y:visible; width:100%; max-width:100%; }
+    .admin-attendance-table { width:100%; border-collapse:collapse; table-layout:auto; min-width:920px; }
+    .admin-attendance-table th,.admin-attendance-table td { text-align:right; padding:8px 10px; border-bottom:1px solid var(--color-border,#e2e8f0); border-inline-end:1px solid #dce5ef; vertical-align:middle; font-size:13px; line-height:1.35; }
     .admin-attendance-table th:last-child,.admin-attendance-table td:last-child { border-inline-end:0; }
     .admin-attendance-table tbody tr:hover { background:#f8fbff; }
-    .admin-attendance-table th { color:var(--color-text-secondary,#64748b); font-size:12px; font-weight:700; background:rgba(248,250,252,.65); }
+    .admin-attendance-table th { color:var(--color-text-secondary,#64748b); font-size:12px; font-weight:700; background:#f8fafc; white-space:nowrap; }
+    .admin-attendance-table td:nth-child(n+2):nth-child(-n+7) { width:1%; white-space:nowrap; }
     .admin-attendance-table tr:last-child td { border-bottom:0; }
     .admin-attendance-person strong { display:block; font-size:13px; }
     .admin-attendance-person small { display:block; margin-top:2px; color:var(--color-text-secondary,#64748b); font-size:11px; }
@@ -158,17 +163,19 @@ function ensureStyles() {
     .admin-attendance-table td:nth-child(n+4):nth-child(-n+6) { text-align:center; }
     .admin-attendance-table th:nth-child(2),.admin-attendance-table td:nth-child(2) { text-align:center; }
     .admin-attendance-table td:nth-child(7) { overflow-wrap:normal; }
-    .admin-attendance-table td:last-child { min-width:0; }
-    .admin-attendance-table .admin-attendance-actions { justify-content:flex-start; }
+    .admin-attendance-table td:last-child { min-width:0; width:1%; white-space:nowrap; }
+    .admin-attendance-table .admin-attendance-actions { justify-content:flex-start; flex-wrap:nowrap; }
     .admin-attendance-actions > button:not(.admin-attendance-icon-action) {
-      max-width:100%; white-space:normal; line-height:1.25;
+      white-space:nowrap; flex:0 0 auto; line-height:1.25;
     }
     @media (max-width:760px) {
-      .admin-attendance-table { min-width:1040px; }
+      .admin-attendance-table { min-width:920px; }
     }
     .admin-attendance-preview__table-wrap { overflow:auto; border:1px solid #e2e8f0; border-radius:9px; }
-    .admin-attendance-preview__table { width:100%; min-width:1180px; border-collapse:collapse; table-layout:auto; }
-    .admin-attendance-preview__table th,.admin-attendance-preview__table td { padding:6px 7px; border-bottom:1px solid #edf1f5; text-align:right; vertical-align:top; font-size:11px; line-height:1.35; }
+    .admin-attendance-preview__table { width:100%; min-width:940px; border-collapse:collapse; table-layout:auto; }
+    .admin-attendance-preview__table th,.admin-attendance-preview__table td { padding:7px 9px; border-bottom:1px solid #edf1f5; border-inline-end:1px solid #e5ebf3; text-align:right; vertical-align:middle; font-size:12px; line-height:1.35; }
+    .admin-attendance-preview__table th:last-child,.admin-attendance-preview__table td:last-child { border-inline-end:0; }
+    .admin-attendance-preview__table th:nth-child(-n+4),.admin-attendance-preview__table td:nth-child(-n+4) { width:1%; white-space:nowrap; }
     .admin-attendance-preview__table th { position:sticky; top:0; background:#f8fafc; color:#475569; white-space:nowrap; }
     .admin-attendance-preview__table tr:last-child td { border-bottom:0; }
     .admin-attendance-preview__muted { color:#64748b; }
@@ -480,10 +487,18 @@ export function approvedSnapshotPreviewHtml(result = {}, employee = {}, monthKey
       attendanceDate: row.date,
       generationKind: row.generationKind,
       kilometers: row.kilometers
-    }, { dailyCanonicalDays });
+    }, { dailyCanonicalDays, preserveHistoricalSnapshot: true });
   }, 0);
   const totalExpenses = rows.reduce((sum, row) => sum + approvedNumber(row.expenses), 0);
-  const publicTransportCost = rows.reduce((sum, row) => approvedUsesPublicTransport(row) ? sum + approvedNumber(row.publicTransportCost) : sum, 0);
+  const publicTransportCost = rows.reduce((sum, row) => {
+    return sum + projectedPayrollPublicTransportCost({
+      employeeId: text(row.employeeId || snapshotEmployeeId),
+      attendanceDate: row.date,
+      generationKind: row.generationKind,
+      publicTransport: approvedUsesPublicTransport(row),
+      publicTransportCost: row.publicTransportCost
+    }, { dailyCanonicalDays, preserveHistoricalSnapshot: true });
+  }, 0);
   const totalReimbursements = totalExpenses + publicTransportCost;
   const employeeName = text(snapshot.employeeName || employee.full_name) || snapshotEmployeeId;
   const managerName = text(snapshot.managerApprovalName || result.manager_approved_by_name) || 'לא צוין';
@@ -495,17 +510,21 @@ export function approvedSnapshotPreviewHtml(result = {}, employee = {}, monthKey
   const detailRows = rows.map((row, index) => {
     const publicTransport = approvedUsesPublicTransport(row);
     const isMixedDaily = text(row.generationKind) === 'daily_travel_cancellation';
+    const projectionRow = {
+      employeeId: text(row.employeeId || snapshotEmployeeId),
+      attendanceDate: row.date,
+      generationKind: row.generationKind,
+      kilometers: row.kilometers,
+      publicTransport,
+      publicTransportCost: row.publicTransportCost
+    };
     const kmValue = isMixedDaily || !publicTransport
-      ? projectedPayrollKilometers({
-        employeeId: text(row.employeeId || snapshotEmployeeId),
-        attendanceDate: row.date,
-        generationKind: row.generationKind,
-        kilometers: row.kilometers
-      }, { dailyCanonicalDays })
+      ? projectedPayrollKilometers(projectionRow, { dailyCanonicalDays, preserveHistoricalSnapshot: true })
       : 0;
+    const ptValue = projectedPayrollPublicTransportCost(projectionRow, { dailyCanonicalDays, preserveHistoricalSnapshot: true });
     const travel = [
       kmValue ? `${kmValue.toFixed(1)} ק״מ` : '',
-      publicTransport ? `תחבורה ציבורית · ${approvedMoney(row.publicTransportCost)}` : ''
+      ptValue > 0 || (publicTransport && (isMixedDaily || approvedDate(row.date) < '2026-11-01')) ? `תחבורה ציבורית · ${approvedMoney(ptValue)}` : ''
     ].filter(Boolean).join(' · ') || '—';
     const frame = [
       text(row.program),
@@ -532,7 +551,7 @@ export function approvedSnapshotPreviewHtml(result = {}, employee = {}, monthKey
     </tr>`;
   }).join('');
   return `<div class="admin-attendance-preview" data-admin-attendance-approved-preview>
-    <div class="admin-attendance-preview__head"><div><strong>הרשומות שאושרו למנהל — ${escapeHtml(employeeName)}</strong><small>חודש ${escapeHtml(text(snapshot.monthKey || monthKey))} · אושר על ידי ${escapeHtml(managerName)}${approvedAtText ? ` · ${escapeHtml(approvedAtText)}` : ''}</small></div><span class="admin-attendance-status is-ok">Snapshot מאושר</span></div>
+    <div class="admin-attendance-preview__head"><div><strong>הרשומות שאושרו למנהל — ${escapeHtml(employeeName)}</strong><small>חודש ${escapeHtml(text(snapshot.monthKey || monthKey))} · אושר על ידי ${escapeHtml(managerName)}${approvedAtText ? ` · ${escapeHtml(approvedAtText)}` : ''}</small></div><span class="admin-attendance-status is-ok">דוח חתום ומאושר</span></div>
     <div class="admin-attendance-preview__summary">
       <article><span>רשומות</span><strong>${rows.length}</strong></article>
       <article><span>שעות מאושרות</span><strong>${totalHours.toFixed(2)}</strong></article>
@@ -543,7 +562,7 @@ export function approvedSnapshotPreviewHtml(result = {}, employee = {}, monthKey
     </div>
     <div class="admin-attendance-preview__table-wrap"><table class="admin-attendance-preview__table">
       <thead><tr><th>#</th><th>תאריך</th><th>פעילות</th><th>שעות</th><th>תוכנית / מוסד / רשות</th><th>נסיעה</th><th>הוצאות ופירוט</th><th>הערות</th><th>אסמכתאות</th></tr></thead>
-      <tbody>${detailRows || '<tr><td colspan="9" class="admin-attendance-preview__empty">לא נמצאו רשומות בתוך ה-snapshot שאושר.</td></tr>'}</tbody>
+      <tbody>${detailRows || '<tr><td colspan="9" class="admin-attendance-preview__empty">לא נמצאו רשומות בדוח המאושר.</td></tr>'}</tbody>
     </table></div>
   </div>`;
 }
@@ -614,7 +633,6 @@ function groupsHtml(employees, workflowByEmployee, finalByEmployee, dispatchByEm
     return `<section class="admin-attendance-team">
       <header class="admin-attendance-team__head"><h2>${escapeHtml(manager)}</h2><span>${rows.length} עובדים · ${escapeHtml(monthKey)}</span></header>
       <div class="admin-attendance-table-wrap"><table class="admin-attendance-table">
-        <colgroup><col style="width:17%"><col style="width:9%"><col style="width:12%"><col style="width:10%"><col style="width:10%"><col style="width:10%"><col style="width:12%"><col style="width:20%"></colgroup>
         <thead><tr><th>שם העובד</th><th>מספר עובד</th><th>סוג העסקה</th><th>אישור עובד</th><th>אישור מנהל</th><th>אישור אדמין</th><th>סטטוס</th><th>פעולות</th></tr></thead>
         <tbody>${body}</tbody>
       </table></div>
@@ -1143,7 +1161,7 @@ async function openControlMode(root) {
   setMessage(root, '', false);
   host.innerHTML = '<div class="admin-attendance-loading">טוען את ממשק הבקרה הקיים…</div>';
   try {
-    const attendance = await import('./screens/attendance-control.js?v=20261204-attendance-system-stabilization-v1');
+    const attendance = await import('./screens/attendance-control.js?v=20261204-attendance-v2-canonical-v1');
     host.innerHTML = `${attendance.attendanceControlStylesHtml()}${attendance.attendanceControlHtml()}`;
     const panel = host.querySelector('[data-attendance-control]');
     if (panel) panel.hidden = false;

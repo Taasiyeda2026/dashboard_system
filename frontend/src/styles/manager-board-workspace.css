@@ -96,7 +96,9 @@
 .manager-workspace-table-wrap{width:100%;overflow:auto}
 .manager-workspace-table{width:100%;border-collapse:collapse;min-width:760px}
 .manager-workspace-table th,
-.manager-workspace-table td{padding:11px 14px;border-bottom:1px solid #e8edf3;text-align:right;vertical-align:middle}
+.manager-workspace-table td{padding:8px 11px;border-bottom:1px solid #e2e8f0;border-inline-end:1px solid #e8edf3;text-align:right;vertical-align:middle}
+.manager-workspace-table th:last-child,
+.manager-workspace-table td:last-child{border-inline-end:0}
 .manager-workspace-table th{position:sticky;top:0;z-index:1;background:#f8fafc;color:#475569;font-size:.81rem;font-weight:800;white-space:nowrap}
 .manager-workspace-table tbody tr:last-child td{border-bottom:0}
 .manager-workspace-table tbody tr:hover{background:#fbfdff}
@@ -143,12 +145,17 @@
 .manager-workspace-link-button.is-reopen{border-color:#93c5fd;background:#eff6ff;color:#1d4ed8}
 .manager-workspace-link-button.is-reopen:hover:not(:disabled){border-color:#60a5fa;background:#dbeafe}
 .manager-workspace-link-button:disabled{opacity:.45;cursor:not-allowed}
-.manager-workspace-attendance-table{table-layout:auto;min-width:880px}
-.manager-workspace-attendance-table th:nth-child(1){width:22%}
-.manager-workspace-attendance-table th:nth-child(2){width:12%}
-.manager-workspace-attendance-table th:nth-child(3){width:20%}
-.manager-workspace-attendance-table th:nth-child(4){width:28%}
-.manager-workspace-attendance-table th:nth-child(5){width:18%}
+.manager-workspace-attendance-table{table-layout:auto;min-width:780px}
+.manager-workspace-attendance-table th:nth-child(1){width:20%}
+.manager-workspace-attendance-table th:nth-child(2),
+.manager-workspace-attendance-table td:nth-child(2){width:1%;white-space:nowrap}
+.manager-workspace-attendance-table th:nth-child(3),
+.manager-workspace-attendance-table td:nth-child(3){width:1%;white-space:nowrap}
+.manager-workspace-attendance-table th:nth-child(4){width:auto}
+.manager-workspace-attendance-table th:nth-child(5),
+.manager-workspace-attendance-table td:nth-child(5){width:1%;white-space:nowrap}
+.manager-workspace-attendance-actions{display:flex;align-items:center;gap:8px;flex-wrap:nowrap}
+.manager-workspace-attendance-actions button{white-space:nowrap;flex:0 0 auto}
 .manager-workspace-attendance-filter{
   display:flex;
   flex-wrap:wrap;
@@ -197,7 +204,6 @@
   background:#fffaf0;
 }
 .manager-workspace-attendance-employee-id{white-space:nowrap;font-variant-numeric:tabular-nums}
-.manager-workspace-attendance-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .manager-workspace-run-team{
   padding:8px 13px;
   border:1px solid var(--ds-accent,#1a3358);
