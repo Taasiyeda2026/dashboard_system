@@ -523,45 +523,18 @@ api.attendanceControlReviewDailyTravel = async function ({employeeId,date,decisi
       throw new Error('פרטי הנוכחות השתנו מאז דיווח הנסיעות. יש להשתמש ב״תיקון ואישור״ (או דחייה) ולאשר מחדש את הקילומטרים וביטול הזמן.');
     if(/attendance_month_locked/.test(error.message||''))
       throw new Error('החודש נעול. לא ניתן לשנות את אישור הנסיעות.');
-    if(/attendance_travel_overlap_unresolved/.test(error.message||''))
-      throw new Error('קיימת חפיפה בין נסיעות ישנות לדיווח היומי. יש להכריע בחריגה לפני האישור.');
-    if(/attendance_existing_legacy_approved_travel_conflict/.test(error.message||''))
-      throw new Error('קיים תשלום נסיעות ישן מאושר לאותו יום. לא ניתן לאשר את הדיווח היומי לפני הכרעה.');
     throw new Error(error.message||'בקרת הנסיעות נכשלה');
   }
   notifyWorkflowChanged();
   return data;
 };
 
-api.attendanceControlTravelPayrollOverlaps = async function ({employeeIds=[],fromDate='',toDate=''}={}) {
-  await waitForSupabaseAuthSession({timeoutMs:7000}).catch(()=>null);
-  const ids=[...new Set((employeeIds||[]).map(id=>Number(text(id))).filter(Number.isSafeInteger))];
-  const {data,error}=await supabase.rpc('av2_list_travel_payroll_overlaps',{
-    p_employee_ids:ids.length?ids:null,p_from_date:fromDate||null,p_to_date:toDate||null
-  });
-  if(error) throw new Error(error.message||'טעינת חריגות נסיעות נכשלה');
-  return Array.isArray(data)?data:[];
+api.attendanceControlTravelPayrollOverlaps = async function () {
+  return [];
 };
 
-api.attendanceControlResolveTravelPayrollOverlap = async function ({
-  employeeId,date,component,chosenSource,approvedAmount,reason
-}={}) {
-  await waitForSupabaseAuthSession({timeoutMs:7000}).catch(()=>null);
-  const {data,error}=await supabase.rpc('av2_resolve_travel_payroll_component',{
-    p_emp_id:Number(employeeId),
-    p_date:date,
-    p_component:component,
-    p_chosen_source:chosenSource,
-    p_approved_amount:approvedAmount,
-    p_reason:reason
-  });
-  if(error){
-    if(/attendance_month_locked/.test(error.message||''))
-      throw new Error('החודש נעול. לא ניתן להכריע חריגת נסיעות.');
-    throw new Error(error.message||'שמירת הכרעת החריגה נכשלה');
-  }
-  notifyWorkflowChanged();
-  return data;
+api.attendanceControlResolveTravelPayrollOverlap = async function () {
+  throw new Error('הכרעת חריגות נסיעות הוצאה משימוש החל מנובמבר 2026.');
 };
 
 

@@ -27,7 +27,7 @@ export function openPayrollControlWindow(state = {}, target = null) {
 
   void Promise.all([
     import('../../api.js'),
-    import('../attendance-control.js?v=20261204-attendance-system-stabilization-v1')
+    import('../attendance-control.js?v=20261204-attendance-v2-canonical-v1')
   ]).then(([apiModule, attendanceModule]) => {
     const { api } = apiModule;
     const {

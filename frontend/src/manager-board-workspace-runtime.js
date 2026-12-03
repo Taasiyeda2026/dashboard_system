@@ -25,7 +25,7 @@ import {
   attendanceMonthDateRange,
   bindAttendanceControl,
   resolveManagerAttendanceOverviewState
-} from './screens/attendance-control.js?v=20261204-attendance-system-stabilization-v1';
+} from './screens/attendance-control.js?v=20261204-attendance-v2-canonical-v1';
 import { tableHtml as trackingTableHtml } from './manager-board-employee-file-tracking.js?v=20261004-overdue-date-red-v1';
 
 const MANAGER_WORKSPACE_TAB_KEY = 'manager_board_workspace_tab';
@@ -913,36 +913,39 @@ async function bindEmbeddedAttendance(report, roster, context, onWrite) {
     [data-manager-attendance-host] .attendance-control__day > .attendance-control__compact-row,
     [data-manager-attendance-host] .attendance-control__compact-columns {
       display: grid;
-      grid-template-columns: minmax(82px,9fr) minmax(60px,8fr) minmax(0,22fr) minmax(0,23fr) minmax(96px,12fr) minmax(48px,6fr) minmax(76px,10fr) minmax(76px,10fr);
+      grid-template-columns: 94px 78px minmax(140px,1.25fr) minmax(140px,1.25fr) 104px 72px minmax(112px,1fr) 114px;
       padding: 0;
       gap: 0;
       align-items: stretch;
       box-sizing: border-box;
       font-size: .83rem;
-      overflow-wrap: anywhere;
+      min-width: 780px;
     }
     [data-manager-attendance-host] .attendance-control__compact-columns {
-      font-weight: 700; background: #f8fafc;
+      font-weight: 700; background: #f8fafc; color: #475569;
     }
     [data-manager-attendance-host] .attendance-control__compact-heading { margin: 6px 8px; font-size: .9rem; }
-    [data-manager-attendance-host] .attendance-control__compact-row .attendance-control__row-status { grid-column: auto; }
-    [data-manager-attendance-host] .attendance-control__employee-days { gap: 0; padding: 0; margin: 0 8px 8px; border: 1px solid #dbe5ed; border-top: 0; border-radius: 0 0 6px 6px; overflow: hidden; }
-    [data-manager-attendance-host] .attendance-control__compact-columns { margin: 0 8px; border: 1px solid #dbe5ed; border-radius: 6px 6px 0 0; }
-    [data-manager-attendance-host] .attendance-control__employee-days > .attendance-control__day { margin: 0; border: 0; border-bottom: 1px solid #dbe5ed; border-radius: 0; }
+    [data-manager-attendance-host] .attendance-control__compact-row .attendance-control__row-status { grid-column: auto; white-space: nowrap; }
+    [data-manager-attendance-host] .attendance-control__employee-days { gap: 0; padding: 0; margin: 0 8px 8px; border: 1px solid #dbe5ed; border-top: 0; border-radius: 0 0 6px 6px; overflow-x: auto; }
+    [data-manager-attendance-host] .attendance-control__compact-columns { margin: 0 8px; border: 1px solid #dbe5ed; border-radius: 6px 6px 0 0; overflow-x: auto; }
+    [data-manager-attendance-host] .attendance-control__employee-days > .attendance-control__day { margin: 0; border: 0; border-bottom: 1px solid #dbe5ed; border-radius: 0; min-width: 780px; }
     [data-manager-attendance-host] .attendance-control__employee-days > .attendance-control__day:last-child { border-bottom: 0; }
     [data-manager-attendance-host] .attendance-control__compact-row > *,
-    [data-manager-attendance-host] .attendance-control__compact-columns > * { min-width: 0; padding: 5px 6px; border-inline-end: 1px solid #e0e7ef; display: flex; align-items: center; justify-content: center; text-align: center; box-sizing: border-box; overflow-wrap: anywhere; }
+    [data-manager-attendance-host] .attendance-control__compact-columns > * { min-width: 0; min-height: 36px; padding: 6px 8px; border-inline-end: 1px solid #dbe5ef; display: flex; align-items: center; justify-content: center; text-align: center; box-sizing: border-box; white-space: nowrap; overflow-wrap: normal; word-break: normal; }
+    [data-manager-attendance-host] .attendance-control__compact-row > :is(:nth-child(3),:nth-child(4),:nth-child(7)) { justify-content: flex-start; text-align: start; white-space: normal; overflow-wrap: break-word; }
     [data-manager-attendance-host] :is(.attendance-control__compact-row,.attendance-control__compact-columns) > :is(:nth-child(3),:nth-child(4)) { justify-content: flex-start; text-align: start; }
     [data-manager-attendance-host] :is(.attendance-control__compact-row,.attendance-control__compact-columns) > :last-child { border-inline-end: 0; }
     [data-manager-attendance-host] .attendance-control__day > .attendance-control__compact-row { background: #fff; }
     [data-manager-attendance-host] .attendance-control__day > .attendance-control__compact-row:hover { background: #f2f8fb; }
-    [data-manager-attendance-host] .attendance-control__reports { padding: 6px; }
-    [data-manager-attendance-host] .attendance-control__report { border-radius: 4px; box-shadow: none; }
+    [data-manager-attendance-host] .attendance-control__reports { padding: 8px; }
+    [data-manager-attendance-host] .attendance-control__report { border-radius: 6px; box-shadow: none; }
     [data-manager-attendance-host] .attendance-control__comparison-wrap { margin: 6px 8px; }
     [data-manager-attendance-host] .attendance-control__comparison-table { border-radius: 4px; }
-    [data-manager-attendance-host] .attendance-control__comparison-table :is(th,td) { padding: 5px 8px; border-inline-end: 1px solid #e0e7ef; }
+    [data-manager-attendance-host] .attendance-control__comparison-table :is(th,td) { padding: 6px 8px; border-inline-end: 1px solid #dce5ef; }
     [data-manager-attendance-host] .attendance-control__comparison-table :is(th,td):last-child { border-inline-end: 0; }
-    [data-manager-attendance-host] .attendance-control__daily-travel > summary:not(.attendance-control__compact-row) { padding: 6px 8px; }
+    [data-manager-attendance-host] .attendance-control__daily-travel > summary:not(.attendance-control__compact-row) { padding: 7px 10px; min-height: 36px; }
+    [data-manager-attendance-host] .attendance-control__employee-actions .ds-btn,
+    [data-manager-attendance-host] .attendance-control__manager-actions .ds-btn { white-space: nowrap; flex: 0 0 auto; }
     [data-manager-attendance-host] .attendance-control__conflict-marker { color: #946200; font-weight: 700; margin-inline-start: 4px; }
     [data-manager-attendance-host] .attendance-control__expense--compact {
       display: grid; grid-template-columns: auto minmax(0,1fr) auto auto; align-items: center; gap: 6px;
@@ -953,6 +956,10 @@ async function bindEmbeddedAttendance(report, roster, context, onWrite) {
     [data-manager-attendance-host] .attendance-control__expense-actions svg { width: 16px; height: 16px; }
     @media (max-width: 760px) {
       [data-manager-attendance-host] .attendance-control__compact-columns { display:none; }
+      [data-manager-attendance-host] .attendance-control__employee-days > .attendance-control__day,
+      [data-manager-attendance-host] .attendance-control__day > .attendance-control__compact-row {
+        min-width: 0;
+      }
       [data-manager-attendance-host] .attendance-control__day > .attendance-control__compact-row {
         grid-template-columns: repeat(4,minmax(0,1fr)); gap: 0; font-size: .78rem;
       }

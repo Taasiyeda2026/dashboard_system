@@ -1074,8 +1074,8 @@ function showEditModal({ record, instructor, activityTypes, onRefresh }) {
         cancellation_before_minutes: reportDateField.input.value < '2026-11-01' && cancellationToggle.checked ? cancellationMinutesForSave(beforeCancellationField.input.value, record, 'cancellation_before_minutes') : null,
         cancellation_after_minutes:  reportDateField.input.value < '2026-11-01' && cancellationToggle.checked ? cancellationMinutesForSave(afterCancellationField.input.value, record, 'cancellation_after_minutes') : null,
         roundtrip_km:            kmValue,
-        public_transport:        !isZoom && publicTransportToggle.checked,
-        public_transport_cost:   !isZoom && publicTransportToggle.checked ? Number(publicTransportCostField.input.value || 0) : 0,
+        public_transport:        !isZoom && publicTransportToggle.checked && reportDateField.input.value < '2026-11-01',
+        public_transport_cost:   !isZoom && publicTransportToggle.checked && reportDateField.input.value < '2026-11-01' ? Number(publicTransportCostField.input.value || 0) : 0,
         expenses:                reportDateField.input.value >= '2026-11-01' ? 0 : (expField.input.value ? Number(expField.input.value) : 0),
         expense_details:         reportDateField.input.value >= '2026-11-01' ? null : (expDField.input.value.trim() || null),
         notes:                   notesField.input.value.trim() || null

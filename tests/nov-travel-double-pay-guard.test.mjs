@@ -107,7 +107,7 @@ test('public transport equal overlap is exclusivity-compatible; unequal needs re
   assert.equal(classifyTravelComponentOverlap({ legacyValue: 16, dailyValue: 0 }), 'legacy_only_with_daily_zero');
 });
 
-test('admin totals include daily payable km once and suppress activity km on canonical days', () => {
+test('admin totals include daily payable km once and ignore legacy manual km from Nov+ even without canonical row', () => {
   const scope = { monthKey: '2026-11', employeeIds: ['1538'] };
   const activityA = {
     recordId: 'a', employeeId: '1538', attendanceDate: '2026-11-01',
@@ -123,12 +123,12 @@ test('admin totals include daily payable km once and suppress activity km on can
     workHours: 1, kilometers: 129
   };
   const before = buildAdminAttendanceTotals([activityA, activityB], scope);
-  assert.equal(before.totalKilometers, 129);
+  assert.equal(before.totalKilometers, 0);
   const after = buildAdminAttendanceTotals([activityA, activityB, payable], scope);
   assert.equal(after.totalKilometers, 129);
 });
 
-test('projectedPayrollKilometers zeros activity rows when daily canonical day exists', () => {
+test('projectedPayrollKilometers enforces V2-only from 2026-11-01 and preserves Oct legacy', () => {
   const days = buildDailyCanonicalDaySet([
     { employeeId: '1544', attendanceDate: '2026-11-01', generationKind: 'daily_travel_cancellation' }
   ]);
@@ -144,17 +144,15 @@ test('projectedPayrollKilometers zeros activity rows when daily canonical day ex
   }, { dailyCanonicalDays: days }), 50);
 });
 
-test('bridge and control surfaces wire overlap RPCs and Hebrew gate errors', async () => {
+test('bridge and control surfaces retire legacy overlap resolution and bump cache markers', async () => {
   const bridge = await readFile(new URL('../frontend/src/payroll-attendance-v2-bridge.js', import.meta.url), 'utf8');
   const control = await readFile(new URL('../frontend/src/screens/attendance-control.js', import.meta.url), 'utf8');
   const config = await readFile(new URL('../frontend/src/config.js', import.meta.url), 'utf8');
   const sw = await readFile(new URL('../frontend/sw.js', import.meta.url), 'utf8');
   assert.match(bridge, /attendanceControlTravelPayrollOverlaps/);
-  assert.match(bridge, /attendanceControlResolveTravelPayrollOverlap/);
   assert.match(bridge, /generation_kind/);
-  assert.match(bridge, /attendance_travel_overlap_unresolved/);
-  assert.match(control, /data-travel-overlap-resolve/);
-  assert.match(control, /חריגת חפיפת נסיעות/);
-  assert.match(config, /nov-travel-double-pay-guard-20261119-v1/);
-  assert.match(sw, /CACHE_VERSION = 2131/);
+  assert.doesNotMatch(control, /data-travel-overlap-resolve/);
+  assert.doesNotMatch(control, /חריגת חפיפת נסיעות/);
+  assert.match(config, /attendance-v2-canonical-nov-plus-20261204-v2/);
+  assert.match(sw, /CACHE_VERSION = 2244/);
 });

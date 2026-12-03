@@ -11,7 +11,8 @@ import {
 } from './payroll-control-identity.js';
 import {
   buildDailyCanonicalDaySet,
-  projectedPayrollKilometers
+  projectedPayrollKilometers,
+  projectedPayrollPublicTransportCost
 } from '../attendance-travel-payroll-exclusivity.js';
 
 export const DETAIL_HEADERS = ['מספר עובד', 'שם עובד', 'תאריך', 'שעת התחלה', 'שעת סיום', 'שעות עבודה', 'ביטול זמן', 'סוג פעילות', 'שם בית ספר', 'רשות', 'שם תכנית', 'מספר מפגש', 'קילומטרים', 'שימוש בתחבורה ציבורית', 'תחבורה ציבורית (₪)', 'הוצאות', 'פירוט הוצאות', 'הערות', 'אסמכתאות'];
@@ -19,16 +20,27 @@ export const MONTHLY_HEADERS = ['שם מדריך', 'מספר עובד', 'שעו�
 export const DAILY_HEADERS = ['תאריך', 'שם מדריך', 'מספר עובד', 'סוג פעילות', 'רשות', 'שעת התחלה', 'שעת סיום', 'שעות עבודה', 'ביטול זמן', 'קילומטרים', 'הוצאות', 'פירוט הוצאות', 'תחבורה ציבורית (₪)'];
 
 /**
- * Days where the instructor saved manual ביטול זמן and a system travel path
- * (generated cancellation and/or daily travel report) also exists. Surfaced for
- * manager review only — never used to block instructor save.
+ * Days where an instructor manual ביטול זמן (hours > 0) overlaps with actual
+ * payable travel-time cancellation for the active period:
+ * - Before 2026-11-01: Legacy travel_time_cancellation (hours > 0)
+ * - From 2026-11-01: V2 daily_travel_cancellation (hours > 0) or approved/corrected
+ *   daily travel report with approved_cancellation_minutes > 0 (ignoring Legacy rows,
+ *   zero-cancellation km/PT days, rejected, and no_travel days).
+ * Surfaced for manager review only — never used to block instructor save.
  */
 export function listManualCancellationTravelConflictDays(entries = [], dailyTravelReports = []) {
-  const travelDays = new Set(
-    (dailyTravelReports || [])
-      .map((row) => `${String(row?.emp_id ?? row?.employeeId ?? '').trim()}|${String(row?.travel_date ?? row?.travelDate ?? '').slice(0, 10)}`)
-      .filter((key) => key.includes('|') && !key.startsWith('|') && !key.endsWith('|'))
-  );
+  const travelDays = new Set();
+  for (const row of dailyTravelReports || []) {
+    const empId = String(row?.emp_id ?? row?.employeeId ?? '').trim();
+    const date = String(row?.travel_date ?? row?.travelDate ?? '').slice(0, 10);
+    if (!empId || !/^\d{4}-\d{2}-\d{2}$/.test(date) || date < '2026-11-01') continue;
+    const noTravel = row?.no_travel === true || row?.noTravel === true;
+    const status = String(row?.review_status ?? row?.reviewStatus ?? '').trim();
+    const approvedMinutes = Number(row?.approved_cancellation_minutes ?? row?.approvedCancellationMinutes ?? 0) || 0;
+    if (!noTravel && (status === 'approved' || status === 'corrected') && approvedMinutes > 0) {
+      travelDays.add(`${empId}|${date}`);
+    }
+  }
   const manualDays = new Set();
   const generatedDays = new Set();
   for (const entry of entries || []) {
@@ -40,8 +52,14 @@ export function listManualCancellationTravelConflictDays(entries = [], dailyTrav
     const key = `${empId}|${date}`;
     const generationKind = String(source.generationKind || source.generation_kind || row.generationKind || row.generation_kind || '');
     const activityType = String(row.activityType || row.activity_type || source.activityType || source.activity_type || '').trim();
-    if (generationKind === 'travel_time_cancellation' || generationKind === 'daily_travel_cancellation') {
-      generatedDays.add(key);
+    const hours = Number(row.workHours ?? row.work_hours ?? row.total_hours ?? row.totalHours ?? source.total_hours ?? source.work_hours ?? 0) || 0;
+    if (hours <= 0) continue;
+    if (generationKind === 'travel_time_cancellation') {
+      if (date < '2026-11-01') generatedDays.add(key);
+      continue;
+    }
+    if (generationKind === 'daily_travel_cancellation') {
+      if (date >= '2026-11-01') generatedDays.add(key);
       continue;
     }
     if (!generationKind && activityType === 'ביטול זמן') manualDays.add(key);
@@ -1860,7 +1878,7 @@ function exportGenerationKind(row = {}, source = {}) {
 
 export function isDailyTravelReadyForSignoff(report) {
   return Boolean(report
-    && (report.eligible_for_signoff ?? ['approved', 'corrected'].includes(report.review_status)));
+    && (report.eligible_for_signoff ?? ['approved', 'corrected', 'rejected'].includes(report.review_status)));
 }
 
 export function attendanceNeedsDailyTravel(row = {}, date = row.date) {
@@ -1924,9 +1942,10 @@ function prepareAttendanceExportRows(entries = [], employment = new Map()) {
       recordId: exportRecordId(row, source),
       generationKind: exportGenerationKind(row, source),
       sourceRecordId: exportSourceRecordId(row, source),
-      cancellationHours: exportCancellationHours(row, source)
+      cancellationHours: exportCancellationHours(row, source),
+      isNovPlus: excelDate(row.date || row.attendanceDate || row.AttendanceDate) >= '2026-11-01'
     };
-  });
+  }).filter((item) => !(item.isNovPlus && item.generationKind === 'travel_time_cancellation'));
 
   const sourceIds = new Set(
     normalized
@@ -1958,12 +1977,31 @@ function prepareAttendanceExportRows(entries = [], employment = new Map()) {
   };
 }
 
-export function detailRowValues(row) {
+export function detailRowValues(row, options = {}) {
+  const dailyCanonicalDays = options.dailyCanonicalDays instanceof Set ? options.dailyCanonicalDays : new Set();
+  const preserveHistoricalSnapshot = Boolean(options.preserveHistoricalSnapshot);
   const publicTransport = row?.publicTransport === true
     || row?.PublicTransport === true
     || row?.public_transport === true
     || row?.publicTransport === 'true'
     || row?.public_transport === 'true';
+  const generationKind = txt(row?.generationKind || row?.generation_kind || row?._source?.generation_kind || row?._source?.generationKind);
+  const dateText = excelDate(row.date || row.attendanceDate || row.AttendanceDate);
+  const employeeId = txt(row.employeeId || row.EmployeeId || row.empNum);
+  const isMixedDaily = generationKind === 'daily_travel_cancellation';
+  const projectionRow = {
+    employeeId,
+    attendanceDate: dateText,
+    generationKind,
+    kilometers: optionalNumber(row.kilometers ?? row.Kilometers) || 0,
+    publicTransport,
+    publicTransportCost: optionalNumber(row.publicTransportCost ?? row.PublicTransportCost ?? row.public_transport_cost) || 0
+  };
+  const kmValue = (isMixedDaily || !publicTransport)
+    ? projectedPayrollKilometers(projectionRow, { dailyCanonicalDays, preserveHistoricalSnapshot })
+    : 0;
+  const ptCostValue = projectedPayrollPublicTransportCost(projectionRow, { dailyCanonicalDays, preserveHistoricalSnapshot });
+  const showPublicTransport = publicTransport && (dateText < '2026-11-01' || generationKind === 'daily_travel_cancellation' || (preserveHistoricalSnapshot && ptCostValue > 0));
   const attachmentsNames = txt(
     row?.attachmentsNames
     || row?.AttachmentsNames
@@ -1972,15 +2010,15 @@ export function detailRowValues(row) {
       : '')
   );
   return [
-    txt(row.employeeId || row.EmployeeId || row.empNum), txt(row.employeeName || row.EmployeeName || row.empName),
-    excelDate(row.date || row.attendanceDate || row.AttendanceDate), timeText(row.startTime || row.StartTime),
+    employeeId, txt(row.employeeName || row.EmployeeName || row.empName),
+    dateText, timeText(row.startTime || row.StartTime),
     timeText(row.endTime || row.EndTime), exportDuration(rowWorkHours(row) ?? optionalNumber(row.workHours ?? row.WorkHours)),
     exportDuration(row.__cancellationHours),
     lookupText(row.activityType || row.ActivityType), txt(row.school || row.schoolName || row.SchoolName),
     txt(row.authority || row.municipality || row.Municipality), txt(row.program || row.programName || row.ProgramName),
-    txt(row.meetingNo || row.sessionNumber || row.SessionNumber), optionalNumber(row.kilometers ?? row.Kilometers) ?? '',
-    publicTransport ? 'כן' : 'לא',
-    optionalNumber(row.publicTransportCost ?? row.PublicTransportCost ?? row.public_transport_cost) ?? '',
+    txt(row.meetingNo || row.sessionNumber || row.SessionNumber), kmValue > 0 ? kmValue : (optionalNumber(row.kilometers ?? row.Kilometers) != null && kmValue === 0 ? 0 : ''),
+    showPublicTransport ? 'כן' : 'לא',
+    ptCostValue > 0 ? ptCostValue : '',
     optionalNumber(row.expenses ?? row.totalExpenses ?? row.TotalExpenses) ?? '',
     txt(row.expenseDetails || row.expensesDetails || row.ExpensesDetails), txt(row.notes || row.Notes),
     attachmentsNames
@@ -1991,13 +2029,15 @@ export function buildCorrectedAttendanceWorkbook(comparisons, dashboardRows = []
   const employment = new Map((dashboardRows || []).map((row) => [txt(row.employeeId), txt(row.employmentType)]));
   const entries = (comparisons || []).filter((entry) => entry.source !== 'dashboard_only');
   const { allRows: mergedRows, detailRows } = prepareAttendanceExportRows(entries, employment);
+  const dailyCanonicalDays = buildDailyCanonicalDaySet([...mergedRows, ...(options.dailyTravelReports || [])]);
+  const preserveHistoricalSnapshot = Boolean(options.preserveHistoricalSnapshot);
+  const projectionOpts = { dailyCanonicalDays, preserveHistoricalSnapshot };
   const detailSheet = styledSheet(
     DETAIL_HEADERS,
-    detailRows.map(detailRowValues),
+    detailRows.map((row) => detailRowValues(row, projectionOpts)),
     [12, 18, 12, 11, 11, 11, 11, 14, 20, 16, 22, 11, 12, 14, 18, 12, 24, 24, 22]
   );
   const monthlyMap = new Map();
-  const dailyCanonicalDays = buildDailyCanonicalDaySet([...mergedRows, ...(options.dailyTravelReports || [])]);
   mergedRows.filter((row) => normalizeAttendanceName(lookupText(row.employmentType || row.EmploymentType)).includes(normalizeAttendanceName('תעשיידע'))).forEach((row) => {
     const key = txt(row.employeeId || row.EmployeeId);
     if (!monthlyMap.has(key)) monthlyMap.set(key, {
@@ -2012,19 +2052,22 @@ export function buildCorrectedAttendanceWorkbook(comparisons, dashboardRows = []
     else if (['זום', 'zoom', 'online', 'מקוון'].includes(normalizeAttendanceName(kind))) item.zoomHours += hours;
     else item.uncategorizedHours += hours; // Never drop approved hours silently.
     item.totalHours += hours;
-    const generationKind = txt(row.generationKind || row.generation_kind);
+    const generationKind = txt(row.generationKind || row.generation_kind || row._source?.generation_kind || row._source?.generationKind);
     const isMixedDaily = generationKind === 'daily_travel_cancellation';
     const usesPublicTransport = asBoolean(row.publicTransport ?? row.PublicTransport ?? row.public_transport);
+    const projectionRow = {
+      employeeId: key,
+      attendanceDate: excelDate(row.date || row.attendanceDate || row.AttendanceDate),
+      generationKind,
+      kilometers: optionalNumber(row.kilometers ?? row.Kilometers) || 0,
+      publicTransport: usesPublicTransport,
+      publicTransportCost: optionalNumber(row.publicTransportCost ?? row.PublicTransportCost ?? row.public_transport_cost) || 0
+    };
     if (isMixedDaily || !usesPublicTransport) {
-      item.km += projectedPayrollKilometers({
-        employeeId: key,
-        attendanceDate: excelDate(row.date || row.attendanceDate || row.AttendanceDate),
-        generationKind,
-        kilometers: optionalNumber(row.kilometers ?? row.Kilometers) || 0
-      }, { dailyCanonicalDays });
+      item.km += projectedPayrollKilometers(projectionRow, projectionOpts);
     }
     item.expenses += optionalNumber(row.expenses ?? row.totalExpenses ?? row.TotalExpenses) || 0;
-    if (usesPublicTransport) item.publicTransportCost += optionalNumber(row.publicTransportCost ?? row.PublicTransportCost ?? row.public_transport_cost) || 0;
+    item.publicTransportCost += projectedPayrollPublicTransportCost(projectionRow, projectionOpts);
     const details = txt(row.expenseDetails || row.expensesDetails || row.ExpensesDetails); if (details) item.details.push(details);
   });
   for(const expense of (options.expenseReports||[])){
@@ -2048,17 +2091,36 @@ export function buildCorrectedAttendanceWorkbook(comparisons, dashboardRows = []
     exportDuration(item.zoomHours), exportDuration(item.uncategorizedHours), exportDuration(item.totalHours),
     item.publicTransportCost
   ]);
-  const daily = detailRows.map((row) => [
-    excelDate(row.date || row.attendanceDate || row.AttendanceDate), txt(row.employeeName || row.EmployeeName), txt(row.employeeId || row.EmployeeId),
-    lookupText(row.activityType || row.ActivityType), txt(row.authority || row.municipality || row.Municipality),
-    timeText(row.startTime || row.StartTime), timeText(row.endTime || row.EndTime),
-    exportDuration(rowWorkHours(row) ?? optionalNumber(row.workHours ?? row.WorkHours)),
-    exportDuration(row.__cancellationHours),
-    optionalNumber(row.kilometers ?? row.Kilometers) ?? '', optionalNumber(row.expenses ?? row.totalExpenses ?? row.TotalExpenses) ?? '',
-    txt(row.expenseDetails || row.expensesDetails || row.ExpensesDetails),
-    asBoolean(row.publicTransport ?? row.PublicTransport ?? row.public_transport)
-      ? (optionalNumber(row.publicTransportCost ?? row.PublicTransportCost ?? row.public_transport_cost) ?? 0) : 0
-  ]);
+  const daily = detailRows.map((row) => {
+    const generationKind = txt(row.generationKind || row.generation_kind || row._source?.generation_kind || row._source?.generationKind);
+    const dateText = excelDate(row.date || row.attendanceDate || row.AttendanceDate);
+    const employeeId = txt(row.employeeId || row.EmployeeId);
+    const usesPublicTransport = asBoolean(row.publicTransport ?? row.PublicTransport ?? row.public_transport);
+    const isMixedDaily = generationKind === 'daily_travel_cancellation';
+    const projectionRow = {
+      employeeId,
+      attendanceDate: dateText,
+      generationKind,
+      kilometers: optionalNumber(row.kilometers ?? row.Kilometers) || 0,
+      publicTransport: usesPublicTransport,
+      publicTransportCost: optionalNumber(row.publicTransportCost ?? row.PublicTransportCost ?? row.public_transport_cost) || 0
+    };
+    const kmValue = (isMixedDaily || !usesPublicTransport)
+      ? projectedPayrollKilometers(projectionRow, projectionOpts)
+      : 0;
+    const ptCostValue = projectedPayrollPublicTransportCost(projectionRow, projectionOpts);
+    return [
+      dateText, txt(row.employeeName || row.EmployeeName), employeeId,
+      lookupText(row.activityType || row.ActivityType), txt(row.authority || row.municipality || row.Municipality),
+      timeText(row.startTime || row.StartTime), timeText(row.endTime || row.EndTime),
+      exportDuration(rowWorkHours(row) ?? optionalNumber(row.workHours ?? row.WorkHours)),
+      exportDuration(row.__cancellationHours),
+      kmValue > 0 ? kmValue : (optionalNumber(row.kilometers ?? row.Kilometers) != null && kmValue === 0 ? 0 : ''),
+      optionalNumber(row.expenses ?? row.totalExpenses ?? row.TotalExpenses) ?? '',
+      txt(row.expenseDetails || row.expensesDetails || row.ExpensesDetails),
+      ptCostValue
+    ];
+  });
   const travelHeaders = ['מספר עובד','תאריך','מקטע','מוצא','יעד','זמן נסיעה (דקות)','קילומטרים','אמצעי נסיעה','עלות תחבורה ציבורית','ביטול זמן יומי','קילומטרים מאושרים','ביטול זמן מאושר','תחבורה ציבורית מאושרת','סטטוס'];
   const travelRows = (options.dailyTravelReports || []).flatMap(report => {
     const legs = Array.isArray(report.legs) && report.legs.length ? report.legs : [null];
@@ -2226,7 +2288,7 @@ export function attendanceControlHtml() {
 
 export function attendanceControlStylesHtml() {
   return `<style id="attendance-control-styles">
-.attendance-control{margin:16px auto;padding:20px;max-width:1220px;border:1px solid #d8e2ee;border-radius:18px;background:#fff;box-shadow:0 10px 30px rgba(15,23,42,.06);color:#183153}
+.attendance-control{margin:16px auto;padding:18px;max-width:min(100%,1580px);border:1px solid #d8e2ee;border-radius:16px;background:#fff;box-shadow:0 10px 30px rgba(15,23,42,.06);color:#183153}
 .attendance-control__head,.attendance-control__uploads,.attendance-control__metrics,.attendance-control__employee-summary{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.attendance-control__head{justify-content:space-between}.attendance-control__head h2{margin:0;font-size:1.45rem}.attendance-control__head p{margin:4px 0;color:#64748b}
 .attendance-control__uploads{margin:16px 0;padding:14px;background:#f7fafc;border:1px solid #e4ebf3;border-radius:12px}.attendance-control__uploads label{display:grid;gap:6px;min-width:210px;flex:1}.attendance-control__uploads .ds-input{min-height:40px}.attendance-control__status{color:#64748b;font-weight:700}.attendance-control__status.is-error{color:#b91c1c}
 .attendance-control__orphan-travel{margin:14px 0;padding:14px;border:1px solid #d7e2ed;border-radius:12px;background:#fbfdff}
@@ -2252,6 +2314,26 @@ export function attendanceControlStylesHtml() {
 .attendance-control__manager-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin:12px 14px 14px;padding-top:12px;border-top:1px solid #edf1f5}.attendance-control__manager-actions>.ds-btn{min-height:36px}.attendance-control__manager-actions>.ds-input{width:160px;min-height:36px}.attendance-control__travel-edit{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;width:100%}.attendance-control__travel-edit label{min-height:36px;display:flex;align-items:center;gap:6px;padding:0 8px;border:1px solid #dbe4ee;border-radius:8px;background:#fff}.attendance-control__travel-edit .ds-input{width:150px;min-height:36px}.attendance-control__attachments{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 14px 12px;color:#334155;font-size:.9em}.attendance-control__resolved-note{margin:0;color:#166534;font-weight:800}.attendance-control__report-km{margin:4px 0 8px;color:#475569;font-size:.92em}.attendance-control__day-km{padding:0 10px 6px;color:#475569;font-size:.92em}.attendance-control__export{margin-top:14px}
 @media(max-width:900px){.attendance-control{padding:12px}.attendance-control__day>summary{grid-template-columns:1fr 1fr auto}.attendance-control__reports{padding:8px}.attendance-control__comparison-wrap{overflow-x:auto;margin-inline:8px}.attendance-control__comparison-table{min-width:820px}.attendance-control__report-card{margin-inline:8px}.attendance-control__manager-actions{margin-inline:8px}.attendance-control__report-card-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:600px){.attendance-control__uploads label{min-width:100%}.attendance-control__overview{grid-template-columns:repeat(2,minmax(0,1fr))}.attendance-control__day>summary{grid-template-columns:1fr auto}.attendance-control__day>summary .attendance-control__row-status{grid-column:1/-1}.attendance-control__report-card-grid{grid-template-columns:1fr 1fr}.attendance-control__manager-actions{justify-content:stretch}.attendance-control__manager-actions>.ds-btn,.attendance-control__manager-actions>.ds-input,.attendance-control__travel-edit .ds-input,.attendance-control__travel-edit .ds-btn{flex:1 1 100%;width:100%}.attendance-control__travel-edit label{width:100%;box-sizing:border-box}}
+
+/* Keep compact values intact; allow descriptive text to wrap naturally. */
+.attendance-control__comparison-wrap{overflow-x:auto;border:1px solid #d8e2ee;border-radius:10px;background:#fff}
+.attendance-control__comparison-wrap .attendance-control__comparison-title{margin:0;padding:8px 10px;border-bottom:1px solid #e2e8f0;background:#f8fafc;font-size:.86rem}
+.attendance-control__comparison-table{table-layout:auto;min-width:0;width:100%;border:0;border-radius:0}
+.attendance-control__comparison-table th,.attendance-control__comparison-table td{padding:7px 10px;border-bottom:1px solid #e2e8f0;border-inline-end:1px solid #e2e8f0;overflow-wrap:break-word;word-break:normal;line-height:1.35;vertical-align:middle}
+.attendance-control__comparison-table th:last-child,.attendance-control__comparison-table td:last-child{border-inline-end:0}
+.attendance-control__comparison-table thead th{background:#f5f8fc;color:#475569;font-size:.8rem;font-weight:800;white-space:nowrap}
+.attendance-control__comparison-table .ds-btn{white-space:nowrap;flex:0 0 auto;min-height:30px;padding:4px 10px}
+.attendance-control__parameter-table tbody th{width:1%;white-space:nowrap;background:#fbfdff}
+.attendance-control__parameter-table td:nth-child(2),.attendance-control__parameter-table td:nth-child(3){min-width:110px;width:auto}
+.attendance-control__parameter-table td:nth-child(4),.attendance-control__actions-cell{width:1%;white-space:nowrap}
+.attendance-control__row-action-buttons{flex-wrap:nowrap;gap:5px}
+.attendance-control__row-action-buttons .ds-btn{flex:0 0 auto;white-space:nowrap}
+.attendance-control__day>summary{min-height:38px;padding:8px 12px;grid-template-columns:130px minmax(0,1fr) max-content}
+.attendance-control__daily-travel>summary{grid-template-columns:max-content minmax(0,1fr) max-content;gap:10px}
+.attendance-control__daily-travel .attendance-control__comparison-table th:nth-child(2),.attendance-control__daily-travel .attendance-control__comparison-table th:nth-child(3),.attendance-control__daily-travel .attendance-control__comparison-table td:nth-child(2),.attendance-control__daily-travel .attendance-control__comparison-table td:nth-child(3){width:1%;white-space:nowrap}
+.attendance-control__employee-actions .ds-btn,.attendance-control__manager-actions .ds-btn{white-space:nowrap}
+@media(max-width:600px){.attendance-control__daily-travel>summary{grid-template-columns:1fr auto}.attendance-control__daily-travel>summary .attendance-control__row-status{grid-column:1/-1;white-space:normal}.attendance-control__row-action-buttons{flex-wrap:wrap}}
+
 </style>`;
 }
 
@@ -2556,8 +2638,8 @@ export function resultsHtml(result, month = '', options = {}) {
       { key: 'startTime', label: 'שעת התחלה', left: displayRow.startTime, editValue: current.startTime, right: dashboard?.startTime, always: true },
       { key: 'endTime', label: 'שעת סיום', left: displayRow.endTime, editValue: current.endTime, right: dashboard?.endTime, always: true },
       { key: 'workHours', label: 'סה״כ שעות', left: displayWorkHours(current), editValue: rowWorkHours(current), right: dashboard ? displayDashboardWorkHours(dashboard) : null, always: true, autoCalculated: true },
-      { key: 'publicTransport', label: 'שימוש בתחבורה ציבורית', left: publicTransport ? 'כן' : 'לא', editValue: publicTransport, right: null, visible: publicTransport || (publicTransportCost != null && publicTransportCost > 0) },
-      { key: 'publicTransportCost', label: 'תחבורה ציבורית (₪)', left: publicTransportCost, editValue: publicTransportCost, right: null, visible: publicTransport || (publicTransportCost != null && publicTransportCost > 0) },
+      { key: 'publicTransport', label: 'שימוש בתחבורה ציבורית', left: publicTransport ? 'כן' : 'לא', editValue: publicTransport, right: null, visible: !isNovPlusManual && (publicTransport || (publicTransportCost != null && publicTransportCost > 0)) },
+      { key: 'publicTransportCost', label: 'תחבורה ציבורית (₪)', left: publicTransportCost, editValue: current.publicTransportCost, right: null, visible: !isNovPlusManual && (publicTransport || (publicTransportCost != null && publicTransportCost > 0)) },
       { key: 'kilometers', label: 'ק״מ', left: training?.kilometers ?? attendanceKm, editValue: attendanceKm, right: dashboardKm, visible: (isMixedDaily && (attendanceKm || 0) > 0) || (txt(displayRow.date) < '2026-11-01' && (Boolean(training) || !publicTransport)) },
       { key: 'expenses', label: 'הוצאות', left: attendanceExpenses, editValue: attendanceExpenses, right: dashboardExpenses, visible: (attendanceExpenses != null && attendanceExpenses > 0) || (dashboardExpenses != null && dashboardExpenses > 0) || diffByKey.has('expenses') },
       { key: 'expenseDetails', label: 'פירוט הוצאה', left: current.expenseDetails, editValue: current.expenseDetails, right: null, visible: (attendanceExpenses != null && attendanceExpenses > 0) && hasValue(current.expenseDetails) },
@@ -2795,67 +2877,19 @@ export function resultsHtml(result, month = '', options = {}) {
     .map(row => [txt(row.emp_id) + '|' + txt(row.travel_date), row]));
   const needsDailyTravel = (date, rows = []) => rows.some(({ item }) =>
     attendanceNeedsDailyTravel(item?.attendance || item?.final, date));
-  const overlapByDay = new Map();
-  for (const overlap of (result.travelPayrollOverlaps || [])) {
-    const key = txt(overlap.emp_id) + '|' + txt(overlap.travel_date);
-    if (!overlapByDay.has(key)) overlapByDay.set(key, []);
-    overlapByDay.get(key).push(overlap);
-  }
-  const componentLabel = (component) => ({
-    kilometers: 'קילומטרים',
-    public_transport: 'תחבורה ציבורית',
-    cancellation: 'ביטול זמן'
-  }[component] || component);
-  const overlapHtml = (employeeId, date) => {
-    const rows = (overlapByDay.get(employeeId + '|' + date) || [])
-      .filter((row) => ['conflict', 'no_travel_vs_legacy', 'legacy_only_with_daily_zero', 'resolved'].includes(txt(row.status)));
-    if (!rows.length) return '';
-    const open = rows.filter((row) => row.status !== 'resolved');
-    const body = rows.map((row) => {
-      const openConflict = row.status !== 'resolved';
-      const resolveControls = openConflict && currentEmployeeCanMutate
-        ? `<div class="attendance-control__employee-actions" data-travel-overlap-resolve
-            data-emp="${escapeHtml(employeeId)}" data-date="${escapeHtml(date)}" data-component="${escapeHtml(txt(row.component))}">
-            <button type="button" class="ds-btn ds-btn--sm" data-travel-overlap-source="legacy">הכרע לפי ישן (${shown(row.legacy_value)})</button>
-            <button type="button" class="ds-btn ds-btn--sm" data-travel-overlap-source="daily">הכרע לפי יומי (${shown(row.daily_value)})</button>
-            <label>סכום ידני <input class="ds-input ds-input--sm" data-travel-overlap-manual type="number" min="0" step="0.01"></label>
-            <button type="button" class="ds-btn ds-btn--sm" data-travel-overlap-source="manual">הכרע ידני</button>
-            <label>נימוק <input class="ds-input ds-input--sm" data-travel-overlap-reason required placeholder="חובה"></label>
-          </div>`
-        : (row.status === 'resolved'
-          ? `<p class="attendance-control__manual-note">הוכרע: ${shown(row.chosen_source)} · ${shown(row.approved_amount)} · ${shown(row.resolved_by_name)} · ${shown(row.resolved_at ? new Date(row.resolved_at).toLocaleString('he-IL') : '')}<br>${shown(row.reason || '')}</p>`
-          : '');
-      return `<tr class="${openConflict ? 'attendance-control__comparison-row--issue' : ''}">
-        <td>${shown(componentLabel(row.component))}</td>
-        <td>${shown(row.legacy_value)}</td>
-        <td>${shown(row.daily_value)}</td>
-        <td>${shown(row.delta)}</td>
-        <td>${shown(row.status)}</td>
-        <td>${resolveControls}</td>
-      </tr>`;
-    }).join('');
-    return `<div class="attendance-control__comparison-wrap">
-      <p class="attendance-control__comparison-title">${open.length ? 'חריגת חפיפת נסיעות — נדרשת הכרעה לפני אישור/העברה לשכר' : 'חריגות נסיעות שהוכרעו'}</p>
-      <table class="attendance-control__comparison-table"><thead><tr>
-        <th>רכיב</th><th>Legacy</th><th>יומי</th><th>הפרש</th><th>סטטוס</th><th>הכרעה</th>
-      </tr></thead><tbody>${body}</tbody></table></div>`;
-  };
   const dailyTravelHtml = (employeeId,date,dayRows=[]) => {
     const record = dailyTravelByDay.get(employeeId+'|'+date);
     if (!needsDailyTravel(date,dayRows) && !(compact && record)) return '';
     if (!record) return '<div class="attendance-control__day attendance-control__daily-travel attendance-control__daily-travel--missing"><div class="attendance-control__report-line">'+
       '<strong>נסיעות · '+shown(dateLabel(date))+'</strong><span class="attendance-control__status-pill attendance-control__status-pill--issue">דיווח נסיעות חסר</span></div></div>';
-    const dayOverlaps = (overlapByDay.get(employeeId + '|' + date) || [])
-      .filter((row) => ['conflict', 'no_travel_vs_legacy', 'legacy_only_with_daily_zero'].includes(txt(row.status)));
-    const hasOpenOverlap = dayOverlaps.length > 0;
     const status = record.review_status === 'corrected' ? 'תוקן ואושר' : record.review_status === 'approved'
-      ? 'אושר' : record.review_status === 'rejected' ? 'נדחה · לא לתשלום' : (hasOpenOverlap ? 'ממתין להכרעת חריגה' : 'ממתין לאישור');
+      ? 'אושר' : record.review_status === 'rejected' ? 'נדחה · לא לתשלום' : 'ממתין לאישור';
     const staleApproval = ['approved','corrected'].includes(record.review_status) && record.eligible_for_signoff === false;
     const contextChanged = record.context_changed === true && record.review_status === 'pending_review';
     const km = record.no_travel ? 0 : optionalNumber(record.total_km);
     const minutes = record.no_travel ? 0 : optionalNumber(record.cancellation_minutes);
     const fare=record.no_travel ? 0 : optionalNumber(record.public_transport_cost);
-    const actions = record.review_status === 'pending_review' && currentEmployeeCanMutate && !hasOpenOverlap
+    const actions = record.review_status === 'pending_review' && currentEmployeeCanMutate
       ? (contextChanged
           ? '<p class="attendance-control__manual-note">פרטי הנוכחות השתנו מאז דיווח הנסיעות — יש לבדוק ולאשר באמצעות ״תיקון ואישור״ או לדחות.</p>'
           : '<button type="button" class="ds-btn ds-btn--sm" data-daily-travel-review="approve" data-daily-travel-employee="'+escapeHtml(employeeId)+'" data-daily-travel-date="'+escapeHtml(date)+'">אישור נסיעות</button>')+
@@ -2863,10 +2897,7 @@ export function resultsHtml(result, month = '', options = {}) {
         '<label>ק״מ מאושר <input class="ds-input ds-input--sm" data-daily-travel-correct-km type="number" min="0" max="10000" step="0.01" value="'+escapeHtml(String(km??0))+'"></label>'+
         '<label>ביטול זמן מאושר (דקות) <input class="ds-input ds-input--sm" data-daily-travel-correct-minutes type="number" min="0" max="1440" step="1" value="'+escapeHtml(String(minutes??0))+'"></label>'+
         '<button type="button" class="ds-btn ds-btn--sm" data-daily-travel-review="correct" data-daily-travel-employee="'+escapeHtml(employeeId)+'" data-daily-travel-date="'+escapeHtml(date)+'">תיקון ואישור</button>'
-      : (hasOpenOverlap && record.review_status === 'pending_review' && currentEmployeeCanMutate
-        ? '<p class="attendance-control__manual-note">אישור נסיעות נחסם עד להכרעת החריגה.</p>'
-          + '<button type="button" class="ds-btn ds-btn--sm" data-daily-travel-review="reject" data-daily-travel-employee="'+escapeHtml(employeeId)+'" data-daily-travel-date="'+escapeHtml(date)+'">דחייה</button>'
-        : '');
+      : '';
     const legRows = Array.isArray(record.legs) ? record.legs.map(leg =>
       '<tr><td>'+shown(leg.from)+' ← '+shown(leg.to)+'</td><td>'+shown(leg.minutes)+' דקות</td><td>'+shown(leg.kilometers)+' ק״מ</td><td>'+(leg.mode==='public_transport'?'תחבורה ציבורית · ₪'+shown(leg.transportCost||0):'רכב')+'</td></tr>').join('') : '';
     const resolved = ['approved','corrected'].includes(record.review_status);
@@ -2876,10 +2907,9 @@ export function resultsHtml(result, month = '', options = {}) {
     const reported = 'דווח: '+shown(km??'—')+' ק״מ · '+shown(minutes??'—')+' דקות'+(fare>0?' · תחבורה ציבורית: ₪'+shown(fare):'');
     const totals = record.review_status === 'rejected' ? 'נדחה לתשלום' :
       (resolved?'מאושר: ':'מדווח: ')+shown(summaryKm??'—')+' ק״מ · '+shown(summaryMinutes??'—')+' דקות ביטול זמן'+(summaryFare>0?' · ₪'+shown(summaryFare):'');
-    return '<details class="attendance-control__day attendance-control__daily-travel'+(hasOpenOverlap||contextChanged?' attendance-control__daily-travel--overlap':'')+'"'+(hasOpenOverlap||contextChanged?' open':'')+'><summary><strong>נסיעות · '+shown(dateLabel(date))+'</strong><span>'+totals+'</span><span class="attendance-control__row-status'+(hasOpenOverlap||contextChanged?' attendance-control__row-status--issue':'')+'">'+shown(staleApproval || contextChanged ? 'מסלול השתנה · נדרש תיקון' : status)+'</span></summary>'+
+    return '<details class="attendance-control__day attendance-control__daily-travel'+(contextChanged?' attendance-control__daily-travel--overlap':'')+'"'+(contextChanged?' open':'')+'><summary><strong>נסיעות · '+shown(dateLabel(date))+'</strong><span>'+totals+'</span><span class="attendance-control__row-status'+(contextChanged?' attendance-control__row-status--issue':'')+'">'+shown(staleApproval || contextChanged ? 'מסלול השתנה · נדרש תיקון' : status)+'</span></summary>'+
       '<div class="attendance-control__reports"><p>'+reported+'</p>'+
       (record.no_travel?'<p>העובד דיווח שלא נסע ביום זה.</p>':'')+
-      overlapHtml(employeeId, date)+
       (legRows?'<table class="attendance-control__comparison-table"><thead><tr><th>מסלול מדווח</th><th>משך</th><th>מרחק</th><th>אמצעי נסיעה</th></tr></thead><tbody>'+legRows+'</tbody></table>':'')+
       '<div class="attendance-control__employee-actions">'+actions+'</div></div></details>';
   };
@@ -2964,7 +2994,7 @@ export function resultsHtml(result, month = '', options = {}) {
     const managerApprovedBy = workflowByEmployee[employee.id]?.manager_approved_by_name;
     const managerPdfUrl = workflowByEmployee[employee.id]?.manager_pdf_sharepoint_url;
     const managerApprovedHtml = workflow.status === 'manager_approved'
-      ? `<div class="attendance-control__approved"><span>אושר על ידי המנהל · ממתין לבקרה סופית</span><span>${shown(managerApprovedBy)}</span><span>${shown(managerApprovedAt ? new Date(managerApprovedAt).toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' }) : '')}</span>${managerPdfUrl ? `<button type="button" class="ds-btn ds-btn--sm" data-payroll-open-sharepoint="${escapeHtml(String(managerPdfUrl))}">צפייה בדוח</button>` : '<span class="attendance-control__manual-note">PDF בהפקה / ממתין ל־retry</span>'}${options.canCancelSignature && !approval && managerApprovedAt ? `<button type="button" class="ds-btn ds-btn--sm" data-attendance-cancel-signature="${escapeHtml(employee.id)}">ביטול חתימת מנהל</button>` : ''}</div>`
+      ? `<div class="attendance-control__approved"><span>אושר על ידי המנהל · ממתין לבקרה סופית</span><span>${shown(managerApprovedBy)}</span><span>${shown(managerApprovedAt ? new Date(managerApprovedAt).toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' }) : '')}</span>${managerPdfUrl ? `<button type="button" class="ds-btn ds-btn--sm" data-payroll-open-sharepoint="${escapeHtml(String(managerPdfUrl))}">צפייה בדוח</button>` : '<span class="attendance-control__manual-note">PDF בהפקה / ממתין לניסיון חוזר</span>'}${options.canCancelSignature && !approval && managerApprovedAt ? `<button type="button" class="ds-btn ds-btn--sm" data-attendance-cancel-signature="${escapeHtml(employee.id)}">ביטול חתימת מנהל</button>` : ''}</div>`
       : '';
     const approvedHtml = approval
       ? `<div class="attendance-control__approved"><span>${approval.status === 'approved_for_payroll' ? 'הועבר לשכר' : 'אושר סופית · ממתין להעברה לשכר'}</span><span>${shown(approval.approved_by_name)}</span><span>${shown(approval.approved_at ? new Date(approval.approved_at).toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' }) : '')}</span><button type="button" class="ds-btn ds-btn--sm" data-payroll-view-pdf="${escapeHtml(String(approval.id || ''))}">צפייה בדוח</button></div>`
@@ -3040,6 +3070,7 @@ export function resultsHtml(result, month = '', options = {}) {
   const overviewDailyCanonicalDays = buildDailyCanonicalDaySet([...overviewRows, ...(result.dailyTravelReports || [])]);
   const overviewHours = new Map();
   let overviewKm = 0;
+  let overviewPublicTransportCost = 0;
   let overviewExpenses = 0;
   for (const row of overviewRows) {
     const type = activityTypeDisplayLabel(row.activityType) || 'אחר';
@@ -3048,20 +3079,25 @@ export function resultsHtml(result, month = '', options = {}) {
     const generationKind = txt(row.generationKind || row.generation_kind || row._source?.generation_kind || row._source?.generationKind);
     const isMixedDaily = generationKind === 'daily_travel_cancellation';
     const usesPublicTransport = asBoolean(row.publicTransport);
+    const projectionRow = {
+      employeeId: row.employeeId,
+      attendanceDate: row.date,
+      generationKind,
+      kilometers: optionalNumber(row.kilometers) || 0,
+      publicTransport: usesPublicTransport,
+      publicTransportCost: optionalNumber(row.publicTransportCost) || 0
+    };
     if (isMixedDaily || !usesPublicTransport) {
-      overviewKm += projectedPayrollKilometers({
-        employeeId: row.employeeId,
-        attendanceDate: row.date,
-        generationKind,
-        kilometers: optionalNumber(row.kilometers) || 0
-      }, { dailyCanonicalDays: overviewDailyCanonicalDays });
+      overviewKm += projectedPayrollKilometers(projectionRow, { dailyCanonicalDays: overviewDailyCanonicalDays });
     }
+    overviewPublicTransportCost += projectedPayrollPublicTransportCost(projectionRow, { dailyCanonicalDays: overviewDailyCanonicalDays });
     overviewExpenses += optionalNumber(row.expenses) || 0;
   }
   const preferredTypes = ['קורס', 'סדנה', 'ביטול זמן', 'הכשרה', 'תפעול', 'סיור', 'חדר בריחה'];
   const overviewCards = preferredTypes.filter((type) => (overviewHours.get(type) || 0) > 0)
     .map((type) => [`סה״כ ${type}`, formatDurationHours(overviewHours.get(type))]);
   if (overviewKm > 0) overviewCards.push(['סה״כ ק״מ', Math.round(overviewKm).toLocaleString('he-IL')]);
+  if (overviewPublicTransportCost > 0) overviewCards.push(['תחבורה ציבורית', `${Math.round(overviewPublicTransportCost).toLocaleString('he-IL')} ₪`]);
   if (overviewExpenses > 0) overviewCards.push(['הוצאות', `${Math.round(overviewExpenses).toLocaleString('he-IL')} ₪`]);
   const overviewHtml = overviewCards.length ? `<div class="attendance-control__overview">${overviewCards.map(([label, value]) => `<div class="attendance-control__overview-card"><span>${escapeHtml(label)}</span><strong>${escapeHtml(String(value))}</strong></div>`).join('')}</div>` : '';
   const summaryBar = `<div class="attendance-control__summary-bar"><span>מדריכים <b>${employees.size}</b></span><span>תקינים <b>${Math.max(0, employees.size - reviewEmployees)}</b></span><span>לבדיקה <b>${reviewEmployees}</b></span></div>`;
@@ -3631,11 +3667,7 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
         ? await api.attendanceControlDailyTravelReports({
             employeeIds:travelEmployeeIds,fromDate,toDate
           }) : []);
-      result.travelPayrollOverlaps = (attendanceRows.length && api.attendanceControlTravelPayrollOverlaps)
-        ? await api.attendanceControlTravelPayrollOverlaps({
-            employeeIds:travelEmployeeIds,fromDate,toDate
-          }).catch(()=>[])
-        : [];
+      result.travelPayrollOverlaps = [];
       title.textContent = `בקרת נוכחות – ${monthLabel}`;
       // Review sources are mandatory: never show a partly loaded manager approval screen.
       await loadApprovals();
@@ -3941,43 +3973,6 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
       }catch(error){
         setStatusMessage(error.message||'אישור ההוצאה נכשל',{error:true});
       }finally{unlockGroup();}
-      return;
-    }
-    const overlapResolve = clickEl.closest('[data-travel-overlap-source]');
-    if (overlapResolve) {
-      const wrap = overlapResolve.closest('[data-travel-overlap-resolve]');
-      const employeeId = txt(wrap?.dataset?.emp);
-      const date = txt(wrap?.dataset?.date);
-      const component = txt(wrap?.dataset?.component);
-      const chosenSource = txt(overlapResolve.dataset.travelOverlapSource);
-      const reason = txt(wrap?.querySelector('[data-travel-overlap-reason]')?.value);
-      const manualRaw = txt(wrap?.querySelector('[data-travel-overlap-manual]')?.value);
-      if (!employeeId || !date || !component || !['legacy', 'daily', 'manual'].includes(chosenSource)) return;
-      if (!reason) {
-        setStatusMessage('יש להזין נימוק להכרעת החריגה.', { error: true });
-        return;
-      }
-      let approvedAmount = 0;
-      if (chosenSource === 'manual') {
-        approvedAmount = Number(manualRaw);
-        if (!manualRaw || !Number.isFinite(approvedAmount) || approvedAmount < 0) {
-          setStatusMessage('יש להזין סכום ידני תקין.', { error: true });
-          return;
-        }
-      }
-      const unlockGroup = lockActionGroup(overlapResolve, '[data-travel-overlap-resolve]');
-      try {
-        await api.attendanceControlResolveTravelPayrollOverlap({
-          employeeId, date, component, chosenSource,
-          approvedAmount: Number.isFinite(approvedAmount) ? approvedAmount : 0,
-          reason
-        });
-        await loadAttendanceReview({ successMessage: 'הכרעת חריגת הנסיעות נשמרה' });
-      } catch (error) {
-        setStatusMessage(error.message || 'שמירת הכרעת החריגה נכשלה', { error: true });
-      } finally {
-        unlockGroup();
-      }
       return;
     }
     const dailyReview = clickEl.closest('[data-daily-travel-review]');

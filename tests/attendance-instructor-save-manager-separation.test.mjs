@@ -49,14 +49,16 @@ test('legacy blocked-code maps to refresh guidance, not a manager-approval save 
   );
 });
 
-test('manager control flags manual cancellation + travel path conflicts without inventing payroll pay', () => {
+test('manager control flags real payable manual + travel cancellation conflicts without false-positiving km-only, no_travel, or Nov+ Legacy rows', () => {
   const conflicts = listManualCancellationTravelConflictDays(
     [
+      // Real Nov+ overlap: manual (>0) + daily_travel_cancellation (>0)
       {
         attendance: {
           employeeId: '1538',
           date: '2026-11-19',
           activityType: 'ביטול זמן',
+          workHours: 1.08,
           _source: { generation_kind: null },
         },
       },
@@ -65,27 +67,75 @@ test('manager control flags manual cancellation + travel path conflicts without 
           employeeId: '1538',
           date: '2026-11-19',
           activityType: 'ביטול זמן',
+          workHours: 1.75,
           _source: { generationKind: 'daily_travel_cancellation' },
         },
       },
+      // Real Nov+ overlap via approved dailyTravelReports with approved_cancellation_minutes > 0
       {
         attendance: {
           employeeId: '1538',
           date: '2026-11-18',
           activityType: 'ביטול זמן',
+          workHours: 1,
+          _source: {},
+        },
+      },
+      // False-positive cases that must NOT be flagged:
+      // 1) km/PT-only day (approved_cancellation_minutes = 0, daily_travel_cancellation workHours = 0)
+      {
+        attendance: {
+          employeeId: '1528',
+          date: '2026-11-30',
+          activityType: 'ביטול זמן',
+          workHours: 1.5,
           _source: {},
         },
       },
       {
         attendance: {
+          employeeId: '1528',
+          date: '2026-11-30',
+          activityType: 'ביטול זמן',
+          workHours: 0,
+          _source: { generationKind: 'daily_travel_cancellation' },
+        },
+      },
+      // 2) Legacy travel_time_cancellation on Nov+ date must be ignored
+      {
+        attendance: {
+          employeeId: '1546',
+          date: '2026-11-26',
+          activityType: 'ביטול זמן',
+          workHours: 1.5,
+          _source: {},
+        },
+      },
+      {
+        attendance: {
+          employeeId: '1546',
+          date: '2026-11-26',
+          activityType: 'ביטול זמן',
+          workHours: 1.0,
+          _source: { generationKind: 'travel_time_cancellation' },
+        },
+      },
+      // 3) Regular non-cancellation activity
+      {
+        attendance: {
           employeeId: '1540',
           date: '2026-11-18',
           activityType: 'קורס',
+          workHours: 2,
           _source: {},
         },
       },
     ],
-    [{ emp_id: 1538, travel_date: '2026-11-18' }]
+    [
+      { emp_id: 1538, travel_date: '2026-11-18', review_status: 'approved', no_travel: false, approved_cancellation_minutes: 45 },
+      { emp_id: 1528, travel_date: '2026-11-30', review_status: 'approved', no_travel: false, approved_cancellation_minutes: 0 },
+      { emp_id: 1546, travel_date: '2026-11-26', review_status: 'rejected', no_travel: false, approved_cancellation_minutes: 0 },
+    ]
   );
   assert.deepEqual(conflicts, ['1538|2026-11-18', '1538|2026-11-19']);
   assert.match(control, /listManualCancellationTravelConflictDays/);
