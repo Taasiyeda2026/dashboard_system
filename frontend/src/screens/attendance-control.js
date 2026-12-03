@@ -2252,6 +2252,21 @@ export function attendanceControlStylesHtml() {
 .attendance-control__manager-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin:12px 14px 14px;padding-top:12px;border-top:1px solid #edf1f5}.attendance-control__manager-actions>.ds-btn{min-height:36px}.attendance-control__manager-actions>.ds-input{width:160px;min-height:36px}.attendance-control__travel-edit{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;width:100%}.attendance-control__travel-edit label{min-height:36px;display:flex;align-items:center;gap:6px;padding:0 8px;border:1px solid #dbe4ee;border-radius:8px;background:#fff}.attendance-control__travel-edit .ds-input{width:150px;min-height:36px}.attendance-control__attachments{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 14px 12px;color:#334155;font-size:.9em}.attendance-control__resolved-note{margin:0;color:#166534;font-weight:800}.attendance-control__report-km{margin:4px 0 8px;color:#475569;font-size:.92em}.attendance-control__day-km{padding:0 10px 6px;color:#475569;font-size:.92em}.attendance-control__export{margin-top:14px}
 @media(max-width:900px){.attendance-control{padding:12px}.attendance-control__day>summary{grid-template-columns:1fr 1fr auto}.attendance-control__reports{padding:8px}.attendance-control__comparison-wrap{overflow-x:auto;margin-inline:8px}.attendance-control__comparison-table{min-width:820px}.attendance-control__report-card{margin-inline:8px}.attendance-control__manager-actions{margin-inline:8px}.attendance-control__report-card-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:600px){.attendance-control__uploads label{min-width:100%}.attendance-control__overview{grid-template-columns:repeat(2,minmax(0,1fr))}.attendance-control__day>summary{grid-template-columns:1fr auto}.attendance-control__day>summary .attendance-control__row-status{grid-column:1/-1}.attendance-control__report-card-grid{grid-template-columns:1fr 1fr}.attendance-control__manager-actions{justify-content:stretch}.attendance-control__manager-actions>.ds-btn,.attendance-control__manager-actions>.ds-input,.attendance-control__travel-edit .ds-input,.attendance-control__travel-edit .ds-btn{flex:1 1 100%;width:100%}.attendance-control__travel-edit label{width:100%;box-sizing:border-box}}
+
+/* Keep compact values intact; allow descriptive text to wrap naturally. */
+.attendance-control__comparison-wrap{overflow-x:auto}
+.attendance-control__comparison-table{table-layout:auto;min-width:0}
+.attendance-control__comparison-table th,.attendance-control__comparison-table td{padding:7px 9px;border-inline-end:1px solid #e8edf3;overflow-wrap:normal;word-break:normal}
+.attendance-control__comparison-table th:last-child,.attendance-control__comparison-table td:last-child{border-inline-end:0}
+.attendance-control__comparison-table thead th,.attendance-control__comparison-table .ds-btn{white-space:nowrap}
+.attendance-control__parameter-table tbody th{width:1%;white-space:nowrap}
+.attendance-control__parameter-table td:nth-child(2),.attendance-control__parameter-table td:nth-child(3),.attendance-control__parameter-table td:nth-child(4),.attendance-control__actions-cell{width:auto}
+.attendance-control__row-action-buttons{flex-wrap:wrap;gap:5px}
+.attendance-control__row-action-buttons .ds-btn{flex:0 0 auto;white-space:nowrap}
+.attendance-control__daily-travel>summary{grid-template-columns:max-content minmax(0,1fr) max-content;gap:10px}
+.attendance-control__daily-travel .attendance-control__comparison-table th:nth-child(2),.attendance-control__daily-travel .attendance-control__comparison-table th:nth-child(3),.attendance-control__daily-travel .attendance-control__comparison-table td:nth-child(2),.attendance-control__daily-travel .attendance-control__comparison-table td:nth-child(3){width:1%;white-space:nowrap}
+@media(max-width:600px){.attendance-control__daily-travel>summary{grid-template-columns:1fr auto}.attendance-control__daily-travel>summary .attendance-control__row-status{grid-column:1/-1;white-space:normal}}
+
 </style>`;
 }
 
