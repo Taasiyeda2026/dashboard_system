@@ -1,3 +1,5 @@
+import { OFFICIAL_HEADERS } from './excel-templates.js';
+
 /** Existing live STEM structure: groups with criteria[id,label,students,educators].
  * Official source references are not evidence of a program meeting a criterion.
  * Mapping verification is separate from both answer fill and human verification.
@@ -42,11 +44,12 @@ export function collectStemCriteria(payload, elements) {
 
 export function renderStemCriteria(payload, escape) {
   const groups = Array.isArray(payload.stem_criteria) ? payload.stem_criteria : [];
-  const titles = ['תחום התוכן (לפחות שני קריטריונים)','תחום פדגוגי (לפחות שלושה קריטריונים)','תחום איכות והשפעה (לפחות שלושה קריטריונים)','תחום הערכה ומדידה (לפחות קריטריון אחד)','תחום יישום ותפעול (לפחות שני קריטריונים)'];
+  const titles = [1, 7, 13, 20, 23].map((row) => OFFICIAL_HEADERS[151][`A${row}`]);
+  const official = groups.length === titles.length && groups.every((group, i) => group.criteria?.length === [4, 4, 5, 2, 3][i]);
   if (!groups.length) return '<div class="gt-empty" data-stem-empty>קריטריוני STEM טרם הוזנו.</div>';
   return `<div class="gt-overflow gt-stem-workspace" data-stem-workspace><table class="gt-table"><tbody>
-    ${groups.map((group,gi)=>`<tr><th colspan="3">${escape(titles[gi] || group.group)}</th></tr>
-      ${gi===3?'':'<tr><th>קריטריונים</th><th>תלמידים</th><th>צוותי חינוך</th></tr>'}
+    ${groups.map((group,gi)=>`<tr><th colspan="3">${escape((official && titles[gi]) || group.group || group.title || '')}</th></tr>
+      ${gi === 3 && official ? '' : '<tr><th>קריטריונים</th><th>תלמידים</th><th>צוותי חינוך</th></tr>'}
       ${(group.criteria || []).map((criterion,ci)=>`<tr><th scope="row">${escape(criterion.label)}</th>
         ${['students','educators'].map(field=>`<td><textarea rows="5" data-stem-group="${gi}" data-stem-criterion="${ci}" data-stem-field="${field}">${escape(criterion[field] || '')}</textarea></td>`).join('')}
       </tr>`).join('')}`).join('')}

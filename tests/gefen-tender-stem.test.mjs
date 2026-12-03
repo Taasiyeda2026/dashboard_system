@@ -38,9 +38,11 @@ test('STEM edits preserve every existing group, identifier, answer, source and u
   assert.equal(result[0].criteria[0].verified, false);
 });
 
-test('STEM renderer never fabricates missing groups or treats stored minima as officially verified', () => {
+test('STEM renderer shows saved criteria without inventing missing groups or adding verification controls', () => {
   const escape = (s) => String(s).replace(/</g, '&lt;');
   assert.match(renderStemCriteria({}, escape), /טרם הוזנו/);
   assert.doesNotMatch(renderStemCriteria({}, escape), /data-stem-field/);
-  assert.match(renderStemCriteria(fixture(), escape), /נדרשת בדיקה/);
+  const html = renderStemCriteria(fixture(), escape);
+  assert.match(html, /fixture criterion/);
+  assert.doesNotMatch(html, /נדרשת בדיקה|לפחות שני קריטריונים|data-stem-field="verified"/);
 });

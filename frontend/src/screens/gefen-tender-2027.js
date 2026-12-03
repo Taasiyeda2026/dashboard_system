@@ -30,7 +30,7 @@ import {
   buildSubmissionAnswers, ensureAssociationQuestions
 } from '../gefen-tender/questionnaires.js';
 import {
-  BASKET_112_TITLE, CHAPTERS_112, association112, countWords,
+  BASKET_112_TITLE, CHAPTERS_112, association112, countWords, detailRequiresYes,
   enrichQuestion112, programsWith112, withinWordLimit,
   limitAppliesToExtra, limitedAnswerText, professionalRequirementText
 } from '../gefen-tender/questionnaire-112.js';
@@ -40,7 +40,7 @@ import { thresholdsPayload } from '../gefen-tender/thresholds-112.js';
 import {
   downloadWorkbook, exportApprovedAnswersWorkbook, exportOfficialFormPackage, officialTemplateLink
 } from '../gefen-tender/excel-forms.js';
-import { fillVerifiedTemplateFile, rowsForForm, templateMeta, validateOfficialTemplate, OFFICIAL_HEADERS } from '../gefen-tender/excel-templates.js';
+import { editPersonFormPayload, fillOfficialFormFile, hasPersonCvDocument, rowsForForm, templateMeta, validateOfficialTemplate, OFFICIAL_HEADERS } from '../gefen-tender/excel-templates.js';
 import {
   fileRuleForArea, makeLinkedDocument, normalizeDocuments, primaryDocumentUrl,
   renderDocumentUploader, uploadGefenDocument, gefenSharePointInvoke
@@ -1020,7 +1020,19 @@ export async function mountGefenTender(root) {
         return `<section class="gt-panel"><div class="gt-toolbar"><button type="button" data-direct-form="${code}">ייצוא Excel</button></div><div class="gt-overflow"><table class="gt-table"><thead>
           <tr><th colspan="7">${esc(headers.A1)}</th></tr>
           ${code===159 ? `<tr><th rowspan="2">${esc(headers.A2)}</th><th rowspan="2">${esc(headers.B2)}</th><th rowspan="2">${esc(headers.C2)}</th><th colspan="3">${esc(headers.D2)}</th><th rowspan="2">${esc(headers.G2)}</th></tr><tr>${['D3','E3','F3'].map(k=>`<th>${esc(headers[k])}</th>`).join('')}</tr>` : `<tr>${fields.map(k=>`<th>${esc(headers[k])}</th>`).join('')}</tr>`}
-          </thead><tbody>${data.map(item=>`<tr>${keys.map(k=>`<td>${k==='name' && people.find(person=>person.title===item.name) ? `<button type="button" class="gt-text-action" data-person-dossier="${esc(people.find(person=>person.title===item.name).id)}">${esc(item.name)}</button>` : esc(item[k] || '')}</td>`).join('')}</tr>`).join('') || '<tr><td colspan="7">טרם שויכו אנשי צוות.</td></tr>'}</tbody></table></div></section>`;
+          </thead><tbody>${data.map((item) => `<tr>${keys.map((key, index) => {
+            if (!item.personId) return `<td>${esc(item[key] || '')}</td>`;
+            if (key === 'name') return `<td><button type="button" class="gt-text-action" data-person-dossier="${esc(item.personId)}">${esc(item.name)}</button></td>`;
+            const person = people.find((entry) => entry.id === item.personId);
+            const attr = `aria-label="${esc(headers[fields[index]])}" data-person-form="${code}" data-person-id="${esc(item.personId)}" data-person-index="${item.experienceIndex}" data-person-field="${key}" data-original="${esc(item[key] || '')}"`;
+            const choices = key === 'relation' ? RECOMMENDER_RELATIONS : key === 'cv' ? ['כן', 'לא'] : null;
+            if (key === 'cv' && hasPersonCvDocument(person?.payload)) return '<td>כן</td>';
+            const value = item[key] || '';
+            const control = choices ? `<select ${attr}><option value=""></option>${[...new Set([...choices, ...(value ? [value] : [])])].map((option) => `<option${option === value ? ' selected' : ''}>${esc(option)}</option>`).join('')}</select>`
+              : key === 'detail' ? `<textarea rows="3" ${attr}>${esc(value)}</textarea>`
+                : `<input ${attr} value="${esc(value)}">`;
+            return `<td>${control}</td>`;
+          }).join('')}</tr>`).join('') || '<tr><td colspan="7">טרם שויכו אנשי צוות.</td></tr>'}</tbody></table></div></section>`;
       }).join('')}
       ${assigned.length ? `<details class="gt-details"><summary>עריכת שיוכים</summary>
         <div class="gt-overflow"><table class="gt-table"><thead><tr><th>שם</th><th>מפתח</th><th>מפעיל</th></tr></thead><tbody>
@@ -1264,9 +1276,8 @@ export async function mountGefenTender(root) {
   }
 
   function formPreparation(stored) {
-    if (stored?.base64 && stored.mapping_verified === true) return { ready: true, status: 'זמין להפקה' };
-    if (!stored?.base64) return { status: 'חסר קובץ מקור', action: 'יש להעלות את קובץ הטופס במסמכים ותבניות.' };
-    return { status: 'טרם הוכן להגשה', action: 'נדרשת בדיקה של הטופס לפני הפקתו.' };
+    if (stored?.base64) return { ready: true, status: 'זמין להפקה' };
+    return { status: 'חסר קובץ מקור', action: 'יש לצרף את קובץ המקור במסמכים ותבניות.' };
   }
 
   function documentsTab() {
@@ -1344,10 +1355,12 @@ export async function mountGefenTender(root) {
       ? `<small class="gt-count" data-extra-count>${String(q.answer_extra || '').length} / ${a.limit} תווים (טקסט משלים)</small>`
       : '';
     if (type === 'yes_no_text' || (choices && a.extra_text)) {
+      const onlyOnYes = detailRequiresYes(submissionCode, a.number ?? q.number);
+      const detail = `<textarea data-q-extra class="gt-ta--long" rows="4" placeholder="טקסט משלים"${extraMax}>${esc(q.answer_extra || '')}</textarea>${extraHint}`;
       return `<div class="gt-choice-row">${(choices || ['כן', 'לא']).map((c) =>
         `<label><input type="radio" name="qchoice-${questionPosition}" data-q-choice value="${esc(c)}"${String(q.answer || '') === c ? ' checked' : ''}>${esc(c)}</label>`
       ).join('')}</div>
-      <textarea data-q-extra class="gt-ta--long" rows="4" placeholder="טקסט משלים"${extraMax}>${esc(q.answer_extra || '')}</textarea>${extraHint}`;
+      ${onlyOnYes ? `<div data-q-detail-on-yes${q.answer === 'כן' ? '' : ' hidden'}>${detail}</div>` : detail}`;
     }
     if (type === 'single_choice' && choices) {
       return `<div class="gt-choice-row">${choices.map((c) =>
@@ -1389,6 +1402,22 @@ export async function mountGefenTender(root) {
     ];
     return `<div class="gt-question-references" aria-label="כלי עזר ומקורות">${extras.map(([label, count, body]) =>
       `<details class="gt-question-reference"><summary><span>${label}</span>${count ? `<span class="gt-ref-count">${count}</span>` : ''}</summary><div class="gt-question-reference__body">${body}</div></details>`).join('')}</div>`;
+  }
+
+  function questionFormActions(number) {
+    const code = submissionCode === 112 ? { 16: 174, 24: 159, 25: 160 }[number]
+      : submissionCode === 706 && Number(number) === 5 ? 151 : null;
+    if (!code) {
+      if (submissionCode !== 112 || ![28, 29].includes(Number(number))) return '';
+      const label = Number(number) === 28 ? 'רשומות ניסיון ומוסדות' : 'מסמכי המלצות';
+      return `<button type="button" data-open-program-sub="experience">${label}</button>`;
+    }
+    const form = EXCEL_FORMS.find((item) => item.code === code);
+    const view = code === 151 ? 'data-stem-mode' : `data-open-program-sub="${code === 174 ? 'syllabus' : 'people'}"`;
+    return `<div class="gt-toolbar">
+      <button type="button" ${view}>פתיחת ${esc(form.title)}</button>
+      <button type="button" data-direct-form="${code}">ייצוא טופס ${code}</button>
+    </div>`;
   }
 
   function submissionTab(row, scopeCtx = {}) {
@@ -1517,6 +1546,7 @@ export async function mountGefenTender(root) {
           <summary><span>${esc(a.number || i + 1)}. ${esc(a.label)}</span>${statusText(answerStateLabel(state), answerTone(state))}</summary>
           <div class="gt-question-card__body">
             ${requirementsCollapsibleHtml(question, a)}
+            ${questionFormActions(a.number)}
             <div class="gt-answer-area" data-answer-block="${i}" data-question-index="${i}">${renderQuestionInput(a, q, i)}</div>
             <div class="gt-answer-meta"><span class="gt-count" data-answer-count="${i}">${limited.length}${question.limit ? ` / ${Number(question.limit)}` : ''} תווים · ${countWords(limited)}${question.limit_words ? ` / ${Number(question.limit_words)}` : ''} מילים</span></div>
             <div class="gt-q-actions">
@@ -1586,6 +1616,7 @@ export async function mountGefenTender(root) {
           ${statusText(answerStateLabel(st), answerTone(st))}
         </div>
         ${requirementsCollapsibleHtml(qObj, current)}
+        ${questionFormActions(current.number)}
         <div class="gt-answer-area" data-answer-block="${currentIdx}" data-question-index="${currentIdx}">
           ${renderQuestionInput(current, qObj, currentIdx)}
         </div>
@@ -1671,7 +1702,7 @@ export async function mountGefenTender(root) {
     const text = scope.querySelector('[data-q-text]');
     const extra = scope.querySelector('[data-q-extra]');
     if (scope.querySelector('[data-q-multi]')) return { answer: multi, answer_extra: '' };
-    if (choice && extra) return { answer: choice.value, answer_extra: extra.value };
+    if (choice && extra) return { answer: choice.value, answer_extra: extra.closest('[data-q-detail-on-yes]')?.hidden ? '' : extra.value };
     if (choice) return { answer: choice.value, answer_extra: '' };
     if (scope.querySelector('[data-q-choice]')) return { answer: '', answer_extra: extra?.value || '' };
     if (text) return { answer: text.value, answer_extra: '' };
@@ -1828,12 +1859,31 @@ export async function mountGefenTender(root) {
     return { payload: p, answer: buildSubmissionAnswers({ ...row, payload: p }).find((x) => x.key === a.key) };
   }
 
+  async function savePersonFormEdits() {
+    const changes = new Map();
+    for (const element of root.querySelectorAll('[data-person-field]')) {
+      const { personId, personIndex, personForm, personField, original } = element.dataset;
+      if (element.value === original) continue;
+      if (!changes.has(personId)) changes.set(personId, []);
+      changes.get(personId).push({
+        element, index: Number(personIndex), code: Number(personForm), field: personField, value: element.value
+      });
+    }
+    for (const [id, edits] of changes) {
+      const person = rows.find((item) => item.kind === 'operator' && item.id === id);
+      if (!person || !(await saveViaRpc(person, editPersonFormPayload(person.payload, edits)))) return false;
+      for (const { element, value } of edits) element.dataset.original = value;
+    }
+    return true;
+  }
+
   async function saveQuestionBeforeNavigation() {
     clearTimeout(autosaveTimer);
     if (!dirty) return await saves.flush();
     if (tab !== 'submission') {
       const row = get();
       if (row?.kind === 'program') {
+        if (!(await savePersonFormEdits())) return false;
         if (!(await saveViaRpc(row, collectProgramPayload(row)))) return false;
         const admin = administrative();
         if (showUnassigned && admin && root.querySelector('[data-k-related]')) return saveViaRpc(admin, collectAdministrativePayload(admin));
@@ -2044,7 +2094,8 @@ export async function mountGefenTender(root) {
     const stored = administrative()?.payload?.excel_templates?.[code];
     if (!stored?.base64) throw new Error('חסר קובץ מקור לטופס ' + code);
     const bytes = Uint8Array.from(atob(stored.base64), char => char.charCodeAt(0));
-    return fillVerifiedTemplateFile(bytes, stored, rowsForForm(code, row, rows.filter(item => item.kind === 'operator')));
+    const XLSX = await import('xlsx');
+    return fillOfficialFormFile(XLSX, bytes, code, rowsForForm(code, row, rows.filter((item) => item.kind === 'operator')));
   }
 
   function downloadFormBytes(bytes, filename, mime) {
@@ -2056,10 +2107,11 @@ export async function mountGefenTender(root) {
 
   async function openExportDialog() {
     if (!(await saveQuestionBeforeNavigation())) return;
-    const row = get() || (tab === 'documents' ? rows.find((item) => item.kind === 'program' && item.id === exportProgramId) : null);
+    const programId = tab === 'documents' ? exportProgramId : tab === 'submission' ? submissionId : selected;
+    const row = rows.find((item) => item.kind === 'program' && item.id === programId);
     if (!row || row.kind !== 'program') { setStatus('יש לבחור תוכנית להפקה.', 'warn'); return; }
     const forms = EXCEL_FORMS.filter((form) => !form.requiresBasket
-      || (row.payload.associations || []).some((association) => Number(association.code) === form.requiresBasket));
+      || (row.payload.associations || []).some((association) => Number(association.code) === form.requiresBasket && needsSubmission(association)));
     const questionnaires = questionnaireAssociations(row);
     const preferredCode = selected === row.id && questionnaires.some((item) => Number(item.code) === submissionCode)
       ? submissionCode : Number((questionnaires.find(needsSubmission) || questionnaires[0])?.code);
@@ -2084,7 +2136,6 @@ export async function mountGefenTender(root) {
       if (!button) return;
       button.disabled = true;
       try {
-        const XLSX = await import('xlsx');
         if (button.matches('[data-export-all-official]')) {
           const { zipSync } = await import('fflate');
           const files = {};
@@ -2097,14 +2148,16 @@ export async function mountGefenTender(root) {
           downloadFormBytes(await officialFormBytes(code,row), `form-${code}-${row.payload.number || row.id}.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
         } else if (button.matches('[data-export-selected-answers]')) {
           const code = Number(dialog.querySelector('[data-export-code]').value);
+          const XLSX = await import('xlsx');
           const wb = await exportApprovedAnswersWorkbook(XLSX, row, code);
           downloadWorkbook(XLSX, wb, `gefen-${code}-${row.id}.xlsx`);
         } else {
+          const XLSX = await import('xlsx');
           const { wb } = await exportOfficialFormPackage(XLSX, row, rows);
           downloadWorkbook(XLSX, wb, `gefen-data-package-${row.id}.xlsx`);
         }
       } catch (error) {
-        dialog.querySelector('[data-export-error]').textContent = 'ההפקה נכשלה. יש לבדוק את קובץ הטופס ולנסות שוב.';
+        dialog.querySelector('[data-export-error]').textContent = error.message || 'ההפקה נכשלה.';
       } finally {
         button.disabled = false;
       }
@@ -2191,7 +2244,7 @@ export async function mountGefenTender(root) {
     const directForm = ev.target.closest('[data-direct-form]');
     if (directForm) {
       if (!(await saveQuestionBeforeNavigation())) return;
-      const row = get();
+      const row = tab === 'submission' ? rows.find((item) => item.id === submissionId) : get();
       if (!row || row.kind !== 'program') return;
       directForm.disabled = true;
       try {
@@ -2361,7 +2414,7 @@ export async function mountGefenTender(root) {
     }
     if (t.matches('[data-save-program]')) {
       const row = get();
-      if (row && await saveViaRpc(row, collectProgramPayload(row))) draw();
+      if (row && await saveQuestionBeforeNavigation()) draw();
       return;
     }
     if (t.matches('[data-save-operator]')) {
@@ -2812,7 +2865,7 @@ export async function mountGefenTender(root) {
     if (rendering) return;
     const t = ev.target;
     if (t.closest('dialog')) return;
-    const editingField = t.matches('[data-field],[data-a],[data-q-text],[data-q-extra],[data-q-choice],[data-q-multi],[data-dev-id],[data-op-id],[data-exp-field],[data-rec-field],[data-syl-field],[data-pexp-field],[data-prec-field],[data-stem-field],[data-k-related]') || t.closest('[data-multi]') || t.closest('[data-add-knowledge-form]');
+    const editingField = t.matches('[data-field],[data-a],[data-q-text],[data-q-extra],[data-q-choice],[data-q-multi],[data-dev-id],[data-op-id],[data-exp-field],[data-rec-field],[data-syl-field],[data-pexp-field],[data-prec-field],[data-stem-field],[data-person-field],[data-k-related]') || t.closest('[data-multi]') || t.closest('[data-add-knowledge-form]');
     if (!editingField && dirty && !(await saveQuestionBeforeNavigation())) return;
     if (t.matches('[data-doc-file]') && t.files?.length) {
       const scope = t.dataset.docFile;
@@ -2934,6 +2987,8 @@ export async function mountGefenTender(root) {
     }
     if (editingField) {
       const answerBlock = t.closest('[data-answer-block]');
+      const conditionalDetail = answerBlock?.querySelector('[data-q-detail-on-yes]');
+      if (conditionalDetail && t.matches('[data-q-choice]')) conditionalDetail.hidden = t.value !== 'כן';
       if (answerBlock) editedAnswers.add(Number(answerBlock.dataset.answerBlock));
       scheduleAutosave();
       if (t.matches('[data-field]')) {

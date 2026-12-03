@@ -441,3 +441,38 @@ test('attendance review errors use red text only with no yellow or brown warning
   assert.match(source, /attendance-control__comparison-row--issue th,.attendance-control__comparison-row--issue td\{background:transparent\}/);
   assert.doesNotMatch(source, /⚠ לבדיקה|⚠ לאישור/);
 });
+
+test('compact manager report keeps matched, mismatched and standalone travel rows visible', () => {
+  const attendance = {
+    employeeId: '10', employeeName: 'דנה', workHours: 1, recordId: 'course-source',
+    activityType: 'קורס', program: 'קורס א', date: '2026-12-01',
+    school: 'בית ספר א', startTime: '09:00', endTime: '10:00'
+  };
+  const html = resultsHtml({
+    comparisons: [
+      { id: 'matched', attendance, final: attendance, dashboard: attendance, differences: [] },
+      { id: 'mismatch', attendance, final: attendance, dashboard: { ...attendance, school: 'בית ספר ב' },
+        differences: [{ key: 'school', label: 'מוסד', attendance: 'בית ספר א', dashboard: 'בית ספר ב' }] },
+      { id: 'no-match', attendance, final: attendance, unmatched: true, differences: [] }
+    ],
+    notCompared: [
+      { id: 'training', attendance: { ...attendance, recordId: 'training', activityType: 'הכשרה', program: 'הכשרת בדיקה' } },
+      { id: 'operations', attendance: { ...attendance, recordId: 'operations', activityType: 'תפעול', program: 'תפעול בדיקה' } },
+      { id: 'cancellation', attendance: { ...attendance, recordId: 'cancellation', activityType: 'ביטול זמן',
+        _source: { generationKind: 'travel_time_cancellation', sourceAttendanceRecordId: 'course-source' } } }
+    ],
+    dailyTravelReports: [{ emp_id: '10', travel_date: '2026-12-02', total_km: 23, cancellation_minutes: 12, review_status: 'pending_review' }],
+    expenseReports: [{ emp_id: '10', id: 'expense', expense_date: '2026-12-03', amount: 12, attachments: [{ storage_path: 'qa/receipt', file_name: 'receipt.pdf' }] }]
+  }, '2026-12', { ...submittedWorkflow(10), compactManagerReview: true });
+  assert.equal((html.match(/class="attendance-control__compact-row"/g) || []).length, 6);
+  for (const id of ['training', 'operations', 'cancellation']) {
+    assert.match(html, new RegExp('data-attendance-row-id="' + id + '"'));
+  }
+  assert.match(html, /תואם לדשבורד/);
+  assert.match(html, /פער: מוסד/);
+  assert.match(html, /ללא התאמה/);
+  assert.match(html, /בית ספר ב/);
+  assert.match(html, /12 דקות ביטול זמן/);
+  assert.match(html, /data-payroll-pending-travel="2"/);
+  assert.match(html, /data-attendance-open-attachment="qa\/receipt"[^>]*aria-label="צפייה במסמך: receipt.pdf"><svg/);
+});

@@ -17,7 +17,8 @@ export function managerAttendancePriorityRows(roster = [], summary = {}, resolve
     const recordCount = summary.recordCounts?.get(employeeId) || 0;
     const overview = resolveOverview({
       workflow: summary.workflowByEmployee?.get(employeeId) || {},
-      recordCount
+      recordCount,
+      hasSupplementalReports: summary.supplementalReportsByEmployee?.get(employeeId) === true
     });
     const auditCount = number(summary.auditByEmployee?.get(employeeId));
     const submitted = overview.status === 'submitted';

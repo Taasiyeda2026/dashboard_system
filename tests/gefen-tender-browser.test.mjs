@@ -300,6 +300,12 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
     await page.locator('[data-select="test-program"]').click();
     await expect(page.locator('[data-dossier-section="questionnaires"]')).toBeVisible();
     await expect(page.locator('[data-question-view="single"]')).toBeDisabled();
+    await page.locator('[data-dossier-toggle="people"]').click();
+    await page.locator('[data-person-form="159"][data-person-field="detail"]').fill('ניסיון שנערך בטופס החובה');
+    await page.locator('[data-save-program]').click();
+    await expect.poll(() => page.evaluate(() => window.fixtureRows.find((row) => row.id === 'test-person').payload.person_experience_records[0].detail)).toBe('ניסיון שנערך בטופס החובה');
+    await expect(page.locator('[data-person-form="160"][data-person-field="detail"]')).toHaveValue('ניסיון שנערך בטופס החובה');
+    assert.equal(await page.evaluate(() => window.fixtureRows.find((row) => row.id === 'test-person').payload.person_experience_records[0].archived_evidence), 'preserve');
     await page.locator('[data-dossier-toggle="details"]').click();
     await page.locator('[data-field="summary"]').fill('טיוטה בזמן כשל תקשורת');
     await page.evaluate(() => { window.fixtureFailure = { message: 'network unavailable' }; });
@@ -332,7 +338,8 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
     await page.locator('[data-export-dialog]').click();
     await expect(page.locator('dialog')).toBeVisible();
     await expect(page.locator('[data-export-selected-answers]')).toBeVisible();
-    await expect(page.locator('[data-export-official="151"]')).toBeDisabled();
+    await expect(page.locator('[data-export-official="151"]')).toHaveCount(0);
+    await expect(page.locator('[data-export-official="159"]')).toBeDisabled();
     const downloadPromise = page.waitForEvent('download');
     await page.getByText('גיליון עזר לעבודה', { exact: true }).click();
     await page.locator('[data-export-data-package]').click();
@@ -356,8 +363,6 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
     await page.locator('[data-stem-mode]').click();
     await expect(page.locator('[data-stem-workspace]')).toContainText('תחום התוכן');
     await expect(page.locator('[data-stem-workspace]')).not.toContainText(/criterion-0-0|מיפוי/);
-    await page.locator('[data-stem-group-panel="0"] > summary').click();
-    await page.locator('[data-stem-group-panel="0"] > details > summary').first().click();
     await page.locator('[data-stem-group="0"][data-stem-criterion="0"][data-stem-field="students"]').fill('מענה STEM מעודכן לבדיקה');
     await page.locator('[data-save-program]').click();
     await expect.poll(() => page.evaluate(() => window.fixtureRows[0].payload.stem_criteria[0].criteria[0].students)).toBe('מענה STEM מעודכן לבדיקה');

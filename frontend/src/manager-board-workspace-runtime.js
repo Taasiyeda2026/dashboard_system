@@ -8,7 +8,7 @@ import { requestAttendanceCorrectionReason } from './manager-attendance-return-d
 import {
   managerAttendancePriorityRows,
   managerAttendanceAttentionTotals
-} from './manager-attendance-priority.js?v=20261203-manager-attendance-continuity-v1';
+} from './manager-attendance-priority.js?v=20261203-manager-travel-only-v1';
 import {
   managerAttendanceHandoffState,
   managerAttendanceHandoffTotals
@@ -18,13 +18,14 @@ import {
   attendanceExpenseNeedsReview,
   attendanceNeedsDailyTravel,
   attendanceRecordReviewIsApproved,
+  attendanceTravelHasCancellation,
   isDailyTravelReadyForSignoff,
   normalizeAttendanceApiRows,
   attendanceControlStylesHtml,
   attendanceMonthDateRange,
   bindAttendanceControl,
   resolveManagerAttendanceOverviewState
-} from './screens/attendance-control.js?v=20261203-manager-attendance-continuity-v1';
+} from './screens/attendance-control.js?v=20261203-manager-travel-only-v1';
 import { tableHtml as trackingTableHtml } from './manager-board-employee-file-tracking.js?v=20261004-overdue-date-red-v1';
 
 const MANAGER_WORKSPACE_TAB_KEY = 'manager_board_workspace_tab';
@@ -419,6 +420,7 @@ async function loadAttendanceSummary(roster, ym, force = false) {
   const pendingRecordsByEmployee = new Map(ids.map(id => [id, 0]));
   const pendingTravelByEmployee = new Map(ids.map(id => [id, 0]));
   const missingTravelByEmployee = new Map(ids.map(id => [id, 0]));
+  const supplementalReportsByEmployee = new Map();
   const pendingExpensesByEmployee = new Map(ids.map(id => [id, 0]));
   const reviewRows = recordsError ? [] : normalizeAttendanceApiRows(records)
     .filter(row => recordCounts.has(row.employeeId) && row.date.slice(0, 7) === ym);
@@ -453,17 +455,25 @@ async function loadAttendanceSummary(roster, ym, force = false) {
     if (!report) increment(missingTravelByEmployee, row.employeeId);
     else if (!isDailyTravelReadyForSignoff(report)) increment(pendingTravelByEmployee, row.employeeId);
   }
+  for (const [key, report] of travelByDay) {
+    const [id, date] = key.split('|');
+    if (date.slice(0, 7) === ym && recordCounts.has(id)) supplementalReportsByEmployee.set(id, true);
+    if (date.slice(0, 7) === ym && pendingTravelByEmployee.has(id)
+      && !requiredTravelDays.has(key) && attendanceTravelHasCancellation(report) && !isDailyTravelReadyForSignoff(report)) {
+      increment(pendingTravelByEmployee, id);
+    }
+  }
   for (const row of expensesError ? [] : expenses.value) {
     const id = text(row.emp_id);
-    if (pendingExpensesByEmployee.has(id) && text(row.expense_date).slice(0, 7) === ym && attendanceExpenseNeedsReview(row)) {
-      increment(pendingExpensesByEmployee, id);
-    }
+    if (!recordCounts.has(id) || text(row.expense_date).slice(0, 7) !== ym) continue;
+    supplementalReportsByEmployee.set(id, true);
+    if (attendanceExpenseNeedsReview(row)) increment(pendingExpensesByEmployee, id);
   }
 
   const value = {
     recordCounts, workflowByEmployee, approvals, records, recordsError, approvalsError, workflowError,
     auditByEmployee, auditError, pendingRecordsByEmployee, pendingTravelByEmployee,
-    missingTravelByEmployee, pendingExpensesByEmployee, reviewsError, travelError, expensesError
+    missingTravelByEmployee, pendingExpensesByEmployee, supplementalReportsByEmployee, reviewsError, travelError, expensesError
   };
   attendanceSummaryCache.set(key, { value, loadedAt: Date.now() });
   return value;
@@ -800,6 +810,17 @@ function buildScopedAttendanceApi(roster, snapshot = null, onWrite = null) {
           return value;
         };
       }
+      if (prop === 'managerBulkCourseReview' && typeof target[prop] === 'function') {
+        return async (request) => {
+          const value = await target[prop](request);
+          if (request.apply) {
+            snapshot = null;
+            attendanceSummaryCache.clear();
+            onWrite?.();
+          }
+          return value;
+        };
+      }
       if (prop === 'attendanceControlUpdateRecord' || prop === 'attendanceControlApproveRecord'
           || prop === 'reviewAttendanceTravelCompensation' || prop === 'attendanceControlDeleteRecord'
           || prop === 'attendanceControlCancelSignature' || prop === 'attendanceControlRestoreRecord'
@@ -885,6 +906,38 @@ async function bindEmbeddedAttendance(report, roster, context, onWrite) {
     [data-manager-attendance-host] .attendance-control__uploads,
     [data-manager-attendance-host] .attendance-control__summary-bar,
     [data-manager-attendance-host] .attendance-control__metrics-details { display:none !important; }
+    [data-manager-attendance-host] .attendance-control__day > .attendance-control__compact-row,
+    [data-manager-attendance-host] .attendance-control__compact-columns {
+      display: grid;
+      grid-template-columns: 5.8rem 5rem minmax(0,1.2fr) minmax(0,1fr) 6.5rem 4.5rem minmax(0,1fr) minmax(0,1fr);
+      padding: 6px 8px;
+      gap: 6px;
+      font-size: .83rem;
+      overflow-wrap: anywhere;
+    }
+    [data-manager-attendance-host] .attendance-control__compact-columns {
+      font-weight: 700; background: #f8fafc;
+    }
+    [data-manager-attendance-host] .attendance-control__compact-heading { margin: 6px 8px; font-size: .9rem; }
+    [data-manager-attendance-host] .attendance-control__compact-row .attendance-control__row-status { grid-column: auto; }
+    [data-manager-attendance-host] .attendance-control__employee-days { gap: 4px; }
+    [data-manager-attendance-host] .attendance-control__expense--compact {
+      display: grid; grid-template-columns: auto minmax(0,1fr) auto auto; align-items: center; gap: 6px;
+      padding: 6px 8px;
+    }
+    [data-manager-attendance-host] .attendance-control__expense-actions { grid-column: 1/-1; display: flex; flex-wrap: wrap; gap: 6px; }
+    [data-manager-attendance-host] .attendance-control__expense-actions:empty { display: none; }
+    [data-manager-attendance-host] .attendance-control__expense-actions svg { width: 16px; height: 16px; }
+    @media (max-width: 760px) {
+      [data-manager-attendance-host] .attendance-control__compact-columns { display:none; }
+      [data-manager-attendance-host] .attendance-control__day > .attendance-control__compact-row {
+        grid-template-columns: repeat(4,minmax(0,1fr)); gap: 3px 5px; font-size: .78rem;
+      }
+      [data-manager-attendance-host] .attendance-control__compact-row > :is(:nth-child(3), :nth-child(4), :nth-child(7), :nth-child(8)) {
+        grid-column: span 2;
+      }
+      [data-manager-attendance-host] .attendance-control__expense--compact { grid-template-columns: repeat(2,minmax(0,1fr)); }
+    }
   </style>${attendanceControlStylesHtml()}${attendanceControlHtml()}`;
   report.querySelector('[data-attendance-control]').hidden = false;
   report.querySelector('[data-attendance-close]')?.remove();
@@ -893,6 +946,7 @@ async function bindEmbeddedAttendance(report, roster, context, onWrite) {
     state: scopedAttendanceState(),
     standalone: true,
     initialTarget: { employeeId, monthKey: context.ym },
+    compactManagerReview: true,
     onMonthApproved: onWrite
   });
 }

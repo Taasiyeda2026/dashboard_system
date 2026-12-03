@@ -1,6 +1,7 @@
 import { EXCEL_FORMS } from './constants.js';
+import { normalizeDocuments } from './document-upload.js';
 import { catalogRefForExport } from './knowledge-fill.js';
-import { normalizePersonExperienceRecords, normalizePersonRecommenders } from './program-records.js';
+import { emptyPersonRecommender, normalizePersonExperienceRecords, normalizePersonRecommenders } from './program-records.js';
 
 /** Default empty cell maps — user completes after uploading official templates. */
 export const DEFAULT_TEMPLATE_MAPS = {
@@ -139,16 +140,24 @@ export function validateOfficialTemplate(XLSX, bytes, code) {
   return mapping;
 }
 
+export function hasPersonCvDocument(payload = {}) {
+  return Boolean(payload.cv_url || payload.cv_documents?.length || normalizeDocuments(payload.documents).some((doc) =>
+    /קורות[\s_-]*חיים|קו["״']?ח|\bcv\b|résumé|resume/i.test(doc.name || doc.title || '')
+  ));
+}
+
 function personFormRows(person, roleHint = '') {
   const p = person.payload || {};
   const exps = normalizePersonExperienceRecords(p.person_experience_records);
   const recs = normalizePersonRecommenders(p.person_recommenders);
   const primaryRec = recs[0] || {};
-  const cvYesNo = (p.cv_url || (Array.isArray(p.documents) && p.documents.length) || p.cv_attached === true)
+  const cvYesNo = (hasPersonCvDocument(p) || p.cv_attached === true)
     ? 'כן'
     : (p.cv_attached === false ? 'לא' : '');
   if (exps.length) {
-    return exps.map((e) => ({
+    return exps.map((e, experienceIndex) => ({
+      personId: person.id,
+      experienceIndex,
       name: person.title,
       domain: e.domain || p.experience_domain || '',
       detail: e.detail || '',
@@ -160,15 +169,40 @@ function personFormRows(person, roleHint = '') {
     }));
   }
   return [{
+    personId: person.id,
+    experienceIndex: -1,
     name: person.title,
     domain: p.experience_domain || p.roles || '',
-    detail: p.development_experience || p.teaching_experience || p.experience || '',
+    detail: (roleHint === 'מפעיל' ? p.teaching_experience : p.development_experience) || p.experience || '',
     contact_name: primaryRec.name || p.recommender_name || '',
     phone: primaryRec.phone || p.recommender_phone || '',
     relation: primaryRec.relation || p.recommender_relation || '',
     cv: cvYesNo || p.cv_url || '',
     role: roleHint
   }];
+}
+
+export function editPersonFormPayload(payload, edits) {
+  const next = structuredClone(payload);
+  const experiences = normalizePersonExperienceRecords(next.person_experience_records);
+  const recommenders = normalizePersonRecommenders(next.person_recommenders);
+  for (const { code, index, field, value } of edits) {
+    if (field === 'cv') {
+      next.cv_attached = value === 'כן' ? true : value === 'לא' ? false : null;
+    } else if (experiences[index]) {
+      experiences[index][field] = value;
+      next.person_experience_records = experiences;
+    } else if (field === 'domain') {
+      next.experience_domain = value;
+    } else if (field === 'detail') {
+      next[code === 159 ? 'development_experience' : 'teaching_experience'] = value;
+    } else {
+      if (!recommenders.length) recommenders.push(emptyPersonRecommender());
+      recommenders[0][field === 'contact_name' ? 'name' : field] = value;
+      next.person_recommenders = recommenders;
+    }
+  }
+  return next;
 }
 
 export function templateMeta(code, payload = {}) {
@@ -219,9 +253,6 @@ export function rowsForForm(code, program, peopleRows = []) {
   const p = program.payload || {};
   const grades = String(p.grades || p.details?.grades || '').trim();
   if (Number(code) === 151) {
-    const expected = DEFAULT_TEMPLATE_MAPS[151].row_numbers.map(n => OFFICIAL_HEADERS[151]['A'+n]);
-    const criteria = (p.stem_criteria || []).flatMap(g => g.criteria || []);
-    if (criteria.length !== expected.length || criteria.some((c,i) => c.label !== expected[i])) throw new Error('מבנה קריטריוני STEM אינו תואם לתבנית החובה');
     return (Array.isArray(p.stem_criteria) ? p.stem_criteria : []).flatMap((group) =>
       (group.criteria || []).map((criterion) => ({
         group: group.group || group.title || '',
@@ -307,14 +338,53 @@ const xmlUnescape = (value) => String(value).replace(/&(amp|lt|gt|quot|apos);/g,
  * read/write cycle this never drops XML features the spreadsheet library
  * doesn't understand. Fail closed on unverified/missing maps or formula cells.
  */
-export async function fillVerifiedTemplateFile(templateBytes, stored, rows) {
+const expandableForms = {
+  159: { lastRow: 19 },
+  160: { lastRow: 19, table: 'xl/tables/table1.xml' },
+  174: { lastRow: 27, table: 'xl/tables/table1.xml' }
+};
+
+function extendOfficialRows(xml, files, code, endRow, strFromU8, strToU8) {
+  const { lastRow, table } = expandableForms[code] || {};
+  if (!lastRow || endRow <= lastRow) return xml;
+  if (endRow > 1048576) throw new Error('מספר השורות חורג ממגבלת Excel');
+  const row = new RegExp(`<row\\b[^>]*\\br="${lastRow}"[^>]*>([\\s\\S]*?)<\\/row>`).exec(xml);
+  if (!row || !/^(?:<c\b[^>]*\/>)+$/.test(row[1])
+    || !xml.includes(`${row[0]}</sheetData>`)) {
+    throw new Error('טווח המילוי בתבנית אינו ניתן להרחבה');
+  }
+  const added = Array.from({ length: endRow - lastRow }, (_, i) =>
+    row[0].replace(new RegExp(`(\\br="[A-Z]*)${lastRow}"`, 'g'), (_, prefix) => `${prefix}${lastRow + i + 1}"`)
+  ).join('');
+  xml = xml.replace('</sheetData>', () => `${added}</sheetData>`)
+    .replace(new RegExp(`(<dimension ref="[A-Z]+1:[A-Z]+)${lastRow}"`), (_, prefix) => `${prefix}${endRow}"`)
+    .replaceAll(new RegExp(`(<(?:xm:)?sqref>[A-Z]+[0-9]+:[A-Z]+)${lastRow}(?=<)`, 'g'), (_, prefix) => `${prefix}${endRow}`);
+  if (table) {
+    const tableXml = strFromU8(files[table] || new Uint8Array());
+    const range = `ref="A2:G${lastRow}"`;
+    if (!tableXml.includes(range)) throw new Error('טווח הטבלה בתבנית אינו תקין');
+    files[table] = strToU8(tableXml.replaceAll(range, `ref="A2:G${endRow}"`));
+  }
+  return xml;
+}
+
+export async function fillOfficialFormFile(XLSX, bytes, code, rows) {
+  const mapping = validateOfficialTemplate(XLSX, bytes, code);
+  if (Number(code) === 151 && (rows.length !== mapping.row_numbers.length
+    || rows.some((row, i) => row.criterion.trim() !== OFFICIAL_HEADERS[151][`A${mapping.row_numbers[i]}`]))) {
+    throw new Error('קריטריוני STEM השמורים אינם תואמים לתבנית החובה');
+  }
+  return fillVerifiedTemplateFile(bytes, { mapping_verified: true, mapping }, rows, Number(code));
+}
+
+export async function fillVerifiedTemplateFile(templateBytes, stored, rows, code) {
   if (stored?.mapping_verified !== true) throw new Error('מיפוי התבנית טרם אומת; ניתן להפיק חבילת נתונים בלבד');
   const mapping = stored.mapping;
   if (!mapping?.sheet || !mapping.columns || !Number.isInteger(Number(mapping.start_row))
     || Number(mapping.start_row) < 1 || !Object.keys(mapping.columns).length) {
     throw new Error('מיפוי התבנית חסר או אינו תקין');
   }
-  if (!rows.length) throw new Error('אין נתונים שמורים להפקה');
+  if (!rows.length && !code) throw new Error('אין נתונים שמורים להפקה');
   const { unzipSync, zipSync, strFromU8, strToU8 } = await import('fflate');
   const files = unzipSync(new Uint8Array(templateBytes), {
     filter: (file) => {
@@ -341,6 +411,9 @@ export async function fillVerifiedTemplateFile(templateBytes, stored, rows) {
   const sheetPath = relationship.Target.startsWith('/') ? relationship.Target.slice(1) : `xl/${relationship.Target}`;
   if (!files[sheetPath]) throw new Error('קובץ הגיליון הממופה חסר');
   let xml = strFromU8(files[sheetPath]);
+  if (code && rows.length) {
+    xml = extendOfficialRows(xml, files, code, Number(mapping.start_row) + rows.length - 1, strFromU8, strToU8);
+  }
   rows.forEach((row, index) => {
     for (const [field, column] of Object.entries(mapping.columns)) {
       if (!/^[A-Z]{1,3}$/.test(column)) throw new Error('עמודת מיפוי אינה תקינה');
