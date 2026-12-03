@@ -153,6 +153,6 @@ test('bridge and control surfaces retire legacy overlap resolution and bump cach
   assert.match(bridge, /generation_kind/);
   assert.doesNotMatch(control, /data-travel-overlap-resolve/);
   assert.doesNotMatch(control, /חריגת חפיפת נסיעות/);
-  assert.match(config, /attendance-v2-canonical-nov-plus-20261204-v1/);
-  assert.match(sw, /CACHE_VERSION = 2243/);
+  assert.match(config, /attendance-v2-canonical-nov-plus-20261204-v2/);
+  assert.match(sw, /CACHE_VERSION = 2244/);
 });

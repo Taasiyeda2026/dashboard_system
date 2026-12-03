@@ -767,39 +767,91 @@ test('4, 5, 6 & 7. Missing/pending/rejected V2 pays 0; correct & approve updates
   assert.equal(cancelHours, 1.5);
 });
 
-test('8. Double-pay guard & non-travel regular work separation', (t) => {
+test('8. Legacy non-blocking on Nov+ & double-pay guard checks actual payable hours per period', (t) => {
   if (!requirePg(t)) return;
-  const courseId = 'ffffffff-0000-4000-8000-000000000001';
-  const legacyTravelGen = 'ffffffff-0000-4000-8000-000000000002';
-  const manualCancelId = 'ffffffff-0000-4000-8000-000000000003';
-  const legs = makeLegs([courseId], { km: 30, pt: 0, minutes: 30 });
+  const courseNov12 = 'ffffffff-0000-4000-8000-000000000001';
+  const legacyTravelGen12 = 'ffffffff-0000-4000-8000-000000000002';
+  const manualCancel12 = 'ffffffff-0000-4000-8000-000000000003';
+  const courseNov13 = 'ffffffff-0000-4000-8000-000000000004';
+  const legacyTravelGen13 = 'ffffffff-0000-4000-8000-000000000005';
+  const manualCancel13 = 'ffffffff-0000-4000-8000-000000000006';
+  const courseOct15 = 'ffffffff-0000-4000-8000-000000000007';
+  const legacyTravelGen15 = 'ffffffff-0000-4000-8000-000000000008';
+  const manualCancel15 = 'ffffffff-0000-4000-8000-000000000009';
+
+  const legs12 = makeLegs([courseNov12], { km: 30, pt: 0, minutes: 30 });
+  const legs13 = makeLegs([courseNov13], { km: 44, pt: 16, minutes: 0 });
   psql(`
+    -- Day 13: Manual ביטול זמן (1.5h) + V2 travel (44km + 16 PT, 0 cancellation mins) + historical Legacy row -> must NOT block V2 review or finalize
     INSERT INTO public.attendance_records (id, emp_id, report_date, start_time, end_time, total_hours, activity_type, school_id)
-    VALUES ('${courseId}', 101, '2026-11-12', '09:00', '12:00', 3, 'קורס', 10);
-    INSERT INTO public.attendance_records (id, emp_id, report_date, total_hours, activity_type, source_attendance_record_id, generation_kind)
-    VALUES ('${legacyTravelGen}', 101, '2026-11-12', 1, 'ביטול זמן', '${courseId}', 'travel_time_cancellation');
+    VALUES
+      ('${courseNov13}', 101, '2026-11-13', '09:00', '11:00', 2, 'קורס', 10),
+      ('${manualCancel13}', 101, '2026-11-13', '11:30', '13:00', 1.5, 'ביטול זמן', 10);
+    INSERT INTO public.attendance_records (id, emp_id, report_date, total_hours, activity_type, source_attendance_record_id, generation_kind, updated_at)
+    VALUES ('${legacyTravelGen13}', 101, '2026-11-13', 1, 'ביטול זמן', '${courseNov13}', 'travel_time_cancellation', now() + interval '1 hour');
     INSERT INTO public.attendance_daily_travel_reports (emp_id, travel_date, legs, no_travel, total_km, public_transport_cost, cancellation_minutes, review_status, reported_at, context_fingerprint)
-    VALUES (101, '2026-11-12', '${JSON.stringify(legs)}'::jsonb, false, 30, 0, 30, 'pending_review', now() - interval '1 minute', private.av2_daily_travel_context_fingerprint(101, '2026-11-12'));
+    VALUES (101, '2026-11-13', '${JSON.stringify(legs13)}'::jsonb, false, 44, 16, 0, 'pending_review', now() - interval '1 minute', private.av2_daily_travel_context_fingerprint(101, '2026-11-13'));
   `);
 
-  const conflictErr = psqlExpectError(`SELECT public.av2_review_daily_travel(101, '2026-11-12', 'approve')`, MANAGER_UID);
-  assert.match(conflictErr, /attendance_existing_travel_payable_conflict/);
+  // V2 approval succeeds without attendance_existing_travel_payable_conflict, and Legacy row stays preserved in history
+  const review13 = JSON.parse(psql(`SELECT public.av2_review_daily_travel(101, '2026-11-13', 'approve')`, MANAGER_UID));
+  assert.equal(review13.review_status, 'approved');
+  assert.equal(psql(`SELECT count(*) FROM public.attendance_records WHERE id = '${legacyTravelGen13}'`), '1');
 
-  // Remove legacy travel_time_cancellation, approve V2, then test manual 'ביטול זמן' double-cancellation check
+  const payrollNov13 = JSON.parse(psql(`
+    SELECT COALESCE(jsonb_agg(row_to_json(r)::jsonb), '[]'::jsonb)
+    FROM public.get_payroll_attendance_records(ARRAY[101]::bigint[], '2026-11-13', '2026-11-13') r;
+  `));
+  assert.equal(payrollNov13.some((r) => r.generation_kind === 'travel_time_cancellation'), false, 'Legacy row must stay hidden from Nov+ payroll');
+  const v2Row13 = payrollNov13.find((r) => r.generation_kind === 'daily_travel_cancellation');
+  assert.ok(v2Row13);
+  assert.equal(Number(v2Row13.work_hours), 0);
+  assert.equal(Number(v2Row13.kilometers), 44);
+  assert.equal(Number(v2Row13.public_transport_cost), 16);
+
+  // Manual ביטול זמן + V2 zero-cancellation day + Nov+ Legacy row => NOT double cancellation, finalizes & passes admin readiness!
   psql(`
-    DELETE FROM public.attendance_records WHERE id = '${legacyTravelGen}';
-    SELECT public.av2_review_daily_travel(101, '2026-11-12', 'approve');
-    INSERT INTO public.attendance_records (id, emp_id, report_date, start_time, end_time, total_hours, activity_type)
-    VALUES ('${manualCancelId}', 101, '2026-11-12', '14:00', '15:00', 1, 'ביטול זמן');
     INSERT INTO public.attendance_month_approvals (emp_id, month_key, status, submitted_at)
     VALUES (101, '2026-11', 'submitted', now());
     INSERT INTO public.attendance_manager_record_reviews (record_id, emp_id, status, approved_record_updated_at, approved_at)
     SELECT id, emp_id, 'approved', updated_at, now() FROM public.attendance_records WHERE emp_id = 101 AND generation_kind IS NULL;
   `, MANAGER_UID);
+  assert.equal(psql(`SELECT public.av2_month_has_double_cancellation(101, '2026-11')`), 'f');
+  const fin13 = JSON.parse(psql(`SELECT public.manager_finalize_attendance_month_review('101', '2026-11', 'מנהל פעילות')`, MANAGER_UID));
+  assert.equal(fin13.status, 'locked');
+  psql(`SELECT public.av2_assert_payroll_travel_review_ready(101, '2026-11', '${fin13.manager_approved_at}'::timestamptz)`, ADMIN_UID);
+
+  // Reset month approval, add Day 12 with real positive overlap: manual ביטול זמן (1h) + V2 daily_travel_cancellation (0.5h > 0) alongside Legacy row
+  psql(`
+    UPDATE public.attendance_month_approvals SET status = 'submitted', manager_approved_at = NULL WHERE emp_id = 101 AND month_key = '2026-11';
+    INSERT INTO public.attendance_records (id, emp_id, report_date, start_time, end_time, total_hours, activity_type, school_id)
+    VALUES ('${courseNov12}', 101, '2026-11-12', '09:00', '12:00', 3, 'קורס', 10);
+    INSERT INTO public.attendance_records (id, emp_id, report_date, total_hours, activity_type, source_attendance_record_id, generation_kind)
+    VALUES ('${legacyTravelGen12}', 101, '2026-11-12', 1, 'ביטול זמן', '${courseNov12}', 'travel_time_cancellation');
+    INSERT INTO public.attendance_daily_travel_reports (emp_id, travel_date, legs, no_travel, total_km, public_transport_cost, cancellation_minutes, review_status, reported_at, context_fingerprint)
+    VALUES (101, '2026-11-12', '${JSON.stringify(legs12)}'::jsonb, false, 30, 0, 30, 'pending_review', now() - interval '1 minute', private.av2_daily_travel_context_fingerprint(101, '2026-11-12'));
+    SELECT public.av2_review_daily_travel(101, '2026-11-12', 'approve');
+    INSERT INTO public.attendance_records (id, emp_id, report_date, start_time, end_time, total_hours, activity_type)
+    VALUES ('${manualCancel12}', 101, '2026-11-12', '14:00', '15:00', 1, 'ביטול זמן');
+    INSERT INTO public.attendance_manager_record_reviews (record_id, emp_id, status, approved_record_updated_at, approved_at)
+    SELECT id, emp_id, 'approved', updated_at, now() FROM public.attendance_records WHERE id IN ('${courseNov12}', '${manualCancel12}')
+    ON CONFLICT (record_id) DO NOTHING;
+  `, MANAGER_UID);
 
   assert.equal(psql(`SELECT public.av2_month_has_double_cancellation(101, '2026-11')`), 't');
   const finalizeErr = psqlExpectError(`SELECT public.manager_finalize_attendance_month_review('101', '2026-11', 'מנהל פעילות')`, MANAGER_UID);
   assert.match(finalizeErr, /attendance_double_cancellation_same_day/);
+
+  // Pre-Nov (October): manual ביטול זמן (>0) + Legacy travel_time_cancellation (>0) IS detected by av2_month_has_double_cancellation
+  psql(`
+    INSERT INTO public.attendance_records (id, emp_id, report_date, start_time, end_time, total_hours, activity_type, school_id)
+    VALUES
+      ('${courseOct15}', 101, '2026-10-15', '09:00', '11:00', 2, 'קורס', 10),
+      ('${manualCancel15}', 101, '2026-10-15', '12:00', '13:00', 1, 'ביטול זמן', 10);
+    INSERT INTO public.attendance_records (id, emp_id, report_date, total_hours, activity_type, source_attendance_record_id, generation_kind)
+    VALUES ('${legacyTravelGen15}', 101, '2026-10-15', 0.5, 'ביטול זמן', '${courseOct15}', 'travel_time_cancellation');
+  `);
+  assert.equal(psql(`SELECT public.av2_month_has_double_cancellation(101, '2026-10')`), 't');
 });
 
 test('9, 10 & 11. Manager delete keeps month submitted, Eldar reopened resubmission works, and finalize + admin payroll readiness succeed', (t) => {

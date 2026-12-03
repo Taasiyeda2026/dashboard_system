@@ -455,15 +455,6 @@ BEGIN
     RAISE EXCEPTION 'attendance_daily_travel_not_reviewed' USING ERRCODE = '22023';
   END IF;
 
-  IF EXISTS (
-    SELECT 1 FROM public.attendance_records existing
-    WHERE existing.emp_id = p_emp_id AND existing.report_date = p_date
-      AND existing.generation_kind = 'travel_time_cancellation'
-      AND (coalesce(existing.total_hours, 0) > 0 OR coalesce(existing.roundtrip_km, 0) > 0)
-  ) THEN
-    RAISE EXCEPTION 'attendance_existing_travel_payable_conflict' USING ERRCODE = '22023';
-  END IF;
-
   IF d.review_status IN ('approved', 'corrected') AND NOT d.no_travel THEN
     v_km := greatest(coalesce(d.approved_km, 0), 0);
     v_pt := greatest(coalesce(d.approved_public_transport_cost, 0), 0);
@@ -665,6 +656,38 @@ $function$;
 REVOKE ALL ON FUNCTION public.av2_review_daily_travel(bigint, date, text, numeric, integer) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.av2_review_daily_travel(bigint, date, text, numeric, integer) TO authenticated;
 
+CREATE OR REPLACE FUNCTION public.av2_month_has_double_cancellation(p_emp_id bigint, p_month_key text)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path TO 'public'
+AS $function$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.attendance_records manual
+    WHERE manual.emp_id = p_emp_id
+      AND to_char(manual.report_date, 'YYYY-MM') = p_month_key
+      AND manual.generation_kind IS NULL
+      AND manual.activity_type = 'ביטול זמן'
+      AND coalesce(manual.total_hours, 0) > 0
+      AND EXISTS (
+        SELECT 1
+        FROM public.attendance_records generated
+        WHERE generated.emp_id = manual.emp_id
+          AND generated.report_date = manual.report_date
+          AND coalesce(generated.total_hours, 0) > 0
+          AND (
+            (manual.report_date < date '2026-11-01' AND generated.generation_kind = 'travel_time_cancellation')
+            OR (manual.report_date >= date '2026-11-01' AND generated.generation_kind = 'daily_travel_cancellation')
+          )
+      )
+  );
+$function$;
+
+REVOKE ALL ON FUNCTION public.av2_month_has_double_cancellation(bigint, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.av2_month_has_double_cancellation(bigint, text) TO authenticated;
+
 CREATE OR REPLACE FUNCTION public.av2_assert_payroll_travel_review_ready(
   p_emp_id bigint,
   p_month_key text,
@@ -735,7 +758,10 @@ BEGIN
     SELECT 1 FROM public.attendance_records g
     WHERE g.emp_id = p_emp_id
       AND to_char(g.report_date, 'YYYY-MM') = p_month_key
-      AND g.generation_kind IN ('travel_time_cancellation', 'daily_travel_cancellation')
+      AND (
+        (g.report_date < date '2026-11-01' AND g.generation_kind = 'travel_time_cancellation')
+        OR (g.report_date >= date '2026-11-01' AND g.generation_kind = 'daily_travel_cancellation')
+      )
       AND (g.created_at > p_manager_approved_at OR g.updated_at > p_manager_approved_at)
   ) THEN
     RAISE EXCEPTION 'attendance_payable_changed_after_manager_approval' USING ERRCODE = '22023';
@@ -1185,7 +1211,7 @@ begin
     raise exception 'attendance_record_changed' using errcode = '55000';
   end if;
 
-  if v_row.generation_kind is null and v_next_date is not null then
+  if v_row.generation_kind is null and v_next_date is not null and v_row.report_date < date '2026-11-01' then
     perform set_config('app.av2_compensation_write', '1', true);
     update public.attendance_records child
     set report_date = v_row.report_date,

@@ -20,16 +20,27 @@ export const MONTHLY_HEADERS = ['שם מדריך', 'מספר עובד', 'שעו�
 export const DAILY_HEADERS = ['תאריך', 'שם מדריך', 'מספר עובד', 'סוג פעילות', 'רשות', 'שעת התחלה', 'שעת סיום', 'שעות עבודה', 'ביטול זמן', 'קילומטרים', 'הוצאות', 'פירוט הוצאות', 'תחבורה ציבורית (₪)'];
 
 /**
- * Days where the instructor saved manual ביטול זמן and a system travel path
- * (generated cancellation and/or daily travel report) also exists. Surfaced for
- * manager review only — never used to block instructor save.
+ * Days where an instructor manual ביטול זמן (hours > 0) overlaps with actual
+ * payable travel-time cancellation for the active period:
+ * - Before 2026-11-01: Legacy travel_time_cancellation (hours > 0)
+ * - From 2026-11-01: V2 daily_travel_cancellation (hours > 0) or approved/corrected
+ *   daily travel report with approved_cancellation_minutes > 0 (ignoring Legacy rows,
+ *   zero-cancellation km/PT days, rejected, and no_travel days).
+ * Surfaced for manager review only — never used to block instructor save.
  */
 export function listManualCancellationTravelConflictDays(entries = [], dailyTravelReports = []) {
-  const travelDays = new Set(
-    (dailyTravelReports || [])
-      .map((row) => `${String(row?.emp_id ?? row?.employeeId ?? '').trim()}|${String(row?.travel_date ?? row?.travelDate ?? '').slice(0, 10)}`)
-      .filter((key) => key.includes('|') && !key.startsWith('|') && !key.endsWith('|'))
-  );
+  const travelDays = new Set();
+  for (const row of dailyTravelReports || []) {
+    const empId = String(row?.emp_id ?? row?.employeeId ?? '').trim();
+    const date = String(row?.travel_date ?? row?.travelDate ?? '').slice(0, 10);
+    if (!empId || !/^\d{4}-\d{2}-\d{2}$/.test(date) || date < '2026-11-01') continue;
+    const noTravel = row?.no_travel === true || row?.noTravel === true;
+    const status = String(row?.review_status ?? row?.reviewStatus ?? '').trim();
+    const approvedMinutes = Number(row?.approved_cancellation_minutes ?? row?.approvedCancellationMinutes ?? 0) || 0;
+    if (!noTravel && (status === 'approved' || status === 'corrected') && approvedMinutes > 0) {
+      travelDays.add(`${empId}|${date}`);
+    }
+  }
   const manualDays = new Set();
   const generatedDays = new Set();
   for (const entry of entries || []) {
@@ -41,8 +52,14 @@ export function listManualCancellationTravelConflictDays(entries = [], dailyTrav
     const key = `${empId}|${date}`;
     const generationKind = String(source.generationKind || source.generation_kind || row.generationKind || row.generation_kind || '');
     const activityType = String(row.activityType || row.activity_type || source.activityType || source.activity_type || '').trim();
-    if (generationKind === 'travel_time_cancellation' || generationKind === 'daily_travel_cancellation') {
-      generatedDays.add(key);
+    const hours = Number(row.workHours ?? row.work_hours ?? row.total_hours ?? row.totalHours ?? source.total_hours ?? source.work_hours ?? 0) || 0;
+    if (hours <= 0) continue;
+    if (generationKind === 'travel_time_cancellation') {
+      if (date < '2026-11-01') generatedDays.add(key);
+      continue;
+    }
+    if (generationKind === 'daily_travel_cancellation') {
+      if (date >= '2026-11-01') generatedDays.add(key);
       continue;
     }
     if (!generationKind && activityType === 'ביטול זמן') manualDays.add(key);
