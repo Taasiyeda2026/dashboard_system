@@ -1,3 +1,5 @@
+import { OFFICIAL_HEADERS } from './excel-templates.js';
+
 /** Existing live STEM structure: groups with criteria[id,label,students,educators].
  * Official source references are not evidence of a program meeting a criterion.
  * Mapping verification is separate from both answer fill and human verification.
@@ -42,39 +44,14 @@ export function collectStemCriteria(payload, elements) {
 
 export function renderStemCriteria(payload, escape) {
   const groups = Array.isArray(payload.stem_criteria) ? payload.stem_criteria : [];
-  const stats = stemAssessment(payload);
+  const titles = [1, 7, 13, 20, 23].map((row) => OFFICIAL_HEADERS[151][`A${row}`]);
+  const official = groups.length === titles.length && groups.every((group, i) => group.criteria?.length === [4, 4, 5, 2, 3][i]);
   if (!groups.length) return '<div class="gt-empty" data-stem-empty>קריטריוני STEM טרם הוזנו.</div>';
-  return `<div class="gt-stem-workspace" data-stem-workspace>
-    ${groups.map((group, gi) => {
-      const stat = stats.groups[gi];
-      const title = /[א-ת]/.test(group.group || '') ? group.group : `תחום ${gi + 1}`;
-      const statusLabel = stat.mappingVerified
-        ? `מינימום ${stat.minimum} · ${stat.quotaMet ? 'עומד בדרישה' : 'מתחת למינימום'}`
-        : 'נדרשת בדיקה';
-      const statusTone = stat.mappingVerified ? (stat.quotaMet ? 'ok' : 'warn') : 'warn';
-      return `<details class="gt-details gt-stem-group" data-stem-group-panel="${gi}"><summary>
-        <span class="gt-stem-group__title"><strong>${escape(title)}</strong><span class="gt-header__sub">${stat.filled}/${stat.total} מולאו</span></span>
-        <span class="gt-status-text gt-status-text--${statusTone}">${statusLabel}</span>
-      </summary>
-        ${(group.criteria || []).map((criterion, ci) => {
-          const attrs = (field) => `data-stem-group="${gi}" data-stem-criterion="${ci}" data-stem-field="${field}"`;
-          const hasAnswer = Boolean(String(criterion.students || '').trim() || String(criterion.educators || '').trim());
-          const evidenceChecked = criterion.verified === true && Boolean(String(criterion.evidence || '').trim());
-          return `<details class="gt-details gt-stem-criterion"><summary>
-            <span class="gt-stem-criterion__title">${escape(criterion.label || 'נוסח הקריטריון חסר')}</span>
-            <span class="gt-stem-criterion__meta">
-              <span class="gt-status-text gt-status-text--${hasAnswer ? 'ok' : 'danger'}">${hasAnswer ? 'מולא' : 'חסר'}</span>
-              <span class="gt-status-text gt-status-text--${evidenceChecked ? 'ok' : 'warn'}">${evidenceChecked ? 'עומד בדרישה' : 'נדרשת בדיקה'}</span>
-            </span>
-          </summary>
-            <div class="gt-details__body gt-edit-grid gt-edit-grid--2">
-              <div class="gt-field"><label>מענה לתלמידים</label><textarea rows="4" ${attrs('students')}>${escape(criterion.students || '')}</textarea></div>
-              <div class="gt-field"><label>מענה לצוותי חינוך</label><textarea rows="4" ${attrs('educators')}>${escape(criterion.educators || '')}</textarea></div>
-              <div class="gt-field"><label>אסמכתאות לתוכנית</label><textarea rows="3" ${attrs('evidence')}>${escape(criterion.evidence || '')}</textarea></div>
-              <div class="gt-field"><label>בדיקת עמידה בדרישה</label><select ${attrs('verified')}><option value="false"${criterion.verified !== true ? ' selected' : ''}>נדרשת בדיקה</option><option value="true"${criterion.verified === true ? ' selected' : ''}>עומד בדרישה</option></select></div>
-              <div class="gt-field gt-field--span-2"><label>הערות</label><textarea rows="2" ${attrs('notes')}>${escape(criterion.notes || '')}</textarea></div>
-            </div>
-          </details>`;
-        }).join('')}</details>`;
-    }).join('')}</div>`;
+  return `<div class="gt-overflow gt-stem-workspace" data-stem-workspace><table class="gt-table"><tbody>
+    ${groups.map((group,gi)=>`<tr><th colspan="3">${escape((official && titles[gi]) || group.group || group.title || '')}</th></tr>
+      ${gi === 3 && official ? '' : '<tr><th>קריטריונים</th><th>תלמידים</th><th>צוותי חינוך</th></tr>'}
+      ${(group.criteria || []).map((criterion,ci)=>`<tr><th scope="row">${escape(criterion.label)}</th>
+        ${['students','educators'].map(field=>`<td><textarea rows="5" data-stem-group="${gi}" data-stem-criterion="${ci}" data-stem-field="${field}">${escape(criterion[field] || '')}</textarea></td>`).join('')}
+      </tr>`).join('')}`).join('')}
+    </tbody></table></div>`;
 }

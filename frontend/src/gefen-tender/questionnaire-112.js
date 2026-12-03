@@ -35,10 +35,17 @@ export function limitAppliesToExtra(qOrAnswer) {
     && (qOrAnswer.answer_type === 'yes_no_text' || (qOrAnswer.choices && qOrAnswer.extra_text));
 }
 
+export function detailRequiresYes(code, number) {
+  return Number(code) === BASKET_112 && [7, 38, 40].includes(Number(number));
+}
+
 /** Text subject to character / word limits for enforcement and counters. */
 export function limitedAnswerText(qOrAnswer) {
   if (!qOrAnswer) return '';
-  if (limitAppliesToExtra(qOrAnswer)) return String(qOrAnswer.answer_extra ?? '');
+  if (limitAppliesToExtra(qOrAnswer)) {
+    if (detailRequiresYes(qOrAnswer.code, qOrAnswer.number) && qOrAnswer.answer !== 'כן') return '';
+    return String(qOrAnswer.answer_extra ?? '');
+  }
   if (qOrAnswer.answer != null && qOrAnswer.answer !== '') {
     return Array.isArray(qOrAnswer.answer) ? qOrAnswer.answer.join(', ') : String(qOrAnswer.answer);
   }

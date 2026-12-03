@@ -1,63 +1,163 @@
 import { EXCEL_FORMS } from './constants.js';
+import { normalizeDocuments } from './document-upload.js';
 import { catalogRefForExport } from './knowledge-fill.js';
-import { normalizePersonExperienceRecords, normalizePersonRecommenders } from './program-records.js';
+import { emptyPersonRecommender, normalizePersonExperienceRecords, normalizePersonRecommenders } from './program-records.js';
 
 /** Default empty cell maps — user completes after uploading official templates. */
 export const DEFAULT_TEMPLATE_MAPS = {
-  159: {
-    sheet: 'גיליון1',
-    columns: {
-      name: 'A',
-      domain: 'B',
-      detail: 'C',
-      contact_name: 'D',
-      phone: 'E',
-      relation: 'F',
-      cv: 'G'
+  "151": {
+    "sheet": "גיליון1",
+    "columns": {
+      "students": "B",
+      "educators": "C"
     },
-    start_row: 2,
-    notes: 'יש לאמת מול NISAYON_MEFATCHIM_159 לאחר העלאת תבנית המקור'
+    "start_row": 3,
+    "row_numbers": [
+      3,
+      4,
+      5,
+      6,
+      9,
+      10,
+      11,
+      12,
+      15,
+      16,
+      17,
+      18,
+      19,
+      21,
+      22,
+      25,
+      26,
+      27
+    ]
   },
-  160: {
-    sheet: 'גיליון1',
-    columns: {
-      name: 'A',
-      domain: 'B',
-      detail: 'C',
-      contact_name: 'D',
-      phone: 'E',
-      relation: 'F',
-      cv: 'G'
+  "159": {
+    "sheet": "נסיון מפתחים",
+    "columns": {
+      "name": "A",
+      "domain": "B",
+      "detail": "C",
+      "contact_name": "D",
+      "phone": "E",
+      "relation": "F",
+      "cv": "G"
     },
-    start_row: 2,
-    notes: 'יש לאמת מול NISAYON_MAFIILIM_160 לאחר העלאת תבנית המקור'
+    "start_row": 4
   },
-  174: {
-    sheet: 'גיליון1',
-    columns: {
-      meeting: 'A',
-      audience: 'B',
-      topics: 'C',
-      content: 'D',
-      methods: 'E',
-      skills: 'F',
-      catalog_ref: 'G'
+  "160": {
+    "sheet": "נסיון מפתחים",
+    "columns": {
+      "name": "A",
+      "domain": "B",
+      "detail": "C",
+      "contact_name": "D",
+      "phone": "E",
+      "relation": "F",
+      "cv": "G"
     },
-    start_row: 2,
-    notes: 'יש לאמת מול TOCHNIT_LEMIDA_174 לאחר העלאת תבנית המקור'
+    "start_row": 3
+  },
+  "174": {
+    "sheet": "טבלה לסילבוס",
+    "columns": {
+      "meeting": "A",
+      "audience": "B",
+      "topics": "C",
+      "content": "D",
+      "methods": "E",
+      "skills": "F",
+      "catalog_ref": "G"
+    },
+    "start_row": 3
   }
 };
+export const OFFICIAL_HEADERS = {
+  "151": {
+    "A1": "תחום התוכן (לפחות שני קריטריונים)",
+    "A3": "התאמה לתוכנית הלימודים של הSTEM וציון שכבת גיל.",
+    "A4": "קידום חשיבה מדעית, טכנולוגית או המתמטית.",
+    "A5": "עידוד שילוב בינתחומי של תחומי ה STEM (2 תחומי דעת לפחות).",
+    "A6": "העמקה והרחבת הידע מעבר לנדרש בתוכנית הלימודים הרשמית.",
+    "A7": "תחום פדגוגי (לפחות שלושה קריטריונים)",
+    "A9": "למידה התנסותית ומבוססת פרוייקטים, פיתוח כשירויות של המאה ה 21.",
+    "A10": "נותנת מענה למגוון תלמידים ולצמצום פערים, עושה שימוש בטכנולוגיות דיגיטליות ללמידה (כלי רלוונטי אחד לפחות).",
+    "A11": "כלים לקידום מוטיבציה ומסוגלות עצמית, רלוונטיות לעולם העתידי.",
+    "A12": "חיבור לתעשיה ומפגשים עמם, אלמנטים של חדשניים שהוטמעו בשנים האחרונות, הצגת נתונים כמותיים ואיכותניים של השפעות מוכחות.",
+    "A13": "תחום איכות והשפעה (לפחות שלושה קריטריונים)",
+    "A15": "קידום מוטיבציה ומסוגלות עצמית.",
+    "A16": "רלוונטיות לעולם העתידי.",
+    "A17": "חיבור לתעשייה.",
+    "A18": "חדשנות ועדכניות",
+    "A19": "השפעה מוכחת",
+    "A20": "תחום הערכה ומדידה (לפחות קריטריון אחד)",
+    "A21": "הערכת ומדידת תוצאות.",
+    "A22": "מעקב אחר התקדמות תלמידים.",
+    "A23": "תחום יישום ותפעול (לפחות שני קריטריונים)",
+    "A25": "יכולת הטמעה והתאמה לבית הספר.",
+    "A26": "הכשרה וליווי לצוותי הוראה.",
+    "A27": "קיימות ומשאבים נדרשים."
+  },
+  "159": {
+    "A1": "נסיון מפתחים",
+    "A2": "שם מפתח התוכנית",
+    "B2": "תחום הנסיון (ע\"פ מסמך הקריטריונים)",
+    "C2": "פירוט הנסיון הרלוונטי בתחום",
+    "D2": "פרטי קשר לקבלת המלצה אישית בהתאם להגדרה במסמך הקריטריונים",
+    "D3": "שם איש קשר",
+    "E3": "טלפון איש קשר",
+    "F3": "מהות הקשר (לקוח/קולגה/מנהל)",
+    "G2": "צורפו קו\"ח במסך מפעילי התוכנית"
+  },
+  "160": {
+    "A1": "נסיון מפעילים",
+    "A2": "שם מפעיל התוכנית",
+    "B2": "תחום הנסיון (ע\"פ מסמך הקריטריונים)",
+    "C2": "פירוט הנסיון הרלוונטי בתחום",
+    "D2": "שם איש קשר לקבלת המלצה",
+    "E2": "טלפון איש קשר ממליץ",
+    "F2": "מהות הקשר (לקוח/קולגה/מנהל)",
+    "G2": "צורפו קו\"ח במסך מפעילי התוכנית"
+  },
+  "174": {
+    "A1": "תוכנית הלמידה המלאה (סילבוס)",
+    "A2": "מפגש",
+    "B2": "קהל היעד (כולל שכבות הגיל לתלמידים)",
+    "C2": "נושאי מפגש",
+    "D2": "פירוט תכני המפגש",
+    "E2": "דרכי הפעלה (למשל: עבודה קבוצתית, מפגשים חווייתיים , וכדו')",
+    "F2": "מיומנויות וערכים",
+    "G2": "במידה שנעשה שימוש בכלי או תוכן דיגיטלי – יש לצרף קישור ישיר לפריט בקטלוג החינוכי של משרד החינוך ולציין את מספר הפריט "
+  }
+};
+export function validateOfficialTemplate(XLSX, bytes, code) {
+  const mapping = DEFAULT_TEMPLATE_MAPS[code];
+  if (!mapping) throw new Error('טופס לא נתמך');
+  const wb = XLSX.read(bytes, {type:'array'});
+  const ws = wb.Sheets[mapping.sheet];
+  if (!ws || Object.entries(OFFICIAL_HEADERS[code]).some(([cell, expected]) => String(ws[cell]?.v ?? '').trim() !== expected.trim())) throw new Error('הקובץ אינו תואם לתבנית החובה');
+  return mapping;
+}
+
+export function hasPersonCvDocument(payload = {}) {
+  return Boolean(payload.cv_url || payload.cv_documents?.length || normalizeDocuments(payload.documents).some((doc) =>
+    /קורות[\s_-]*חיים|קו["״']?ח|\bcv\b|résumé|resume/i.test(doc.name || doc.title || '')
+  ));
+}
 
 function personFormRows(person, roleHint = '') {
   const p = person.payload || {};
   const exps = normalizePersonExperienceRecords(p.person_experience_records);
   const recs = normalizePersonRecommenders(p.person_recommenders);
   const primaryRec = recs[0] || {};
-  const cvYesNo = (p.cv_url || (Array.isArray(p.documents) && p.documents.length) || p.cv_attached === true)
+  const cvYesNo = (hasPersonCvDocument(p) || p.cv_attached === true)
     ? 'כן'
     : (p.cv_attached === false ? 'לא' : '');
   if (exps.length) {
-    return exps.map((e) => ({
+    return exps.map((e, experienceIndex) => ({
+      personId: person.id,
+      experienceIndex,
       name: person.title,
       domain: e.domain || p.experience_domain || '',
       detail: e.detail || '',
@@ -69,15 +169,40 @@ function personFormRows(person, roleHint = '') {
     }));
   }
   return [{
+    personId: person.id,
+    experienceIndex: -1,
     name: person.title,
     domain: p.experience_domain || p.roles || '',
-    detail: p.development_experience || p.teaching_experience || p.experience || '',
+    detail: (roleHint === 'מפעיל' ? p.teaching_experience : p.development_experience) || p.experience || '',
     contact_name: primaryRec.name || p.recommender_name || '',
     phone: primaryRec.phone || p.recommender_phone || '',
     relation: primaryRec.relation || p.recommender_relation || '',
     cv: cvYesNo || p.cv_url || '',
     role: roleHint
   }];
+}
+
+export function editPersonFormPayload(payload, edits) {
+  const next = structuredClone(payload);
+  const experiences = normalizePersonExperienceRecords(next.person_experience_records);
+  const recommenders = normalizePersonRecommenders(next.person_recommenders);
+  for (const { code, index, field, value } of edits) {
+    if (field === 'cv') {
+      next.cv_attached = value === 'כן' ? true : value === 'לא' ? false : null;
+    } else if (experiences[index]) {
+      experiences[index][field] = value;
+      next.person_experience_records = experiences;
+    } else if (field === 'domain') {
+      next.experience_domain = value;
+    } else if (field === 'detail') {
+      next[code === 159 ? 'development_experience' : 'teaching_experience'] = value;
+    } else {
+      if (!recommenders.length) recommenders.push(emptyPersonRecommender());
+      recommenders[0][field === 'contact_name' ? 'name' : field] = value;
+      next.person_recommenders = recommenders;
+    }
+  }
+  return next;
 }
 
 export function templateMeta(code, payload = {}) {
@@ -213,14 +338,53 @@ const xmlUnescape = (value) => String(value).replace(/&(amp|lt|gt|quot|apos);/g,
  * read/write cycle this never drops XML features the spreadsheet library
  * doesn't understand. Fail closed on unverified/missing maps or formula cells.
  */
-export async function fillVerifiedTemplateFile(templateBytes, stored, rows) {
+const expandableForms = {
+  159: { lastRow: 19 },
+  160: { lastRow: 19, table: 'xl/tables/table1.xml' },
+  174: { lastRow: 27, table: 'xl/tables/table1.xml' }
+};
+
+function extendOfficialRows(xml, files, code, endRow, strFromU8, strToU8) {
+  const { lastRow, table } = expandableForms[code] || {};
+  if (!lastRow || endRow <= lastRow) return xml;
+  if (endRow > 1048576) throw new Error('מספר השורות חורג ממגבלת Excel');
+  const row = new RegExp(`<row\\b[^>]*\\br="${lastRow}"[^>]*>([\\s\\S]*?)<\\/row>`).exec(xml);
+  if (!row || !/^(?:<c\b[^>]*\/>)+$/.test(row[1])
+    || !xml.includes(`${row[0]}</sheetData>`)) {
+    throw new Error('טווח המילוי בתבנית אינו ניתן להרחבה');
+  }
+  const added = Array.from({ length: endRow - lastRow }, (_, i) =>
+    row[0].replace(new RegExp(`(\\br="[A-Z]*)${lastRow}"`, 'g'), (_, prefix) => `${prefix}${lastRow + i + 1}"`)
+  ).join('');
+  xml = xml.replace('</sheetData>', () => `${added}</sheetData>`)
+    .replace(new RegExp(`(<dimension ref="[A-Z]+1:[A-Z]+)${lastRow}"`), (_, prefix) => `${prefix}${endRow}"`)
+    .replaceAll(new RegExp(`(<(?:xm:)?sqref>[A-Z]+[0-9]+:[A-Z]+)${lastRow}(?=<)`, 'g'), (_, prefix) => `${prefix}${endRow}`);
+  if (table) {
+    const tableXml = strFromU8(files[table] || new Uint8Array());
+    const range = `ref="A2:G${lastRow}"`;
+    if (!tableXml.includes(range)) throw new Error('טווח הטבלה בתבנית אינו תקין');
+    files[table] = strToU8(tableXml.replaceAll(range, `ref="A2:G${endRow}"`));
+  }
+  return xml;
+}
+
+export async function fillOfficialFormFile(XLSX, bytes, code, rows) {
+  const mapping = validateOfficialTemplate(XLSX, bytes, code);
+  if (Number(code) === 151 && (rows.length !== mapping.row_numbers.length
+    || rows.some((row, i) => row.criterion.trim() !== OFFICIAL_HEADERS[151][`A${mapping.row_numbers[i]}`]))) {
+    throw new Error('קריטריוני STEM השמורים אינם תואמים לתבנית החובה');
+  }
+  return fillVerifiedTemplateFile(bytes, { mapping_verified: true, mapping }, rows, Number(code));
+}
+
+export async function fillVerifiedTemplateFile(templateBytes, stored, rows, code) {
   if (stored?.mapping_verified !== true) throw new Error('מיפוי התבנית טרם אומת; ניתן להפיק חבילת נתונים בלבד');
   const mapping = stored.mapping;
   if (!mapping?.sheet || !mapping.columns || !Number.isInteger(Number(mapping.start_row))
     || Number(mapping.start_row) < 1 || !Object.keys(mapping.columns).length) {
     throw new Error('מיפוי התבנית חסר או אינו תקין');
   }
-  if (!rows.length) throw new Error('אין נתונים שמורים להפקה');
+  if (!rows.length && !code) throw new Error('אין נתונים שמורים להפקה');
   const { unzipSync, zipSync, strFromU8, strToU8 } = await import('fflate');
   const files = unzipSync(new Uint8Array(templateBytes), {
     filter: (file) => {
@@ -247,10 +411,15 @@ export async function fillVerifiedTemplateFile(templateBytes, stored, rows) {
   const sheetPath = relationship.Target.startsWith('/') ? relationship.Target.slice(1) : `xl/${relationship.Target}`;
   if (!files[sheetPath]) throw new Error('קובץ הגיליון הממופה חסר');
   let xml = strFromU8(files[sheetPath]);
+  if (code && rows.length) {
+    xml = extendOfficialRows(xml, files, code, Number(mapping.start_row) + rows.length - 1, strFromU8, strToU8);
+  }
   rows.forEach((row, index) => {
     for (const [field, column] of Object.entries(mapping.columns)) {
       if (!/^[A-Z]{1,3}$/.test(column)) throw new Error('עמודת מיפוי אינה תקינה');
-      const address = `${column}${Number(mapping.start_row) + index}`;
+      const targetRow = mapping.row_numbers ? mapping.row_numbers[index] : Number(mapping.start_row) + index;
+      if (!targetRow) throw new Error('מספר שורות חורג מתבנית החובה');
+      const address = `${column}${targetRow}`;
       const cellRe = new RegExp(`<c\\b([^>]*?\\br="${address}"[^>]*?)(?:\\/>|>([\\s\\S]*?)<\\/c>)`);
       const cell = cellRe.exec(xml);
       if (!cell) throw new Error(`תא ${address} אינו קיים בתבנית; יש לאמת את טווח המילוי`);

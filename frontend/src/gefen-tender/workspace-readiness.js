@@ -1,7 +1,7 @@
 import { PROGRAM_DETAIL_FIELDS, ADMIN_SECTIONS } from './constants.js';
 import { administrativeCompleted } from './readiness.js';
 import { answerText } from './final-answers.js';
-import { limitedAnswerText, countWords, enrichQuestion112 } from './questionnaire-112.js';
+import { limitedAnswerText, countWords, detailRequiresYes, enrichQuestion112 } from './questionnaire-112.js';
 import { normalizeSyllabusSessions, experienceFilled, recommendationsFilled, documentsFilled } from './program-records.js';
 import { stemAssessment } from './stem-criteria.js';
 
@@ -21,7 +21,9 @@ export function questionnaireAssessment(association = {}, payload = {}) {
       : [question.answer];
     const validChoice = selected.length > 0 && selected.every((item) => options.includes(item));
     const has = choice ? validChoice : filled(question.answer);
-    const partial = has && (question.answer_type === 'yes_no_text' || question.extra_text) && !filled(question.answer_extra);
+    const needsDetail = (question.answer_type === 'yes_no_text' || question.extra_text)
+      && (!detailRequiresYes(association.code, question.number) || question.answer === 'כן');
+    const partial = has && needsDetail && !filled(question.answer_extra);
     const over = Boolean((question.limit && value.length > question.limit)
       || (question.limit_words && countWords(value) > question.limit_words));
     // Only explicitly mapped requirements are machine-checkable. A prose
