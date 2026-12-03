@@ -794,3 +794,4 @@ config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-20261203-manager-bulk-review-v
 config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-20261203-manager-travel-only-v1`;
 
 config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-gefen-official-forms-20261203-v1`;
+config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-gefen-chatgpt-20261203-v1`;

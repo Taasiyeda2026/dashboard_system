@@ -46,3 +46,7 @@ verify_jwt = false
 # GitHub OIDC is verified against the exact main-branch workflow inside handler.
 [functions.scheduling-agent-worker-api]
 verify_jwt = false
+
+# The gateway authenticates a tender-only OAuth bearer in the database.
+[functions.gefen-tender-chatgpt]
+verify_jwt = false
