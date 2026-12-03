@@ -25,7 +25,7 @@ import {
   attendanceMonthDateRange,
   bindAttendanceControl,
   resolveManagerAttendanceOverviewState
-} from './screens/attendance-control.js?v=20261203-manager-attendance-e2e-v1';
+} from './screens/attendance-control.js?v=20261204-attendance-delete-no-return-v1';
 import { tableHtml as trackingTableHtml } from './manager-board-employee-file-tracking.js?v=20261004-overdue-date-red-v1';
 
 const MANAGER_WORKSPACE_TAB_KEY = 'manager_board_workspace_tab';

@@ -3870,13 +3870,11 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
       }
       try { assertEmployeeMonthMutableForManager(entry); }
       catch (error) { setStatusMessage(error.message, { error: true }); return; }
-      if (!root.ownerDocument.defaultView.confirm('למחוק את רשומת הנוכחות? המחיקה אינה הפיכה. דיווח הנסיעות הקשור ליום עשוי להתאפס והחודש עשוי לחזור למדריך לתיקון.')) return;
+      if (!root.ownerDocument.defaultView.confirm('למחוק את רשומת הנוכחות? המחיקה אינה הפיכה.')) return;
       const unlockGroup = lockActionGroup(deleteRecordBtn, '.attendance-control__record-actions');
       try {
-        const response = await api.attendanceControlDeleteRecord(recordId, entry.attendance?._source?.recordUpdatedAt);
-        await loadAttendanceReview({ successMessage: response.reopened
-          ? 'הרשומה נמחקה והחודש הוחזר למדריך להשלמת נסיעות והגשה מחדש.'
-          : 'רשומת הנוכחות נמחקה בהצלחה.' });
+        await api.attendanceControlDeleteRecord(recordId, entry.attendance?._source?.recordUpdatedAt);
+        await loadAttendanceReview({ successMessage: 'רשומת הנוכחות נמחקה בהצלחה.' });
       } catch (error) {
         setStatusMessage(error?.message || 'מחיקת רשומת הנוכחות נכשלה.', { error: true });
       } finally { unlockGroup(); }

@@ -362,7 +362,12 @@ api.attendanceControlCreateRecord = async function (employeeId, fields = {}) {
     p_employee_id: numericEmployeeId,
     p_fields: fields && typeof fields === 'object' ? fields : {}
   });
-  if (error) throw new Error(error.message || 'attendance_record_supabase_create_failed');
+  if (error) {
+    if (error.code === '23505' || /attendance_records_no_exact_duplicate_v1/.test(error.message || '')) {
+      throw new Error('רשומה זהה כבר קיימת באותו תאריך ובאותן שעות.');
+    }
+    throw new Error(error.message || 'attendance_record_supabase_create_failed');
+  }
   if (data?.success === false) throw new Error(text(data.message || data.error) || 'הוספת דיווח הנוכחות נכשלה.');
   return data || { success: true, employeeId: String(numericEmployeeId) };
 };
@@ -445,7 +450,6 @@ api.attendanceControlDeleteRecord = async function (recordId, expectedUpdatedAt 
       attendance_manager_delete_denied:'אין הרשאה למחוק את רשומת הנוכחות של מדריך זה.',
       attendance_manager_delete_month_protected:'לא ניתן למחוק רשומה בחודש שלא הוגש, אושר או ננעל לשכר.',
       attendance_manager_delete_record_protected:'אפשר למחוק רק רשומת נוכחות ידנית שאינה מאושרת. הוצאות ורשומות אוטומטיות מטופלות בנפרד.',
-      attendance_reopen_window_closed:'הרשומה נשארה ללא שינוי. המחיקה מחייבת החזרה לתיקון וחלון ההחזרה לחודש זה כבר נסגר.',
       attendance_manager_delete_record_changed:'הרשומה השתנתה. יש לרענן ולנסות שוב.'
     };
     throw new Error(messages[error.message] || error.message || 'מחיקת רשומת הנוכחות נכשלה.');
