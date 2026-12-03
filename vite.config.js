@@ -40,6 +40,7 @@ export default defineConfig(() => {
           // Standalone public feedback form (no app shell / login).
           feedback: resolve(__dirname, 'feedback.html'),
           schedulingAgentApproval: resolve(__dirname, 'scheduling-agent-approval.html'),
+          gefenTenderChatGPT: resolve(__dirname, 'gefen-tender-chatgpt.html'),
           inspirationBridge: resolve(__dirname, 'inspiration-bridge.html'),
           spinOffBridge: resolve(__dirname, 'spin-off-bridge.html'),
           centralPosterBridge: resolve(__dirname, 'central-poster-bridge.html')
