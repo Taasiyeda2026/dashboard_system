@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { build } from 'esbuild';
 import { chromium, expect } from '@playwright/test';
+import { DEFAULT_TEMPLATE_MAPS, OFFICIAL_HEADERS } from '../frontend/src/gefen-tender/excel-templates.js';
 
 // Test-only dependency injection. The app's real authentication and Supabase
 // imports are not changed, and this bundle is never part of the production build.
@@ -33,7 +34,8 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
   page.on('pageerror', (error) => { errors.push(error.message); console.error('Tender browser error:', error.message); });
   await page.setContent('<main id="fixture"></main>');
   await page.addStyleTag({ content: await readFile('frontend/src/styles/gefen-tender-2027.css', 'utf8') });
-  await page.evaluate(() => {
+  await page.evaluate((stemLabels) => {
+    let stemIndex = 0;
     window.fixtureRows = [
       { id: 'test-program', kind: 'program', title: 'תוכנית בדיקה', revision: 1, updated_at: '2026-11-30T08:00:00Z', payload: {
         number: 123, details: { name: 'תוכנית בדיקה', summary: 'תקציר שמור', skills: 'חשיבה ביקורתית ויצירתית, עבודת צוות', mode: ['פרונטלי'] },
@@ -41,8 +43,8 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
         knowledge_items: [], developer_ids: ['test-person'], operator_ids: ['test-person'],
         syllabus_sessions: Array.from({ length: 11 }, (_, i) => ({ id: `session-${i + 1}`, meeting_number: i + 1, topic: 'שאלת חקר', content: 'ניסוח שאלה ותכנון תהליך חקר', age_stage: 'כללי' })),
         stem_criteria: [4, 4, 5, 2, 3].map((count, gi) => ({
-          group: ['תחום התוכן', 'תחום פדגוגי', 'תחום איכות והשפעה', 'תחום הערכה ומדידה', 'תחום יישום ותפעול'][gi], minimum: 1, source: 'https://example.test/official', criteria: Array.from({ length: count }, (_, ci) => ({
-            id: `criterion-${gi}-${ci}`, label: `בדיקת יישום התוכנית בכיתה ${ci + 1}`, source: 'https://example.test/official',
+          group: ['תחום התוכן', 'תחום פדגוגי', 'תחום איכות והשפעה', 'תחום הערכה ומדידה', 'תחום יישום ותפעול'][gi], minimum: 1, source: 'https://example.test/official', criteria: Array.from({ length: count }, () => ({
+            label: stemLabels[stemIndex], id: ++stemIndex, source: 'https://example.test/official',
             students: 'מענה קיים לבדיקה', educators: 'לא רלוונטי לבדיקה', verified: false, source_metadata: 'keep'
           }))
         })),
@@ -120,7 +122,7 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
     };
     window.confirm = () => true;
     Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text) => { window.fixtureClipboard = text; } } });
-  });
+  }, DEFAULT_TEMPLATE_MAPS[151].row_numbers.map((row) => OFFICIAL_HEADERS[151][`A${row}`]));
   try {
     await page.addScriptTag({ content: bundle.outputFiles[0].text });
     await page.evaluate(() => window.TenderFixture.mountGefenTender(document.querySelector('#fixture')));
@@ -393,7 +395,10 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
       changes: [
         { field: 'details.summary', value: 'תקציר חדש ממקבץ' },
         { basket: 106, question: 2, value: 'תשובה שלא נבחרה' },
-        { basket: 106, question: 3, value: 'לא מספר' }
+        { basket: 106, question: 3, value: 'לא מספר' },
+        { field: 'stem_criteria', value: [{ group: 'תחום התוכן', criteria: [
+          { id: 1, students: 'מענה חדש לתלמידים', educators: 'מענה לצוות שלא נבחר' }
+        ] }] }
       ]
     }));
     const writesBeforeImport = await page.evaluate(() => window.fixtureWrites.length);
@@ -403,9 +408,16 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
     await expect(importDialog.getByRole('button', { name: 'אישור ושמירת הנבחרים' })).toBeDisabled();
     assert.equal(await page.evaluate(() => window.fixtureWrites.length), writesBeforeImport);
     await importDialog.getByRole('checkbox', { name: 'אישור תקציר התוכנית' }).check();
+    const stemPreview = importDialog.getByRole('row').filter({ hasText: 'מענה חדש לתלמידים' });
+    await expect(stemPreview).toContainText('מענה STEM מעודכן לבדיקה');
+    await stemPreview.getByRole('checkbox').check();
     await importDialog.getByRole('button', { name: 'אישור ושמירת הנבחרים' }).click();
-    await expect(page.getByText(/נשמרו ואומתו 1 שינויים מול Supabase/)).toBeVisible();
+    await expect(page.getByText(/נשמרו ואומתו 2 שינויים מול Supabase/)).toBeVisible();
     assert.equal(await page.evaluate(() => window.fixtureRows[0].payload.details.summary), 'תקציר חדש ממקבץ');
+    const stemSaved = await page.evaluate(() => window.fixtureRows[0].payload.stem_criteria[0].criteria[0]);
+    assert.equal(stemSaved.students, 'מענה חדש לתלמידים');
+    assert.equal(stemSaved.educators, 'לא רלוונטי לבדיקה');
+    assert.equal(stemSaved.source_metadata, 'keep');
     assert.notEqual(await page.evaluate(() => window.fixtureRows[0].payload.associations[0].questions[1].answer), 'תשובה שלא נבחרה');
     assert.equal(await page.evaluate(() => window.fixtureWrites.length), writesBeforeImport + 1);
     await page.getByRole('button', { name: 'קליטה מ־ChatGPT' }).click();
