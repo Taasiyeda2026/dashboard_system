@@ -1,0 +1,157 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as XLSX from 'xlsx';
+import { fillOfficialFormFile, OFFICIAL_HEADERS, rowsForForm } from '../frontend/src/gefen-tender/excel-templates.js';
+import { applyChatImport, chatImportInstructions, prepareChatImport, verifyChatImport } from '../frontend/src/gefen-tender/chat-import.js';
+
+function program() {
+  return {
+    id: 'test', title: 'תוכנית לדוגמה', kind: 'program', revision: 7,
+    payload: {
+      number: 123,
+      details: { summary: 'תקציר קיים' },
+      final_answers: { 'association.0.0': { text: 'מאושר', token: 'approved' } },
+      syllabus_documents: [{ id: 'keep-doc' }],
+      syllabus_sessions: [{ id: 'existing', topic: 'קודם', source: 'מקור' }],
+      associations: [{ code: 106, questions: [
+        { id: '106.1', number: 1, label: 'מאושרת', answer: 'מאושר' },
+        { id: '106.2', number: 2, label: 'טקסט', limit: 12, answer: 'קודם' },
+        { id: '106.3', number: 3, label: 'בחירה', answer_type: 'multi_choice', choices: ['א', 'ב'] },
+        { id: '106.4', number: 4, label: 'מילים', limit_words: 2 },
+        { id: '106.5', number: 5, label: 'משלים', answer_type: 'yes_no_text', limit_applies_to: 'extra', limit: 3 }
+      ] }]
+    }
+  };
+}
+const packet = (changes, id = 123) => JSON.stringify({ version: 1, program: id, changes });
+
+test('one paste resolves stable question IDs, basket numbers and current fields', () => {
+  const row = program();
+  const plan = prepareChatImport('```json\n' + packet([
+    { basket: '106', question: 2, value: 'חדש' },
+    { question: '106.3', value: ['א', 'ב'] },
+    { field: 'תקציר התוכנית', value: 'חדש' },
+    { field: 'details.mode', value: ['פרונטלי'] }
+  ]) + '\n```', [row]);
+  assert.equal(plan.revision, 7);
+  assert.ok(plan.entries.every((entry) => !entry.error));
+  const next = applyChatImport(row.payload, plan.entries.slice(0, 2));
+  assert.equal(next.details.summary, 'תקציר קיים');
+  assert.equal(row.payload.associations[0].questions[1].answer, 'קודם');
+  assert.ok(verifyChatImport(next, plan.entries.slice(0, 2)));
+  assert.equal(verifyChatImport(row.payload, plan.entries.slice(0, 2)), false);
+  assert.deepEqual(next.final_answers, row.payload.final_answers);
+});
+
+test('preview blocks approved fields, invalid limits and choices, duplicate targets and unknown fields', () => {
+  const row = program();
+  const { entries } = prepareChatImport(packet([
+    { question: '106.1', value: 'שינוי אסור' },
+    { question: '106.2', value: 'טקסט ארוך מאוד שחורג' },
+    { question: '106.3', value: ['ג'] },
+    { question: '106.4', value: 'שלוש מילים כאן' },
+    { question: '106.5', value: 'כן', extra: 'ארוך' },
+    { field: 'details.summary', value: 'אחד' },
+    { field: 'תקציר התוכנית', value: 'שני' },
+    { field: 'final_answers', value: 'לא' }
+  ]), [row]);
+  assert.ok(entries.every((entry) => entry.error));
+  assert.match(entries[0].error, /אושרה/);
+  assert.match(entries[1].error, /תווים/);
+  assert.match(entries[3].error, /מילים/);
+  assert.match(entries[4].error, /תווים/);
+  assert.throws(() => prepareChatImport(packet([{ field: 'syllabus', value: 'טקסט' }]),
+    [row, { ...row, id: 'another' }]), /חד־משמעי/);
+});
+
+test('full syllabus import preserves linked documents and matching session metadata', () => {
+  const row = program();
+  const { entries } = prepareChatImport(packet([{ field: 'syllabus_sessions', value: [
+    { id: 'existing', topic: 'חדש', content: 'תוכן', meeting_from: 1, meeting_to: 2 },
+    { topic: 'נוסף', content: 'תוכן נוסף', duration_minutes: 45 }
+  ] }], row.title), [row]);
+  assert.equal(entries[0].error, undefined);
+  const next = applyChatImport(row.payload, entries);
+  assert.equal(next.syllabus_sessions.length, 2);
+  assert.equal(next.syllabus_sessions[0].source, 'מקור');
+  assert.equal(next.syllabus_sessions[0].meeting_label, '1–2');
+  assert.deepEqual(next.syllabus_documents, row.payload.syllabus_documents);
+  assert.ok(verifyChatImport(JSON.parse(JSON.stringify(next)), entries));
+});
+
+test('numberless Arduino imports bilingual age-specific sessions and exports the same data to form 174', async () => {
+  const row = program();
+  row.id = 'p-new-arduino';
+  row.title = 'Arduino';
+  row.payload.number = null;
+  row.payload.details.goal = 'יעד קודם';
+  row.payload.syllabus_sessions = [{
+    id: 'existing-school', age_stage: 'יסודי', meeting_number: 1,
+    meeting_label: 'מפגש א', topic: 'ישן', source: 'מקור קיים', custom_metadata: { preserve: true }
+  }];
+  const arabic = {
+    age_stage: 'المرحلة الإعدادية', meeting_number: 1, meeting_from: 1, meeting_to: 2,
+    meeting_label: '١–٢', audience: 'طلاب الصف الثامن', topic: 'دوائر كهربائية',
+    content: 'بناء دائرة & قياس الجهد', goals: 'فهم الجهد', methods: 'عمل جماعي', skills_values: 'تفكير نقدي',
+    notes: 'ملاحظات', duration_minutes: 45, optional: true, catalog_only: false,
+    catalog_item_number: '123', catalog_item_url: 'https://example.test/item',
+    source: 'المصدر', source_group_id: 'group-2', source_page: 4
+  };
+  const { row: identified, entries } = prepareChatImport(packet([
+    { basket: '١٠٦', question: '٢', value: 'إجابة חדשה' },
+    { field: 'details.summary', value: 'ملخّص בעברית ובالعربية' },
+    { field: 'syllabus_sessions', value: [
+      { age_stage: 'יסודי', meeting_number: 1, topic: 'מעגלים', content: 'בניית מעגל', audience: 'כיתה ה׳' },
+      arabic
+    ] }
+  ], row.id), [row]);
+  assert.equal(identified.id, 'p-new-arduino');
+  assert.ok(entries.every((entry) => !entry.error));
+  const next = applyChatImport(row.payload, entries);
+  assert.ok(verifyChatImport(next, entries));
+  assert.equal(next.details.goal, 'יעד קודם');
+  assert.equal(next.associations[0].questions[1].answer, 'إجابة חדשה');
+  assert.deepEqual(next.associations[0].questions[2], row.payload.associations[0].questions[2]);
+  assert.deepEqual(next.final_answers, row.payload.final_answers);
+  assert.deepEqual(next.syllabus_sessions[0].custom_metadata, { preserve: true });
+  assert.equal(next.syllabus_sessions[0].meeting_label, 'מפגש א');
+  for (const [key, expected] of Object.entries(arabic)) assert.equal(next.syllabus_sessions[1][key], expected, key);
+
+  const formRows = rowsForForm(174, { ...row, payload: next });
+  assert.deepEqual(formRows.map(({ audience, topics }) => [audience, topics]), [
+    ['יסודי · כיתה ה׳', 'מעגלים'],
+    ['المرحلة الإعدادية · طلاب الصف الثامن', 'دوائر كهربائية']
+  ]);
+  const workbook = XLSX.utils.book_new();
+  const headers = OFFICIAL_HEADERS[174];
+  const sheet = XLSX.utils.aoa_to_sheet([
+    [headers.A1], 'ABCDEFG'.split('').map((col) => headers[`${col}2`]),
+    Array(7).fill(''), Array(7).fill('')
+  ]);
+  XLSX.utils.book_append_sheet(workbook, sheet, 'טבלה לסילבוס');
+  const template = XLSX.write(workbook, { type: 'array', bookType: 'xlsx' });
+  const filled = await fillOfficialFormFile(XLSX, template, 174, formRows);
+  const cells = XLSX.read(filled, { type: 'array' }).Sheets['טבלה לסילבוס'];
+  assert.equal(cells.B3.v, formRows[0].audience);
+  assert.equal(cells.A4.v, '١–٢');
+  assert.equal(cells.B4.v, formRows[1].audience);
+  assert.equal(cells.C4.v, arabic.topic);
+  assert.equal(cells.D4.v, arabic.content);
+  assert.equal(cells.E4.v, arabic.methods);
+  assert.equal(cells.F4.v, arabic.skills_values);
+  assert.equal(cells.G4.v, formRows[1].catalog_ref);
+});
+
+test('clipboard instructions use the internal ID and document every accepted syllabus field', () => {
+  const row = { ...program(), id: 'p-new-arduino' };
+  row.payload.number = null;
+  const instructions = chatImportInstructions(row);
+  assert.match(instructions, /"program": "p-new-arduino"/);
+  for (const field of ['details.mode', 'details.research', 'experience', 'recommendations', 'developers',
+    'operators', 'syllabus', 'syllabus_sessions', 'topic', 'content', 'age_stage', 'meeting_label',
+    'audience', 'goals', 'methods', 'skills_values', 'notes', 'catalog_item_number', 'catalog_item_url',
+    'meeting_number', 'meeting_from', 'meeting_to', 'duration_minutes', 'optional', 'catalog_only',
+    'source', 'source_group_id', 'source_page', 'extra']) {
+    assert.ok(instructions.includes(field), field);
+  }
+});

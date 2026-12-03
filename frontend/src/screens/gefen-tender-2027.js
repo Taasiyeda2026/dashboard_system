@@ -1,4 +1,5 @@
 import './../styles/gefen-tender-2027.css';
+import { applyChatImport, chatImportInstructions, prepareChatImport, verifyChatImport } from '../gefen-tender/chat-import.js';
 import { hasPersonalGefenTenderAccess } from '../gefen-tender/access.js';
 import { supabase, waitForSupabaseAuthSession } from '../supabase-client.js';
 import { state } from '../state.js';
@@ -48,7 +49,7 @@ import {
 import {
   normalizeExperienceRecords, emptyExperienceRecord,
   normalizeRecommendationRecords, emptyRecommendationRecord, RECOMMENDATION_STATUSES,
-  normalizeSyllabusSessions, emptySyllabusSession, reorderSyllabusSessions,
+  normalizeSyllabusSessions, emptySyllabusSession, reorderSyllabusSessions, syllabusAudience,
   historicalAsKnowledgeItems, inferAgeStageFromGrades,
   normalizePersonExperienceRecords, emptyPersonExperienceRecord,
   normalizePersonRecommenders, emptyPersonRecommender, RECOMMENDER_RELATIONS
@@ -858,6 +859,7 @@ export async function mountGefenTender(root) {
       </div>
       <div class="gt-dossier-head__actions">
         <button type="button" data-program-gaps="${esc(row.id)}">${statusText(gapSummary(readiness), readiness.gaps.length ? 'warn' : readiness.reviews.length ? 'info' : 'ok')}</button>
+        <button type="button" data-chat-import>קליטה מ־ChatGPT</button>
         <button type="button" data-change-history>היסטוריית שינויים</button>
         <button type="button"${tab === 'submission' ? ' class="gt-btn--primary"' : ''} data-export-dialog>הפקת מסמכים</button>
         ${tab === 'submission' ? '' : `<button type="button" class="gt-btn--primary" data-save-program>${icon('save')}שמירה</button>`}
@@ -1047,12 +1049,7 @@ export async function mountGefenTender(root) {
       const meetingCount = countSyllabusMeetings(sessions);
       const uniformDur = uniformSessionDuration(sessions);
       const editing = syllabusEditMode;
-      const audienceOf = (s) => {
-        const own = String(s.audience || '').trim();
-        if (own) return own;
-        const stage = s.age_stage && s.age_stage !== 'כללי' ? s.age_stage : '';
-        return [stage, grades].filter(Boolean).join(' · ') || '—';
-      };
+      const audienceOf = (session) => syllabusAudience(session, grades) || '—';
       const catalogOf = (s) => catalogRefForExport(s) || 'לא צוין';
       body = `<div class="gt-syl-head">
         <div class="gt-syl-head__meta">
@@ -1966,6 +1963,115 @@ export async function mountGefenTender(root) {
     return dialog;
   }
 
+  async function openChatImport() {
+    if (!canUseTender() || !(await saveQuestionBeforeNavigation())) return;
+    const dialog = openWorkDialog('קליטה מ־ChatGPT', `
+      <label for="gt-chat-import-input">מקבץ JSON לתוכנית אחת</label>
+      <textarea id="gt-chat-import-input" class="gt-ta--long" rows="6" dir="ltr" maxlength="500000"></textarea>
+      <div class="gt-toolbar">
+        <button type="button" data-import-copy-format>העתקת הנחיות ל־ChatGPT</button>
+        <button type="button" class="gt-btn--primary" data-import-review>בדיקה והשוואה</button>
+      </div>
+      <p data-import-status role="status" aria-live="polite"></p>
+      <div data-import-comparison></div>`);
+    const input = dialog.querySelector('textarea');
+    const status = dialog.querySelector('[data-import-status]');
+    const comparison = dialog.querySelector('[data-import-comparison]');
+    const review = dialog.querySelector('[data-import-review]');
+    const copy = dialog.querySelector('[data-import-copy-format]');
+    let working = false;
+    const selectedProgram = rows.find((row) => row.id === selected && row.kind === 'program');
+    copy.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(chatImportInstructions(selectedProgram));
+        status.textContent = 'ההנחיות הועתקו.';
+      } catch {
+        status.textContent = 'לא ניתן היה להעתיק את ההנחיות.';
+      }
+    };
+    input.oninput = () => { comparison.replaceChildren(); status.textContent = ''; };
+    dialog.addEventListener('cancel', (event) => { if (working) event.preventDefault(); });
+    const lock = (state) => {
+      working = state;
+      input.disabled = review.disabled = copy.disabled = state;
+      dialog.querySelector('[data-dialog-close]').disabled = state;
+    };
+    const renderValue = ({ value, extra }) => {
+      const rendered = Array.isArray(value) && value.some((item) => typeof item === 'object')
+        ? JSON.stringify(value, null, 2) : Array.isArray(value) ? value.join(' · ') : String(value ?? '');
+      return esc([rendered, extra].filter(Boolean).join('\n') || '—');
+    };
+    review.onclick = async () => {
+      comparison.replaceChildren();
+      status.textContent = '';
+      lock(true);
+      try {
+        const local = prepareChatImport(input.value, rows);
+        const { data: remote, error } = await supabase.from(TABLE).select('*').eq('id', local.row.id).single();
+        if (error || !remote) throw new Error('לא ניתן לקרוא את הרשומה העדכנית מ־Supabase.');
+        const plan = prepareChatImport(input.value, [remote]);
+        const eligible = plan.entries.filter((entry) => !entry.error && !entry.unchanged);
+        status.textContent = `${remote.title} · גרסה ${plan.revision} · ${eligible.length} שינויים זמינים לאישור`;
+        comparison.innerHTML = `
+          <div class="gt-toolbar">
+            <button type="button" data-select-import ${eligible.length ? '' : 'disabled'}>בחירת כל השינויים התקינים</button>
+            <button type="button" class="gt-btn--primary" data-save-import disabled>אישור ושמירת הנבחרים</button>
+          </div>
+          <div class="gt-overflow gt-overflow--natural"><table class="gt-table">
+            <thead><tr><th scope="col">בחירה</th><th scope="col">שדה</th><th scope="col">ערך קיים</th><th scope="col">ערך מוצע</th></tr></thead>
+            <tbody>${plan.entries.map((entry, index) => `<tr>
+              <td>${entry.error || entry.unchanged ? '—' : `<input type="checkbox" data-import-index="${index}" aria-label="אישור ${esc(entry.label)}">`}</td>
+              <th scope="row">${esc(entry.label)}</th>
+              ${entry.error ? `<td colspan="2">${esc(entry.error)}</td>` : `<td class="gt-import-value" dir="auto">${renderValue(entry.before)}</td>
+                <td class="gt-import-value" dir="auto">${entry.unchanged ? 'ללא שינוי' : renderValue(entry.after)}</td>`}
+            </tr>`).join('')}</tbody>
+          </table></div>`;
+        const checks = [...comparison.querySelectorAll('[data-import-index]')];
+        const save = comparison.querySelector('[data-save-import]');
+        const selectAll = comparison.querySelector('[data-select-import]');
+        const refreshSelection = () => { save.disabled = !checks.some((check) => check.checked); };
+        checks.forEach((check) => { check.onchange = refreshSelection; });
+        selectAll.onclick = () => { checks.forEach((check) => { check.checked = true; }); refreshSelection(); };
+        save.onclick = async () => {
+          if (working || !canUseTender()) return;
+          const entries = checks.filter((check) => check.checked).map((check) => plan.entries[Number(check.dataset.importIndex)]);
+          if (!entries.length) return;
+          lock(true);
+          comparison.replaceChildren();
+          status.textContent = 'שומר ומאמת מול Supabase…';
+          let accepted = false;
+          try {
+            const { data: saved, error: saveError } = await supabase.rpc('gefen_tender_2027_import', {
+              p_id: remote.id, p_expected_revision: plan.revision, p_payload: applyChatImport(remote.payload, entries)
+            });
+            if (saveError) throw saveError;
+            accepted = true;
+            const { data: verified, error: readError } = await supabase.from(TABLE).select('*').eq('id', remote.id).single();
+            if (readError || !saved || !verified || Number(verified.revision) !== Number(saved.revision)
+              || !verifyChatImport(verified.payload, entries)) throw new Error('verification_failed');
+            Object.assign(local.row, verified);
+            saves.register(local.row);
+            saves.resolveConflict(local.row.id);
+            dialog.close();
+            showDossier(local.row.id);
+            setStatus(`נשמרו ואומתו ${entries.length} שינויים מול Supabase · גרסה ${verified.revision}`, 'ok');
+          } catch (failure) {
+            status.textContent = /revision_conflict/.test(failure.message || '') || failure.code === '40001'
+              ? 'הרשומה השתנתה מאז ההשוואה. יש לבדוק מחדש ולאשר על סמך הגרסה העדכנית.'
+              : accepted ? 'Supabase קיבל את השמירה, אך הקריאה החוזרת לא אימתה אותה. יש לבדוק מחדש.'
+                : 'השמירה לא אומתה. יש לבדוק מחדש לפני ניסיון נוסף.';
+          } finally {
+            lock(false);
+          }
+        };
+      } catch (failure) {
+        status.textContent = failure.message || 'לא ניתן להכין השוואה.';
+      } finally {
+        lock(false);
+      }
+    };
+  }
+
   async function compareConflict() {
     if (!saveConflict) return;
     const row = rows.find((item) => item.id === saveConflict.id);
@@ -2240,6 +2346,7 @@ export async function mountGefenTender(root) {
       return;
     }
     if (ev.target.closest('[data-compare-conflict]')) { await compareConflict(); return; }
+    if (ev.target.closest('[data-chat-import]')) { await openChatImport(); return; }
     if (ev.target.closest('[data-change-history]')) { await openHistory(); return; }
     const directForm = ev.target.closest('[data-direct-form]');
     if (directForm) {

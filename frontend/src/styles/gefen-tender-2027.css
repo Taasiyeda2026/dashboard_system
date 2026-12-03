@@ -2060,3 +2060,9 @@ dialog.gt-work-dialog::backdrop {
     font-size: 12.5px;
   }
 }
+
+.gt-import-value {
+  min-width: 12rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
