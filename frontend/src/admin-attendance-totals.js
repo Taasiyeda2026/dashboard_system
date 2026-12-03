@@ -4,7 +4,8 @@ import { reportedCancellationHours } from '../../attendance/src/components/month
 import { isSuspectCancellationRequest, roundCancellationMinutesUp } from '../../attendance/src/services/cancellation-segments.js';
 import {
   buildDailyCanonicalDaySet,
-  projectedPayrollKilometers
+  projectedPayrollKilometers,
+  projectedPayrollPublicTransportCost
 } from './attendance-travel-payroll-exclusivity.js';
 
 const text = value => String(value ?? '').trim();
@@ -19,6 +20,8 @@ export function buildAdminAttendanceTotals(records = [], { monthKey, employeeIds
     const emp = text(first(row, ['employeeId', 'EmployeeId', 'empNum', 'emp_id']));
     const date = text(first(row, ['attendanceDate', 'AttendanceDate', 'report_date', 'date']));
     if (!scope.has(emp) || date.slice(0, 7) !== monthKey) continue;
+    const generationKind = text(first(row, ['generationKind', 'generation_kind']));
+    if (date >= '2026-11-01' && generationKind === 'travel_time_cancellation') continue;
     const id = text(first(row, ['recordId', 'id', 'ID', 'Id']));
     if (id && seen.has(id)) continue;
     if (id) seen.add(id);
@@ -31,27 +34,28 @@ export function buildAdminAttendanceTotals(records = [], { monthKey, employeeIds
       ? explicitWorkType : rawType;
     const type = modeOnlyType && resolvedType === rawType
       ? '' : resolvedType === 'סדנאות קיץ' ? 'סדנה' : activityTypeDisplayLabel(resolvedType) || 'אחר';
-    const outbound = first(row, ['reportedOutboundMinutes', 'reported_outbound_minutes']);
-    const inbound = first(row, ['reportedReturnMinutes', 'reported_return_minutes']);
+    const isNovPlus = date >= '2026-11-01';
+    const outbound = isNovPlus ? null : first(row, ['reportedOutboundMinutes', 'reported_outbound_minutes']);
+    const inbound = isNovPlus ? null : first(row, ['reportedReturnMinutes', 'reported_return_minutes']);
+    const usesPublicTransport = [true, 'true', 1].includes(first(row, ['publicTransport', 'PublicTransport', 'public_transport']));
     rows.push({
       id, employeeId: emp, date,
       activity_name: text(first(row, ['activityName', 'activity_name_snapshot', 'programName', 'program_name'])),
       notes: text(first(row, ['notes', 'Notes'])),
       activity_type: type,
       total_hours: number(first(row, ['workHours', 'WorkHours', 'total_hours'])),
-      generation_kind: first(row, ['generationKind', 'generation_kind']),
+      generation_kind: generationKind || null,
       source_attendance_record_id: first(row, ['sourceAttendanceRecordId', 'source_attendance_record_id']),
-      cancellation_before_minutes: first(row, ['reportedCancellationBeforeMinutes', 'cancellation_before_minutes']),
-      cancellation_after_minutes: first(row, ['reportedCancellationAfterMinutes', 'cancellation_after_minutes']),
-      travel_compensation: row.travel_compensation || {
+      cancellation_before_minutes: isNovPlus ? null : first(row, ['reportedCancellationBeforeMinutes', 'cancellation_before_minutes']),
+      cancellation_after_minutes: isNovPlus ? null : first(row, ['reportedCancellationAfterMinutes', 'cancellation_after_minutes']),
+      travel_compensation: isNovPlus ? null : (row.travel_compensation || {
         requested_cancellation_minutes: outbound != null && inbound != null
           ? roundCancellationMinutesUp(Math.max(0, number(outbound) - 45)) + roundCancellationMinutesUp(Math.max(0, number(inbound) - 45))
           : null
-      },
-      kilometers: (
-        [true, 'true', 1].includes(first(row, ['publicTransport', 'PublicTransport', 'public_transport']))
-        && text(first(row, ['generationKind', 'generation_kind'])) !== 'daily_travel_cancellation'
-      )
+      }),
+      public_transport: usesPublicTransport,
+      public_transport_cost: number(first(row, ['publicTransportCost', 'public_transport_cost'])),
+      kilometers: (usesPublicTransport && generationKind !== 'daily_travel_cancellation')
         ? 0 : number(first(row, ['kilometers', 'Kilometers', 'roundtrip_km']))
     });
   }
@@ -64,19 +68,26 @@ export function buildAdminAttendanceTotals(records = [], { monthKey, employeeIds
   let unclassifiedOnlineHours = 0;
   let unclassifiedOnlineCount = 0;
   let totalKilometers = 0;
+  let totalPublicTransportCost = 0;
   for (const row of rows) {
-    const projectedKm = projectedPayrollKilometers({
+    const projectionRow = {
       employeeId: row.employeeId,
       attendanceDate: row.date,
       generationKind: row.generation_kind,
-      kilometers: row.kilometers
-    }, { dailyCanonicalDays });
+      kilometers: row.kilometers,
+      publicTransport: row.public_transport,
+      publicTransportCost: row.public_transport_cost
+    };
+    const projectedKm = projectedPayrollKilometers(projectionRow, { dailyCanonicalDays });
+    const projectedPt = projectedPayrollPublicTransportCost(projectionRow, { dailyCanonicalDays });
     if (row.generation_kind === 'daily_travel_cancellation') {
       totalKilometers += projectedKm;
+      totalPublicTransportCost += projectedPt;
       continue;
     }
     if (row.generation_kind === 'travel_time_cancellation' || row.activity_type === 'ביטול זמן') continue;
     totalKilometers += projectedKm;
+    totalPublicTransportCost += projectedPt;
     if (!row.activity_type) {
       unclassifiedOnlineHours += row.total_hours;
       unclassifiedOnlineCount += 1;
@@ -90,7 +101,7 @@ export function buildAdminAttendanceTotals(records = [], { monthKey, employeeIds
     !row.activity_type && row.generation_kind !== 'travel_time_cancellation'
       && row.generation_kind !== 'daily_travel_cancellation');
   const suspectCancellationCount = suspectCancellationRecords.length;
-  return { totalKilometers, totalHours: [...hoursByType.values()].reduce((sum, hours) => sum + hours, 0) + unclassifiedOnlineHours,
+  return { totalKilometers, totalPublicTransportCost, totalHours: [...hoursByType.values()].reduce((sum, hours) => sum + hours, 0) + unclassifiedOnlineHours,
     hoursByType, suspectCancellationCount, suspectCancellationRecords, unclassifiedOnlineHours, unclassifiedOnlineCount, unclassifiedOnlineRecords };
 
 }
@@ -107,6 +118,9 @@ export function adminAttendanceTotalsHtml(totals, monthKey) {
   const cards = [];
   if (number(totals.totalKilometers) > 0) {
     cards.push(card('סה״כ ק״מ', totals.totalKilometers.toLocaleString('he-IL', { maximumFractionDigits: 1 })));
+  }
+  if (number(totals.totalPublicTransportCost) > 0) {
+    cards.push(card('תחבורה ציבורית', `₪${totals.totalPublicTransportCost.toLocaleString('he-IL', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`));
   }
   const preferredTypes = ['קורס', 'הכשרה', 'תפעול', 'סדנה', 'ביטול זמן'];
   const remainingTypes = [...totals.hoursByType.keys()].filter(type => !preferredTypes.includes(type));

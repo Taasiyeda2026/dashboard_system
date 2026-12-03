@@ -3,7 +3,8 @@ import { escapeHtml } from './shared/html.js';
 import { activityTypeDisplayLabel } from './shared/activity-options.js';
 import {
   buildDailyCanonicalDaySet,
-  projectedPayrollKilometers
+  projectedPayrollKilometers,
+  projectedPayrollPublicTransportCost
 } from '../attendance-travel-payroll-exclusivity.js';
 import {
   attendanceMonthLabel,
@@ -241,12 +242,17 @@ export function collectKmCorrectionUpdates(result, employeeId) {
 export function snapshotAttendanceRow(entry) {
   const attendance = entry?.attendance || {};
   const final = entry?.final || attendance;
+  const date = txt(final.date || attendance.date);
+  const generationKind = txt(final.generationKind || attendance.generationKind || attendance._source?.generation_kind || attendance._source?.generationKind);
+  const novPlusLegacyTravelCleared = date >= '2026-11-01'
+    && generationKind !== 'daily_travel_cancellation'
+    && generationKind !== 'travel_time_cancellation';
   return {
     recordId: attendanceRecordId(attendance),
     employeeId: txt(final.employeeId || attendance.employeeId),
     employeeName: txt(final.employeeName || attendance.employeeName),
     employmentType: txt(final.employmentType || attendance.employmentType),
-    date: txt(final.date || attendance.date),
+    date,
     startTime: txt(final.startTime),
     endTime: txt(final.endTime),
     workHours: rowWorkHours(final) ?? optionalNumber(final.workHours),
@@ -255,10 +261,10 @@ export function snapshotAttendanceRow(entry) {
     authority: txt(final.authority),
     program: txt(final.program),
     meetingNo: txt(final.meetingNo),
-    generationKind: txt(final.generationKind || attendance.generationKind || attendance._source?.generation_kind || attendance._source?.generationKind),
-    kilometers: optionalNumber(final.kilometers),
-    publicTransport: final.publicTransport === true,
-    publicTransportCost: optionalNumber(final.publicTransportCost),
+    generationKind,
+    kilometers: novPlusLegacyTravelCleared ? 0 : optionalNumber(final.kilometers),
+    publicTransport: novPlusLegacyTravelCleared ? false : final.publicTransport === true,
+    publicTransportCost: novPlusLegacyTravelCleared ? 0 : optionalNumber(final.publicTransportCost),
     expenses: optionalNumber(final.expenses),
     expenseDetails: txt(final.expenseDetails),
     notes: txt(final.notes),
@@ -276,7 +282,14 @@ export function buildPayrollApprovedSnapshot({
   managerApprovalName = '',
   managerApprovalAt = ''
 } = {}) {
-  const rows = (entries || []).filter((entry) => entry?.source !== 'dashboard_only').map(snapshotAttendanceRow);
+  const rows = (entries || [])
+    .filter((entry) => {
+      if (entry?.source === 'dashboard_only') return false;
+      const date = txt(entry?.final?.date || entry?.attendance?.date);
+      const kind = txt(entry?.final?.generationKind || entry?.attendance?.generationKind || entry?.attendance?._source?.generation_kind || entry?.attendance?._source?.generationKind);
+      return !(date >= '2026-11-01' && kind === 'travel_time_cancellation');
+    })
+    .map(snapshotAttendanceRow);
   return {
     employeeId: txt(employeeId),
     employeeName: txt(employeeName),
@@ -451,7 +464,7 @@ export function buildPayrollApprovalsWorkbook(approvals = []) {
         final: { ...row }
       }));
     });
-  return buildCorrectedAttendanceWorkbook(entries, []);
+  return buildCorrectedAttendanceWorkbook(entries, [], { preserveHistoricalSnapshot: true });
 }
 
 export function downloadPayrollApprovalsExcel(approvals = [], user = {}) {
@@ -526,16 +539,17 @@ function snapshotSummary(rows = []) {
     hours += value;
     const usesPublicTransport = row.publicTransport === true || row.publicTransport === 'true' || row.publicTransport === 1;
     const isMixedDaily = txt(row.generationKind) === 'daily_travel_cancellation';
-    if (usesPublicTransport) {
-      publicTransportCost += optionalNumber(row.publicTransportCost) || 0;
-    }
+    const projectionRow = {
+      employeeId: row.employeeId,
+      attendanceDate: row.date,
+      generationKind: row.generationKind,
+      kilometers: optionalNumber(row.kilometers) || 0,
+      publicTransport: usesPublicTransport,
+      publicTransportCost: optionalNumber(row.publicTransportCost) || 0
+    };
+    publicTransportCost += projectedPayrollPublicTransportCost(projectionRow, { dailyCanonicalDays, preserveHistoricalSnapshot: true });
     if (isMixedDaily || !usesPublicTransport) {
-      km += projectedPayrollKilometers({
-        employeeId: row.employeeId,
-        attendanceDate: row.date,
-        generationKind: row.generationKind,
-        kilometers: optionalNumber(row.kilometers) || 0
-      }, { dailyCanonicalDays });
+      km += projectedPayrollKilometers(projectionRow, { dailyCanonicalDays, preserveHistoricalSnapshot: true });
     }
     expenses += optionalNumber(row.expenses) || 0;
   }
@@ -567,25 +581,36 @@ export function buildPayrollApprovalPrintHtml(approval = {}) {
   const travelCell = (row) => {
     const usesPublicTransport = row.publicTransport === true || row.publicTransport === 'true' || row.publicTransport === 1;
     const isMixedDaily = txt(row.generationKind) === 'daily_travel_cancellation';
-    const projectedKm = projectedPayrollKilometers({
+    const projectionRow = {
       employeeId: row.employeeId || employeeId,
       attendanceDate: row.date,
       generationKind: row.generationKind,
-      kilometers: row.kilometers
-    }, { dailyCanonicalDays });
+      kilometers: row.kilometers,
+      publicTransport: usesPublicTransport,
+      publicTransportCost: row.publicTransportCost
+    };
+    const projectedKm = projectedPayrollKilometers(projectionRow, { dailyCanonicalDays, preserveHistoricalSnapshot: true });
+    const projectedPt = projectedPayrollPublicTransportCost(projectionRow, { dailyCanonicalDays, preserveHistoricalSnapshot: true });
     if (isMixedDaily) {
       const parts = [];
       if (projectedKm > 0) parts.push(`${projectedKm} ק״מ`);
-      if (usesPublicTransport) parts.push('תחבורה ציבורית');
+      if (projectedPt > 0 || usesPublicTransport) parts.push('תחבורה ציבורית');
       return parts.join(' + ') || '—';
     }
-    if (usesPublicTransport) return 'תחבורה ציבורית';
-    return row.kilometers == null ? '—' : String(projectedKm);
+    if (usesPublicTransport && projectedPt > 0) return 'תחבורה ציבורית';
+    return (row.kilometers == null || projectedKm <= 0) ? (projectedKm === 0 && row.kilometers != null ? '0' : '—') : String(projectedKm);
   };
   const ptCostCell = (row) => {
     const usesPublicTransport = row.publicTransport === true || row.publicTransport === 'true' || row.publicTransport === 1;
-    if (!usesPublicTransport) return '';
-    return row.publicTransportCost == null ? '0' : String(row.publicTransportCost);
+    const projectedPt = projectedPayrollPublicTransportCost({
+      employeeId: row.employeeId || employeeId,
+      attendanceDate: row.date,
+      generationKind: row.generationKind,
+      publicTransport: usesPublicTransport,
+      publicTransportCost: row.publicTransportCost
+    }, { dailyCanonicalDays, preserveHistoricalSnapshot: true });
+    if (!usesPublicTransport && projectedPt <= 0) return '';
+    return String(projectedPt);
   };
   const table = rows.map((row) => `<tr>
     <td>${escapeHtml(row.date || '')}</td>

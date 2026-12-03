@@ -75,7 +75,7 @@ export function exportMonthToExcel(records, instructor, year, month, dailyTravel
       'רשות':           r.authority_name_snapshot || '',
       'בית ספר':        r.school_name_snapshot || '',
       'מס\' מוסד':      r.semel_mosad || '',
-      'ק"מ':            Number(r.roundtrip_km || 0),
+      'ק"מ':            (modernTravel || monthKey >= '2026-11') ? 0 : Number(r.roundtrip_km || 0),
       'הוצאות (₪)':    Number(r.expenses || 0),
       'פירוט הוצאות':   r.expense_details || '',
       'הערות':          r.notes || '',

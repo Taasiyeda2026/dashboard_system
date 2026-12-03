@@ -2,7 +2,8 @@ import * as XLSX from 'xlsx';
 import { attendanceMonthLabel, normalizeAttendanceName } from './attendance-control.js';
 import {
   buildDailyCanonicalDaySet,
-  projectedPayrollKilometers
+  projectedPayrollKilometers,
+  projectedPayrollPublicTransportCost
 } from '../attendance-travel-payroll-exclusivity.js';
 
 export const PAYROLL_FINAL_APPROVAL_STATUS = 'approved_for_payroll';
@@ -269,17 +270,20 @@ export function buildMaofDailyExcelRows(approvals = []) {
       const usesPublicTransport = row.publicTransport === true || row.publicTransport === 'true' || row.publicTransport === 1;
       const generationKind = txt(row.generationKind || row.generation_kind);
       const isMixedDaily = generationKind === 'daily_travel_cancellation';
+      const projectionRow = {
+        employeeId: employeeIdOf(row) || employeeId,
+        attendanceDate: date,
+        generationKind,
+        kilometers: num(row.kilometers ?? row.Kilometers ?? row.km),
+        publicTransport: usesPublicTransport,
+        publicTransportCost: num(row.publicTransportCost ?? row.PublicTransportCost ?? row.public_transport_cost)
+      };
       const projectedKm = (!usesPublicTransport || isMixedDaily)
-        ? projectedPayrollKilometers({
-          employeeId: employeeIdOf(row) || employeeId,
-          attendanceDate: date,
-          generationKind,
-          kilometers: num(row.kilometers ?? row.Kilometers ?? row.km)
-        }, { dailyCanonicalDays })
+        ? projectedPayrollKilometers(projectionRow, { dailyCanonicalDays, preserveHistoricalSnapshot: true })
         : 0;
       dailyKm.set(dayKey, roundHours((dailyKm.get(dayKey) || 0) + projectedKm));
       dailyTransport.set(dayKey, roundHours((dailyTransport.get(dayKey) || 0)
-        + (usesPublicTransport ? num(row.publicTransportCost ?? row.PublicTransportCost ?? row.public_transport_cost) : 0)));
+        + projectedPayrollPublicTransportCost(projectionRow, { dailyCanonicalDays, preserveHistoricalSnapshot: true })));
       dailyExpenses.set(dayKey, roundHours((dailyExpenses.get(dayKey) || 0)
         + num(row.expenses ?? row.totalExpenses ?? row.TotalExpenses)));
     }
@@ -396,19 +400,22 @@ export function summarizeFinanceAttendance(approvals = [], { employees = [], emp
       const usesPublicTransport = row.publicTransport === true || row.publicTransport === 'true' || row.publicTransport === 1;
       const generationKind = txt(row.generationKind || row.generation_kind);
       const isMixedDaily = generationKind === 'daily_travel_cancellation';
+      const projectionRow = {
+        employeeId: employeeIdOf(row) || employeeId,
+        attendanceDate: date,
+        generationKind,
+        kilometers: num(row.kilometers ?? row.Kilometers ?? row.km),
+        publicTransport: usesPublicTransport,
+        publicTransportCost: num(row.publicTransportCost ?? row.PublicTransportCost ?? row.public_transport_cost)
+      };
       if (!usesPublicTransport || isMixedDaily) {
-        entry.kilometers = roundHours(entry.kilometers + projectedPayrollKilometers({
-          employeeId: employeeIdOf(row) || employeeId,
-          attendanceDate: date,
-          generationKind,
-          kilometers: num(row.kilometers ?? row.Kilometers ?? row.km)
-        }, { dailyCanonicalDays }));
+        entry.kilometers = roundHours(entry.kilometers + projectedPayrollKilometers(projectionRow, { dailyCanonicalDays, preserveHistoricalSnapshot: true }));
       }
       const expenseAmount = num(row.expenses ?? row.totalExpenses ?? row.TotalExpenses);
       entry.expenses = roundHours(entry.expenses + expenseAmount);
-      if (usesPublicTransport) {
-        entry.publicTransportCost = roundHours(entry.publicTransportCost
-          + num(row.publicTransportCost ?? row.PublicTransportCost ?? row.public_transport_cost));
+      const projectedPt = projectedPayrollPublicTransportCost(projectionRow, { dailyCanonicalDays, preserveHistoricalSnapshot: true });
+      if (projectedPt > 0) {
+        entry.publicTransportCost = roundHours(entry.publicTransportCost + projectedPt);
       }
       if (expenseAmount > 0) {
         const recordId = recordIdOf(row);

@@ -266,7 +266,7 @@ async function handleSubmit({ submitBtn, instructor, year, month, sourceRecords,
       const byDate=new Map(reports.map(row=>[row.travel_date,row]));
       const missing=[...physicalByDate].filter(([date,rows])=>{
         const report=byDate.get(date);
-        if(report?.no_travel===true)return false;
+        if(report?.no_travel===true || report?.review_status==='corrected')return false;
         if(!report||!Array.isArray(report.legs))return true;
         const ids=[...rows].sort((a,b)=>{
           const left=a.start_time??'99:99:99',right=b.start_time??'99:99:99';

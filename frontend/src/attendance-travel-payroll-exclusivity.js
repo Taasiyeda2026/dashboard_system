@@ -26,19 +26,59 @@ export function classifyTravelComponentOverlap({
 /**
  * Payroll projection kilometres for one attendance row.
  * Does not mutate source rows — returns the payable km only.
+ * From 2026-11-01 onwards, only V2 daily_travel_cancellation rows carry
+ * payable travel unless preserveHistoricalSnapshot is explicitly enabled
+ * for previously signed/locked historical snapshots.
  */
 export function projectedPayrollKilometers(row = {}, {
   dailyCanonicalDays = new Set(),
-  attendanceDateKey = 'attendanceDate'
+  attendanceDateKey = 'attendanceDate',
+  preserveHistoricalSnapshot = false
 } = {}) {
   const date = String(row[attendanceDateKey] || row.attendance_date || row.report_date || row.date || '').slice(0, 10);
   const emp = String(row.employeeId || row.employee_id || row.emp_id || '');
   const kind = String(row.generationKind || row.generation_kind || '');
-  const km = Number(row.kilometers ?? row.roundtrip_km ?? 0) || 0;
+  const usesPublicTransport = [true, 'true', 1].includes(
+    row.publicTransport ?? row.PublicTransport ?? row.public_transport
+  );
+  const km = (usesPublicTransport && kind !== 'daily_travel_cancellation')
+    ? 0
+    : (Number(row.kilometers ?? row.roundtrip_km ?? 0) || 0);
   if (date < CUTOVER) return km;
-  const dayKey = `${emp}|${date}`;
-  if (!kind && dailyCanonicalDays.has(dayKey)) return 0;
-  return km;
+  if (preserveHistoricalSnapshot) {
+    const dayKey = `${emp}|${date}`;
+    if (!kind && dailyCanonicalDays.has(dayKey)) return 0;
+    return km;
+  }
+  if (kind === 'daily_travel_cancellation') return km;
+  return 0;
+}
+
+/**
+ * Payroll projection public-transport cost (ILS) for one attendance row.
+ * Mirrors projectedPayrollKilometers cutover rules.
+ */
+export function projectedPayrollPublicTransportCost(row = {}, {
+  dailyCanonicalDays = new Set(),
+  attendanceDateKey = 'attendanceDate',
+  preserveHistoricalSnapshot = false
+} = {}) {
+  const date = String(row[attendanceDateKey] || row.attendance_date || row.report_date || row.date || '').slice(0, 10);
+  const emp = String(row.employeeId || row.employee_id || row.emp_id || '');
+  const kind = String(row.generationKind || row.generation_kind || '');
+  const usesPublicTransport = [true, 'true', 1].includes(
+    row.publicTransport ?? row.PublicTransport ?? row.public_transport
+  );
+  const cost = Number(row.publicTransportCost ?? row.public_transport_cost ?? 0) || 0;
+  const effectiveCost = (usesPublicTransport || (kind === 'daily_travel_cancellation' && cost > 0)) ? cost : 0;
+  if (date < CUTOVER) return effectiveCost;
+  if (preserveHistoricalSnapshot) {
+    const dayKey = `${emp}|${date}`;
+    if (!kind && dailyCanonicalDays.has(dayKey)) return 0;
+    return effectiveCost;
+  }
+  if (kind === 'daily_travel_cancellation') return effectiveCost;
+  return 0;
 }
 
 export function buildDailyCanonicalDaySet(rows = []) {
