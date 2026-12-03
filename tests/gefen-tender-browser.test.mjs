@@ -385,6 +385,46 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
     await expect(page.locator('[data-dossier-toggle="details"]')).toBeVisible();
     await expect(page.locator('#fixture')).not.toContainText(/מיפוי|לא מופה|תבנית לא אומתה/);
     await expect(filters).toHaveCount(0);
+    await page.getByRole('button', { name: 'קליטה מ־ChatGPT' }).click();
+    const importDialog = page.getByRole('dialog', { name: 'קליטה מ־ChatGPT' });
+    const importText = importDialog.getByRole('textbox', { name: 'מקבץ JSON לתוכנית אחת' });
+    await importText.fill(JSON.stringify({
+      version: 1, program: 123,
+      changes: [
+        { field: 'details.summary', value: 'תקציר חדש ממקבץ' },
+        { basket: 106, question: 2, value: 'תשובה שלא נבחרה' },
+        { basket: 106, question: 3, value: 'לא מספר' }
+      ]
+    }));
+    const writesBeforeImport = await page.evaluate(() => window.fixtureWrites.length);
+    await importDialog.getByRole('button', { name: 'בדיקה והשוואה' }).click();
+    await expect(importDialog.getByText('תקציר חדש ממקבץ')).toBeVisible();
+    await expect(importDialog.getByText('יש להזין מספר תקין.')).toBeVisible();
+    await expect(importDialog.getByRole('button', { name: 'אישור ושמירת הנבחרים' })).toBeDisabled();
+    assert.equal(await page.evaluate(() => window.fixtureWrites.length), writesBeforeImport);
+    await importDialog.getByRole('checkbox', { name: 'אישור תקציר התוכנית' }).check();
+    await importDialog.getByRole('button', { name: 'אישור ושמירת הנבחרים' }).click();
+    await expect(page.getByText(/נשמרו ואומתו 1 שינויים מול Supabase/)).toBeVisible();
+    assert.equal(await page.evaluate(() => window.fixtureRows[0].payload.details.summary), 'תקציר חדש ממקבץ');
+    assert.notEqual(await page.evaluate(() => window.fixtureRows[0].payload.associations[0].questions[1].answer), 'תשובה שלא נבחרה');
+    assert.equal(await page.evaluate(() => window.fixtureWrites.length), writesBeforeImport + 1);
+    await page.getByRole('button', { name: 'קליטה מ־ChatGPT' }).click();
+    await importText.fill(JSON.stringify({ version: 1, program: 'test-program', changes: [
+      { basket: 106, question: 2, value: 'תשובה באישור מרוכז' },
+      { field: 'syllabus_sessions', value: [{ topic: 'סילבוס לבדיקה', content: 'תוכן מפגש' }] }
+    ] }));
+    await importDialog.getByRole('button', { name: 'בדיקה והשוואה' }).click();
+    await importDialog.getByRole('button', { name: 'בחירת כל השינויים התקינים' }).click();
+    await page.evaluate(() => { window.fixtureRows[0].revision++; });
+    await importDialog.getByRole('button', { name: 'אישור ושמירת הנבחרים' }).click();
+    await expect(importDialog.getByRole('status')).toContainText('הרשומה השתנתה מאז ההשוואה');
+    assert.equal(await page.evaluate(() => window.fixtureWrites.length), writesBeforeImport + 1);
+    await importDialog.getByRole('button', { name: 'בדיקה והשוואה' }).click();
+    await importDialog.getByRole('button', { name: 'בחירת כל השינויים התקינים' }).click();
+    await importDialog.getByRole('button', { name: 'אישור ושמירת הנבחרים' }).click();
+    await expect(page.getByText(/נשמרו ואומתו 2 שינויים מול Supabase/)).toBeVisible();
+    assert.equal(await page.evaluate(() => window.fixtureRows[0].payload.syllabus_sessions[0].topic), 'סילבוס לבדיקה');
+    assert.equal(await page.evaluate(() => window.fixtureRows[0].payload.associations[0].questions[1].answer), 'תשובה באישור מרוכז');
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();
