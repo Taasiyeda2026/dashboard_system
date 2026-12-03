@@ -27,8 +27,9 @@ test('deletion is explicit, confirmed and refreshes the manager view', async () 
   assert.match(ui,/data-attendance-delete-record/);
   assert.match(ui,/defaultView\.confirm\('למחוק את רשומת הנוכחות/);
   assert.match(ui,/api\.attendanceControlDeleteRecord\(recordId, entry\.attendance\?\._source\?\.recordUpdatedAt\)/);
-  assert.match(ui,/response\.reopened/);
-  assert.match(bridge,/supabase\.rpc\('delete_manager_attendance_record',\{p_record_id:recordId,p_expected_updated_at:expectedUpdatedAt\}\)/);
+  assert.doesNotMatch(ui,/response\.reopened|החודש הוחזר למדריך|החודש עשוי לחזור למדריך/);
+  assert.doesNotMatch(bridge,/attendance_reopen_window_closed:'הרשומה נשארה/);
+  assert.match(bridge,/supabase\.rpc\('delete_manager_attendance_record',\s*\{\s*p_record_id:\s*recordId,\s*p_expected_updated_at:\s*text\(expectedUpdatedAt\)\s*\|\|\s*null\s*\}\)/);
   assert.match(bridge,/if \(!data\?\.deleted\)/);
 });
 
@@ -76,4 +77,17 @@ test('instructor errors keep month locks, stale records and permission failures 
   assert.match(instructorAttendanceError({ code: 'PGRST116', message: 'no rows' }), /השתנתה/);
   assert.match(instructorAttendanceError({ code: '42501', message: 'permission denied' }), /לא התיר/);
   assert.match(instructorAttendanceError({ code: '42501', message: 'הקורס אינו משויך למדריך בתאריך המדווח בדשבורד' }), /הקורס אינו משויך/);
+});
+
+test('manager deletion never returns the month and exact duplicates are blocked in the database', async () => {
+  const sql = await read('supabase/migrations/20261204120000_attendance_delete_no_return_and_duplicate_guard.sql');
+  const del = sql.slice(sql.indexOf('FUNCTION public.delete_manager_attendance_record'), sql.indexOf('FUNCTION public.av2_mark_daily_travel_after_attendance_delete'));
+  assert.doesNotMatch(del,/manager_return_attendance_month_for_correction|admin_reopen_attendance_month_for_correction/);
+  assert.match(del,/'reopened',false/);
+  assert.match(del,/attendance_manager_delete_record_protected/);
+  assert.match(del,/set_config\('app\.av2_manager_delete_keep_travel','1',true\)/);
+  assert.match(sql,/current_setting\('app\.av2_manager_delete_keep_travel', true\)/);
+  assert.match(sql,/create unique index if not exists attendance_records_no_exact_duplicate_v1/);
+  assert.match(sql,/where generation_kind is null\s+and created_at >= timestamptz/);
+  assert.doesNotMatch(sql,/delete from public\.attendance_records\s+where (?!id=p_record_id)/);
 });
