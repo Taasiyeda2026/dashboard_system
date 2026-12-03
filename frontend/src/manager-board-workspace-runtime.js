@@ -25,7 +25,7 @@ import {
   attendanceMonthDateRange,
   bindAttendanceControl,
   resolveManagerAttendanceOverviewState
-} from './screens/attendance-control.js?v=20261203-manager-travel-only-v1';
+} from './screens/attendance-control.js?v=20261203-manager-attendance-e2e-v1';
 import { tableHtml as trackingTableHtml } from './manager-board-employee-file-tracking.js?v=20261004-overdue-date-red-v1';
 
 const MANAGER_WORKSPACE_TAB_KEY = 'manager_board_workspace_tab';
@@ -48,6 +48,8 @@ export function resolveManagerBoardMonthNavButton(target) {
 }
 
 let activeTab = restoreTab();
+let userSelectedTab = false;
+let restoredTabWithUser = false;
 let observer = null;
 let observerTimer = null;
 let currentRenderToken = 0;
@@ -493,7 +495,8 @@ function syncAttendanceMonthNav(boardRoot) {
     nav.dataset.attendanceOriginalNextDisabled = next.disabled ? 'true' : 'false';
   }
   if (!attendanceYm) attendanceYm = currentMonthKey();
-  label.textContent = attendanceMonthLabel(attendanceYm);
+  const nextLabel = attendanceMonthLabel(attendanceYm);
+  if (label.textContent !== nextLabel) label.textContent = nextLabel;
   previous.disabled = shiftAttendanceMonth(attendanceYm, -1) < attendanceMinMonth();
   next.disabled = shiftAttendanceMonth(attendanceYm, 1) > currentMonthKey();
 }
@@ -586,6 +589,7 @@ function handleWorkspaceClick(event) {
 
   event.preventDefault();
   if (activeTab === 'attendance' && next !== 'attendance') restoreAttendanceMonthNav(boardRoot);
+  userSelectedTab = true;
   setActiveTab(next);
   if (next === 'tracking') {
     const context = contextFromBoard(boardRoot);
@@ -1504,6 +1508,10 @@ async function renderWorkspace(force = false) {
 }
 
 function syncWorkspace() {
+  if (!state?.user) {
+    restoredTabWithUser = false;
+    userSelectedTab = false;
+  }
   const boardRoot = validBoardRoot();
   if (!boardRoot) {
     lastContextSignature = '';
@@ -1512,6 +1520,11 @@ function syncWorkspace() {
   if (!boardRoot.querySelector('[data-manager-workspace-tabs]')) {
     lastContextSignature = '';
     return;
+  }
+  if (!userSelectedTab && !restoredTabWithUser && state?.user && canUseWorkspace()) {
+    restoredTabWithUser = true;
+    const restored = restoreTab();
+    if (restored !== activeTab) activeTab = restored;
   }
   if (!workspaceTabs().includes(activeTab)) setActiveTab('management');
   if (activeTab === 'attendance') syncAttendanceMonthNav(boardRoot);

@@ -67,7 +67,7 @@ function legacyRecord(row = {}, travel = null, { generated = false, location = n
     schoolName: text(row.school_name),
     SchoolName: text(row.school_name),
     municipality: text(row.municipality),
-    recordUpdatedAt: text(row.record_updated_at),
+    recordUpdatedAt: text(row.record_updated_at) || null,
     Municipality: text(row.municipality),
     programName: text(row.program_name),
     ProgramName: text(row.program_name),
@@ -395,7 +395,7 @@ api.attendanceControlApproveRecord = async function (recordId, approved = true, 
   const { data, error } = await supabase.rpc('set_manager_attendance_record_review', {
     p_record_id: id,
     p_approved: approved !== false,
-    p_expected_updated_at: expectedUpdatedAt
+    p_expected_updated_at: text(expectedUpdatedAt) || null
   });
   if (error) throw new Error(error.message || 'attendance_record_review_save_failed');
   if (data?.success === false) throw new Error(text(data.message || data.error) || 'שמירת אישור הרשומה נכשלה.');
@@ -436,7 +436,10 @@ api.attendanceControlOrphanDailyTravelReports = async function ({fromDate='',toD
 api.attendanceControlDeleteRecord = async function (recordId, expectedUpdatedAt = null) {
   await waitForSupabaseAuthSession({timeoutMs:7000}).catch(()=>null);
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(recordId || ''))) throw new Error('מזהה רשומת נוכחות לא תקין.');
-  const {data,error}=await supabase.rpc('delete_manager_attendance_record',{p_record_id:recordId,p_expected_updated_at:expectedUpdatedAt});
+  const {data,error}=await supabase.rpc('delete_manager_attendance_record',{
+    p_record_id:recordId,
+    p_expected_updated_at:text(expectedUpdatedAt)||null
+  });
   if (error) {
     const messages = {
       attendance_manager_delete_denied:'אין הרשאה למחוק את רשומת הנוכחות של מדריך זה.',
@@ -453,7 +456,7 @@ api.attendanceControlDeleteRecord = async function (recordId, expectedUpdatedAt 
 
 api.attendanceControlCancelSignature = async function ({employeeId,monthKey,signedAt}) {
   const {data,error} = await supabase.rpc('cancel_manager_attendance_signature',{
-    p_employee_id:Number(employeeId),p_month_key:monthKey,p_expected_signed_at:signedAt
+    p_employee_id:Number(employeeId),p_month_key:monthKey,p_expected_signed_at:text(signedAt)||null
   });
   if (error) throw new Error(error.message === 'attendance_month_locked'
     ? 'החודש כבר אושר סופית. רעננו את הבקרה.' : 'החתימה השתנתה או שאין הרשאה לבטלה. רעננו את הבקרה.');
@@ -500,7 +503,7 @@ api.attendanceControlReviewDailyTravel = async function ({employeeId,date,decisi
   });
   if(error){
     if(/attendance_travel_route_changed/.test(error.message||''))
-      throw new Error('פרטי הנוכחות השתנו מאז דיווח הנסיעות. יש לתקן את נסיעות היום בממשק הקיים לפני האישור.');
+      throw new Error('פרטי הנוכחות השתנו מאז דיווח הנסיעות. יש להשתמש ב״תיקון ואישור״ (או דחייה) ולאשר מחדש את הקילומטרים וביטול הזמן.');
     if(/attendance_month_locked/.test(error.message||''))
       throw new Error('החודש נעול. לא ניתן לשנות את אישור הנסיעות.');
     if(/attendance_travel_overlap_unresolved/.test(error.message||''))

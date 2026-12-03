@@ -6942,13 +6942,24 @@ export const api = {
     const normalizedStatuses = Array.isArray(statuses)
       ? statuses.map((value) => String(value || '').trim()).filter(Boolean)
       : [];
+    const effectiveStatuses = normalizedStatuses.length ? normalizedStatuses : ['approved_for_payroll'];
+    const role = typeof state !== 'undefined' ? String(state?.user?.role || '').trim() : '';
+    const useScopedReviewRpc = ['activities_manager', 'manager', 'instructor_manager'].includes(role);
+    if (useScopedReviewRpc) {
+      const { data, error } = await supabase.rpc('get_payroll_control_approvals_for_review', {
+        p_month_key: String(monthKey || '').trim() || null,
+        p_employee_ids: employeeIds.length ? employeeIds.map((value) => String(value)) : null,
+        p_statuses: effectiveStatuses
+      });
+      if (error) throw new Error(error.message || 'payroll_control_approvals_read_failed');
+      return Array.isArray(data) ? data : [];
+    }
     let query = supabase
       .from('payroll_control_approvals')
       .select('*')
       .order('approved_at', { ascending: false });
-    if (normalizedStatuses.length === 1) query = query.eq('status', normalizedStatuses[0]);
-    else if (normalizedStatuses.length > 1) query = query.in('status', normalizedStatuses);
-    else query = query.eq('status', 'approved_for_payroll');
+    if (effectiveStatuses.length === 1) query = query.eq('status', effectiveStatuses[0]);
+    else query = query.in('status', effectiveStatuses);
     if (monthKey) query = query.eq('month_key', monthKey);
     if (employeeIds.length) query = query.in('employee_id', employeeIds.map((value) => String(value)));
     const { data, error } = await query;
@@ -7921,13 +7932,38 @@ export const api = {
     const activities = [...new Map([...(regular || []), ...(summer || []), ...(school2027 || [])]
       .map((row) => [String(row.row_id || row.id || ''), row])).values()]
       .filter((row) => ids.includes(String(row.emp_id || '').trim()) || ids.includes(String(row.emp_id_2 || '').trim()));
-    const attendanceSchoolsResult = await supabase
-      .from('attendance_records')
-      .select('school_id,authority_id,semel_mosad,school_name_snapshot,authority_name_snapshot,destination_address_snapshot')
-      .in('emp_id', ids)
-      .gte('report_date', fromDate)
-      .lte('report_date', toDate);
-    const attendanceIdentityRows = attendanceSchoolsResult.error ? [] : (attendanceSchoolsResult.data || []);
+    const controlParams = {
+      p_employee_ids: ids.map(Number).filter(Number.isFinite),
+      p_from_date: fromDate,
+      p_to_date: toDate
+    };
+    const role = typeof state !== 'undefined' ? String(state?.user?.role || '').trim() : '';
+    const needsScopedReviewExtras = Boolean(
+      typeof state !== 'undefined'
+      && state?.user
+      && ['activities_manager', 'manager', 'instructor_manager'].includes(role)
+    );
+    const extrasPromise = needsScopedReviewExtras
+      ? supabase.rpc('get_attendance_review_dashboard_extras', controlParams)
+      : Promise.resolve(null);
+    const [attendanceSchoolsResult, extrasResult] = await Promise.all([
+      needsScopedReviewExtras
+        ? Promise.resolve({ data: [], error: null })
+        : supabase
+            .from('attendance_records')
+            .select('school_id,authority_id,semel_mosad,school_name_snapshot,authority_name_snapshot,destination_address_snapshot')
+            .in('emp_id', ids)
+            .gte('report_date', fromDate)
+            .lte('report_date', toDate),
+      extrasPromise
+    ]);
+    const scopedExtras = extrasResult && !extrasResult.error && extrasResult.data && typeof extrasResult.data === 'object'
+      ? extrasResult.data
+      : null;
+    const directIdentityRows = attendanceSchoolsResult.error ? [] : (attendanceSchoolsResult.data || []);
+    const attendanceIdentityRows = directIdentityRows.length
+      ? directIdentityRows
+      : (Array.isArray(scopedExtras?.attendance_identities) ? scopedExtras.attendance_identities : []);
     let effectiveCatalog = catalog;
     if (compactScope) {
       const compactSchools = [
@@ -7967,11 +8003,6 @@ export const api = {
     }
     // Use the same authorized directed cache and legacy school aliases as the
     // manager snapshot. This read never builds routes or changes reported km.
-    const controlParams = {
-      p_employee_ids: ids.map(Number).filter(Number.isFinite),
-      p_from_date: fromDate,
-      p_to_date: toDate
-    };
     const [routeResult, courseResult] = await Promise.all([
       supabase.rpc('get_payroll_attendance_route_cache', controlParams),
       supabase.rpc('get_payroll_attendance_course_activities', controlParams)
@@ -7983,13 +8014,18 @@ export const api = {
     const authIds = userRows.map((row) => row.auth_user_id).filter(Boolean);
     const empByAuthId = new Map(userRows.map((row) => [String(row.auth_user_id || ''), String(row.emp_id || '')]));
     let expenses = [];
+    let expenseSourceAvailable = Boolean(authIds.length);
     if (authIds.length) {
       const reportsResult = await supabase.from('personal_reports').select('id,employee_id').in('employee_id', authIds);
       const reportIds = (reportsResult.error ? [] : reportsResult.data || []).map((row) => row.id).filter(Boolean);
       if (reportIds.length) {
         const expenseResult = await supabase.from('expense_entries').select('report_id,employee_id,expense_date,amount,description,notes').in('report_id', reportIds).gte('expense_date', fromDate).lte('expense_date', toDate);
         if (!expenseResult.error) expenses = (expenseResult.data || []).map((row) => ({ ...row, emp_id: empByAuthId.get(String(row.employee_id || '')) || '' }));
+        else expenseSourceAvailable = false;
       }
+    } else if (scopedExtras) {
+      expenses = Array.isArray(scopedExtras.expenses) ? scopedExtras.expenses : [];
+      expenseSourceAvailable = scopedExtras.expense_source_available === true;
     }
     return {
       activities,
@@ -8001,7 +8037,7 @@ export const api = {
       authorityLookup: effectiveCatalog?.authorityLookup || null,
       proposalGroupAliases: Array.isArray(proposalGroupAliases) ? proposalGroupAliases : [],
       trainingSchedule: trainingScheduleResult.error ? [] : (trainingScheduleResult.data || []),
-      expenseSourceAvailable: Boolean(authIds.length),
+      expenseSourceAvailable,
       travelSourceAvailable: !routeResult.error
     };
   },
