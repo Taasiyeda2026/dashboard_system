@@ -1,6 +1,7 @@
 import { instructorReportedCancellationMinutes } from './cancellation-segments.js';
 import { isCancellationRecord, reportedCancellationHours, instructorReportHours } from '../components/monthly-report-summary.js';
 import { sumReportedDailyTravel } from '../components/reported-daily-travel.js';
+import { isSameInstitutionLeg } from './daily-travel.js';
 
 /**
  * excel.service.js
@@ -210,15 +211,16 @@ export function exportMonthToExcel(records, instructor, year, month, dailyTravel
     const legs = Array.isArray(report.legs) && report.legs.length ? report.legs : [null];
     return legs.map(leg => ({
       'תאריך': report.travel_date,
-      'סוג נסיעה': leg?.kind==='outbound' ? 'נסיעה ראשונה' :
-        leg?.kind==='between' ? 'מעבר בין פעילויות' :
-          leg?.kind==='return' ? 'נסיעה אחרונה' : 'ללא נסיעה',
+      'סוג נסיעה': isSameInstitutionLeg(leg) ? 'רצף באותו מוסד' :
+        leg?.kind==='outbound' ? 'נסיעה ראשונה' :
+          leg?.kind==='between' ? 'מעבר בין פעילויות' :
+            leg?.kind==='return' ? 'נסיעה אחרונה' : 'ללא נסיעה',
       'מוצא': leg?.from || '',
       'יעד': leg?.to || '',
-      'זמן נסיעה (דקות)': leg?.minutes ?? '',
-      'קילומטרים': leg?.kilometers ?? '',
-      'אמצעי נסיעה': leg?.mode==='public_transport'?'תחבורה ציבורית':'רכב',
-      'עלות תחבורה ציבורית (₪)': leg?.mode==='public_transport'?(Number(leg.transportCost)||0):0,
+      'זמן נסיעה (דקות)': isSameInstitutionLeg(leg) ? 0 : (leg?.minutes ?? ''),
+      'קילומטרים': isSameInstitutionLeg(leg) ? 0 : (leg?.kilometers ?? ''),
+      'אמצעי נסיעה': isSameInstitutionLeg(leg) ? '—' : leg?.mode==='public_transport'?'תחבורה ציבורית':'רכב',
+      'עלות תחבורה ציבורית (₪)': leg?.mode==='public_transport' && !isSameInstitutionLeg(leg)?(Number(leg.transportCost)||0):0,
       'ביטול זמן יומי (דקות)': report.cancellation_minutes ?? '',
       'תחבורה ציבורית מאושרת (₪)': report.approved_public_transport_cost ?? '',
       'סטטוס': report.review_status === 'approved' || report.review_status === 'corrected'

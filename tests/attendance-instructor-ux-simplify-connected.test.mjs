@@ -1,7 +1,7 @@
 /**
  * Connected-style save/edit for instructor travel UX simplification.
  * Real daily-travel tab + in-memory store (no production writes).
- * Covers same-location km preserve across save→reload and short labels.
+ * Covers the same-institution work sequence (no inputs, no km) across save→reload and short labels.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -9,8 +9,6 @@ import { mkdir, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
 import { build } from 'esbuild';
-import { mergeDailyTravelLegValues } from '../attendance/src/services/daily-travel-leg-merge.js';
-import { summarizeDailyTravel } from '../attendance/src/services/daily-travel.js';
 
 const ARTIFACTS = '/opt/cursor/artifacts';
 const entry = fileURLToPath(new URL('../attendance/src/screens/daily-travel-tab.js', import.meta.url));
@@ -115,9 +113,8 @@ async function open(page, viewport) {
       save(date, legs, noTravel) {
         const savedLegs = (legs || []).map((leg) => ({
           ...leg,
-          kilometers: leg.kind === 'between' && leg.sameLocation === true
-            ? (typeof leg.kilometers === 'number' ? leg.kilometers : 0)
-            : leg.kilometers,
+          kilometers: leg.kind === 'between' && leg.sameLocation === true ? 0 : leg.kilometers,
+          minutes: leg.kind === 'between' && leg.sameLocation === true ? 0 : leg.minutes,
         }));
         const row = {
           travel_date: date,
@@ -139,27 +136,8 @@ async function open(page, viewport) {
   await page.waitForFunction(() => document.querySelector('.av2-daily-travel__leg'));
 }
 
-test('merge + summarize keep same-location km for connected save payload', () => {
-  const preview = { kind: 'between', from: 'א', to: 'א', sameLocation: true, gapMinutes: 45, contextFingerprint: 'fp' };
-  const saved = { kind: 'between', from: 'א', to: 'א', sameLocation: true, kilometers: 7, mode: 'car', contextFingerprint: 'fp' };
-  const merged = mergeDailyTravelLegValues(preview, saved);
-  assert.equal(merged.kilometers, 7);
-  assert.equal(summarizeDailyTravel([
-    { kind: 'outbound', minutes: 40, kilometers: 10, mode: 'car' },
-    merged,
-    { kind: 'return', minutes: 40, kilometers: 10, mode: 'car' },
-  ]).kilometers, 27);
-});
-
-test('staged SQL preserves numeric same-location kilometers', async () => {
-  const sql = await readFile(new URL('../supabase/migrations/20261123120000_preserve_same_location_travel_km.sql', import.meta.url), 'utf8');
-  assert.match(sql, /same_location/);
-  assert.match(sql, /jsonb_typeof\(v_item->'kilometers'\) is distinct from 'number'/);
-  assert.match(sql, /do not apply to production without explicit approval/i);
-});
-
-test('Chromium connected save/edit preserves same-location km and short labels', async () => {
-  const browser = await chromium.launch({ headless: true });
+test('Chromium same-institution gap renders as a work sequence with no travel inputs', async () => {
+  const browser = await chromium.launch({ headless: true, executablePath: process.env.ATTENDANCE_TEST_CHROMIUM_PATH || undefined, args: ['--no-sandbox'] });
   try {
     for (const viewport of [
       { name: 'desktop', width: 1280, height: 900 },
@@ -170,19 +148,18 @@ test('Chromium connected save/edit preserves same-location km and short labels',
 
       assert.equal(await page.locator('h2').innerText(), 'נסיעות');
       assert.equal(await page.locator('.av2-daily-travel button.av2-btn--primary').innerText(), 'שמור');
-      assert.equal(await page.locator('.av2-daily-travel__leg strong').nth(1).innerText(), 'מעבר בין פעילויות');
-      assert.equal(await page.locator('.av2-daily-travel__calculated-field').count(), 0);
-      assert.match(await page.locator('.av2-daily-travel__km .av2-field__label').first().innerText(), /^קילומטרים$/);
-      assert.doesNotMatch(await page.locator('.av2-daily-travel').innerText(), /פער שעות|מחושב משעות|ברירת מחדל/);
+      assert.equal(await page.locator('.av2-daily-travel__sequence').count(), 1);
+      assert.match(await page.locator('.av2-daily-travel__sequence').innerText(), /רצף באותו מוסד/);
+      assert.equal(await page.locator('[data-daily-travel-leg="1"]').count(), 0);
+      assert.doesNotMatch(await page.locator('.av2-daily-travel').innerText(), /מעבר בין פעילויות|פער שעות|מחושב משעות|ברירת מחדל/);
+      assert.equal(await page.locator('.av2-daily-travel__mode:not([hidden]) select').count(), 2);
 
       const modeSelects = page.locator('.av2-daily-travel__mode:not([hidden]) select');
-      assert.equal(await modeSelects.count(), 2);
       await modeSelects.nth(0).selectOption('car');
       await modeSelects.nth(1).selectOption('car');
       await page.locator('[data-duration-hours="0"]').selectOption('0');
       await page.locator('[data-duration-minutes="0"]').selectOption('40');
       await page.locator('[data-daily-travel-leg="0"][data-field="kilometers"]').fill('12');
-      await page.locator('[data-daily-travel-leg="1"][data-field="kilometers"]').fill('7');
       await page.locator('[data-duration-hours="2"]').selectOption('0');
       await page.locator('[data-duration-minutes="2"]').selectOption('35');
       await page.locator('[data-daily-travel-leg="2"][data-field="kilometers"]').fill('12');
@@ -192,19 +169,10 @@ test('Chromium connected save/edit preserves same-location km and short labels',
       await page.waitForFunction(() => document.querySelector('.av2-daily-travel__saved:not([hidden])'));
 
       const saved = await page.evaluate(() => window.__store.report('2026-11-12'));
-      assert.equal(Number(saved.legs[1].kilometers), 7);
-      assert.equal(Number(saved.total_km), 31);
+      assert.equal(Number(saved.legs[1].kilometers), 0);
+      assert.equal(Number(saved.legs[1].minutes), 0);
+      assert.equal(Number(saved.total_km), 24);
       await shot(page, `${viewport.name}-saved`);
-
-      await page.locator('.av2-daily-travel__saved-edit').click();
-      await page.waitForFunction(() => document.querySelector('[data-daily-travel-leg="1"]'));
-      assert.equal(await page.locator('[data-daily-travel-leg="1"][data-field="kilometers"]').inputValue(), '7');
-      await shot(page, `${viewport.name}-reopen`);
-      await page.locator('[data-daily-travel-leg="1"][data-field="kilometers"]').fill('9');
-      await page.locator('.av2-daily-travel button.av2-btn--primary').click();
-      await page.waitForFunction(() => Number(window.__store.report('2026-11-12').legs[1].kilometers) === 9);
-      assert.equal(await page.evaluate(() => Number(window.__store.report('2026-11-12').total_km)), 33);
-      await shot(page, `${viewport.name}-edited`);
       await page.close();
     }
   } finally {

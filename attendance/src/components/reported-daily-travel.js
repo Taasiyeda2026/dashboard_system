@@ -2,6 +2,8 @@
  * Instructor-visible daily travel values come from the saved daily report,
  * NOT from attendance rows or manager-approved payroll amounts.
  */
+import {isSameInstitutionLeg} from '../services/daily-travel.js';
+
 const number = value => Number.isFinite(Number(value)) ? Number(value) : 0;
 
 export function formatTravelMinutes(value) {
@@ -37,7 +39,7 @@ export function dailyTravelDetails(row) {
   if(!row)return '';
   if(row.no_travel)return 'נסיעות: ללא נסיעה';
   const legs=Array.isArray(row.legs)?row.legs:[];
-  const hasCar=(row.historical===true && number(row.total_km)>0)||legs.some(leg=>leg.mode!=='public_transport' && !(leg.kind==='between' && leg.sameLocation));
+  const hasCar=(row.historical===true && number(row.total_km)>0)||legs.some(leg=>leg.mode!=='public_transport' && !isSameInstitutionLeg(leg));
   const transit=number(row.public_transport_cost);
   const hasTransit=reportHasPublicTransport(row);
   const parts=[];
@@ -88,7 +90,7 @@ export function createReportedTravelTable(reports=[],{title='נסיעות שדו
     const transit=number(report.public_transport_cost);
     const legs=Array.isArray(report.legs)?report.legs:[];
     const hasTransit=reportHasPublicTransport(report);
-    const hasCar=(report.historical===true && number(report.total_km)>0)||legs.some(leg=>leg.mode!=='public_transport' && !(leg.kind==='between' && leg.sameLocation));
+    const hasCar=(report.historical===true && number(report.total_km)>0)||legs.some(leg=>leg.mode!=='public_transport' && !isSameInstitutionLeg(leg));
     const values=[
       date,
       report.no_travel?'ללא נסיעה':hasCar?formatTravelDistance(report.total_km):'—',

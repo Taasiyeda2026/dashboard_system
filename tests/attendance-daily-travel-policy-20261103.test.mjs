@@ -40,14 +40,14 @@ test('activity-day route connects activities once instead of roundtrips', () => 
   assert.equal(dailyTravelReportStatus(activities,{legs:legs.map(l=>({...l,minutes:50,gapMinutes:l.kind==='between'?60:null,kilometers:20}))}),'reported');
 });
 
-test('same-site gap is payable without kilometres; separate outer legs deduct 45 minutes each',()=>{
+test('same-institution gap is part of the work sequence; separate outer legs deduct 45 minutes each',()=>{
  const legs=[
    {kind:'outbound',minutes:60,kilometers:31},
    {kind:'between',gapMinutes:40,minutes:0,kilometers:0,sameLocation:true},
    {kind:'return',minutes:70,kilometers:31}
  ];
  assert.deepEqual(summarizeDailyTravel(legs),{
-   complete:true,kilometers:62,cancellationMinutes:80
+   complete:true,kilometers:62,cancellationMinutes:40
  });
  assert.equal(dailyTravelCancellationMinutes([
    {kind:'outbound',minutes:45},

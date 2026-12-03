@@ -1,5 +1,6 @@
 import {createIcon} from './icon.js';
 import {instructorReportedCancellationMinutes} from '../services/cancellation-segments.js';
+import {buildWorkSequences,isSameInstitutionLeg} from '../services/daily-travel.js';
 
 const amount=value=>Number.isFinite(Number(value))?Number(value):0;
 const money=value=>'₪'+amount(value).toLocaleString('he-IL',{maximumFractionDigits:2});
@@ -27,7 +28,7 @@ export function buildDayDetailModel({records=[],travelReport=null,expenseReports
   const activityHours=rows.reduce((sum,row)=>sum+amount(row?.total_hours),0);
   const activityCount=rows.length;
   const legs=Array.isArray(travelReport?.legs)?travelReport.legs:[];
-  const hasCar=legs.some(leg=>leg.mode==='car' && !(leg.kind==='between' && leg.sameLocation));
+  const hasCar=legs.some(leg=>leg.mode==='car' && !isSameInstitutionLeg(leg));
   const hasTransit=legs.some(leg=>leg.mode==='public_transport')
     ||amount(travelReport?.public_transport_cost)>0;
   if(modern){
@@ -39,6 +40,7 @@ export function buildDayDetailModel({records=[],travelReport=null,expenseReports
       publicTransportCost:travelReport?amount(travelReport.public_transport_cost):null,
       cancellationHours:travelReport?amount(travelReport.cancellation_minutes)/60:null,
       expenses,legs,hasCar,hasTransit,activityHours,activityCount,
+      sequences:buildWorkSequences(rows).filter(sequence=>sequence.count>1),
     };
   }
   const kilometers=rows.reduce((sum,row)=>sum+amount(row?.roundtrip_km),0);
@@ -131,7 +133,23 @@ export function createDayDetailRow({
     detail.hidden=true;
     btn.setAttribute('aria-controls',detail.id);
     const kinds={outbound:'יציאה',between:'מעבר',return:'חזרה'};
+    let sequenceIndex=0;
+    let previousWasSequence=false;
     for(const leg of model.legs){
+      if(isSameInstitutionLeg(leg)){
+        if(!previousWasSequence){
+          const sequence=model.sequences?.[sequenceIndex++];
+          const sequenceLine=document.createElement('div');
+          sequenceLine.className='av2-day-detail__sequence';
+          sequenceLine.textContent=[sequence?.label||leg.to,
+            sequence?sequence.start+'–'+sequence.end:null,
+            sequence?sequence.count+' פעילויות':null].filter(Boolean).join(' · ');
+          detail.append(sequenceLine);
+        }
+        previousWasSequence=true;
+        continue;
+      }
+      previousWasSequence=false;
       const line=document.createElement('div');
       const items=[kinds[leg.kind]||'נסיעה',
         [leg.from,leg.to].filter(Boolean).join(' ← ')];

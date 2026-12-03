@@ -1,6 +1,7 @@
 import { hubIcon } from './shared/process-icons.js';
 import * as XLSX from 'xlsx';
 import { escapeHtml } from './shared/html.js';
+import { isSameInstitutionLeg } from '../../../attendance/src/services/daily-travel.js';
 import { requestAttendanceCorrectionReason } from '../manager-attendance-return-dialog.js';
 import { activityMeetings } from './instructor-scheduling-load.js';
 import { activityTypeDisplayLabel, isOneDayActivityType, normalizeActivityTypeKey } from './shared/activity-options.js';
@@ -2126,11 +2127,11 @@ export function buildCorrectedAttendanceWorkbook(comparisons, dashboardRows = []
     const legs = Array.isArray(report.legs) && report.legs.length ? report.legs : [null];
     return legs.map(leg=>[
       txt(report.emp_id),txt(report.travel_date),
-      leg?.kind==='outbound'?'נסיעה ראשונה':leg?.kind==='return'?'נסיעה אחרונה':leg?.kind==='between'?'בין פעילויות':'ללא נסיעה',
+      isSameInstitutionLeg(leg)?'רצף באותו מוסד':leg?.kind==='outbound'?'נסיעה ראשונה':leg?.kind==='return'?'נסיעה אחרונה':leg?.kind==='between'?'בין פעילויות':'ללא נסיעה',
       txt(leg?.from),txt(leg?.to),
-      leg?.minutes ?? '',leg?.kilometers ?? '',
-      leg?.mode==='public_transport'?'תחבורה ציבורית':'רכב',
-      leg?.mode==='public_transport'?(Number(leg.transportCost)||0):0,
+      isSameInstitutionLeg(leg)?0:(leg?.minutes ?? ''),isSameInstitutionLeg(leg)?0:(leg?.kilometers ?? ''),
+      isSameInstitutionLeg(leg)?'—':leg?.mode==='public_transport'?'תחבורה ציבורית':'רכב',
+      leg?.mode==='public_transport'&&!isSameInstitutionLeg(leg)?(Number(leg.transportCost)||0):0,
       report.cancellation_minutes ?? '',
       report.approved_km ?? '',report.approved_cancellation_minutes ?? '',
       report.approved_public_transport_cost ?? '',
@@ -2323,14 +2324,23 @@ export function attendanceControlStylesHtml() {
 .attendance-control__comparison-table th:last-child,.attendance-control__comparison-table td:last-child{border-inline-end:0}
 .attendance-control__comparison-table thead th{background:#f5f8fc;color:#475569;font-size:.8rem;font-weight:800;white-space:nowrap}
 .attendance-control__comparison-table .ds-btn{white-space:nowrap;flex:0 0 auto;min-height:30px;padding:4px 10px}
-.attendance-control__parameter-table tbody th{width:1%;white-space:nowrap;background:#fbfdff}
-.attendance-control__parameter-table td:nth-child(2),.attendance-control__parameter-table td:nth-child(3){min-width:110px;width:auto}
-.attendance-control__parameter-table td:nth-child(4),.attendance-control__actions-cell{width:1%;white-space:nowrap}
+.attendance-control__parameter-table,.attendance-control__legs-table{table-layout:fixed;min-width:720px}
+.attendance-control__parameter-table thead th:nth-child(1){width:15%}
+.attendance-control__parameter-table thead th:nth-child(2),.attendance-control__parameter-table thead th:nth-child(3){width:21%}
+.attendance-control__parameter-table thead th:nth-child(4){width:13%}
+.attendance-control__parameter-table thead th:nth-child(5){width:30%}
+.attendance-control__parameter-table tbody th{white-space:normal;background:#fbfdff}
+.attendance-control__actions-cell{white-space:nowrap}
+.attendance-control__legs-table thead th:nth-child(1){width:46%}
+.attendance-control__legs-table thead th:nth-child(2),.attendance-control__legs-table thead th:nth-child(3){width:13%}
+.attendance-control__legs-table thead th:nth-child(4){width:28%}
+.attendance-control__legs-table td{white-space:normal}
+.attendance-control__legs-table tr.attendance-control__legs-sequence td{background:#f5fbf7;color:#1f5f3a}
+.attendance-control__legs-table tbody>tr>td::before{content:none!important}
 .attendance-control__row-action-buttons{flex-wrap:nowrap;gap:5px}
 .attendance-control__row-action-buttons .ds-btn{flex:0 0 auto;white-space:nowrap}
 .attendance-control__day>summary{min-height:38px;padding:8px 12px;grid-template-columns:130px minmax(0,1fr) max-content}
 .attendance-control__daily-travel>summary{grid-template-columns:max-content minmax(0,1fr) max-content;gap:10px}
-.attendance-control__daily-travel .attendance-control__comparison-table th:nth-child(2),.attendance-control__daily-travel .attendance-control__comparison-table th:nth-child(3),.attendance-control__daily-travel .attendance-control__comparison-table td:nth-child(2),.attendance-control__daily-travel .attendance-control__comparison-table td:nth-child(3){width:1%;white-space:nowrap}
 .attendance-control__employee-actions .ds-btn,.attendance-control__manager-actions .ds-btn{white-space:nowrap}
 @media(max-width:600px){.attendance-control__daily-travel>summary{grid-template-columns:1fr auto}.attendance-control__daily-travel>summary .attendance-control__row-status{grid-column:1/-1;white-space:normal}.attendance-control__row-action-buttons{flex-wrap:wrap}}
 
@@ -2898,8 +2908,9 @@ export function resultsHtml(result, month = '', options = {}) {
         '<label>ביטול זמן מאושר (דקות) <input class="ds-input ds-input--sm" data-daily-travel-correct-minutes type="number" min="0" max="1440" step="1" value="'+escapeHtml(String(minutes??0))+'"></label>'+
         '<button type="button" class="ds-btn ds-btn--sm" data-daily-travel-review="correct" data-daily-travel-employee="'+escapeHtml(employeeId)+'" data-daily-travel-date="'+escapeHtml(date)+'">תיקון ואישור</button>'
       : '';
-    const legRows = Array.isArray(record.legs) ? record.legs.map(leg =>
-      '<tr><td>'+shown(leg.from)+' ← '+shown(leg.to)+'</td><td>'+shown(leg.minutes)+' דקות</td><td>'+shown(leg.kilometers)+' ק״מ</td><td>'+(leg.mode==='public_transport'?'תחבורה ציבורית · ₪'+shown(leg.transportCost||0):'רכב')+'</td></tr>').join('') : '';
+    const legRows = Array.isArray(record.legs) ? record.legs.map(leg => isSameInstitutionLeg(leg)
+      ? '<tr class="attendance-control__legs-sequence"><td colspan="4"><strong>רצף באותו מוסד</strong> · '+shown(leg.to || leg.from)+'</td></tr>'
+      : '<tr><td>'+shown(leg.from)+' ← '+shown(leg.to)+'</td><td>'+shown(leg.minutes)+' דקות</td><td>'+shown(leg.kilometers)+' ק״מ</td><td>'+(leg.mode==='public_transport'?'תחבורה ציבורית · ₪'+shown(leg.transportCost||0):'רכב')+'</td></tr>').join('') : '';
     const resolved = ['approved','corrected'].includes(record.review_status);
     const summaryKm = resolved ? optionalNumber(record.approved_km) : km;
     const summaryMinutes = resolved ? optionalNumber(record.approved_cancellation_minutes) : minutes;
@@ -2910,7 +2921,7 @@ export function resultsHtml(result, month = '', options = {}) {
     return '<details class="attendance-control__day attendance-control__daily-travel'+(contextChanged?' attendance-control__daily-travel--overlap':'')+'"'+(contextChanged?' open':'')+'><summary><strong>נסיעות · '+shown(dateLabel(date))+'</strong><span>'+totals+'</span><span class="attendance-control__row-status'+(contextChanged?' attendance-control__row-status--issue':'')+'">'+shown(staleApproval || contextChanged ? 'מסלול השתנה · נדרש תיקון' : status)+'</span></summary>'+
       '<div class="attendance-control__reports"><p>'+reported+'</p>'+
       (record.no_travel?'<p>העובד דיווח שלא נסע ביום זה.</p>':'')+
-      (legRows?'<table class="attendance-control__comparison-table"><thead><tr><th>מסלול מדווח</th><th>משך</th><th>מרחק</th><th>אמצעי נסיעה</th></tr></thead><tbody>'+legRows+'</tbody></table>':'')+
+      (legRows?'<table class="attendance-control__comparison-table attendance-control__legs-table"><thead><tr><th>מסלול מדווח</th><th>משך</th><th>מרחק</th><th>אמצעי נסיעה</th></tr></thead><tbody>'+legRows+'</tbody></table>':'')+
       '<div class="attendance-control__employee-actions">'+actions+'</div></div></details>';
   };
   const employeeHtml = [...employees.values()].sort((a, b) => a.name.localeCompare(b.name, 'he')).map((employee) => {

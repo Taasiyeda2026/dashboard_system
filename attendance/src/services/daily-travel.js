@@ -1,16 +1,24 @@
 /**
  * Travel is one daily chain, independent of the number of attendance reports.
  * The first and last legs have a 45-minute deductible. Every transfer between
- * activities is payable from its first minute. No leg is ever duplicated.
+ * activities at different institutions is payable from its first minute. No leg is
+ * ever duplicated. Consecutive activities at the same institution form one work
+ * sequence: the gap between them is not travel, so it carries no time
+ * cancellation, kilometers or fare.
  */
 export const DAILY_TRAVEL_DEDUCTIBLE_MINUTES = 45;
 export const DAILY_TRAVEL_LEG_KINDS = Object.freeze(['outbound', 'between', 'return']);
+
+export function isSameInstitutionLeg(leg) {
+  return leg?.kind === 'between' && leg.sameLocation === true;
+}
 
 export function dailyTravelCancellationMinutes(legs = []) {
   if (!Array.isArray(legs)) return null;
   let total = 0;
   for (const leg of legs) {
     if (!DAILY_TRAVEL_LEG_KINDS.includes(leg.kind)) return null;
+    if (isSameInstitutionLeg(leg)) continue;
     const value = leg.kind === 'between' ? leg.gapMinutes : leg.minutes;
     if (value == null || value === '') return null;
     const minutes = Number(value);
@@ -33,17 +41,13 @@ export function summarizeDailyTravel(legs = []) {
   const minutes = dailyTravelCancellationMinutes(legs);
   const kilometersValid = legs.every(leg => {
     const raw = leg.kilometers;
-    if ((raw == null || raw === '') && leg.kind === 'between' && leg.sameLocation === true) return true;
+    if (isSameInstitutionLeg(leg)) return true;
     return raw != null && raw !== ''
       && Number.isFinite(Number(raw)) && Number(raw) >= 0;
   });
   const kilometers = kilometersValid
     ? Math.round(legs.reduce((sum, leg) => {
-      const raw = leg.kilometers;
-      const value = (raw == null || raw === '') && leg.kind === 'between' && leg.sameLocation === true
-        ? 0
-        : Number(raw);
-      return sum + value;
+      return sum + (isSameInstitutionLeg(leg) ? 0 : Number(leg.kilometers));
     }, 0) * 100) / 100
     : null;
   return { complete: minutes !== null && kilometers !== null, kilometers,
@@ -70,6 +74,43 @@ export function buildDailyTravelLegs(records = [], homeLabel = 'בית') {
   result.push({ kind: 'return', from: stops.at(-1).label, to: homeLabel,
     fromRecordId: stops.at(-1).recordId, minutes: null, kilometers: null });
   return result;
+}
+
+const normalizeInstitution = value => String(value ?? '').trim().toLowerCase();
+
+function recordInstitutionKey(record = {}) {
+  const schoolId = record.school_id ?? record.schoolId;
+  if (schoolId != null && schoolId !== '') return 'id:' + schoolId;
+  const label = [record.destinationAddress, record.destination_address_snapshot,
+    record.school, record.school_name_snapshot, record.authority_name_snapshot]
+    .map(normalizeInstitution).find(Boolean);
+  return label ? 'label:' + label : '';
+}
+
+/** Groups consecutive physical activities at one institution into a single work sequence. */
+export function buildWorkSequences(records = []) {
+  const physical = (records || []).filter(record => !record.isOnline && !record.isRemote
+    && record.activityType !== 'ביטול זמן' && record.activity_type !== 'ביטול זמן'
+    && !(record.generationKind || record.generation_kind)
+    && (record.startTime || record.start_time) && (record.endTime || record.end_time))
+    .map(record => ({ record, start: String(record.startTime || record.start_time).slice(0, 5),
+      end: String(record.endTime || record.end_time).slice(0, 5), key: recordInstitutionKey(record) }))
+    .sort((a, b) => a.start.localeCompare(b.start));
+  const sequences = [];
+  for (const item of physical) {
+    const last = sequences.at(-1);
+    if (last && item.key && last.key === item.key) {
+      last.end = item.end > last.end ? item.end : last.end;
+      last.count += 1;
+      last.recordIds.push(String(item.record.recordId ?? item.record.id ?? ''));
+    } else {
+      sequences.push({ key: item.key, start: item.start, end: item.end, count: 1,
+        label: item.record.school || item.record.school_name_snapshot
+          || item.record.destinationAddress || item.record.destination_address_snapshot || '',
+        recordIds: [String(item.record.recordId ?? item.record.id ?? '')] });
+    }
+  }
+  return sequences;
 }
 
 export function dailyTravelReportStatus(records, report) {
