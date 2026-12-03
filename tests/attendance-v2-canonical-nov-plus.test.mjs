@@ -520,7 +520,7 @@ before(async () => {
       AFTER DELETE ON public.attendance_records
       FOR EACH ROW EXECUTE FUNCTION public.av2_mark_daily_travel_after_attendance_delete();
   `);
-  psql(readRepoFile('supabase/migrations/20261204010000_attendance_v2_canonical_nov_plus.sql'));
+  psql(readRepoFile('supabase/migrations/20261203213610_attendance_v2_canonical_nov_plus.sql'));
   pgAvailable = true;
 });
 
