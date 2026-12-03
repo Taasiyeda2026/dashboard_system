@@ -1,7 +1,7 @@
 import test, { after, before, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -504,4 +504,59 @@ test('13. the migration has no top-level data statements and keeps the closed-mo
   const outsideFunctions = sql.replace(/\$function\$[\s\S]*?\$function\$/g, '');
   assert.doesNotMatch(outsideFunctions, /^\s*(update|delete\s+from|insert\s+into|truncate)\b/im);
   assert.match(sql, /av2_attendance_month_is_closed\(p_row\.emp_id, p_row\.travel_date\)/);
+});
+
+test('14. the gap is neither added nor lost: reported training hours are paid once and stay untouched', (t) => {
+  if (!requirePg(t)) return;
+  const date = '2026-11-12';
+  const ids = [recordId(), recordId()];
+  psql(`
+    INSERT INTO public.attendance_records
+      (id, emp_id, report_date, start_time, end_time, total_hours, activity_type, school_id, school_name_snapshot)
+    VALUES
+      ('${ids[0]}', 101, '${date}', '09:00', '10:20', 1.5, 'קורס', 10, 'בית ספר 10'),
+      ('${ids[1]}', 101, '${date}', '10:40', '12:00', 1.5, 'קורס', 10, 'בית ספר 10');
+  `);
+  const recordsDigest = () => psql(`SELECT md5(string_agg(r::text, '|' ORDER BY r.id)) FROM public.attendance_records r WHERE emp_id = 101 AND r.generation_kind IS NULL`);
+  const payrollTotals = () => {
+    const rows = psqlJson(`SELECT jsonb_agg(r) FROM public.get_payroll_attendance_records(ARRAY[101]::bigint[], '${date}', '${date}') r`);
+    const sum = (list) => list.reduce((acc, row) => acc + Number(row.work_hours), 0);
+    return {
+      worked: sum(rows.filter((row) => row.generation_kind !== 'daily_travel_cancellation')),
+      cancellation: sum(rows.filter((row) => row.generation_kind === 'daily_travel_cancellation')),
+      workedRows: rows.filter((row) => row.generation_kind !== 'daily_travel_cancellation').map((row) => Number(row.work_hours)),
+    };
+  };
+
+  const digestBefore = recordsDigest();
+  saveAsInstructor(date, clientLegs(date, ids, { outbound: 60, ret: 70, km: 10, betweenMinutes: 20 }));
+  psqlJson(`SELECT public.av2_review_daily_travel(101, '${date}', 'approve')`, MANAGER_UID);
+
+  const first = payrollTotals();
+  assert.deepEqual(first.workedRows.sort(), [1.5, 1.5], 'each reported activity keeps its own paid hours');
+  assert.ok(Math.abs(first.worked - 3) < 0.001, 'the 20-minute gap is not added to worked hours');
+  assert.ok(Math.abs(first.cancellation - 40 / 60) < 0.001, 'only the outbound and return deductions are paid as cancellation');
+  assert.equal(recordsDigest(), digestBefore, 'saving and approving travel never changes the reported attendance records');
+
+  psql(`SELECT public.av2_sync_daily_travel_payable(101, '${date}')`);
+  psql(`SELECT public.av2_sync_daily_travel_payable(101, '${date}')`);
+  const repeated = payrollTotals();
+  assert.ok(Math.abs(repeated.worked - first.worked) < 0.001 && Math.abs(repeated.cancellation - first.cancellation) < 0.001,
+    'repeated syncs do not pay anything twice');
+});
+
+test('15. no later migration redefines the functions this migration owns', () => {
+  const dir = new URL('../supabase/migrations/', import.meta.url);
+  const files = readdirSync(dir).filter((name) => name.endsWith('.sql')).sort();
+  const own = path.basename(MIGRATION);
+  const owned = [...readRepoFile(MIGRATION).matchAll(/create or replace function ((?:public|private)\.[a-z0-9_]+)\(/gi)]
+    .map((match) => match[1].toLowerCase());
+  assert.ok(owned.length >= 8, 'migration defines the calculation functions');
+  assert.equal(files.at(-1), own, 'this migration is the last one on a clean replay');
+  for (const file of files.filter((name) => name > own)) {
+    const text = readFileSync(new URL(file, dir), 'utf8').toLowerCase();
+    for (const fn of owned) {
+      assert.ok(!text.includes(`create or replace function ${fn}(`), `${file} must not redefine ${fn}`);
+    }
+  }
 });
