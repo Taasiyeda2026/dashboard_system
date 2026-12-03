@@ -155,3 +155,79 @@ test('clipboard instructions use the internal ID and document every accepted syl
     assert.ok(instructions.includes(field), field);
   }
 });
+
+const stemSource = 'https://example.test/stem-151';
+const stemGroups = ['תחום התוכן', 'תחום פדגוגי', 'תחום איכות והשפעה', 'תחום הערכה ומדידה', 'תחום יישום ותפעול'];
+const stemRows = [3, 4, 5, 6, 9, 10, 11, 12, 15, 16, 17, 18, 19, 21, 22, 25, 26, 27];
+
+function stemProgram() {
+  const row = program();
+  row.payload.associations.push({ code: '706', questions: [{ id: '706.5', number: 5 }] });
+  let index = 0;
+  row.payload.stem_criteria = [4, 4, 5, 2, 3].map((size, group) => ({
+    group: stemGroups[group], minimum: [2, 3, 3, 1, 2][group], source: stemSource,
+    criteria: Array.from({ length: size }, () => ({
+      label: OFFICIAL_HEADERS[151][`A${stemRows[index]}`], id: ++index,
+      students: 'ישן', educators: 'קיים', verified: index === 2, source: stemSource, extra_metadata: 'retain'
+    }))
+  }));
+  row.payload.stem_mapping = { verified: false, notes: 'retain' };
+  return row;
+}
+
+const stemUpdate = (criteria, group = stemGroups[0]) => ({ field: 'stem_criteria', value: [{ group, criteria }] });
+const stemMapping = (value) => ({ field: 'stem_mapping', value });
+
+test('STEM import previews individual cells and exports all 18 criteria to their official worksheet rows', async () => {
+  const row = stemProgram();
+  const updates = row.payload.stem_criteria.map((group) => stemUpdate(
+    group.criteria.map(({ id }) => ({ id, students: `תלמידים ${id}`, educators: `المعلمون ${id}` })), group.group));
+  const { entries } = prepareChatImport(packet([...updates, stemMapping({ source_url: stemSource })]), [row]);
+  assert.equal(entries.length, 37);
+  assert.equal(entries.filter(({ error }) => error).length, 2);
+  assert.deepEqual(entries[0].before, { value: 'ישן' });
+  assert.deepEqual(entries[0].after, { value: 'תלמידים 1' });
+  const chosen = entries.filter(({ error, key }) => !error && key !== 'stem_criteria.1.educators');
+  const next = applyChatImport(row.payload, chosen);
+  assert.ok(verifyChatImport(next, chosen));
+  assert.equal(next.stem_criteria[0].criteria[0].educators, 'קיים');
+  assert.deepEqual(next.stem_criteria[0].criteria[1], row.payload.stem_criteria[0].criteria[1]);
+  assert.deepEqual(next.stem_mapping, { verified: false, notes: 'retain', source_url: stemSource });
+  assert.deepEqual(next.final_answers, row.payload.final_answers);
+
+  const ws = XLSX.utils.aoa_to_sheet([]);
+  for (const [cell, value] of Object.entries(OFFICIAL_HEADERS[151])) ws[cell] = { t: 's', v: value };
+  for (const row of stemRows) {
+    ws[`B${row}`] = { t: 's', v: 'existing template cell' };
+    ws[`C${row}`] = { t: 's', v: 'existing template cell' };
+  }
+  ws['!ref'] = 'A1:C27';
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, ws, 'גיליון1');
+  const bytes = XLSX.write(workbook, { type: 'array', bookType: 'xlsx' });
+  const filled = await fillOfficialFormFile(XLSX, bytes, 151, rowsForForm(151, { payload: next }));
+  const exported = XLSX.read(filled, { type: 'array' }).Sheets['גיליון1'];
+  for (const [index, row] of stemRows.entries()) {
+    assert.equal(exported[`A${row}`].v, OFFICIAL_HEADERS[151][`A${row}`]);
+    assert.equal(exported[`B${row}`].v, index === 1 ? 'ישן' : `תלמידים ${index + 1}`);
+    assert.equal(exported[`C${row}`].v, index < 2 ? 'קיים' : `المعلمون ${index + 1}`);
+  }
+});
+
+test('STEM import rejects duplicates, malformed cells, other baskets and attempts to change verification', () => {
+  const row = stemProgram();
+  const changes = [
+    stemUpdate([{ id: 1, students: 'חדש' }]), stemUpdate([{ id: 1, students: 'כפול' }]),
+    stemUpdate([{ id: 5, students: 'תחום שגוי' }, { id: 3, educators: 4 }, { id: 4, verified: true }]),
+    stemMapping({ source_url: stemSource, verified: true }),
+    stemMapping({ source_url: 'https://example.test/other' })
+  ];
+  const { entries } = prepareChatImport(packet(changes), [row]);
+  assert.equal(entries.length, 7);
+  assert.ok(entries.every(({ error }) => error));
+  assert.match(chatImportInstructions(row), /18: קיימות ומשאבים נדרשים/);
+  row.payload.final_answers['association.1.0'] = { text: 'מאושר' };
+  assert.match(prepareChatImport(packet(changes.slice(0, 1)), [row]).entries[0].error, /אושר/);
+  row.payload.associations.pop();
+  assert.match(prepareChatImport(packet(changes.slice(0, 1)), [row]).entries[0].error, /706/);
+});

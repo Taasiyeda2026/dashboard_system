@@ -1,6 +1,7 @@
 import { buildSubmissionAnswers } from './questionnaires.js';
 import { withinLimit } from './final-answers.js';
 import { detailRequiresYes, limitedAnswerText, withinWordLimit } from './questionnaire-112.js';
+import { DEFAULT_TEMPLATE_MAPS, OFFICIAL_HEADERS } from './excel-templates.js';
 import { emptySyllabusSession } from './program-records.js';
 
 const record = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -28,6 +29,80 @@ const SESSION_NUMBERS = ['meeting_number', 'meeting_from', 'meeting_to', 'durati
 const SESSION_SOURCE_TEXT = ['source', 'source_group_id'];
 const SESSION_FLAGS = ['optional', 'catalog_only'];
 
+const STEM_GROUPS = [
+  ['תחום התוכן', 4], ['תחום פדגוגי', 4], ['תחום איכות והשפעה', 5],
+  ['תחום הערכה ומדידה', 2], ['תחום יישום ותפעול', 3]
+];
+const STEM_COLUMNS = { students: 'תלמידים', educators: 'צוותי חינוך' };
+const stemAssociations = (payload) => (payload.associations || [])
+  .map((association, index) => ({ association, index }))
+  .filter(({ association }) => String(association.code) === '706');
+
+function stemCatalog(payload) {
+  const groups = payload.stem_criteria;
+  let id = 0;
+  if (!Array.isArray(groups) || groups.length !== STEM_GROUPS.length || !groups.every((group, index) => {
+    const [name, count] = STEM_GROUPS[index];
+    return group?.group === name && Array.isArray(group.criteria) && group.criteria.length === count
+      && group.criteria.every((criterion) => {
+        const row = DEFAULT_TEMPLATE_MAPS[151].row_numbers[id++];
+        return String(criterion?.id) === String(id) && criterion.label?.trim() === OFFICIAL_HEADERS[151][`A${row}`];
+      });
+  })) throw new Error('נדרש טופס STEM 151 שמור עם 18 קריטריונים התואמים לתבנית הרשמית.');
+  return groups;
+}
+
+function stemChanges(item, payload, append) {
+  if (!onlyKeys(item, ['field', 'value'])) throw new Error('מבנה שינוי STEM אינו תקין.');
+  const associations = stemAssociations(payload);
+  if (!associations.length) throw new Error('קליטת STEM 151 זמינה רק לתוכניות המשויכות לתת סל 706.');
+  const approved = payload.final_answers || {};
+  if (Object.keys(approved).some((key) => /^(stem_criteria|stem_mapping)(\.|$)/.test(key))
+    || associations.some(({ association, index }) => (association.questions || []).some((question, questionIndex) =>
+      (String(question.number) === '5' || question.id === '706.5')
+      && Object.hasOwn(approved, `association.${index}.${questionIndex}`)))) {
+    throw new Error('טופס STEM כבר אושר.');
+  }
+  const groups = stemCatalog(payload);
+  if (item.field === 'stem_mapping') {
+    const mapping = payload.stem_mapping;
+    const source = item.value?.source_url;
+    if (!onlyKeys(item.value, ['source_url']) || !text(source) || !/^https?:\/\/[^\s]+$/i.test(source)
+      || (mapping != null && !record(mapping)) || (mapping?.verified === true && mapping.source_url !== source)
+      || !groups.every((group) => group.source === source && group.criteria.every((criterion) => criterion.source === source))) {
+      throw new Error('מקור המיפוי חייב להתאים למקור הרשמי השמור בכל הקריטריונים והתחומים. סטטוס האימות נשמר.');
+    }
+    append('stem_mapping.source_url', 'STEM 151 · מקור המיפוי', ['stem_mapping', 'source_url'], mapping?.source_url, source);
+    return;
+  }
+  if (!Array.isArray(item.value) || !item.value.length) throw new Error('נדרש מערך תחומים עם קריטריונים לעדכון.');
+  for (const group of item.value) {
+    const groupIndex = groups.findIndex((entry) => entry.group === group?.group);
+    if (!onlyKeys(group, ['group', 'criteria']) || groupIndex < 0 || !Array.isArray(group.criteria) || !group.criteria.length) {
+      append(null, 'STEM 151', undefined, undefined, undefined, 'שם התחום או מערך הקריטריונים אינם תקינים.');
+      continue;
+    }
+    for (const update of group.criteria) {
+      const label = `STEM 151 · ${group.group} · ${identifier(update?.id) ? update.id : 'קריטריון'}`;
+      const criterionIndex = groups[groupIndex].criteria.findIndex((criterion) => String(criterion.id) === String(update?.id));
+      const fields = Object.keys(STEM_COLUMNS).filter((field) => Object.hasOwn(update || {}, field));
+      if (!onlyKeys(update, ['id', ...Object.keys(STEM_COLUMNS)]) || !Number.isInteger(update.id)
+        || criterionIndex < 0 || !fields.length || fields.some((field) =>
+          !text(update[field]) || update[field].length > 32767 || /[\x01-\x08\x0b\x0c\x0e-\x1f]/.test(update[field]))) {
+        append(null, label, undefined, undefined, undefined, 'יש לציין מזהה מספרי השייך לתחום ועמודת טקסט אחת לפחות.');
+        continue;
+      }
+      const criterion = groups[groupIndex].criteria[criterionIndex];
+      for (const field of fields) {
+        const next = update[field];
+        append(`stem_criteria.${update.id}.${field}`, `${label} · ${criterion.label} · ${STEM_COLUMNS[field]}`,
+          ['stem_criteria', groupIndex, 'criteria', criterionIndex, field], criterion[field] ?? '', next,
+          criterion.verified === true ? 'הקריטריון כבר אומת.' : undefined);
+      }
+    }
+  }
+}
+
 export function chatImportInstructions(row) {
   const number = row?.payload?.number;
   const program = identifier(number) ? number : row?.id ?? 'מזהה תוכנית';
@@ -49,6 +124,22 @@ export function chatImportInstructions(row) {
       ] }
     ]
   };
+  let stem = '';
+  if (row && stemAssociations(row.payload || {}).length) {
+    try {
+      const groups = stemCatalog(row.payload);
+      const first = groups[0].criteria[0];
+      const format = { field: 'stem_criteria', value: [{ group: groups[0].group, criteria: [
+        { id: Number(first.id), students: 'תשובה לתלמידים', educators: 'תשובה לצוותי חינוך' }
+      ] }] };
+      stem = `\nSTEM 151 לתוכניות בתת סל 706. כלול ב־changes רק קריטריונים ועמודות שהתבקשו. ${JSON.stringify(format)}
+שמות התחומים ומזהי הקריטריונים:
+${groups.map((group) => `- ${group.group} · ${group.criteria.map(({ id, label }) => `${id}: ${label}`).join(' | ')}`).join('\n')}
+אפשר לכלול {"field":"stem_mapping","value":{"source_url":"כתובת המקור הרשמי השמור"}} כשהכתובת סופקה. אין לשלוח שדות אימות, כותרות, מינימום או מקורות לקריטריונים.`;
+    } catch {
+      stem = '\nקליטת STEM דורשת טופס 151 קיים התואם לתבנית הרשמית.';
+    }
+  }
   return `הכן מקבץ JSON אחד למכרז גפ״ן 2027 והחזר את ה־JSON בלבד. השתמש רק בנתונים שסופקו בשיחה. השמט דוגמאות ופריטים שלא התבקשו. שמור את שפת המקור בעברית או בערבית.
 מבנה המקבץ:
 ${JSON.stringify(example, null, 2)}
@@ -62,7 +153,7 @@ ${fields.join('\n')}
 - ${SESSION_TEXT.filter((key) => !['topic', 'content'].includes(key)).join(', ')} · מחרוזות אופציונליות. catalog_item_url מקבל קישור http או https.
 - ${SESSION_NUMBERS.join(', ')} · מספרים שלמים חיוביים אופציונליים. meeting_from ו־meeting_to מציינים טווח כולל.
 - ${SESSION_FLAGS.join(', ')} · true או false, אופציונלי.
-- id · מזהה מפגש קיים בלבד. ${SESSION_SOURCE_TEXT.join(', ')} · מחרוזות מקור אופציונליות. source_page · מספר עמוד שלם לא שלילי. הזן פרטי מקור רק אם סופקו. שדות אופציונליים שלא נשלחו במפגש קיים מזוהה נשמרים.`;
+- id · מזהה מפגש קיים בלבד. ${SESSION_SOURCE_TEXT.join(', ')} · מחרוזות מקור אופציונליות. source_page · מספר עמוד שלם לא שלילי. הזן פרטי מקור רק אם סופקו. שדות אופציונליים שלא נשלחו במפגש קיים מזוהה נשמרים.${stem}`;
 }
 
 function syllabusRows(items, existing) {
@@ -155,7 +246,18 @@ export function prepareChatImport(input, rows) {
   const payload = row.payload || {};
   const answers = buildSubmissionAnswers(row);
   const seen = new Map();
-  const entries = packet.changes.map((item, index) => {
+  const entries = [];
+  const append = (entry) => {
+    if (entry.key) {
+      if (seen.has(entry.key)) {
+        entry.error = 'אותו יעד מופיע יותר מפעם אחת.';
+        seen.get(entry.key).error = entry.error;
+      }
+      seen.set(entry.key, entry);
+    }
+    entries.push(entry);
+  };
+  packet.changes.forEach((item, index) => {
     let label = `פריט ${index + 1}`;
     try {
       if (!onlyKeys(item, ['field', 'basket', 'question', 'value', 'extra']) || !Object.hasOwn(item, 'value')) {
@@ -171,6 +273,13 @@ export function prepareChatImport(input, rows) {
       let path;
       let before;
       let after;
+      if (['stem_criteria', 'stem_mapping'].includes(item.field)) {
+        label = 'STEM 151';
+        stemChanges(item, payload, (key, label, path, before, after, error) => append({
+          key, label, path, before: { value: before }, after: { value: after }, unchanged: before === after, error
+        }));
+        return;
+      }
       if (item.field === 'syllabus_sessions') {
         label = 'סילבוס · רשימת מפגשים מלאה';
         key = item.field;
@@ -204,15 +313,9 @@ export function prepareChatImport(input, rows) {
         }
         after = valueFor(answer, item, before);
       }
-      const entry = { key, label, path, before, after, unchanged: sameImportValue(before, after) };
-      if (seen.has(key)) {
-        entry.error = 'אותו יעד מופיע יותר מפעם אחת.';
-        seen.get(key).error = entry.error;
-      }
-      seen.set(key, entry);
-      return entry;
+      append({ key, label, path, before, after, unchanged: sameImportValue(before, after) });
     } catch (error) {
-      return { label, error: error.message };
+      append({ label, error: error.message });
     }
   });
   return { row, revision: row.revision, entries };
