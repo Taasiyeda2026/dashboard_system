@@ -2,6 +2,10 @@ import * as XLSX from 'xlsx';
 import { escapeHtml } from './shared/html.js';
 import { activityTypeDisplayLabel } from './shared/activity-options.js';
 import {
+  buildDailyCanonicalDaySet,
+  projectedPayrollKilometers
+} from '../attendance-travel-payroll-exclusivity.js';
+import {
   attendanceMonthLabel,
   buildCorrectedAttendanceWorkbook,
   formatDurationHours,
@@ -251,6 +255,7 @@ export function snapshotAttendanceRow(entry) {
     authority: txt(final.authority),
     program: txt(final.program),
     meetingNo: txt(final.meetingNo),
+    generationKind: txt(final.generationKind || attendance.generationKind || attendance._source?.generation_kind || attendance._source?.generationKind),
     kilometers: optionalNumber(final.kilometers),
     publicTransport: final.publicTransport === true,
     publicTransportCost: optionalNumber(final.publicTransportCost),
@@ -509,16 +514,28 @@ function snapshotSummary(rows = []) {
   let km = 0;
   let expenses = 0;
   let publicTransportCost = 0;
+  const dailyCanonicalDays = buildDailyCanonicalDaySet(rows.map((row) => ({
+    employeeId: row.employeeId,
+    attendanceDate: row.date,
+    generationKind: row.generationKind
+  })));
   for (const row of rows) {
     const type = activityTypeDisplayLabel(row.activityType) || txt(row.activityType) || 'אחר';
     const value = optionalNumber(row.workHours) || 0;
     byType.set(type, Math.round(((byType.get(type) || 0) + value) * 100) / 100);
     hours += value;
     const usesPublicTransport = row.publicTransport === true || row.publicTransport === 'true' || row.publicTransport === 1;
+    const isMixedDaily = txt(row.generationKind) === 'daily_travel_cancellation';
     if (usesPublicTransport) {
       publicTransportCost += optionalNumber(row.publicTransportCost) || 0;
-    } else {
-      km += optionalNumber(row.kilometers) || 0;
+    }
+    if (isMixedDaily || !usesPublicTransport) {
+      km += projectedPayrollKilometers({
+        employeeId: row.employeeId,
+        attendanceDate: row.date,
+        generationKind: row.generationKind,
+        kilometers: optionalNumber(row.kilometers) || 0
+      }, { dailyCanonicalDays });
     }
     expenses += optionalNumber(row.expenses) || 0;
   }
@@ -535,6 +552,11 @@ export function buildPayrollApprovalPrintHtml(approval = {}) {
   const snapshot = approval.approved_snapshot || {};
   const rows = Array.isArray(snapshot.rows) ? snapshot.rows : [];
   const summary = snapshotSummary(rows);
+  const dailyCanonicalDays = buildDailyCanonicalDaySet(rows.map((row) => ({
+    employeeId: row.employeeId || approval.employee_id || snapshot.employeeId,
+    attendanceDate: row.date,
+    generationKind: row.generationKind
+  })));
   const monthLabel = attendanceMonthLabel(approval.month_key || snapshot.monthKey) || payrollMonthFileLabel(approval.month_key || snapshot.monthKey);
   const employeeName = txt(approval.employee_name || snapshot.employeeName);
   const employeeId = txt(approval.employee_id || snapshot.employeeId);
@@ -544,8 +566,21 @@ export function buildPayrollApprovalPrintHtml(approval = {}) {
   const managerApprovedAt = formatApprovalWhen(snapshot.managerApprovalAt || approval.manager_approved_at || approval.approved_at);
   const travelCell = (row) => {
     const usesPublicTransport = row.publicTransport === true || row.publicTransport === 'true' || row.publicTransport === 1;
+    const isMixedDaily = txt(row.generationKind) === 'daily_travel_cancellation';
+    const projectedKm = projectedPayrollKilometers({
+      employeeId: row.employeeId || employeeId,
+      attendanceDate: row.date,
+      generationKind: row.generationKind,
+      kilometers: row.kilometers
+    }, { dailyCanonicalDays });
+    if (isMixedDaily) {
+      const parts = [];
+      if (projectedKm > 0) parts.push(`${projectedKm} ק״מ`);
+      if (usesPublicTransport) parts.push('תחבורה ציבורית');
+      return parts.join(' + ') || '—';
+    }
     if (usesPublicTransport) return 'תחבורה ציבורית';
-    return row.kilometers == null ? '—' : String(row.kilometers);
+    return row.kilometers == null ? '—' : String(projectedKm);
   };
   const ptCostCell = (row) => {
     const usesPublicTransport = row.publicTransport === true || row.publicTransport === 'true' || row.publicTransport === 1;

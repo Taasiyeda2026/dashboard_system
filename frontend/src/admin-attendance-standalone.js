@@ -4,11 +4,12 @@ import { api } from './api.js';
 import { supabase, waitForSupabaseAuthSession } from './supabase-client.js';
 import { escapeHtml } from './screens/shared/html.js';
 import { buildAdminAttendanceTotals, adminAttendanceTotalsHtml } from './admin-attendance-totals.js';
-import { attendanceControlHtml, attendanceControlStylesHtml, bindAttendanceControl } from './screens/attendance-control.js';
+import { buildDailyCanonicalDaySet, projectedPayrollKilometers } from './attendance-travel-payroll-exclusivity.js';
+import { attendanceControlHtml, attendanceControlStylesHtml, bindAttendanceControl } from './screens/attendance-control.js?v=20261204-attendance-system-stabilization-v1';
 import {
   resolveAdminAttendanceDefaultMonth,
   attendanceMonthDateRange
-} from './screens/attendance-control.js?v=20261204-attendance-delete-no-return-v1';
+} from './screens/attendance-control.js?v=20261204-attendance-system-stabilization-v1';
 
 const ADMIN_ROLE = 'admin';
 const LEGACY_MANAGER_TAB = 'payroll-attendance';
@@ -410,8 +411,8 @@ function actionButtons(empId, workflowRow, finalApproval, monthKey, priorDispatc
       ? iconActionButton({ label: 'הפקת PDF חסר', icon: 'pdf', attr: 'data-admin-attendance-repair-pdf', empId })
       : '');
   const editButton = iconActionButton({ label: 'עריכת דיווחי העובד', icon: 'edit', attr: 'data-admin-attendance-edit', empId });
-  const releaseButton = canApprove && ['submitted', 'manager_approved', 'admin_approved', 'sent_to_payroll'].includes(status.raw)
-    ? iconActionButton({ label: status.raw === 'sent_to_payroll' ? 'פתח לעדכון' : 'שחרור נעילה', icon: 'unlock', attr: 'data-admin-attendance-release', empId })
+  const releaseButton = canApprove && ['manager_approved', 'admin_approved'].includes(status.raw)
+    ? iconActionButton({ label: 'שחרור נעילה', icon: 'unlock', attr: 'data-admin-attendance-release', empId })
     : '';
   const holdButton = canApprove && ['manager_approved', 'admin_approved'].includes(status.raw)
     ? iconActionButton({
@@ -464,12 +465,27 @@ export function approvedSnapshotPreviewHtml(result = {}, employee = {}, monthKey
     ? result.approved_snapshot
     : {};
   const rows = approvedRowsChronological(snapshot.rows);
+  const snapshotEmployeeId = text(snapshot.employeeId || result.employee_id || employeeId(employee));
+  const dailyCanonicalDays = buildDailyCanonicalDaySet(rows.map((row) => ({
+    employeeId: text(row.employeeId || snapshotEmployeeId),
+    attendanceDate: row.date,
+    generationKind: row.generationKind
+  })));
   const totalHours = rows.reduce((sum, row) => sum + approvedNumber(row.workHours), 0);
-  const totalKm = rows.reduce((sum, row) => approvedUsesPublicTransport(row) ? sum : sum + approvedNumber(row.kilometers), 0);
+  const totalKm = rows.reduce((sum, row) => {
+    const isMixedDaily = text(row.generationKind) === 'daily_travel_cancellation';
+    if (!isMixedDaily && approvedUsesPublicTransport(row)) return sum;
+    return sum + projectedPayrollKilometers({
+      employeeId: text(row.employeeId || snapshotEmployeeId),
+      attendanceDate: row.date,
+      generationKind: row.generationKind,
+      kilometers: row.kilometers
+    }, { dailyCanonicalDays });
+  }, 0);
   const totalExpenses = rows.reduce((sum, row) => sum + approvedNumber(row.expenses), 0);
   const publicTransportCost = rows.reduce((sum, row) => approvedUsesPublicTransport(row) ? sum + approvedNumber(row.publicTransportCost) : sum, 0);
   const totalReimbursements = totalExpenses + publicTransportCost;
-  const employeeName = text(snapshot.employeeName || employee.full_name) || text(result.employee_id || employeeId(employee));
+  const employeeName = text(snapshot.employeeName || employee.full_name) || snapshotEmployeeId;
   const managerName = text(snapshot.managerApprovalName || result.manager_approved_by_name) || 'לא צוין';
   const approvedAtRaw = text(snapshot.managerApprovalAt || result.manager_approved_at);
   const approvedAt = approvedAtRaw ? new Date(approvedAtRaw) : null;
@@ -478,9 +494,19 @@ export function approvedSnapshotPreviewHtml(result = {}, employee = {}, monthKey
     : approvedAtRaw;
   const detailRows = rows.map((row, index) => {
     const publicTransport = approvedUsesPublicTransport(row);
-    const travel = publicTransport
-      ? `תחבורה ציבורית · ${approvedMoney(row.publicTransportCost)}`
-      : (approvedNumber(row.kilometers) ? `${approvedNumber(row.kilometers).toFixed(1)} ק״מ` : '—');
+    const isMixedDaily = text(row.generationKind) === 'daily_travel_cancellation';
+    const kmValue = isMixedDaily || !publicTransport
+      ? projectedPayrollKilometers({
+        employeeId: text(row.employeeId || snapshotEmployeeId),
+        attendanceDate: row.date,
+        generationKind: row.generationKind,
+        kilometers: row.kilometers
+      }, { dailyCanonicalDays })
+      : 0;
+    const travel = [
+      kmValue ? `${kmValue.toFixed(1)} ק״מ` : '',
+      publicTransport ? `תחבורה ציבורית · ${approvedMoney(row.publicTransportCost)}` : ''
+    ].filter(Boolean).join(' · ') || '—';
     const frame = [
       text(row.program),
       text(row.school),
@@ -982,6 +1008,12 @@ function adminAttendanceActionError(error, fallback = 'הפעולה נכשלה.'
   if (/attendance_payable_changed_after_manager_approval/i.test(raw)) {
     return 'התשלום השתנה אחרי אישור המנהל. יש לאשר מחדש לפני העברה לשכר.';
   }
+  if (/attendance_payroll_already_dispatched_correction_requires_review/i.test(raw)) {
+    return 'העובד כבר הועבר לשכר. פתיחה לתיקון חסומה ללא אישור אדמין מתאים.';
+  }
+  if (/attendance_reopen_window_closed/i.test(raw)) {
+    return 'חלון הפתיחה לתיקון לחודש זה נסגר.';
+  }
   if (/[\u0590-\u05FF]/.test(raw) && raw.length <= 220) return raw;
   return fallback;
 }
@@ -1111,7 +1143,7 @@ async function openControlMode(root) {
   setMessage(root, '', false);
   host.innerHTML = '<div class="admin-attendance-loading">טוען את ממשק הבקרה הקיים…</div>';
   try {
-    const attendance = await import('./screens/attendance-control.js?v=20261204-attendance-delete-no-return-v1');
+    const attendance = await import('./screens/attendance-control.js?v=20261204-attendance-system-stabilization-v1');
     host.innerHTML = `${attendance.attendanceControlStylesHtml()}${attendance.attendanceControlHtml()}`;
     const panel = host.querySelector('[data-attendance-control]');
     if (panel) panel.hidden = false;
@@ -1141,6 +1173,7 @@ function closeControlMode(root) {
   if (backToOverview) backToOverview.hidden = true;
   if (modeEl) modeEl.textContent = monthMode(month).label;
   void renderData(root, month);
+  void refreshPendingBadge(true);
 }
 
 function sync() {
@@ -1299,6 +1332,14 @@ function start() {
   document.addEventListener('click', handleClick, true);
   document.addEventListener('change', handleChange);
   document.addEventListener('keydown', handleKeydown);
+  document.addEventListener('app:notifications-refresh', () => {
+    const root = document.querySelector(`[${STANDALONE_ATTRIBUTE}]`);
+    if (root && !root.classList.contains('is-control-mode')) {
+      const month = text(root.querySelector('[data-admin-attendance-month]')?.value) || currentMonthKey();
+      void renderData(root, month);
+    }
+    void refreshPendingBadge(true);
+  });
   const observer = new MutationObserver(scheduleSync);
   observer.observe(document.getElementById('app') || document.documentElement, { childList: true, subtree: true });
   scheduleSync();

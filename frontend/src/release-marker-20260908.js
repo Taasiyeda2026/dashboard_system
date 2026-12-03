@@ -1,5 +1,5 @@
 import { config } from './config.js';
-import './attendance-self-submit-reopen-runtime.js?v=20261203-manager-attendance-continuity-v1';
+import './attendance-self-submit-reopen-runtime.js?v=20261204-attendance-system-stabilization-v1';
 
 const MARKERS = [
   'attendance-manager-ux-system-dialog-20260908-v4-manager-team-strip-stable',

@@ -1,5 +1,6 @@
 import { createInputField } from '../components/field.js';
 import { confirmSystemMessage } from '../components/system-dialog.js';
+import { canEditMonth } from '../services/month-gate.service.js';
 import {listExpenseReports,saveExpenseReport,attachExpenseReceipt,expenseReceiptSignedUrl} from '../services/expense-reports.service.js';
 import {readHistoricalAttendance,historicalExpenses,monthRange,monthLabel,monthStatusLabel} from '../services/historical-display.service.js';
 
@@ -111,12 +112,13 @@ export function createExpensesTab({instructor,initialDate}={}){
     list.textContent='טוען הוצאות…';
     try{
       const {from,to}=monthRange(selectedMonth);
-      historicalView=selectedMonth!==currentMonth;
+      const [selYear,selMonth]=selectedMonth.split('-').map(Number);
       const [independent,history]=await Promise.all([
         listExpenseReports({fromDate:from,toDate:to,employeeIds:[instructor.empId]}),
         readHistoricalAttendance(instructor.empId,selectedMonth)
       ]);
       if(token!==loadToken)return;
+      historicalView=!canEditMonth(selYear,selMonth,history.approval);
       reports=historicalExpenses(history.rows,independent);
       // An older reporting month is displayed read-only; do not hide the date
       // field, otherwise the user cannot return to the active period.
@@ -124,7 +126,7 @@ export function createExpensesTab({instructor,initialDate}={}){
       save.disabled=historicalView;
       monthStatus.textContent=historicalView
         ?monthLabel(selectedMonth)+' · צפייה בלבד · '+monthStatusLabel(history.approval)
-        :'';
+        :(selectedMonth!==currentMonth?monthLabel(selectedMonth)+' · פתוח לתיקון':'');
       renderList();
     }catch(err){
       if(token===loadToken)list.textContent=err.message||'לא ניתן לטעון את ההוצאות';
@@ -215,7 +217,7 @@ export function createExpensesTab({instructor,initialDate}={}){
             employeeId:instructor.empId,email:instructor.email||''});
         }catch{failed.push(file.name);}
       }
-      resetForm({resetDate:true});
+      resetForm();
       status.textContent=failed.length
         ? 'ההוצאה נשמרה, אך לא ניתן היה לצרף: '+failed.join(', ')
         : 'ההוצאה נשמרה';

@@ -9,6 +9,10 @@ import {
   payrollBundleHasContext,
   payrollEntityFieldsEquivalent
 } from './payroll-control-identity.js';
+import {
+  buildDailyCanonicalDaySet,
+  projectedPayrollKilometers
+} from '../attendance-travel-payroll-exclusivity.js';
 
 export const DETAIL_HEADERS = ['מספר עובד', 'שם עובד', 'תאריך', 'שעת התחלה', 'שעת סיום', 'שעות עבודה', 'ביטול זמן', 'סוג פעילות', 'שם בית ספר', 'רשות', 'שם תכנית', 'מספר מפגש', 'קילומטרים', 'שימוש בתחבורה ציבורית', 'תחבורה ציבורית (₪)', 'הוצאות', 'פירוט הוצאות', 'הערות', 'אסמכתאות'];
 export const MONTHLY_HEADERS = ['שם מדריך', 'מספר עובד', 'שעות ביטול זמן', 'שעות הכשרה', 'שעות חדר בריחה', 'שעות סדנה', 'שעות סדנאות קיץ', 'שעות סיור', 'שעות קורס', 'שעות תפעול', 'סה"כ קילומטרים', 'הוצאות', 'פירוט הוצאות', 'שעות זום', 'שעות לא מסווגות – לבדיקה', 'סה"כ שעות', 'תחבורה ציבורית (₪)'];
@@ -100,10 +104,14 @@ export function enforceAttendanceTravelMode(row = {}) {
   const next = { ...row };
   const hadPublicTransportKey = Object.prototype.hasOwnProperty.call(row, 'publicTransport');
   const hadPublicTransportCostKey = Object.prototype.hasOwnProperty.call(row, 'publicTransportCost');
+  const isMixedDaily = txt(next.generationKind || next.generation_kind || next._source?.generation_kind || next._source?.generationKind) === 'daily_travel_cancellation';
   let publicTransport = asBoolean(next.publicTransport);
   let kilometers = optionalNumber(next.kilometers);
   let publicTransportCost = optionalNumber(next.publicTransportCost);
-  if (publicTransport) {
+  if (isMixedDaily) {
+    if (kilometers != null) kilometers = Math.max(0, kilometers);
+    publicTransportCost = publicTransportCost == null ? (publicTransport ? 0 : null) : Math.max(0, publicTransportCost);
+  } else if (publicTransport) {
     kilometers = 0;
     publicTransportCost = publicTransportCost == null ? 0 : Math.max(0, publicTransportCost);
   } else if ((kilometers || 0) > 0) {
@@ -527,6 +535,7 @@ export function normalizeAttendanceApiRows(records = []) {
       expenseDetails: txt(row.expensesDetails || row.ExpensesDetails), notes: txt(row.notes || row.Notes),
       activityId: txt(row.activityRowId || row.activity_row_id || row.activityId || row.activityNumericId || row.activity_numeric_id),
       recordId: txt(row.recordId || row.ID || row.Id || row.id),
+      generationKind: txt(row.generationKind || row.generation_kind),
       originAddress: txt(row.originAddress || row.origin_address),
       destinationAddress: txt(row.destinationAddress || row.destination_address),
       destinationEntityKey: txt(row.destinationEntityKey || row.destination_entity_key),
@@ -1988,6 +1997,7 @@ export function buildCorrectedAttendanceWorkbook(comparisons, dashboardRows = []
     [12, 18, 12, 11, 11, 11, 11, 14, 20, 16, 22, 11, 12, 14, 18, 12, 24, 24, 22]
   );
   const monthlyMap = new Map();
+  const dailyCanonicalDays = buildDailyCanonicalDaySet([...mergedRows, ...(options.dailyTravelReports || [])]);
   mergedRows.filter((row) => normalizeAttendanceName(lookupText(row.employmentType || row.EmploymentType)).includes(normalizeAttendanceName('תעשיידע'))).forEach((row) => {
     const key = txt(row.employeeId || row.EmployeeId);
     if (!monthlyMap.has(key)) monthlyMap.set(key, {
@@ -2002,9 +2012,18 @@ export function buildCorrectedAttendanceWorkbook(comparisons, dashboardRows = []
     else if (['זום', 'zoom', 'online', 'מקוון'].includes(normalizeAttendanceName(kind))) item.zoomHours += hours;
     else item.uncategorizedHours += hours; // Never drop approved hours silently.
     item.totalHours += hours;
-    item.km += optionalNumber(row.kilometers ?? row.Kilometers) || 0;
-    item.expenses += optionalNumber(row.expenses ?? row.totalExpenses ?? row.TotalExpenses) || 0;
+    const generationKind = txt(row.generationKind || row.generation_kind);
+    const isMixedDaily = generationKind === 'daily_travel_cancellation';
     const usesPublicTransport = asBoolean(row.publicTransport ?? row.PublicTransport ?? row.public_transport);
+    if (isMixedDaily || !usesPublicTransport) {
+      item.km += projectedPayrollKilometers({
+        employeeId: key,
+        attendanceDate: excelDate(row.date || row.attendanceDate || row.AttendanceDate),
+        generationKind,
+        kilometers: optionalNumber(row.kilometers ?? row.Kilometers) || 0
+      }, { dailyCanonicalDays });
+    }
+    item.expenses += optionalNumber(row.expenses ?? row.totalExpenses ?? row.TotalExpenses) || 0;
     if (usesPublicTransport) item.publicTransportCost += optionalNumber(row.publicTransportCost ?? row.PublicTransportCost ?? row.public_transport_cost) || 0;
     const details = txt(row.expenseDetails || row.expensesDetails || row.ExpensesDetails); if (details) item.details.push(details);
   });
@@ -2513,10 +2532,13 @@ export function resultsHtml(result, month = '', options = {}) {
     const trainingPlan = dashboard?.__trainingSchedule === true;
     const dashboardLabel = trainingPlan ? 'תכנון / מערכת' : 'דשבורד';
     const diffByKey = new Map((entry?.differences || []).map((diff) => [diff.key, diff]));
+    const generationKind = txt(current.generationKind || current.generation_kind || current._source?.generation_kind || current._source?.generationKind);
+    const isMixedDaily = generationKind === 'daily_travel_cancellation';
+    const isNovPlusManual = !generationKind && txt(current.date || attendance.date) >= '2026-11-01';
     const publicTransport = asBoolean(current.publicTransport);
     const publicTransportCost = optionalNumber(current.publicTransportCost);
-    const attendanceKm = publicTransport ? null : optionalNumber(current.kilometers);
-    const dashboardKm = publicTransport ? null : optionalNumber(dashboard?.kilometers);
+    const attendanceKm = (publicTransport && !isMixedDaily) ? null : optionalNumber(current.kilometers);
+    const dashboardKm = (publicTransport && !isMixedDaily) ? null : optionalNumber(dashboard?.kilometers);
     const attendanceExpenses = optionalNumber(current.expenses);
     const dashboardExpenses = optionalNumber(dashboard?.expenses);
 
@@ -2536,13 +2558,15 @@ export function resultsHtml(result, month = '', options = {}) {
       { key: 'workHours', label: 'סה״כ שעות', left: displayWorkHours(current), editValue: rowWorkHours(current), right: dashboard ? displayDashboardWorkHours(dashboard) : null, always: true, autoCalculated: true },
       { key: 'publicTransport', label: 'שימוש בתחבורה ציבורית', left: publicTransport ? 'כן' : 'לא', editValue: publicTransport, right: null, visible: publicTransport || (publicTransportCost != null && publicTransportCost > 0) },
       { key: 'publicTransportCost', label: 'תחבורה ציבורית (₪)', left: publicTransportCost, editValue: publicTransportCost, right: null, visible: publicTransport || (publicTransportCost != null && publicTransportCost > 0) },
-      { key: 'kilometers', label: 'ק״מ', left: training?.kilometers ?? attendanceKm, editValue: attendanceKm, right: dashboardKm, visible: txt(displayRow.date) < '2026-11-01' && (Boolean(training) || !publicTransport) },
+      { key: 'kilometers', label: 'ק״מ', left: training?.kilometers ?? attendanceKm, editValue: attendanceKm, right: dashboardKm, visible: (isMixedDaily && (attendanceKm || 0) > 0) || (txt(displayRow.date) < '2026-11-01' && (Boolean(training) || !publicTransport)) },
       { key: 'expenses', label: 'הוצאות', left: attendanceExpenses, editValue: attendanceExpenses, right: dashboardExpenses, visible: (attendanceExpenses != null && attendanceExpenses > 0) || (dashboardExpenses != null && dashboardExpenses > 0) || diffByKey.has('expenses') },
       { key: 'expenseDetails', label: 'פירוט הוצאה', left: current.expenseDetails, editValue: current.expenseDetails, right: null, visible: (attendanceExpenses != null && attendanceExpenses > 0) && hasValue(current.expenseDetails) },
       { key: 'notes', label: 'הערות', left: current.notes, editValue: current.notes, right: null, visible: hasValue(current.notes) }
     ];
 
+    const isNovPlusLegacyBlockedField = (key) => isNovPlusManual && (TRAVEL_EDITABLE_FIELDS.has(key) || key === 'expenses' || key === 'expenseDetails');
     const rows = definitions.filter((definition) => {
+      if (editing && isNovPlusLegacyBlockedField(definition.key)) return false;
       if (editing && (MANUAL_EDITABLE_FIELDS.has(definition.key) || TRAVEL_EDITABLE_FIELDS.has(definition.key))) return true;
       if (definition.visible === true) return true;
       if (definition.visible === false) return false;
@@ -2586,7 +2610,7 @@ export function resultsHtml(result, month = '', options = {}) {
           ? (hasSystemValue ? shown(right) : '<span class="attendance-control__empty-source">—</span>')
           : '<span class="attendance-control__empty-source">—</span>';
       const actionSourceLabel = trainingPlan && key === 'kilometers' ? 'חישוב מערכת' : (trainingPlan ? 'תכנון' : dashboardLabel);
-      const editable = MANUAL_EDITABLE_FIELDS.has(key) || TRAVEL_EDITABLE_FIELDS.has(key);
+      const editable = !isNovPlusLegacyBlockedField(key) && (MANUAL_EDITABLE_FIELDS.has(key) || TRAVEL_EDITABLE_FIELDS.has(key));
       let actions = editing && editable
         ? manualFieldActionsHtml(entry, key, label, editValue)
         : related
@@ -3013,6 +3037,7 @@ export function resultsHtml(result, month = '', options = {}) {
   }).length;
   const metricsHtml = `<details class="attendance-control__metrics-details" data-payroll-metrics><summary>פרטים</summary><div class="attendance-control__metrics"><span>שורות נוכחות ${totals.attendanceRows}</span><span>התאמות ${totals.fullMatches}</span><span>פערים ${totals.fieldMismatches}</span><span>ללא התאמה ${totals.unmatchedAttendance}</span></div></details>`;
   const overviewRows = [...(result.comparisons || []), ...(result.notCompared || [])].map((entry) => entry.final || entry.attendance || {}).filter(Boolean);
+  const overviewDailyCanonicalDays = buildDailyCanonicalDaySet([...overviewRows, ...(result.dailyTravelReports || [])]);
   const overviewHours = new Map();
   let overviewKm = 0;
   let overviewExpenses = 0;
@@ -3020,7 +3045,17 @@ export function resultsHtml(result, month = '', options = {}) {
     const type = activityTypeDisplayLabel(row.activityType) || 'אחר';
     const hours = rowWorkHours(row) || 0;
     if (hours > 0) overviewHours.set(type, (overviewHours.get(type) || 0) + hours);
-    overviewKm += optionalNumber(row.kilometers) || 0;
+    const generationKind = txt(row.generationKind || row.generation_kind || row._source?.generation_kind || row._source?.generationKind);
+    const isMixedDaily = generationKind === 'daily_travel_cancellation';
+    const usesPublicTransport = asBoolean(row.publicTransport);
+    if (isMixedDaily || !usesPublicTransport) {
+      overviewKm += projectedPayrollKilometers({
+        employeeId: row.employeeId,
+        attendanceDate: row.date,
+        generationKind,
+        kilometers: optionalNumber(row.kilometers) || 0
+      }, { dailyCanonicalDays: overviewDailyCanonicalDays });
+    }
     overviewExpenses += optionalNumber(row.expenses) || 0;
   }
   const preferredTypes = ['קורס', 'סדנה', 'ביטול זמן', 'הכשרה', 'תפעול', 'סיור', 'חדר בריחה'];
@@ -3285,7 +3320,8 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
   };
   const syncEntryAfterPersistentWrite = (entry, saved) => {
     const source = { ...entry.attendance?._source };
-    if (saved?.updatedAt) source.recordUpdatedAt = saved.updatedAt;
+    const nextUpdatedAt = saved?.updatedAt || saved?.record?.updated_at;
+    if (nextUpdatedAt) source.recordUpdatedAt = nextUpdatedAt;
     entry.attendance = { ...(entry.attendance || {}), ...(entry.final || {}), _source: source };
     entry.final = { ...entry.attendance };
     entry.managerRecordApproved = false;
@@ -3364,9 +3400,16 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
   });
   const askForMissingAttendanceRecord = async ({ employeeId, employeeName, monthKey }) => new Promise((resolve) => {
     const { fromDate, toDate } = attendanceMonthDateRange(monthKey);
+    const isNovPlusMonth = monthKey >= '2026-11';
     const dialog = panel.ownerDocument.createElement('dialog');
     dialog.className = 'attendance-control__approve-dialog attendance-control__add-dialog';
     const activityTypes = ['קורס', 'סדנה', 'סיור', 'זום', 'חדר בריחה', 'הכשרה', 'ביטול זמן', 'תפעול'];
+    const legacyFieldsHtml = isNovPlusMonth ? '' : `
+        <label><span>ק״מ</span><input class="ds-input" type="number" name="kilometers" min="0" step="0.01" value="0"></label>
+        <label><span>תחבורה ציבורית</span><select class="ds-input" name="publicTransport"><option value="false">לא</option><option value="true">כן</option></select></label>
+        <label><span>תחבורה ציבורית (₪)</span><input class="ds-input" type="number" name="publicTransportCost" min="0" step="0.01" value="0"></label>
+        <label><span>הוצאות</span><input class="ds-input" type="number" name="totalExpenses" min="0" step="0.01" value="0"></label>
+        <label class="attendance-control__add-wide"><span>פירוט הוצאות</span><input class="ds-input" type="text" name="expensesDetails"></label>`;
     dialog.innerHTML = `<form method="dialog" data-attendance-add-form>
       <h3>הוספת רשומה</h3>
       <p>${escapeHtml(employeeName || employeeId)} · ${escapeHtml(attendanceMonthLabel(monthKey))}</p>
@@ -3378,12 +3421,7 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
         <label><span>רשות / יישוב</span><input class="ds-input" type="text" name="municipality"></label>
         <label><span>בית ספר / מיקום</span><input class="ds-input" type="text" name="schoolName"></label>
         <label><span>תוכנית / קורס</span><input class="ds-input" type="text" name="programName"></label>
-        <label><span>מספר מפגש</span><input class="ds-input" type="number" name="sessionNumber" min="1" step="1"></label>
-        <label><span>ק״מ</span><input class="ds-input" type="number" name="kilometers" min="0" step="0.01" value="0"></label>
-        <label><span>תחבורה ציבורית</span><select class="ds-input" name="publicTransport"><option value="false">לא</option><option value="true">כן</option></select></label>
-        <label><span>תחבורה ציבורית (₪)</span><input class="ds-input" type="number" name="publicTransportCost" min="0" step="0.01" value="0"></label>
-        <label><span>הוצאות</span><input class="ds-input" type="number" name="totalExpenses" min="0" step="0.01" value="0"></label>
-        <label class="attendance-control__add-wide"><span>פירוט הוצאות</span><input class="ds-input" type="text" name="expensesDetails"></label>
+        <label><span>מספר מפגש</span><input class="ds-input" type="number" name="sessionNumber" min="1" step="1"></label>${legacyFieldsHtml}
         <label class="attendance-control__add-wide"><span>הערות</span><input class="ds-input" type="text" name="notes"></label>
       </div>
       <p class="attendance-control__add-hint">הרשומה תתווסף כחלק מבקרת המנהל ותמתין לאישור רשומה רגיל לפני אישור החודש.</p>
@@ -3403,10 +3441,10 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
       const reportDate = txt(values.attendanceDate);
       const startTime = timeText(values.startTime);
       const endTime = timeText(values.endTime);
-      const expenses = optionalNumber(values.totalExpenses) ?? 0;
-      const kilometers = optionalNumber(values.kilometers) ?? 0;
-      const publicTransport = txt(values.publicTransport) === 'true';
-      const publicTransportCost = optionalNumber(values.publicTransportCost) ?? 0;
+      const expenses = isNovPlusMonth ? 0 : (optionalNumber(values.totalExpenses) ?? 0);
+      const kilometers = isNovPlusMonth ? 0 : (optionalNumber(values.kilometers) ?? 0);
+      const publicTransport = isNovPlusMonth ? false : (txt(values.publicTransport) === 'true');
+      const publicTransportCost = isNovPlusMonth ? 0 : (optionalNumber(values.publicTransportCost) ?? 0);
       const meetingNo = txt(values.sessionNumber);
       let message = '';
       if (!reportDate || !reportDate.startsWith(`${monthKey}-`)) message = 'יש לבחור תאריך מתוך חודש הבקרה.';
@@ -3427,11 +3465,11 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
         schoolName: txt(values.schoolName),
         programName: txt(values.programName),
         sessionNumber: meetingNo,
-        kilometers: publicTransport ? 0 : kilometers,
-        publicTransport,
-        publicTransportCost: publicTransport ? publicTransportCost : 0,
-        totalExpenses: expenses,
-        expensesDetails: expenses > 0 ? txt(values.expensesDetails) : '',
+        kilometers: isNovPlusMonth ? 0 : (publicTransport ? 0 : kilometers),
+        publicTransport: isNovPlusMonth ? false : publicTransport,
+        publicTransportCost: isNovPlusMonth ? 0 : (publicTransport ? publicTransportCost : 0),
+        totalExpenses: isNovPlusMonth ? 0 : expenses,
+        expensesDetails: (!isNovPlusMonth && expenses > 0) ? txt(values.expensesDetails) : '',
         notes: txt(values.notes)
       });
     });
@@ -4029,14 +4067,14 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
         monthKey: result.month
       });
       if (!fields) return;
-      addRecordBtn.disabled = true;
+      const unlockAdd = lockActionGroup(addRecordBtn);
       try {
         await api.attendanceControlCreateRecord(employeeId, fields);
         await loadAttendanceReview({ successMessage: 'הדיווח שנשכח נוסף. יש לבדוק ולאשר את הרשומה החדשה לפני אישור החודש.' });
       } catch (error) {
         setStatusMessage(error?.message || 'הוספת דיווח הנוכחות נכשלה.', { error: true });
       } finally {
-        addRecordBtn.disabled = false;
+        unlockAdd();
       }
       return;
     }
@@ -4144,7 +4182,7 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
         setStatusMessage('לא נמצאה הרשומה לשמירת השינויים.', { error: true });
         return;
       }
-      saveRecordBtn.disabled = true;
+      const unlockGroup = lockActionGroup(saveRecordBtn, '.attendance-control__record-actions');
       try {
         assertEmployeeMonthMutableForManager(entry);
         const changes = {};
@@ -4234,7 +4272,7 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
       } catch (error) {
         setStatusMessage(error?.message || 'שמירת השינויים נכשלה.', { error: true });
       } finally {
-        saveRecordBtn.disabled = false;
+        unlockGroup();
       }
       return;
     }
@@ -4300,21 +4338,30 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
       }
       const unlockGroup = lockActionGroup(approveBtn, '.attendance-control__record-actions');
       let writeSucceeded = false;
+      const draftEntry = {
+        ...entry,
+        attendance: { ...(entry.attendance || {}) },
+        final: { ...(entry.final || entry.attendance || {}) },
+        differences: (entry.differences || []).map((difference) => ({ ...difference }))
+      };
       try {
-        assertEmployeeMonthMutableForManager(entry);
-        approveAttendanceEntryCurrent(entry);
+        assertEmployeeMonthMutableForManager(draftEntry);
+        approveAttendanceEntryCurrent(draftEntry);
         const finishMod = await import('./payroll-control-finish.js?v=20261005-manager-pdf-decouple-v1');
-        const update = finishMod.buildAttendanceUpdatePayload(entry);
+        const update = finishMod.buildAttendanceUpdatePayload(draftEntry);
         if (!update.recordId) throw new Error('חסר מזהה רשומת נוכחות לאישור.');
         if (update.changed) {
-          if (!api?.attendanceControlUpdateRecord) throw new Error('עדכון רשומת הנוכחות אינו זמין.');
+          if (!api?.attendanceControlUpdateRecord) throw new Error('עדכון רשומת הנוכחות אינה זמין.');
           const saved = await api.attendanceControlUpdateRecord(update.recordId, update.fields);
           writeSucceeded = true;
-          syncEntryAfterPersistentWrite(entry, saved);
-          await syncDailyTravelAfterRecordChange(entry.attendance?.employeeId, [entryDate]);
+          syncEntryAfterPersistentWrite(draftEntry, saved);
+          await syncDailyTravelAfterRecordChange(draftEntry.attendance?.employeeId, [entryDate]);
         }
         if (!api?.attendanceControlApproveRecord) throw new Error('שמירת אישור הרשומה אינה זמינה.');
-        await api.attendanceControlApproveRecord(update.recordId, true, entry.attendance?._source?.recordUpdatedAt);
+        await api.attendanceControlApproveRecord(update.recordId, true, draftEntry.attendance?._source?.recordUpdatedAt);
+        entry.attendance = { ...(draftEntry.attendance || {}) };
+        entry.final = { ...(draftEntry.final || {}) };
+        entry.differences = draftEntry.differences;
         entry.managerRecordApproved = true;
         if (compactManagerReview && bulkCourseCandidate(entry)) {
           await loadBulkEligibility();
@@ -4322,6 +4369,11 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
         paintResults();
         setStatusMessage('הרשומה אושרה ונשמרה.');
       } catch (error) {
+        if (writeSucceeded) {
+          entry.attendance = { ...(draftEntry.attendance || {}) };
+          entry.final = { ...(draftEntry.final || {}) };
+          entry.differences = draftEntry.differences;
+        }
         entry.managerRecordApproved = false;
         paintResults();
         const travelPending = txt(error?.message).includes('attendance_travel_review_pending_for_record');
@@ -4341,10 +4393,20 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
       const hoursInput = results.querySelector(`[data-attendance-correct-hours="${saveCorrectionBtn.dataset.attendanceSaveCorrection}"]`);
       const hours = optionalNumber(hoursInput?.value);
       if (entry && hours != null) {
-        applyAttendanceManualCorrection(entry, { workHours: hours });
-        saveCorrectionBtn.disabled = true;
+        const draftEntry = {
+          ...entry,
+          attendance: { ...(entry.attendance || {}) },
+          final: { ...(entry.final || entry.attendance || {}) },
+          differences: (entry.differences || []).map((difference) => ({ ...difference }))
+        };
+        applyAttendanceManualCorrection(draftEntry, { workHours: hours });
+        const unlockGroup = lockActionGroup(saveCorrectionBtn, '.attendance-control__record-actions');
         try {
-          const persisted = await persistEntryCorrection(entry);
+          const persisted = await persistEntryCorrection(draftEntry);
+          entry.attendance = { ...(draftEntry.attendance || {}) };
+          entry.final = { ...(draftEntry.final || {}) };
+          entry.differences = draftEntry.differences;
+          entry.managerRecordApproved = false;
           if (persisted.wrote) {
             await syncDailyTravelAfterRecordChange(entry.attendance?.employeeId, [entry.attendance?.date]);
             if (compactManagerReview) await loadBulkEligibility();
@@ -4354,7 +4416,7 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
         } catch (error) {
           setStatusMessage(error?.message || 'שמירת התיקון נכשלה.', { error: true });
         } finally {
-          saveCorrectionBtn.disabled = false;
+          unlockGroup();
         }
       } else if (entry) {
         setStatusMessage('יש להזין שעות שכר מתוקנות.', { error: true });

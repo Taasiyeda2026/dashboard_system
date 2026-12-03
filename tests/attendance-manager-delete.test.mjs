@@ -80,7 +80,7 @@ test('instructor errors keep month locks, stale records and permission failures 
 });
 
 test('manager deletion never returns the month and exact duplicates are blocked in the database', async () => {
-  const sql = await read('supabase/migrations/20261204120000_attendance_delete_no_return_and_duplicate_guard.sql');
+  const sql = await read('supabase/migrations/20261203141746_attendance_delete_no_return_and_duplicate_guard.sql');
   const del = sql.slice(sql.indexOf('FUNCTION public.delete_manager_attendance_record'), sql.indexOf('FUNCTION public.av2_mark_daily_travel_after_attendance_delete'));
   assert.doesNotMatch(del,/manager_return_attendance_month_for_correction|admin_reopen_attendance_month_for_correction/);
   assert.match(del,/'reopened',false/);

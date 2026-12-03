@@ -309,12 +309,13 @@ async function handleSubmit({ submitBtn, instructor, year, month, sourceRecords,
     monthLabel: formatMonthLabel(year, month), sourceCount: sourceRecords.length, trigger: submitBtn,
     onApprove: async () => {
       await submitMonth(instructor.empId, getMonthKey(year, month), instructor?.name || '');
-    const badge = strip.querySelector('.av2-badge');
-    if (badge) {
-      badge.className = 'av2-badge av2-badge--warning av2-home__report-status';
-      badge.textContent = 'אושר על ידי העובד / בבקרת מנהל';
-    }
+      const badge = strip.querySelector('.av2-badge');
+      if (badge) {
+        badge.className = 'av2-badge av2-badge--warning av2-home__report-status';
+        badge.textContent = 'אושר על ידי העובד / בבקרת מנהל';
+      }
       submitBtn.remove();
+      onSelectMonth?.(year, month);
     }
   });
 }

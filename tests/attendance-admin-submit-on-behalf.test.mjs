@@ -28,12 +28,9 @@ test('employee self submission clears any prior admin-on-behalf audit state', ()
   assert.match(migration, /submitted_on_behalf_at=null/);
 });
 
-test('admin attendance UI exposes the on-behalf action only for not-submitted months', () => {
-  assert.match(api, /adminSubmitAttendanceMonthOnBehalf/);
-  assert.match(api, /admin_submit_attendance_month_on_behalf/);
-  assert.match(workspace, /workflow\.status === 'not_submitted'/);
-  assert.match(workspace, /data-admin-payroll-submit-on-behalf/);
-  assert.match(workspace, /אישור דיווח ע״י אדמין/);
-  assert.match(workspace, /סיבה לאישור הדיווח/);
-  assert.match(workspace, /אושר ע״י אדמין \/ בבקרת מנהל/);
+test('retired admin-on-behalf submission UI path is removed while historical audit migration remains', () => {
+  assert.doesNotMatch(api, /adminSubmitAttendanceMonthOnBehalf/);
+  assert.doesNotMatch(api, /savePayrollControlApproval/);
+  assert.doesNotMatch(workspace, /data-admin-payroll-submit-on-behalf/);
+  assert.doesNotMatch(workspace, /אישור דיווח ע״י אדמין/);
 });

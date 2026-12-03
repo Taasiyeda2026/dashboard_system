@@ -83,7 +83,7 @@ test('history changes affect UI and read-only adapters, never saving or payroll 
  assert.ok(expenses.includes('historicalExpenses(history.rows,independent)'));
  assert.ok(expenses.includes('form.hidden=false'));
  assert.ok(expenses.includes("if(historicalView){"));
- assert.ok(attendance.includes("historyPanel.hidden = !isAttendance || attendanceSelectedMonth===attendanceCurrentMonth"));
- assert.ok(attendance.includes("form.hidden = !isAttendance || attendanceSelectedMonth!==attendanceCurrentMonth"));
+ assert.ok(attendance.includes("historyPanel.hidden=!stillActive||!historical"));
+ assert.ok(attendance.includes("form.hidden=!stillActive||historical"));
  assert.doesNotMatch(helper,/\.insert\(|\.update\(|\.delete\(|\.upsert\(|\.rpc\('av2_save/);
 });

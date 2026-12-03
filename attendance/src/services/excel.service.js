@@ -1,5 +1,6 @@
 import { instructorReportedCancellationMinutes } from './cancellation-segments.js';
 import { isCancellationRecord, reportedCancellationHours, instructorReportHours } from '../components/monthly-report-summary.js';
+import { sumReportedDailyTravel } from '../components/reported-daily-travel.js';
 
 /**
  * excel.service.js
@@ -39,13 +40,16 @@ function applyNumberFormat(XLSX, worksheet, columnIndex, startRow, endRow, forma
   }
 }
 
-export function exportMonthToExcel(records, instructor, year, month, dailyTravelReports = [], expenseReports = []) {
+export function exportMonthToExcel(records, instructor, year, month, dailyTravelReports = null, expenseReports = []) {
   if (!window.XLSX) {
     alert('ספריית ה-Excel אינה זמינה. נסו לרענן את הדף.');
     return;
   }
 
   const XLSX = window.XLSX;
+  const monthKey = `${year}-${String(month).padStart(2, '0')}`;
+  const modernTravel = monthKey >= '2026-11' && Array.isArray(dailyTravelReports);
+  const travelTotals = modernTravel ? sumReportedDailyTravel(dailyTravelReports) : null;
   const monthLabel = new Date(year, month - 1, 1)
     .toLocaleDateString('he-IL', { month: 'long', year: 'numeric' });
 
@@ -139,9 +143,9 @@ export function exportMonthToExcel(records, instructor, year, month, dailyTravel
     const t = r.activity_type || (r?.generation_kind === 'travel_time_cancellation' ? 'ביטול זמן' : 'לא ידוע');
     if (!byType[t]) byType[t] = { hours: 0, sessions: 0, km: 0, expenses: 0 };
     const hours = instructorReportHours(r);
-    const km = Number(r.roundtrip_km || 0);
+    const km = modernTravel ? 0 : Number(r.roundtrip_km || 0);
     const expenses = Number(r.expenses || 0);
-    if (!generatedLinked) {
+    if (!generatedLinked && !(modernTravel && isCancellationRecord(r))) {
       byType[t].hours += hours;
       byType[t].sessions += 1;
     }
@@ -155,7 +159,12 @@ export function exportMonthToExcel(records, instructor, year, month, dailyTravel
   // The attendance report shows instructor-reported cancellation, not payroll approval.
   // This export total follows the displayed subtotals; payroll data is unchanged.
   byType['ביטול זמן'] ||= { hours: 0, sessions: 0, km: 0, expenses: 0 };
-  byType['ביטול זמן'].hours = reportedCancellationHours(records);
+  if (modernTravel) {
+    totalKm = travelTotals.kilometers;
+    byType['ביטול זמן'].hours = travelTotals.cancellationMinutes / 60;
+  } else {
+    byType['ביטול זמן'].hours = reportedCancellationHours(records);
+  }
   if (!byType['ביטול זמן'].hours && !byType['ביטול זמן'].sessions) delete byType['ביטול זמן'];
   const totalHours = Object.values(byType).reduce((sum, agg) => sum + agg.hours, 0);
 

@@ -2351,6 +2351,18 @@ export function renderNewReportScreen(container, {
     const attendanceCurrentMonth=localIsoDate().slice(0,7);
     let attendanceSelectedMonth=attendanceCurrentMonth;
     let historyRequest=0;
+    const monthEditableCache=new Map();
+    let monthGateRequest=0;
+    async function resolveSelectedMonthEditable(key){
+      if(key===attendanceCurrentMonth)return true;
+      if(monthEditableCache.has(key))return monthEditableCache.get(key);
+      const [year,month]=String(key||'').split('-').map(Number);
+      if(!year||!month)return false;
+      const approval=await getMonthApproval(instructor.empId,key).catch(()=>null);
+      const editable=canEditMonth(year,month,approval);
+      monthEditableCache.set(key,editable);
+      return editable;
+    }
     async function loadHistory(){
       const token=++historyRequest;
       historyList.textContent='טוען דיווחים…';
@@ -2386,17 +2398,38 @@ export function renderNewReportScreen(container, {
         if(token===historyRequest)historyList.textContent=error.message||'לא ניתן לטעון דיווחים';
       }
     }
-    function syncAttendanceMonth(){
-      const historical=attendanceSelectedMonth!==attendanceCurrentMonth;
+    async function syncAttendanceMonth(){
+      const key=attendanceSelectedMonth;
+      const token=++monthGateRequest;
       const active=attendanceTab.getAttribute('aria-selected')==='true';
-      form.hidden=!active||historical;
-      historyPanel.hidden=!active||!historical;
       attendanceMonthWrap.hidden=!active;
-      if(active&&historical)void loadHistory();
+      if(key===attendanceCurrentMonth){
+        form.hidden=!active;
+        historyPanel.hidden=true;
+        return;
+      }
+      const editable=await resolveSelectedMonthEditable(key);
+      if(token!==monthGateRequest || key!==attendanceSelectedMonth)return;
+      const stillActive=attendanceTab.getAttribute('aria-selected')==='true';
+      const historical=!editable;
+      form.hidden=!stillActive||historical;
+      historyPanel.hidden=!stillActive||!historical;
+      attendanceMonthWrap.hidden=!stillActive;
+      if(stillActive&&!historical){
+        if(!String(dateField.input.value||'').startsWith(`${key}-`)){
+          const [y,m]=key.split('-').map(Number);
+          const lastDay=new Date(y,m,0).getDate();
+          const day=String(Math.min(Math.max(1,Number(String(defaultDate||'').slice(8,10))||1),lastDay)).padStart(2,'0');
+          dateField.input.value=`${key}-${day}`;
+          syncWorkDayTabs?.(dateField.input.value);
+        }
+      }else if(stillActive&&historical){
+        void loadHistory();
+      }
     }
     attendanceMonthSelect.addEventListener('change',()=>{
       attendanceSelectedMonth=attendanceMonthSelect.value;
-      syncAttendanceMonth();
+      void syncAttendanceMonth();
     });
     void listInstructorDisplayMonths(instructor.empId).then(months=>{
       if(!formArea.contains(attendanceMonthWrap))return;
@@ -2410,7 +2443,7 @@ export function renderNewReportScreen(container, {
       if(!months.includes(attendanceSelectedMonth))attendanceSelectedMonth=months[0]||attendanceCurrentMonth;
       attendanceMonthSelect.value=attendanceSelectedMonth;
       monthPicker.sync();
-      syncAttendanceMonth();
+      void syncAttendanceMonth();
     }).catch(()=>{
       const option=document.createElement('option');
       option.value=attendanceCurrentMonth;option.textContent=monthLabel(attendanceCurrentMonth);
@@ -2424,10 +2457,13 @@ export function renderNewReportScreen(container, {
       const isExpenses = kind === 'expenses';
       // Attendance success must not linger on travel/expenses.
       clearSuccessBanner();
-      form.hidden = !isAttendance || attendanceSelectedMonth!==attendanceCurrentMonth;
-      historyPanel.hidden = !isAttendance || attendanceSelectedMonth===attendanceCurrentMonth;
-      attendanceMonthWrap.hidden=!isAttendance;
-      if(isAttendance && attendanceSelectedMonth!==attendanceCurrentMonth)void loadHistory();
+      if (isAttendance) {
+        void syncAttendanceMonth();
+      } else {
+        form.hidden = true;
+        historyPanel.hidden = true;
+        attendanceMonthWrap.hidden = true;
+      }
       dailyTravel.panel.hidden = !isTravel;
       expensesPanel.panel.hidden = !isExpenses;
       for(const [tab,active] of [

@@ -1,5 +1,6 @@
 import { api } from './api.js';
 import { supabase, waitForSupabaseAuthSession } from './supabase-client.js';
+import { notifyWorkflowChanged } from './notifications/events.js';
 
 // Internal RPC/API names stay `payroll-attendance*` for backward compatibility.
 // User-facing screens use "בקרת נוכחות".
@@ -312,7 +313,10 @@ api.attendanceControlUpdateRecord = async function (recordId, fields = {}) {
     p_record_id: id,
     p_fields: fields && typeof fields === 'object' ? fields : {}
   });
-  if (!error && data?.success !== false) return data || { success: true, recordId: id };
+  if (!error && data?.success !== false) {
+    notifyWorkflowChanged();
+    return data || { success: true, recordId: id };
+  }
 
   const message = text(error?.message || data?.message || data?.error || '');
   if (message === 'attendance_record_changed') {
@@ -337,6 +341,7 @@ api.attendanceControlUpdateRecord = async function (recordId, fields = {}) {
         : (correctError.message || 'תיקון נקודתי נכשל.')
     );
   }
+  notifyWorkflowChanged();
   return { success: true, recordId: id, pinpoint: true, ...(corrected || {}) };
 };
 
@@ -349,6 +354,7 @@ api.adminSetAttendancePayrollHold = async function ({ employee_id, month_key, ho
     p_reason: String(reason || '').trim() || null
   });
   if (error) throw new Error(error.message || 'עדכון השהיית שכר נכשל.');
+  notifyWorkflowChanged();
   return data;
 };
 
@@ -369,6 +375,7 @@ api.attendanceControlCreateRecord = async function (employeeId, fields = {}) {
     throw new Error(error.message || 'attendance_record_supabase_create_failed');
   }
   if (data?.success === false) throw new Error(text(data.message || data.error) || 'הוספת דיווח הנוכחות נכשלה.');
+  notifyWorkflowChanged();
   return data || { success: true, employeeId: String(numericEmployeeId) };
 };
 
@@ -390,6 +397,7 @@ api.managerBulkCourseReview = async function ({ employeeId, monthKey, records, a
   });
   if (error) throw new Error(error.message);
   if (!Array.isArray(data)) throw new Error('attendance_bulk_invalid_response');
+  if (apply) notifyWorkflowChanged();
   return data;
 };
 
@@ -404,6 +412,7 @@ api.attendanceControlApproveRecord = async function (recordId, approved = true, 
   });
   if (error) throw new Error(error.message || 'attendance_record_review_save_failed');
   if (data?.success === false) throw new Error(text(data.message || data.error) || 'שמירת אישור הרשומה נכשלה.');
+  notifyWorkflowChanged();
   return data || { success: true, recordId: id, approved: approved !== false };
 };
 
@@ -455,6 +464,7 @@ api.attendanceControlDeleteRecord = async function (recordId, expectedUpdatedAt 
     throw new Error(messages[error.message] || error.message || 'מחיקת רשומת הנוכחות נכשלה.');
   }
   if (!data?.deleted) throw new Error('לא התקבל אישור מחיקה.');
+  notifyWorkflowChanged();
   return data;
 };
 
@@ -464,6 +474,7 @@ api.attendanceControlCancelSignature = async function ({employeeId,monthKey,sign
   });
   if (error) throw new Error(error.message === 'attendance_month_locked'
     ? 'החודש כבר אושר סופית. רעננו את הבקרה.' : 'החתימה השתנתה או שאין הרשאה לבטלה. רעננו את הבקרה.');
+  notifyWorkflowChanged();
   return data;
 };
 
@@ -483,6 +494,7 @@ api.attendanceControlRestoreRecord = async function (deletionId) {
     };
     throw new Error(messages[error.message]||'שחזור הרשומה נכשל או שאין הרשאה לבצע אותו.');
   }
+  notifyWorkflowChanged();
   return data;
 };
 
@@ -496,6 +508,7 @@ api.attendanceControlDeleteOrphanDailyTravel = async function ({employeeId,date}
   });
   if(error)throw new Error(error.message||'מחיקת דיווח הנסיעות נכשלה');
   if(!data?.deleted)throw new Error('לא התקבל אישור מחיקה');
+  notifyWorkflowChanged();
   return data;
 };
 
@@ -516,6 +529,7 @@ api.attendanceControlReviewDailyTravel = async function ({employeeId,date,decisi
       throw new Error('קיים תשלום נסיעות ישן מאושר לאותו יום. לא ניתן לאשר את הדיווח היומי לפני הכרעה.');
     throw new Error(error.message||'בקרת הנסיעות נכשלה');
   }
+  notifyWorkflowChanged();
   return data;
 };
 
@@ -546,6 +560,7 @@ api.attendanceControlResolveTravelPayrollOverlap = async function ({
       throw new Error('החודש נעול. לא ניתן להכריע חריגת נסיעות.');
     throw new Error(error.message||'שמירת הכרעת החריגה נכשלה');
   }
+  notifyWorkflowChanged();
   return data;
 };
 
@@ -567,6 +582,7 @@ api.attendanceControlReviewExpense = async function ({id,decision,amount=null}={
     p_amount:decision==='correct'?Number(amount):null
   });
   if(error)throw new Error(error.message||'אישור ההוצאה נכשל');
+  notifyWorkflowChanged();
   return data;
 };
 
