@@ -16,7 +16,7 @@ import { buildMonthlySummaryItems } from '../attendance/src/components/monthly-r
 import { exportMonthToExcel } from '../attendance/src/services/excel.service.js';
 
 const migrationSql = await readFile(
-  new URL('../supabase/migrations/20261204150000_attendance_systemic_stabilization.sql', import.meta.url),
+  new URL('../supabase/migrations/20261203172404_attendance_systemic_stabilization.sql', import.meta.url),
   'utf8'
 );
 const apiJs = await readFile(new URL('../frontend/src/api.js', import.meta.url), 'utf8');
