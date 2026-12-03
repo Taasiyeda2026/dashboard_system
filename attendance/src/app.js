@@ -350,6 +350,11 @@ function renderScreen() {
       onEditReport: editReportFromHome,
       onPrevMonth: prevMonth,
       onNextMonth: nextMonth,
+      onSelectMonth: (year, month) => {
+        state.currentYear = year;
+        state.currentMonth = month;
+        renderScreen();
+      },
       onLogout:    handleLogout
     });
   }

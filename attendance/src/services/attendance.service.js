@@ -450,6 +450,21 @@ export async function getLatestReopenedMonth(empId) {
   return data?.month_key || null;
 }
 
+/** Every month explicitly reopened for this instructor, newest first. */
+export async function listReopenedMonths(empId) {
+  if (isAdminPreviewRequested()) return [];
+
+  const { data, error } = await supabase
+    .from('attendance_month_approvals')
+    .select('month_key')
+    .eq('emp_id', empId)
+    .eq('status', 'reopened')
+    .order('month_key', { ascending: false });
+
+  if (error) throw new Error(instructorAttendanceError(error, 'בדיקת חודשים שנפתחו מחדש נכשלה.'));
+  return (data || []).map((row) => row.month_key).filter((key) => /^\d{4}-(0[1-9]|1[0-2])$/.test(String(key || '')));
+}
+
 /**
  * Returns the approval row for a month_key ("YYYY-MM"), or null if not yet created (= open).
  */

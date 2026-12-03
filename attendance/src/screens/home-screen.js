@@ -7,7 +7,7 @@ import { createIcon } from '../components/icon.js';
 import { buildMonthReturnNotice } from '../components/month-return-notice.js';
 import { getDailyTravelReports } from '../services/daily-travel.service.js';
 import { listExpenseReports } from '../services/expense-reports.service.js';
-import { getMonthRecords, getMonthApproval, submitMonth, sourceAttendanceRecords } from '../services/attendance.service.js';
+import { getMonthRecords, getMonthApproval, listReopenedMonths, submitMonth, sourceAttendanceRecords } from '../services/attendance.service.js';
 import { canEditMonth, resolveMonthDisplayStatus, getMonthKey, formatMonthLabel } from '../services/month-gate.service.js';
 import { exportMonthToExcel } from '../services/excel.service.js';
 import { distinctAttendanceWorkDays } from '../components/report-summary-row.js';
@@ -33,6 +33,7 @@ export function renderHomeScreen(container, {
   onEditReport,
   onPrevMonth,
   onNextMonth,
+  onSelectMonth,
   onLogout
 } = {}) {
   container.innerHTML = '';
@@ -102,15 +103,16 @@ export function renderHomeScreen(container, {
   wrap.append(inner);
   container.append(wrap);
 
-  loadAndRender({ instructor, year, month, statsEl, actionStripEl, onMyReports, onNewReport });
+  loadAndRender({ instructor, year, month, statsEl, actionStripEl, onMyReports, onNewReport, onSelectMonth });
 }
 
-async function loadAndRender({ instructor, year, month, statsEl, actionStripEl, onMyReports, onNewReport }) {
+async function loadAndRender({ instructor, year, month, statsEl, actionStripEl, onMyReports, onNewReport, onSelectMonth }) {
   const monthKey = getMonthKey(year, month);
   try {
-    const [records, approval] = await Promise.all([
+    const [records, approval, reopenedMonths] = await Promise.all([
       getMonthRecords(instructor.empId, year, month, { force: true }),
-      getMonthApproval(instructor.empId, monthKey, { force: true })
+      getMonthApproval(instructor.empId, monthKey, { force: true }),
+      listReopenedMonths(instructor.empId).catch(() => [])
     ]);
 
     const sourceRecords = sourceAttendanceRecords(records);
@@ -151,7 +153,7 @@ async function loadAndRender({ instructor, year, month, statsEl, actionStripEl, 
 
     // Action strip
     actionStripEl.append(
-      buildActionStrip({ approval, year, month, instructor, records, sourceRecords, expenseReports, editable, onMyReports, onNewReport })
+      buildActionStrip({ approval, year, month, instructor, records, sourceRecords, expenseReports, editable, reopenedMonths, onSelectMonth, onMyReports, onNewReport })
     );
 
   } catch (err) {
@@ -162,7 +164,7 @@ async function loadAndRender({ instructor, year, month, statsEl, actionStripEl, 
 
 // ── Compact action strip (no duplicated stats) ────────────────────────────────
 
-function buildActionStrip({ approval, year, month, instructor, records, sourceRecords, expenseReports, editable, onMyReports, onNewReport }) {
+function buildActionStrip({ approval, year, month, instructor, records, sourceRecords, expenseReports, editable, reopenedMonths = [], onSelectMonth, onMyReports, onNewReport }) {
   const strip = document.createElement('div');
   strip.className = 'av2-home__action-strip';
 
@@ -224,6 +226,21 @@ function buildActionStrip({ approval, year, month, instructor, records, sourceRe
     submitBtn.append(createIcon('check-circle', { size: 14 }), submitLabel);
     submitBtn.addEventListener('click', () => handleSubmit({ submitBtn, instructor, year, month, sourceRecords, strip, onNewReport }));
     actions.append(submitBtn);
+  }
+
+  const viewedKey = getMonthKey(year, month);
+  for (const key of reopenedMonths) {
+    if (key === viewedKey) continue;
+    const [reopenedYear, reopenedMonth] = key.split('-').map(Number);
+    const reopenBtn = document.createElement('button');
+    reopenBtn.type = 'button';
+    reopenBtn.className = 'av2-btn av2-btn--primary av2-home__action-btn av2-home__reopened-month';
+    reopenBtn.dataset.reopenedMonth = key;
+    const reopenLabel = document.createElement('span');
+    reopenLabel.textContent = `הגשה מחדש · ${formatMonthLabel(reopenedYear, reopenedMonth)}`;
+    reopenBtn.append(createIcon('check-circle', { size: 14 }), reopenLabel);
+    reopenBtn.addEventListener('click', () => onSelectMonth?.(reopenedYear, reopenedMonth));
+    actions.append(reopenBtn);
   }
 
   strip.append(actions);
