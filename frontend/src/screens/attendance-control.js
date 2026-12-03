@@ -2668,7 +2668,7 @@ export function resultsHtml(result, month = '', options = {}) {
         ['ביטול זמן מבוקש', reportedCancel, calculated, suspectCancellation || reviewStatus === 'pending_review' || calculationStatus === 'unavailable'],
         ['מאושר לתשלום', approvedValue, calculated, needsDecision]
       ].map(([label, left, right, issue]) => `<tr class="${issue ? 'attendance-control__comparison-row--issue' : ''}"><th>${escapeHtml(label)}</th><td>${shown(left)}</td><td>${shown(right)}</td><td><span class="attendance-control__status-pill ${issue ? 'attendance-control__status-pill--issue' : 'attendance-control__status-pill--info'}">${issue ? (suspectCancellation && label !== 'מאושר לתשלום' ? 'דיווח חריג – נדרש תיקון' : (calculationStatus === 'unavailable' ? 'נדרש תיקון או דחייה' : 'ממתין להחלטת מנהל')) : (needsDecision ? 'ממתין לבדיקה' : 'תואם/סגור')}</span></td><td><span class="attendance-control__no-action">—</span></td></tr>`).join('');
-      const actions = needsDecision
+      const actions = needsDecision && currentEmployeeCanMutate
         ? `<div class="attendance-control__travel-review-actions" data-travel-source-id="${sourceId}">
             ${canApprove ? `<button type="button" class="ds-btn ds-btn--sm" data-travel-review="approve">אישור</button>` : '<span class="attendance-control__manual-note">לאישור נדרש דיווח הלוך/חזור של המדריך; ניתן לתקן דקות או לדחות.</span>'}
             <button type="button" class="ds-btn ds-btn--sm" data-travel-review="reject">דחייה</button>
@@ -2711,14 +2711,17 @@ export function resultsHtml(result, month = '', options = {}) {
       body = `${manualReportTable(row, { entry: item, attachedCancellation })}${travelSummaryHtml(row, item, { includeCancellation: !attachedCancellation })}${managerActionsHtml(item)}`;
     }
 
+    const recordGenerationKind = exportGenerationKind(item.attendance || row, (item.attendance || row)?._source);
     const recordActions = kind === 'dashboard' || !currentEmployeeCanMutate || editing
       ? ''
       : `<div class="attendance-control__record-actions">
-          <button type="button" class="ds-btn ds-btn--sm" data-attendance-edit-record="${escapeHtml(item.id)}" data-attendance-edit-approved="${approved ? '1' : '0'}">${approved ? 'תיקון רשומה' : 'עריכת רשומה'}</button>
-          ${options.canDeleteAttendance && !approved && attendanceEntryRecordId(item) && !exportGenerationKind(item.attendance || row, (item.attendance || row)?._source) && !exportSourceRecordId(item.attendance || row, (item.attendance || row)?._source)
+          ${recordGenerationKind !== 'daily_travel_cancellation'
+            ? `<button type="button" class="ds-btn ds-btn--sm" data-attendance-edit-record="${escapeHtml(item.id)}" data-attendance-edit-approved="${approved ? '1' : '0'}">${approved ? 'תיקון רשומה' : 'עריכת רשומה'}</button>`
+            : ''}
+          ${options.canDeleteAttendance && !approved && attendanceEntryRecordId(item) && !recordGenerationKind && !exportSourceRecordId(item.attendance || row, (item.attendance || row)?._source)
             ? `<button type="button" class="ds-btn ds-btn--sm" data-attendance-delete-record="${escapeHtml(item.id)}">מחיקת רשומה</button>` : ''}
           ${approved
-            ? `${compact ? '' : '<span class="attendance-control__record-approved-indicator" aria-label="רשומה אושרה">✓ רשומה אושרה</span>'}${options.canDeleteAttendance && item.managerRecordApproved && attendanceEntryRecordId(item) && exportGenerationKind(item.attendance || row, (item.attendance || row)?._source) !== 'daily_travel_cancellation'
+            ? `${compact ? '' : '<span class="attendance-control__record-approved-indicator" aria-label="רשומה אושרה">✓ רשומה אושרה</span>'}${options.canDeleteAttendance && item.managerRecordApproved && attendanceEntryRecordId(item) && recordGenerationKind !== 'daily_travel_cancellation'
               ? `<button type="button" class="ds-btn ds-btn--sm" data-attendance-unapprove-record="${escapeHtml(item.id)}">ביטול אישור רשומה</button>` : ''}`
             : `<button type="button" class="ds-btn ds-btn--sm ds-btn--primary" data-attendance-approve-reported="${escapeHtml(item.id)}">אישור רשומה</button>`}
         </div>`;
@@ -2824,16 +2827,19 @@ export function resultsHtml(result, month = '', options = {}) {
     const status = record.review_status === 'corrected' ? 'תוקן ואושר' : record.review_status === 'approved'
       ? 'אושר' : record.review_status === 'rejected' ? 'נדחה · לא לתשלום' : (hasOpenOverlap ? 'ממתין להכרעת חריגה' : 'ממתין לאישור');
     const staleApproval = ['approved','corrected'].includes(record.review_status) && record.eligible_for_signoff === false;
+    const contextChanged = record.context_changed === true && record.review_status === 'pending_review';
     const km = record.no_travel ? 0 : optionalNumber(record.total_km);
     const minutes = record.no_travel ? 0 : optionalNumber(record.cancellation_minutes);
     const fare=record.no_travel ? 0 : optionalNumber(record.public_transport_cost);
     const actions = record.review_status === 'pending_review' && currentEmployeeCanMutate && !hasOpenOverlap
-      ? '<button type="button" class="ds-btn ds-btn--sm" data-daily-travel-review="approve" data-daily-travel-employee="'+escapeHtml(employeeId)+'" data-daily-travel-date="'+escapeHtml(date)+'">אישור נסיעות</button>'+
+      ? (contextChanged
+          ? '<p class="attendance-control__manual-note">פרטי הנוכחות השתנו מאז דיווח הנסיעות — יש לבדוק ולאשר באמצעות ״תיקון ואישור״ או לדחות.</p>'
+          : '<button type="button" class="ds-btn ds-btn--sm" data-daily-travel-review="approve" data-daily-travel-employee="'+escapeHtml(employeeId)+'" data-daily-travel-date="'+escapeHtml(date)+'">אישור נסיעות</button>')+
         '<button type="button" class="ds-btn ds-btn--sm" data-daily-travel-review="reject" data-daily-travel-employee="'+escapeHtml(employeeId)+'" data-daily-travel-date="'+escapeHtml(date)+'">דחייה</button>'+
         '<label>ק״מ מאושר <input class="ds-input ds-input--sm" data-daily-travel-correct-km type="number" min="0" max="10000" step="0.01" value="'+escapeHtml(String(km??0))+'"></label>'+
         '<label>ביטול זמן מאושר (דקות) <input class="ds-input ds-input--sm" data-daily-travel-correct-minutes type="number" min="0" max="1440" step="1" value="'+escapeHtml(String(minutes??0))+'"></label>'+
         '<button type="button" class="ds-btn ds-btn--sm" data-daily-travel-review="correct" data-daily-travel-employee="'+escapeHtml(employeeId)+'" data-daily-travel-date="'+escapeHtml(date)+'">תיקון ואישור</button>'
-      : (hasOpenOverlap && record.review_status === 'pending_review'
+      : (hasOpenOverlap && record.review_status === 'pending_review' && currentEmployeeCanMutate
         ? '<p class="attendance-control__manual-note">אישור נסיעות נחסם עד להכרעת החריגה.</p>'
           + '<button type="button" class="ds-btn ds-btn--sm" data-daily-travel-review="reject" data-daily-travel-employee="'+escapeHtml(employeeId)+'" data-daily-travel-date="'+escapeHtml(date)+'">דחייה</button>'
         : '');
@@ -2846,7 +2852,7 @@ export function resultsHtml(result, month = '', options = {}) {
     const reported = 'דווח: '+shown(km??'—')+' ק״מ · '+shown(minutes??'—')+' דקות'+(fare>0?' · תחבורה ציבורית: ₪'+shown(fare):'');
     const totals = record.review_status === 'rejected' ? 'נדחה לתשלום' :
       (resolved?'מאושר: ':'מדווח: ')+shown(summaryKm??'—')+' ק״מ · '+shown(summaryMinutes??'—')+' דקות ביטול זמן'+(summaryFare>0?' · ₪'+shown(summaryFare):'');
-    return '<details class="attendance-control__day attendance-control__daily-travel'+(hasOpenOverlap?' attendance-control__daily-travel--overlap':'')+'"'+(hasOpenOverlap?' open':'')+'><summary><strong>נסיעות · '+shown(dateLabel(date))+'</strong><span>'+totals+'</span><span class="attendance-control__row-status'+(hasOpenOverlap?' attendance-control__row-status--issue':'')+'">'+shown(staleApproval ? 'מסלול השתנה · נדרש תיקון' : status)+'</span></summary>'+
+    return '<details class="attendance-control__day attendance-control__daily-travel'+(hasOpenOverlap||contextChanged?' attendance-control__daily-travel--overlap':'')+'"'+(hasOpenOverlap||contextChanged?' open':'')+'><summary><strong>נסיעות · '+shown(dateLabel(date))+'</strong><span>'+totals+'</span><span class="attendance-control__row-status'+(hasOpenOverlap||contextChanged?' attendance-control__row-status--issue':'')+'">'+shown(staleApproval || contextChanged ? 'מסלול השתנה · נדרש תיקון' : status)+'</span></summary>'+
       '<div class="attendance-control__reports"><p>'+reported+'</p>'+
       (record.no_travel?'<p>העובד דיווח שלא נסע ביום זה.</p>':'')+
       overlapHtml(employeeId, date)+
@@ -2910,7 +2916,7 @@ export function resultsHtml(result, month = '', options = {}) {
       bulkCourseCandidate(entry) && options.bulkEligible?.has(attendanceEntryRecordId(entry)))
       ? '<button type="button" class="ds-btn ds-btn--sm" data-attendance-bulk-approve disabled>אישור רשומות שנבחרו</button>'
       : '';
-    const expenses = expenseReviewHtml(employee.id,true);
+    const expenses = expenseReviewHtml(employee.id, currentEmployeeCanMutate);
     const expenseHtml = compact && expenses ? `<section aria-label="הוצאות"><h3 class="attendance-control__compact-heading">הוצאות</h3>${expenses}</section>` : expenses;
     const attendanceHead = compact && employeeEntries.length
       ? '<div class="attendance-control__compact-columns" aria-hidden="true"><span>תאריך</span><span>סוג</span><span>פעילות</span><span>מוסד</span><span>שעות</span><span>משך</span><span>דשבורד</span><span>אישור מנהל</span></div>'
@@ -3284,6 +3290,37 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
     entry.final = { ...entry.attendance };
     entry.managerRecordApproved = false;
   };
+  const syncDailyTravelAfterRecordChange = async (employeeId, dates = []) => {
+    const empNum = Number(txt(employeeId));
+    const validDates = [...new Set((dates || []).map(txt).filter((date) => /^\d{4}-\d{2}-\d{2}$/.test(date) && date >= '2026-11-01'))].sort();
+    if (!result || !Number.isSafeInteger(empNum) || empNum <= 0 || !validDates.length || !api?.attendanceControlDailyTravelReports) return;
+    try {
+      const refreshed = await api.attendanceControlDailyTravelReports({
+        employeeIds: [empNum],
+        fromDate: validDates[0],
+        toDate: validDates[validDates.length - 1]
+      });
+      const dateSet = new Set(validDates);
+      const empText = String(empNum);
+      const retained = (result.dailyTravelReports || []).filter(
+        (row) => txt(row.emp_id) !== empText || !dateSet.has(txt(row.travel_date))
+      );
+      result.dailyTravelReports = [...retained, ...(Array.isArray(refreshed) ? refreshed : [])];
+    } catch {
+      // Non-fatal: keep existing daily travel state if refresh fails transiently.
+    }
+  };
+  const lockActionGroup = (button, selector) => {
+    const group = selector ? button?.closest?.(selector) : null;
+    const buttons = group ? [...group.querySelectorAll('button')] : (button ? [button] : []);
+    const previous = buttons.map((el) => [el, el.disabled]);
+    for (const el of buttons) el.disabled = true;
+    return () => {
+      for (const [el, wasDisabled] of previous) {
+        if (el && el.isConnected) el.disabled = wasDisabled;
+      }
+    };
+  };
   const assertEmployeeMonthMutableForManager = (entry) => {
     if (bypassMonthSubmissionGate) return;
     const employeeId = txt(entry?.attendance?.employeeId || entry?.final?.employeeId);
@@ -3588,7 +3625,7 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
       return;
     }
     if (viewDocument.visibilityState !== 'visible' || !result || panel.hidden || run.disabled
-      || panel.querySelector('dialog[open], [data-record-editing="1"]')) return;
+      || panel.querySelector('dialog[open], [data-record-editing="1"], button[disabled]:not([data-attendance-run]):not([data-attendance-bulk-approve])')) return;
     void loadAttendanceReview({force:true});
   };
   viewDocument.addEventListener('visibilitychange',refreshVisibleReview);
@@ -3721,12 +3758,18 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
         || selected.some(entry => !entry || !bulkCourseCandidate(entry) || !bulkEligible.has(attendanceEntryRecordId(entry)))) return;
       bulkButton.disabled = true;
       try {
-        await api.managerBulkCourseReview({ employeeId: initialTarget.employeeId, monthKey: result.month,
-          records: selected.map(toBulkRecord), apply: true });
+        await api.managerBulkCourseReview({
+          employeeId: txt(initialTarget?.employeeId || selected[0]?.attendance?.employeeId),
+          monthKey: result.month,
+          records: selected.map(toBulkRecord),
+          apply: true
+        });
         await loadAttendanceReview({ successMessage: `אושרו ${selected.length} רשומות.` });
       } catch {
         await loadAttendanceReview();
         setStatusMessage('האישור לא הושלם. יש לבדוק שוב את הרשומות שנבחרו.', { error: true });
+      } finally {
+        if (bulkButton.isConnected) bulkButton.disabled = false;
       }
       return;
     }
@@ -3798,17 +3841,20 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
       const entry = findEntry(txt(unapproveBtn.dataset.attendanceUnapproveRecord));
       const recordId = attendanceEntryRecordId(entry);
       if (!recordId || !entry.managerRecordApproved) return;
-      unapproveBtn.disabled = true;
+      const unlockGroup = lockActionGroup(unapproveBtn, '.attendance-control__record-actions');
       try {
         assertEmployeeMonthMutableForManager(entry);
         await api.attendanceControlApproveRecord(recordId, false, entry.attendance?._source?.recordUpdatedAt);
         entry.managerRecordApproved = false;
+        if (compactManagerReview && bulkCourseCandidate(entry)) {
+          await loadBulkEligibility();
+        }
         paintResults();
         setStatusMessage('אישור הרשומה בוטל. ניתן לבדוק את הרשומה שוב או למחוק אותה בכפוף להרשאות.');
       } catch (error) {
         setStatusMessage(error.message || 'ביטול אישור הרשומה נכשל.', { error: true });
       } finally {
-        unapproveBtn.disabled = false;
+        unlockGroup();
       }
       return;
     }
@@ -3825,7 +3871,7 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
       try { assertEmployeeMonthMutableForManager(entry); }
       catch (error) { setStatusMessage(error.message, { error: true }); return; }
       if (!root.ownerDocument.defaultView.confirm('למחוק את רשומת הנוכחות? המחיקה אינה הפיכה. דיווח הנסיעות הקשור ליום עשוי להתאפס והחודש עשוי לחזור למדריך לתיקון.')) return;
-      deleteRecordBtn.disabled = true;
+      const unlockGroup = lockActionGroup(deleteRecordBtn, '.attendance-control__record-actions');
       try {
         const response = await api.attendanceControlDeleteRecord(recordId, entry.attendance?._source?.recordUpdatedAt);
         await loadAttendanceReview({ successMessage: response.reopened
@@ -3833,7 +3879,7 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
           : 'רשומת הנוכחות נמחקה בהצלחה.' });
       } catch (error) {
         setStatusMessage(error?.message || 'מחיקת רשומת הנוכחות נכשלה.', { error: true });
-      } finally { deleteRecordBtn.disabled = false; }
+      } finally { unlockGroup(); }
       return;
     }
 
@@ -3852,13 +3898,13 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
           return;
         }
       }
-      expenseReview.disabled=true;
+      const unlockGroup = lockActionGroup(expenseReview, '.attendance-control__expense');
       try{
         await api.attendanceControlReviewExpense({id,decision,amount});
         await loadAttendanceReview({successMessage:'בקרת ההוצאה נשמרה'});
       }catch(error){
         setStatusMessage(error.message||'אישור ההוצאה נכשל',{error:true});
-      }finally{expenseReview.disabled=false;}
+      }finally{unlockGroup();}
       return;
     }
     const overlapResolve = clickEl.closest('[data-travel-overlap-source]');
@@ -3883,7 +3929,7 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
           return;
         }
       }
-      overlapResolve.disabled = true;
+      const unlockGroup = lockActionGroup(overlapResolve, '[data-travel-overlap-resolve]');
       try {
         await api.attendanceControlResolveTravelPayrollOverlap({
           employeeId, date, component, chosenSource,
@@ -3894,7 +3940,7 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
       } catch (error) {
         setStatusMessage(error.message || 'שמירת הכרעת החריגה נכשלה', { error: true });
       } finally {
-        overlapResolve.disabled = false;
+        unlockGroup();
       }
       return;
     }
@@ -3918,7 +3964,7 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
           return;
         }
       }
-      dailyReview.disabled=true;
+      const unlockGroup = lockActionGroup(dailyReview, '.attendance-control__employee-actions');
       try{
         await api.attendanceControlReviewDailyTravel({employeeId,date,decision,km,minutes});
         const refreshed=await api.attendanceControlDailyTravelReports({
@@ -3930,7 +3976,7 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
         result.dailyTravelReports=[...oldRows,...refreshed];
         await loadAttendanceReview({successMessage:'בקרת הנסיעות נשמרה'});
       }catch(error){setStatusMessage(error.message||'שמירת בקרת הנסיעות נכשלה',{error:true});}
-      finally{dailyReview.disabled=false;}
+      finally{unlockGroup();}
       return;
     }
     const travelReviewBtn = clickEl.closest('[data-travel-review]');
@@ -3951,7 +3997,7 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
           return;
         }
       }
-      travelReviewBtn.disabled = true;
+      const unlockGroup = lockActionGroup(travelReviewBtn, '.attendance-control__travel-review-actions');
       try {
         await api.reviewAttendanceTravelCompensation({
           source_id: sourceId,
@@ -3962,7 +4008,7 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
       } catch (error) {
         setStatusMessage(error?.message || 'שמירת החלטת ביטול הזמן נכשלה.', { error: true });
       } finally {
-        travelReviewBtn.disabled = false;
+        unlockGroup();
       }
       return;
     }
@@ -4030,10 +4076,15 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
         customInput?.focus();
         return;
       }
-      fieldChoiceBtn.disabled = true;
+      const unlockGroup = lockActionGroup(fieldChoiceBtn, '[data-comparison]');
       try {
+        const oldDate = txt(comparison.attendance?.date);
         applyAttendanceChoice(comparison, field, choice);
         const persisted = await persistEntryCorrection(comparison);
+        if (persisted.wrote) {
+          await syncDailyTravelAfterRecordChange(comparison.attendance?.employeeId, [oldDate, comparison.attendance?.date]);
+          if (compactManagerReview) await loadBulkEligibility();
+        }
         paintResults();
         setStatusMessage(persisted.wrote
           ? 'התיקון נשמר ברשומת הנוכחות. הרשומה ממתינה לאישור.'
@@ -4042,7 +4093,7 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
         paintResults();
         setStatusMessage(error?.message || 'שמירת ההחלטה נכשלה.', { error: true });
       } finally {
-        fieldChoiceBtn.disabled = false;
+        unlockGroup();
       }
       return;
     }
@@ -4067,17 +4118,22 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
         customInput.focus();
         return;
       }
-      customSaveBtn.disabled = true;
+      const unlockGroup = lockActionGroup(customSaveBtn, '[data-comparison]');
       try {
+        const oldDate = txt(comparison.attendance?.date);
         applyAttendanceChoice(comparison, field, 'custom', value);
-        await persistEntryCorrection(comparison);
+        const persisted = await persistEntryCorrection(comparison);
+        if (persisted.wrote) {
+          await syncDailyTravelAfterRecordChange(comparison.attendance?.employeeId, [oldDate, comparison.attendance?.date]);
+          if (compactManagerReview) await loadBulkEligibility();
+        }
         paintResults();
         setStatusMessage('התיקון נשמר ברשומת הנוכחות. הרשומה ממתינה לאישור.');
       } catch (error) {
         paintResults();
         setStatusMessage(error?.message || 'שמירת התיקון נכשלה.', { error: true });
       } finally {
-        customSaveBtn.disabled = false;
+        unlockGroup();
       }
       return;
     }
@@ -4169,6 +4225,8 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
           }
           refreshDailyKilometersAfterTravelChange(result, entry.attendance?.employeeId, oldDate);
           refreshDailyKilometersAfterTravelChange(result, entry.attendance?.employeeId, entry.attendance?.date);
+          await syncDailyTravelAfterRecordChange(entry.attendance?.employeeId, [oldDate, entry.attendance?.date]);
+          if (compactManagerReview) await loadBulkEligibility();
         }
         delete entry.__recordEditing;
         paintResults();
@@ -4226,20 +4284,23 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
         setStatusMessage('לא נמצאה רשומת הנוכחות לאישור.', { error: true });
         return;
       }
+      const entryDate = txt((entry.attendance || entry.final)?.date);
       const sourceRecordId = attendanceEntryRecordId(entry);
-      const unresolvedTravel = [...(result?.comparisons || []), ...(result?.notCompared || [])].find((candidate) => {
-        if (!isAttendanceTravelTimeCancellation(candidate)) return false;
-        const row = candidate.attendance || candidate.final || candidate;
-        const source = row?._source || candidate?._source || {};
-        const linkedId = txt(source.sourceAttendanceRecordId || source.source_attendance_record_id || row.sourceAttendanceRecordId);
-        return linkedId === sourceRecordId
-          && ['awaiting_report', 'pending_review', 'auto_matched'].includes(txt(source.travelReviewStatus || source.reviewStatus || source.review_status));
-      });
+      const unresolvedTravel = entryDate && entryDate < '2026-11-01'
+        ? [...(result?.comparisons || []), ...(result?.notCompared || [])].find((candidate) => {
+          if (!isAttendanceTravelTimeCancellation(candidate)) return false;
+          const row = candidate.attendance || candidate.final || candidate;
+          const source = row?._source || candidate?._source || {};
+          const linkedId = txt(source.sourceAttendanceRecordId || source.source_attendance_record_id || row.sourceAttendanceRecordId);
+          return linkedId === sourceRecordId
+            && ['awaiting_report', 'pending_review', 'auto_matched'].includes(txt(source.travelReviewStatus || source.reviewStatus || source.review_status));
+        })
+        : null;
       if (unresolvedTravel) {
         setStatusMessage('לא ניתן לאשר את הרשומה: ביטול זמן הנסיעה המשויך אליה עדיין ממתין לבקרת מנהל. יש לטפל בביטול הזמן לפני אישור הרשומה.', { error: true });
         return;
       }
-      approveBtn.disabled = true;
+      const unlockGroup = lockActionGroup(approveBtn, '.attendance-control__record-actions');
       let writeSucceeded = false;
       try {
         assertEmployeeMonthMutableForManager(entry);
@@ -4252,10 +4313,14 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
           const saved = await api.attendanceControlUpdateRecord(update.recordId, update.fields);
           writeSucceeded = true;
           syncEntryAfterPersistentWrite(entry, saved);
+          await syncDailyTravelAfterRecordChange(entry.attendance?.employeeId, [entryDate]);
         }
         if (!api?.attendanceControlApproveRecord) throw new Error('שמירת אישור הרשומה אינה זמינה.');
         await api.attendanceControlApproveRecord(update.recordId, true, entry.attendance?._source?.recordUpdatedAt);
         entry.managerRecordApproved = true;
+        if (compactManagerReview && bulkCourseCandidate(entry)) {
+          await loadBulkEligibility();
+        }
         paintResults();
         setStatusMessage('הרשומה אושרה ונשמרה.');
       } catch (error) {
@@ -4268,7 +4333,7 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
             ? 'התיקון נשמר, אך אישור הרשומה לא נשמר. יש לנסות לאשר שוב.'
             : 'אישור הרשומה נכשל.'), { error: true });
       } finally {
-        approveBtn.disabled = false;
+        unlockGroup();
       }
       return;
     }
@@ -4281,7 +4346,11 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
         applyAttendanceManualCorrection(entry, { workHours: hours });
         saveCorrectionBtn.disabled = true;
         try {
-          await persistEntryCorrection(entry);
+          const persisted = await persistEntryCorrection(entry);
+          if (persisted.wrote) {
+            await syncDailyTravelAfterRecordChange(entry.attendance?.employeeId, [entry.attendance?.date]);
+            if (compactManagerReview) await loadBulkEligibility();
+          }
           paintResults();
           setStatusMessage('התיקון נשמר ברשומת הנוכחות. הרשומה ממתינה לאישור.');
         } catch (error) {
@@ -4321,8 +4390,12 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
       }
       saveTravelBtn.disabled = true;
       try {
-        await persistEntryCorrection(entry);
+        const persisted = await persistEntryCorrection(entry);
         refreshDailyKilometersAfterTravelChange(result, entry.attendance?.employeeId, entry.attendance?.date);
+        if (persisted.wrote) {
+          await syncDailyTravelAfterRecordChange(entry.attendance?.employeeId, [entry.attendance?.date]);
+          if (compactManagerReview) await loadBulkEligibility();
+        }
         paintResults();
         setStatusMessage('תיקון הנסיעה נשמר ברשומת הנוכחות. הרשומה ממתינה לאישור.');
       } catch (error) {

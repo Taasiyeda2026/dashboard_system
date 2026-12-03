@@ -1063,7 +1063,7 @@ function setBoardActiveNav() {
   if (managerBoardOpen) {
     app.querySelectorAll('[data-route="dashboard"]').forEach((button) => button.classList.remove('is-active'));
     const mobileBrand = app.querySelector('.shell-top__mobile-brand');
-    if (mobileBrand) mobileBrand.textContent = 'לוח מנהל';
+    if (mobileBrand && mobileBrand.textContent !== 'לוח מנהל') mobileBrand.textContent = 'לוח מנהל';
   }
 }
 
