@@ -104,6 +104,14 @@ export function normalizeSyllabusSessions(value) {
   });
 }
 
+export function syllabusAudience(session, grades) {
+  const stage = String(session.age_stage || '').trim();
+  const audience = String(session.audience || '').trim() || String(grades || '').trim();
+  return stage && stage !== 'כללי' && !audience.includes(stage)
+    ? [stage, audience].filter(Boolean).join(' · ')
+    : audience;
+}
+
 export function emptySyllabusSession(ageStage = 'כללי', meetingNumber = 1) {
   return {
     id: uid('syl'),

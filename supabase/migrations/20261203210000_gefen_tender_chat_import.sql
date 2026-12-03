@@ -26,7 +26,8 @@ begin
   where id = p_id and kind = 'program' for update;
   if not found then raise exception 'not_found' using errcode = 'P0002'; end if;
   if existing.revision is distinct from p_expected_revision then
-    raise exception 'revision_conflict' using errcode = '40001';
+    -- A stale approval cannot be recovered by PostgREST retrying the transaction.
+    raise exception 'revision_conflict' using errcode = 'PT409';
   end if;
 
   approved := coalesce(existing.payload->'final_answers', '{}'::jsonb);

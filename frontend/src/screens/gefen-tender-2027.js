@@ -1,5 +1,5 @@
 import './../styles/gefen-tender-2027.css';
-import { applyChatImport, prepareChatImport, verifyChatImport } from '../gefen-tender/chat-import.js';
+import { applyChatImport, chatImportInstructions, prepareChatImport, verifyChatImport } from '../gefen-tender/chat-import.js';
 import { hasPersonalGefenTenderAccess } from '../gefen-tender/access.js';
 import { supabase, waitForSupabaseAuthSession } from '../supabase-client.js';
 import { state } from '../state.js';
@@ -49,7 +49,7 @@ import {
 import {
   normalizeExperienceRecords, emptyExperienceRecord,
   normalizeRecommendationRecords, emptyRecommendationRecord, RECOMMENDATION_STATUSES,
-  normalizeSyllabusSessions, emptySyllabusSession, reorderSyllabusSessions,
+  normalizeSyllabusSessions, emptySyllabusSession, reorderSyllabusSessions, syllabusAudience,
   historicalAsKnowledgeItems, inferAgeStageFromGrades,
   normalizePersonExperienceRecords, emptyPersonExperienceRecord,
   normalizePersonRecommenders, emptyPersonRecommender, RECOMMENDER_RELATIONS
@@ -1049,12 +1049,7 @@ export async function mountGefenTender(root) {
       const meetingCount = countSyllabusMeetings(sessions);
       const uniformDur = uniformSessionDuration(sessions);
       const editing = syllabusEditMode;
-      const audienceOf = (s) => {
-        const own = String(s.audience || '').trim();
-        if (own) return own;
-        const stage = s.age_stage && s.age_stage !== 'כללי' ? s.age_stage : '';
-        return [stage, grades].filter(Boolean).join(' · ') || '—';
-      };
+      const audienceOf = (session) => syllabusAudience(session, grades) || '—';
       const catalogOf = (s) => catalogRefForExport(s) || 'לא צוין';
       body = `<div class="gt-syl-head">
         <div class="gt-syl-head__meta">
@@ -1988,9 +1983,7 @@ export async function mountGefenTender(root) {
     const selectedProgram = rows.find((row) => row.id === selected && row.kind === 'program');
     copy.onclick = async () => {
       try {
-        await navigator.clipboard.writeText(`הכן מקבץ JSON אחד למכרז גפ״ן 2027. החזר את ה־JSON בלבד לפי המבנה הבא:
-{"version":1,"program":${JSON.stringify(selectedProgram?.payload?.number || selectedProgram?.id || 'מזהה תוכנית')},"changes":[{"basket":112,"question":"112.1","value":"תשובה","extra":"טקסט משלים רק בשאלה שתומכת בכך"},{"field":"details.summary","value":"תקציר"},{"field":"syllabus","value":"הערות סילבוס"},{"field":"syllabus_sessions","value":[{"meeting_number":1,"topic":"נושא","content":"תוכן","duration_minutes":90}]}]}
-השתמש רק בתוכנית, בשאלות ובשדות שנמסרו בשיחה. מספר שאלה מקומי דורש basket. בשדה בחירה מרובה השתמש במערך מחרוזות. אפשר להשמיט extra. syllabus_sessions מחליף את רשימת המפגשים המלאה. כלול אותו רק אם נתבקשת לעדכן סילבוס מלא. מפגש קיים אפשר לזהות לפי id שנמסר ממערכת המכרז. השמט דוגמאות ופריטים שלא התבקשו.`);
+        await navigator.clipboard.writeText(chatImportInstructions(selectedProgram));
         status.textContent = 'ההנחיות הועתקו.';
       } catch {
         status.textContent = 'לא ניתן היה להעתיק את ההנחיות.';
@@ -2029,8 +2022,8 @@ export async function mountGefenTender(root) {
             <tbody>${plan.entries.map((entry, index) => `<tr>
               <td>${entry.error || entry.unchanged ? '—' : `<input type="checkbox" data-import-index="${index}" aria-label="אישור ${esc(entry.label)}">`}</td>
               <th scope="row">${esc(entry.label)}</th>
-              ${entry.error ? `<td colspan="2">${esc(entry.error)}</td>` : `<td class="gt-import-value">${renderValue(entry.before)}</td>
-                <td class="gt-import-value">${entry.unchanged ? 'ללא שינוי' : renderValue(entry.after)}</td>`}
+              ${entry.error ? `<td colspan="2">${esc(entry.error)}</td>` : `<td class="gt-import-value" dir="auto">${renderValue(entry.before)}</td>
+                <td class="gt-import-value" dir="auto">${entry.unchanged ? 'ללא שינוי' : renderValue(entry.after)}</td>`}
             </tr>`).join('')}</tbody>
           </table></div>`;
         const checks = [...comparison.querySelectorAll('[data-import-index]')];

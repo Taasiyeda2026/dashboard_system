@@ -1,7 +1,7 @@
 import { EXCEL_FORMS } from './constants.js';
 import { normalizeDocuments } from './document-upload.js';
 import { catalogRefForExport } from './knowledge-fill.js';
-import { emptyPersonRecommender, normalizePersonExperienceRecords, normalizePersonRecommenders } from './program-records.js';
+import { emptyPersonRecommender, normalizePersonExperienceRecords, normalizePersonRecommenders, syllabusAudience } from './program-records.js';
 
 /** Default empty cell maps — user completes after uploading official templates. */
 export const DEFAULT_TEMPLATE_MAPS = {
@@ -288,12 +288,9 @@ export function rowsForForm(code, program, peopleRows = []) {
   if (Number(code) === 174) {
     if (Array.isArray(p.syllabus_sessions) && p.syllabus_sessions.length) {
       return p.syllabus_sessions.map((item, i) => {
-        const stage = item.age_stage && item.age_stage !== 'כללי' ? item.age_stage : '';
-        const audience = String(item.audience || '').trim()
-          || [stage, grades].filter(Boolean).join(' · ');
         return {
           meeting: item.meeting_label || item.meeting_number || item.meeting || (i + 1),
-          audience,
+          audience: syllabusAudience(item, grades),
           topics: item.topic || item.topics || '',
           content: item.content || '',
           methods: item.methods || '',

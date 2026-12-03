@@ -6,7 +6,8 @@ import { emptySyllabusSession } from './program-records.js';
 const record = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const text = (value) => typeof value === 'string' && !value.includes('\0');
 const identifier = (value) => text(value) && value.trim() || Number.isSafeInteger(value);
-const normalize = (value) => String(value ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+const asciiDigits = (value) => String(value).replace(/[٠-٩۰-۹]/g, (digit) => String(digit.charCodeAt(0) & 15));
+const normalize = (value) => asciiDigits(value ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
 const onlyKeys = (value, keys) => record(value) && Object.keys(value).every((key) => keys.includes(key));
 
 export function sameImportValue(left, right) {
@@ -24,33 +25,83 @@ export function sameImportValue(left, right) {
 const SESSION_TEXT = ['age_stage', 'meeting_label', 'audience', 'topic', 'content', 'goals',
   'methods', 'skills_values', 'notes', 'catalog_item_number', 'catalog_item_url'];
 const SESSION_NUMBERS = ['meeting_number', 'meeting_from', 'meeting_to', 'duration_minutes'];
+const SESSION_SOURCE_TEXT = ['source', 'source_group_id'];
+const SESSION_FLAGS = ['optional', 'catalog_only'];
+
+export function chatImportInstructions(row) {
+  const number = row?.payload?.number;
+  const program = identifier(number) ? number : row?.id ?? 'מזהה תוכנית';
+  const fields = (row ? buildSubmissionAnswers(row) : [])
+    .filter((answer) => answer.code == null)
+    .map(({ key, label, limit, choices, multi }) => {
+      const type = multi ? 'מערך מחרוזות' : 'מחרוזת';
+      return `- ${key} · ${label} · ${type}${limit ? ` · עד ${limit} תווים` : ''}${choices ? ` · ערכים מותרים ${JSON.stringify(choices)}` : ''}`;
+    });
+  const example = {
+    version: 1, program,
+    changes: [
+      { basket: 112, question: '112.1', value: 'תשובה' },
+      { field: 'details.summary', value: 'תקציר' },
+      { field: 'syllabus', value: 'הערות לסילבוס' },
+      { field: 'syllabus_sessions', value: [
+        { age_stage: 'יסודי', meeting_number: 1, topic: 'פתיחה', content: 'תוכן בעברית' },
+        { age_stage: 'المرحلة الإعدادية', meeting_number: 1, topic: 'مقدمة', content: 'محتوى اللقاء' }
+      ] }
+    ]
+  };
+  return `הכן מקבץ JSON אחד למכרז גפ״ן 2027 והחזר את ה־JSON בלבד. השתמש רק בנתונים שסופקו בשיחה. השמט דוגמאות ופריטים שלא התבקשו. שמור את שפת המקור בעברית או בערבית.
+מבנה המקבץ:
+${JSON.stringify(example, null, 2)}
+כל מקבץ מיועד לתוכנית אחת. program הוא מספר גפ״ן, מזהה פנימי (למשל "p-new-arduino" לתוכנית בלי מספר), או שם מדויק וייחודי.
+תשובה לשאלה: {"basket":112,"question":1,"value":"תשובה","extra":"טקסט משלים"}. מזהה שאלה מלא (למשל "112.1") יכול להישלח בלי basket. מספר שאלה מקומי דורש basket. extra הוא מחרוזת אופציונלית רק לשאלות שתומכות בטקסט משלים. לשדה מספרי אפשר לשלוח מספר או מחרוזת מספרית. לבחירה מרובה יש לשלוח מערך מחרוזות. השתמש בערכי הבחירה המקוריים. שאלות ושדות עיליים שלא נכללו לא ישתנו.
+שדה טופס: {"field":"details.summary","value":"טקסט"}. המפתחות הנתמכים וסוג הערך:
+${fields.join('\n')}
+- syllabus_sessions · מערך מפגשים מלא. השתמש בו רק להחלפת הרשימה המלאה. יש לרשום מפגש נפרד לכל התאמה לשלב גיל, גם אם מספר המפגש זהה. אפשר לשייך למפגש קיים לפי id שנמסר מהדשבורד, או לפי שלב גיל ומספר מפגש עקביים כשהם מזהים אותו חד־משמעית. להשמטת מפגש מהרשימה יש משמעות של הסרה.
+שדות מפגש:
+- topic, content · מחרוזות חובה.
+- ${SESSION_TEXT.filter((key) => !['topic', 'content'].includes(key)).join(', ')} · מחרוזות אופציונליות. catalog_item_url מקבל קישור http או https.
+- ${SESSION_NUMBERS.join(', ')} · מספרים שלמים חיוביים אופציונליים. meeting_from ו־meeting_to מציינים טווח כולל.
+- ${SESSION_FLAGS.join(', ')} · true או false, אופציונלי.
+- id · מזהה מפגש קיים בלבד. ${SESSION_SOURCE_TEXT.join(', ')} · מחרוזות מקור אופציונליות. source_page · מספר עמוד שלם לא שלילי. הזן פרטי מקור רק אם סופקו. שדות אופציונליים שלא נשלחו במפגש קיים מזוהה נשמרים.`;
+}
 
 function syllabusRows(items, existing) {
   if (!Array.isArray(items) || !items.length) throw new Error('הסילבוס חייב לכלול רשימת מפגשים.');
   const ids = new Set();
   return items.map((item, index) => {
-    if (!onlyKeys(item, ['id', ...SESSION_TEXT, ...SESSION_NUMBERS, 'optional'])
+    if (!onlyKeys(item, ['id', ...SESSION_TEXT, ...SESSION_NUMBERS, ...SESSION_SOURCE_TEXT, ...SESSION_FLAGS, 'source_page'])
       || !text(item.topic) || !item.topic.trim() || !text(item.content) || !item.content.trim()
-      || SESSION_TEXT.some((key) => Object.hasOwn(item, key) && !text(item[key]))
+      || [...SESSION_TEXT, ...SESSION_SOURCE_TEXT].some((key) => Object.hasOwn(item, key) && !text(item[key]))
       || SESSION_NUMBERS.some((key) => Object.hasOwn(item, key) && (!Number.isSafeInteger(item[key]) || item[key] < 1))
-      || (Object.hasOwn(item, 'optional') && typeof item.optional !== 'boolean')
+      || SESSION_FLAGS.some((key) => Object.hasOwn(item, key) && typeof item[key] !== 'boolean')
+      || (Object.hasOwn(item, 'source_page') && (!Number.isSafeInteger(item.source_page) || item.source_page < 0))
       || (item.catalog_item_url && !/^https?:\/\/[^\s]+$/i.test(item.catalog_item_url))) {
       throw new Error(`מפגש ${index + 1} בסילבוס אינו תקין.`);
     }
-    const original = item.id === undefined ? null : existing.find((entry) => entry.id === item.id);
-    if (item.id !== undefined && (!text(item.id) || !original || ids.has(item.id))) {
-      throw new Error(`מזהה לא מוכר או כפול במפגש ${index + 1}.`);
+    const meeting = item.meeting_number ?? item.meeting_from;
+    const matches = item.id !== undefined
+      ? existing.filter((entry) => entry.id === item.id)
+      : meeting === undefined ? [] : existing.filter((entry) =>
+        normalize(entry.age_stage || 'כללי') === normalize(item.age_stage || 'כללי')
+        && Number(entry.meeting_number || entry.meeting_from) === meeting);
+    const original = matches[0];
+    if (matches.length > 1 || (item.id !== undefined && (!text(item.id) || !original))
+      || (original && ids.has(original))) {
+      throw new Error(`זיהוי לא תקין או כפול של מפגש ${index + 1}. יש להשתמש במזהה המפגש הקיים.`);
     }
     const number = item.meeting_number ?? original?.meeting_number ?? item.meeting_from ?? index + 1;
-    const from = item.meeting_from ?? original?.meeting_from ?? number;
-    const to = item.meeting_to ?? original?.meeting_to ?? from;
+    const sameMeeting = !original || item.meeting_number === undefined || Number(original.meeting_number) === number;
+    const from = item.meeting_from ?? (sameMeeting ? Number(original?.meeting_from) || number : number);
+    const sameStart = sameMeeting && (!original || item.meeting_from === undefined || Number(original.meeting_from || original.meeting_number) === from);
+    const to = item.meeting_to ?? (sameStart ? Number(original?.meeting_to) || from : from);
+    const sameRange = sameStart && (!original || item.meeting_to === undefined || Number(original.meeting_to || from) === to);
     if (to < from) throw new Error(`טווח לא תקין במפגש ${index + 1}.`);
     const next = {
       ...emptySyllabusSession(item.age_stage, number), ...original, ...item,
       meeting_number: number, meeting_from: from, meeting_to: to,
-      meeting_label: item.meeting_label ?? (from === to ? String(from) : `${from}–${to}`)
+      meeting_label: item.meeting_label ?? (sameRange ? original?.meeting_label : undefined) ?? (from === to ? String(from) : `${from}–${to}`)
     };
-    ids.add(next.id);
+    if (original) ids.add(original);
     return next;
   });
 }
@@ -60,7 +111,7 @@ function valueFor(answer, item, before) {
   const multi = type === 'multi_choice' || answer.multi === true;
   const extraAllowed = type === 'yes_no_text' || Boolean(answer.extra_text);
   const choices = answer.choices || (type === 'yes_no_text' ? ['כן', 'לא'] : null);
-  const value = item.value;
+  const value = type === 'number' && text(item.value) ? asciiDigits(item.value).replace('٫', '.') : item.value;
   if (multi ? !Array.isArray(value) || !value.every(text) || new Set(value).size !== value.length
     : !text(value) && !(type === 'number' && Number.isFinite(value))) {
     throw new Error('סוג הערך אינו מתאים לשדה.');

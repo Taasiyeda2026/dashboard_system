@@ -59,7 +59,7 @@ begin
   begin
     perform public.gefen_tender_2027_import(row_before.id, 0, payload_next);
     raise exception 'expected revision conflict';
-  exception when serialization_failure then null;
+  exception when sqlstate 'PT409' then null;
   end;
 end;
 $$;

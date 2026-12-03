@@ -34,6 +34,16 @@
 - `syllabus_sessions` הוא החלפה של רשימת המפגשים כולה. כל מפגש דורש `topic` ו־`content`. שדות נוספים אפשריים כוללים `age_stage`, `meeting_number`, `meeting_from`, `meeting_to`, `meeting_label`, `audience`, `goals`, `methods`, `skills_values`, `notes`, `duration_minutes`, `catalog_item_number`, `catalog_item_url` ו־`optional`. העברת `id` קיים שומרת את שדות המקור של אותו מפגש. קישורי מסמכי המקור של התוכנית נשמרים בשדות נפרדים.
 - שדות עם מגבלות משתמשים בהגדרות הקיימות בדשבורד. שינוי לא תקין, יעד כפול או תשובה מאושרת מוצגים בהשוואה ללא אפשרות בחירה.
 
+לתוכנית חדשה דוגמת Arduino משתמשים ב־`"program": "p-new-arduino"`. לכל שלב גיל שולחים מפגש נפרד עם `age_stage`, גם אם מספר המפגש זהה. כשמזהים מפגש קיים לפי מזהה, או לפי שלב גיל ומספר מפגש חד־משמעיים, ערכים אופציונליים שנשארו מחוץ לעדכון נשמרים. פרטי מקור נתמכים הם `source`, `source_group_id`, `source_page` ו־`catalog_only`. ממשק הסילבוס וייצוא טופס 174 מציגים את שלב הגיל יחד עם קהל היעד. תוכן השדות נשמר בעברית ובערבית.
+
 ## שמירה ואימות
 
 הדשבורד קורא את הגרסה העדכנית לפני ההשוואה. לאחר אישור השינויים הנבחרים, הוא שולח את הגרסה שהוצגה ל־RPC `gefen_tender_2027_import` בזהות המשתמש המחובר. הפונקציה בודקת הרשאה, גרסה ותוכן מאושר בתוך נעילת הרשומה, ומפעילה את פונקציית השמירה וההיסטוריה הקיימות. לאחר השמירה הדשבורד קורא שוב את הרשומה מ־Supabase ומשווה את הגרסה ואת הערכים שנבחרו. אם הרשומה השתנתה בזמן הבדיקה, מכינים השוואה חדשה ומאשרים מחדש.
+
+## בדיקת קבלה מקומית
+
+בסביבת Supabase מקומית וחד־פעמית, מפעילים את מיגרציות המכרז ויוצרים בחיבור Auth את משתמשי הבדיקה `editor@example.test` ו־`viewer@example.test` עם הסיסמה `gefen-local-fixture-only`. במסוף PostgreSQL המחובר ל־IPv4 loopback מגדירים `set gefen_tender.synthetic_fixture = 'on';` ומריצים את `supabase/tests/fixtures/gefen_tender_chat_import_browser.sql` באותה התחברות. את בדיקת הדפדפן מפעילים עם `GEFEN_TEST_SUPABASE_URL` המצביע ל־`127.0.0.1` ועם `GEFEN_TEST_SUPABASE_KEY` המקומי בלבד.
+
+```sh
+node --test tests/gefen-tender-chat-import-supabase.test.mjs
+```

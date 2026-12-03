@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { applyChatImport, prepareChatImport, verifyChatImport } from '../frontend/src/gefen-tender/chat-import.js';
+import * as XLSX from 'xlsx';
+import { fillOfficialFormFile, OFFICIAL_HEADERS, rowsForForm } from '../frontend/src/gefen-tender/excel-templates.js';
+import { applyChatImport, chatImportInstructions, prepareChatImport, verifyChatImport } from '../frontend/src/gefen-tender/chat-import.js';
 
 function program() {
   return {
@@ -75,4 +77,81 @@ test('full syllabus import preserves linked documents and matching session metad
   assert.equal(next.syllabus_sessions[0].meeting_label, '1–2');
   assert.deepEqual(next.syllabus_documents, row.payload.syllabus_documents);
   assert.ok(verifyChatImport(JSON.parse(JSON.stringify(next)), entries));
+});
+
+test('numberless Arduino imports bilingual age-specific sessions and exports the same data to form 174', async () => {
+  const row = program();
+  row.id = 'p-new-arduino';
+  row.title = 'Arduino';
+  row.payload.number = null;
+  row.payload.details.goal = 'יעד קודם';
+  row.payload.syllabus_sessions = [{
+    id: 'existing-school', age_stage: 'יסודי', meeting_number: 1,
+    meeting_label: 'מפגש א', topic: 'ישן', source: 'מקור קיים', custom_metadata: { preserve: true }
+  }];
+  const arabic = {
+    age_stage: 'المرحلة الإعدادية', meeting_number: 1, meeting_from: 1, meeting_to: 2,
+    meeting_label: '١–٢', audience: 'طلاب الصف الثامن', topic: 'دوائر كهربائية',
+    content: 'بناء دائرة & قياس الجهد', goals: 'فهم الجهد', methods: 'عمل جماعي', skills_values: 'تفكير نقدي',
+    notes: 'ملاحظات', duration_minutes: 45, optional: true, catalog_only: false,
+    catalog_item_number: '123', catalog_item_url: 'https://example.test/item',
+    source: 'المصدر', source_group_id: 'group-2', source_page: 4
+  };
+  const { row: identified, entries } = prepareChatImport(packet([
+    { basket: '١٠٦', question: '٢', value: 'إجابة חדשה' },
+    { field: 'details.summary', value: 'ملخّص בעברית ובالعربية' },
+    { field: 'syllabus_sessions', value: [
+      { age_stage: 'יסודי', meeting_number: 1, topic: 'מעגלים', content: 'בניית מעגל', audience: 'כיתה ה׳' },
+      arabic
+    ] }
+  ], row.id), [row]);
+  assert.equal(identified.id, 'p-new-arduino');
+  assert.ok(entries.every((entry) => !entry.error));
+  const next = applyChatImport(row.payload, entries);
+  assert.ok(verifyChatImport(next, entries));
+  assert.equal(next.details.goal, 'יעד קודם');
+  assert.equal(next.associations[0].questions[1].answer, 'إجابة חדשה');
+  assert.deepEqual(next.associations[0].questions[2], row.payload.associations[0].questions[2]);
+  assert.deepEqual(next.final_answers, row.payload.final_answers);
+  assert.deepEqual(next.syllabus_sessions[0].custom_metadata, { preserve: true });
+  assert.equal(next.syllabus_sessions[0].meeting_label, 'מפגש א');
+  for (const [key, expected] of Object.entries(arabic)) assert.equal(next.syllabus_sessions[1][key], expected, key);
+
+  const formRows = rowsForForm(174, { ...row, payload: next });
+  assert.deepEqual(formRows.map(({ audience, topics }) => [audience, topics]), [
+    ['יסודי · כיתה ה׳', 'מעגלים'],
+    ['المرحلة الإعدادية · طلاب الصف الثامن', 'دوائر كهربائية']
+  ]);
+  const workbook = XLSX.utils.book_new();
+  const headers = OFFICIAL_HEADERS[174];
+  const sheet = XLSX.utils.aoa_to_sheet([
+    [headers.A1], 'ABCDEFG'.split('').map((col) => headers[`${col}2`]),
+    Array(7).fill(''), Array(7).fill('')
+  ]);
+  XLSX.utils.book_append_sheet(workbook, sheet, 'טבלה לסילבוס');
+  const template = XLSX.write(workbook, { type: 'array', bookType: 'xlsx' });
+  const filled = await fillOfficialFormFile(XLSX, template, 174, formRows);
+  const cells = XLSX.read(filled, { type: 'array' }).Sheets['טבלה לסילבוס'];
+  assert.equal(cells.B3.v, formRows[0].audience);
+  assert.equal(cells.A4.v, '١–٢');
+  assert.equal(cells.B4.v, formRows[1].audience);
+  assert.equal(cells.C4.v, arabic.topic);
+  assert.equal(cells.D4.v, arabic.content);
+  assert.equal(cells.E4.v, arabic.methods);
+  assert.equal(cells.F4.v, arabic.skills_values);
+  assert.equal(cells.G4.v, formRows[1].catalog_ref);
+});
+
+test('clipboard instructions use the internal ID and document every accepted syllabus field', () => {
+  const row = { ...program(), id: 'p-new-arduino' };
+  row.payload.number = null;
+  const instructions = chatImportInstructions(row);
+  assert.match(instructions, /"program": "p-new-arduino"/);
+  for (const field of ['details.mode', 'details.research', 'experience', 'recommendations', 'developers',
+    'operators', 'syllabus', 'syllabus_sessions', 'topic', 'content', 'age_stage', 'meeting_label',
+    'audience', 'goals', 'methods', 'skills_values', 'notes', 'catalog_item_number', 'catalog_item_url',
+    'meeting_number', 'meeting_from', 'meeting_to', 'duration_minutes', 'optional', 'catalog_only',
+    'source', 'source_group_id', 'source_page', 'extra']) {
+    assert.ok(instructions.includes(field), field);
+  }
 });
