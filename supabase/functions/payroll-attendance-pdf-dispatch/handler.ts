@@ -573,11 +573,15 @@ async function buildPdfBytes(payload: {
   const totalHours = rows.reduce((sum, row) => sum + toNumber(row.workHours), 0);
   const usesPublicTransport = (row: Record<string, unknown>) =>
     row.publicTransport === true || row.publicTransport === "true" || row.publicTransport === 1;
+  const isMixedDaily = (row: Record<string, unknown>) =>
+    clean(row.generationKind) === "daily_travel_cancellation";
   const totalKm = rows.reduce((sum, row) => {
-    return usesPublicTransport(row) ? sum : sum + toNumber(row.kilometers);
+    return (usesPublicTransport(row) && !isMixedDaily(row)) ? sum : sum + toNumber(row.kilometers);
   }, 0);
   const totalPublicTransportCost = rows.reduce((sum, row) =>
-    usesPublicTransport(row) ? sum + toNumber(row.publicTransportCost) : sum, 0);
+    (usesPublicTransport(row) || (isMixedDaily(row) && toNumber(row.publicTransportCost) > 0))
+      ? sum + toNumber(row.publicTransportCost)
+      : sum, 0);
   const totalExpenses = rows.reduce((sum, row) => sum + toNumber(row.expenses), 0);
   // Six summary boxes, arranged RTL in two rows like the shared reference.
   // Only source-approved values are used. Cancellation remains a separate type.
@@ -693,10 +697,15 @@ async function buildPdfBytes(payload: {
       (cellEdges[3] + cellEdges[4]) / 2, baseline, 7.6);
     drawCentered(formatDurationHours(row.workHours),
       (cellEdges[4] + cellEdges[5]) / 2, baseline, 8);
-    const km = toNumber(row.kilometers);
+    const km = (usesPublicTransport(row) && !isMixedDaily(row)) ? 0 : toNumber(row.kilometers);
+    const ptCost = toNumber(row.publicTransportCost);
+    const hasPt = usesPublicTransport(row) || (isMixedDaily(row) && ptCost > 0);
     const travelCenter = (cellEdges[5] + cellEdges[6]) / 2;
-    if (usesPublicTransport(row)) {
-      const fare = `₪${toNumber(row.publicTransportCost).toFixed(2)}`;
+    if (hasPt && km > 0) {
+      const mixed = `${Number(km.toFixed(1))} ק״מ + ₪${ptCost.toFixed(2)}`;
+      drawCentered(mixed, travelCenter, baseline, 7.2);
+    } else if (hasPt) {
+      const fare = `₪${ptCost.toFixed(2)}`;
       page.drawText(fare, { x: travelCenter - regular.widthOfTextAtSize(fare, 8) / 2,
         y: baseline, size: 8, font: regular, color: darkNavy });
     } else {
