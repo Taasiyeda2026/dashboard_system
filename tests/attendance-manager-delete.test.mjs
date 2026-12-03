@@ -87,7 +87,9 @@ test('manager deletion never returns the month and exact duplicates are blocked 
   assert.match(del,/attendance_manager_delete_record_protected/);
   assert.match(del,/set_config\('app\.av2_manager_delete_keep_travel','1',true\)/);
   assert.match(sql,/current_setting\('app\.av2_manager_delete_keep_travel', true\)/);
-  assert.match(sql,/create unique index if not exists attendance_records_no_exact_duplicate_v1/);
-  assert.match(sql,/where generation_kind is null\s+and created_at >= timestamptz/);
+  assert.match(sql,/create trigger zy_reject_exact_duplicate_attendance_record\s+before insert or update on public\.attendance_records/);
+  assert.match(sql,/pg_advisory_xact_lock\(hashtextextended\('av2-attendance-exact-duplicate\|'/);
+  assert.match(sql,/errcode = '23505'/);
+  assert.doesNotMatch(sql,/created_at >=/);
   assert.doesNotMatch(sql,/delete from public\.attendance_records\s+where (?!id=p_record_id)/);
 });

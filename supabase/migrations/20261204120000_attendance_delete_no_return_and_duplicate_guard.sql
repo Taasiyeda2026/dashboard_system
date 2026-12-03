@@ -1,6 +1,6 @@
 -- Manager deletion removes the record without returning the month to the instructor,
 -- and exact duplicate attendance records are rejected at the database level.
--- Existing duplicate rows are intentionally untouched (the index only covers rows created from the cutoff).
+-- The duplicate check covers every report date (including existing November rows) and never modifies or removes existing rows.
 
 CREATE OR REPLACE FUNCTION public.delete_manager_attendance_record(p_record_id uuid, p_expected_updated_at timestamp with time zone)
  RETURNS jsonb
@@ -132,11 +132,61 @@ BEGIN
 END;
 $function$;
 
-create unique index if not exists attendance_records_no_exact_duplicate_v1
-  on public.attendance_records (
-    emp_id, report_date,
-    coalesce(start_time, time '00:00'), coalesce(end_time, time '00:00'),
-    coalesce(activity_type, ''), coalesce(activity_row_id, ''), coalesce(school_id, -1),
-    coalesce(course_business_identity::text, ''), coalesce(btrim(activity_name_snapshot), ''))
-  where generation_kind is null
-    and created_at >= timestamptz '2026-12-04 00:00:00+02';
+create or replace function public.av2_reject_exact_duplicate_attendance_record()
+returns trigger
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+  v_key text;
+begin
+  if new.generation_kind is not null then
+    return new;
+  end if;
+  if tg_op = 'UPDATE' and (
+    new.emp_id is not distinct from old.emp_id
+    and new.report_date is not distinct from old.report_date
+    and new.start_time is not distinct from old.start_time
+    and new.end_time is not distinct from old.end_time
+    and new.activity_type is not distinct from old.activity_type
+    and new.activity_row_id is not distinct from old.activity_row_id
+    and new.school_id is not distinct from old.school_id
+    and new.course_business_identity is not distinct from old.course_business_identity
+    and new.activity_name_snapshot is not distinct from old.activity_name_snapshot
+    and old.generation_kind is null
+  ) then
+    return new;
+  end if;
+  v_key := concat_ws('|', new.emp_id, new.report_date,
+    coalesce(new.start_time, time '00:00'), coalesce(new.end_time, time '00:00'),
+    coalesce(new.activity_type, ''), coalesce(new.activity_row_id, ''), coalesce(new.school_id, -1),
+    coalesce(new.course_business_identity::text, ''), coalesce(btrim(new.activity_name_snapshot), ''));
+  perform pg_advisory_xact_lock(hashtextextended('av2-attendance-exact-duplicate|' || v_key, 0));
+  if exists (
+    select 1 from public.attendance_records r
+    where r.id is distinct from new.id
+      and r.generation_kind is null
+      and r.emp_id is not distinct from new.emp_id
+      and r.report_date is not distinct from new.report_date
+      and coalesce(r.start_time, time '00:00') = coalesce(new.start_time, time '00:00')
+      and coalesce(r.end_time, time '00:00') = coalesce(new.end_time, time '00:00')
+      and coalesce(r.activity_type, '') = coalesce(new.activity_type, '')
+      and coalesce(r.activity_row_id, '') = coalesce(new.activity_row_id, '')
+      and coalesce(r.school_id, -1) = coalesce(new.school_id, -1)
+      and coalesce(r.course_business_identity::text, '') = coalesce(new.course_business_identity::text, '')
+      and coalesce(btrim(r.activity_name_snapshot), '') = coalesce(btrim(new.activity_name_snapshot), '')
+  ) then
+    raise exception 'duplicate key value violates unique constraint "attendance_records_no_exact_duplicate_v1"'
+      using errcode = '23505', detail = 'An identical attendance record already exists.';
+  end if;
+  return new;
+end;
+$$;
+
+revoke all on function public.av2_reject_exact_duplicate_attendance_record() from public, anon, authenticated;
+
+drop trigger if exists zy_reject_exact_duplicate_attendance_record on public.attendance_records;
+create trigger zy_reject_exact_duplicate_attendance_record
+  before insert or update on public.attendance_records
+  for each row execute function public.av2_reject_exact_duplicate_attendance_record();
