@@ -1,5 +1,9 @@
 import * as XLSX from 'xlsx';
 import { attendanceMonthLabel, normalizeAttendanceName } from './attendance-control.js';
+import {
+  buildDailyCanonicalDaySet,
+  projectedPayrollKilometers
+} from '../attendance-travel-payroll-exclusivity.js';
 
 export const PAYROLL_FINAL_APPROVAL_STATUS = 'approved_for_payroll';
 
@@ -229,6 +233,11 @@ export function buildMaofDailyExcelRows(approvals = []) {
     if (financeEmploymentSheetName(approvalEmploymentType(approval, rows)) !== FINANCE_MAOF_SHEET) continue;
     const employeeId = employeeIdOf(approval) || employeeIdOf(approval?.approved_snapshot) || employeeIdOf(rows[0]);
     if (!employeeId) continue;
+    const dailyCanonicalDays = buildDailyCanonicalDaySet(rows.map((row) => ({
+      employeeId: employeeIdOf(row) || employeeId,
+      attendanceDate: rowDate(row),
+      generationKind: row.generationKind || row.generation_kind
+    })));
     const employeeName = txt(approval.employee_name || approval.approved_snapshot?.employeeName || rows[0]?.employeeName) || employeeId;
     for (const row of rows) {
       const date = rowDate(row);
@@ -257,8 +266,18 @@ export function buildMaofDailyExcelRows(approvals = []) {
         group.extraHours = roundHours(group.extraHours + num(row.workHours ?? row.WorkHours));
       }
       const dayKey = `${employeeId}|${date}`;
-      dailyKm.set(dayKey, roundHours((dailyKm.get(dayKey) || 0) + num(row.kilometers ?? row.Kilometers ?? row.km)));
       const usesPublicTransport = row.publicTransport === true || row.publicTransport === 'true' || row.publicTransport === 1;
+      const generationKind = txt(row.generationKind || row.generation_kind);
+      const isMixedDaily = generationKind === 'daily_travel_cancellation';
+      const projectedKm = (!usesPublicTransport || isMixedDaily)
+        ? projectedPayrollKilometers({
+          employeeId: employeeIdOf(row) || employeeId,
+          attendanceDate: date,
+          generationKind,
+          kilometers: num(row.kilometers ?? row.Kilometers ?? row.km)
+        }, { dailyCanonicalDays })
+        : 0;
+      dailyKm.set(dayKey, roundHours((dailyKm.get(dayKey) || 0) + projectedKm));
       dailyTransport.set(dayKey, roundHours((dailyTransport.get(dayKey) || 0)
         + (usesPublicTransport ? num(row.publicTransportCost ?? row.PublicTransportCost ?? row.public_transport_cost) : 0)));
       dailyExpenses.set(dayKey, roundHours((dailyExpenses.get(dayKey) || 0)
@@ -361,6 +380,11 @@ export function summarizeFinanceAttendance(approvals = [], { employees = [], emp
       entry.fileUrl = approvalFileUrl(approval);
       entry.fileName = txt(approval.pdf_file_name) || 'קובץ';
     }
+    const dailyCanonicalDays = buildDailyCanonicalDaySet(rows.map((row) => ({
+      employeeId: employeeIdOf(row) || employeeId,
+      attendanceDate: rowDate(row),
+      generationKind: row.generationKind || row.generation_kind
+    })));
     for (const row of rows) {
       const date = rowDate(row);
       if (date) entry.workDates.add(date);
@@ -369,10 +393,19 @@ export function summarizeFinanceAttendance(approvals = [], { employees = [], emp
       entry.hours[category || 'uncategorized'] = roundHours(entry.hours[category || 'uncategorized'] + hours);
       entry.totalHours = roundHours(entry.totalHours + hours);
       if (!category) entry.unmappedTypes.push(txt(row.activityType || row.ActivityType) || 'ללא סוג פעילות');
-      entry.kilometers = roundHours(entry.kilometers + num(row.kilometers ?? row.Kilometers ?? row.km));
+      const usesPublicTransport = row.publicTransport === true || row.publicTransport === 'true' || row.publicTransport === 1;
+      const generationKind = txt(row.generationKind || row.generation_kind);
+      const isMixedDaily = generationKind === 'daily_travel_cancellation';
+      if (!usesPublicTransport || isMixedDaily) {
+        entry.kilometers = roundHours(entry.kilometers + projectedPayrollKilometers({
+          employeeId: employeeIdOf(row) || employeeId,
+          attendanceDate: date,
+          generationKind,
+          kilometers: num(row.kilometers ?? row.Kilometers ?? row.km)
+        }, { dailyCanonicalDays }));
+      }
       const expenseAmount = num(row.expenses ?? row.totalExpenses ?? row.TotalExpenses);
       entry.expenses = roundHours(entry.expenses + expenseAmount);
-      const usesPublicTransport = row.publicTransport === true || row.publicTransport === 'true' || row.publicTransport === 1;
       if (usesPublicTransport) {
         entry.publicTransportCost = roundHours(entry.publicTransportCost
           + num(row.publicTransportCost ?? row.PublicTransportCost ?? row.public_transport_cost));

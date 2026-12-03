@@ -7199,59 +7199,6 @@ export const api = {
     notifyWorkflowChanged();
     return data || {};
   },
-  adminSubmitAttendanceMonthOnBehalf: async ({
-    employee_id,
-    month_key,
-    reason = ''
-  } = {}) => {
-    assertPermission('view_attendance_control', 'attendance_control_forbidden');
-    const normalizedReason = String(reason || '').trim();
-    if (!normalizedReason) throw new Error('יש להזין סיבה לאישור הדיווח בשם העובד.');
-    const { data, error } = await supabase.rpc('admin_submit_attendance_month_on_behalf', {
-      p_employee_id: String(employee_id || '').trim(),
-      p_month_key: String(month_key || '').trim(),
-      p_reason: normalizedReason
-    });
-    if (error) throw new Error(error.message || 'admin_submit_attendance_month_on_behalf_failed');
-    notifyWorkflowChanged();
-    return data || {};
-  },
-  savePayrollControlApproval: async ({
-    employee_id,
-    employee_name,
-    month_key,
-    approved_by_name,
-    approval_text_version,
-    approved_snapshot,
-    pdf_path = null,
-    pdf_file_name = null,
-    submission_override = false,
-    submission_override_reason = null,
-    submission_attendance_status = ''
-  } = {}) => {
-    const payload = {
-      employee_id: String(employee_id || '').trim(),
-      employee_name: String(employee_name || '').trim(),
-      month_key: String(month_key || '').trim(),
-      approved_by_name: String(approved_by_name || '').trim(),
-      approved_at: new Date().toISOString(),
-      status: 'approved_for_payroll',
-      approval_text_version: String(approval_text_version || 'payroll-control-declaration-v1').trim(),
-      approved_snapshot: approved_snapshot || {},
-      pdf_path: pdf_path || null,
-      pdf_file_name: pdf_file_name || null,
-      submission_override: submission_override === true,
-      submission_override_reason: submission_override_reason ? String(submission_override_reason).trim() : null,
-      submission_attendance_status: String(submission_attendance_status || '').trim() || null
-    };
-    const { data, error } = await supabase
-      .from('payroll_control_approvals')
-      .upsert(payload, { onConflict: 'employee_id,month_key' })
-      .select('*')
-      .single();
-    if (error) throw new Error(error.message || 'payroll_control_approval_save_failed');
-    return data;
-  },
   payrollControlApprovalSignedUrl: async (filePath) => {
     assertAnyPermission(['view_attendance_control', 'view_finance_payroll'], 'payroll_approvals_forbidden');
     const path = String(filePath || '').trim();

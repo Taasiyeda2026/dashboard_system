@@ -256,6 +256,11 @@ function start() {
 }
 
 if (typeof document !== 'undefined') {
+  document.addEventListener('app:notifications-refresh', () => {
+    statusCache.clear();
+    document.querySelectorAll('[data-admin-attendance-standalone], .manager-workspace-attendance-table').forEach((el) => delete el.dataset[PATCH_MARK]);
+    schedulePatch();
+  });
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
   else start();
 }

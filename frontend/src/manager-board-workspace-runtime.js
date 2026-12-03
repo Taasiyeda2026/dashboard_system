@@ -25,7 +25,7 @@ import {
   attendanceMonthDateRange,
   bindAttendanceControl,
   resolveManagerAttendanceOverviewState
-} from './screens/attendance-control.js?v=20261204-attendance-delete-no-return-v1';
+} from './screens/attendance-control.js?v=20261204-attendance-system-stabilization-v1';
 import { tableHtml as trackingTableHtml } from './manager-board-employee-file-tracking.js?v=20261004-overdue-date-red-v1';
 
 const MANAGER_WORKSPACE_TAB_KEY = 'manager_board_workspace_tab';
@@ -1303,13 +1303,11 @@ async function renderPayrollAttendanceAdmin(boardRoot, context, roster, renderTo
             : 'פתוח לדיווח'
     };
     const finalApproval = finalByEmployee.get(empId) || null;
-    const adminSubmitBtn = workflow.status === 'not_submitted'
-      ? `<button type="button" class="ds-btn ds-btn--sm ds-btn--primary" data-admin-payroll-submit-on-behalf="${escapeHtml(empId)}">אישור דיווח ע״י אדמין</button>`
-      : '';
     const finalApproveBtn = workflow.status === 'manager_approved' && !finalApproval
       ? `<button type="button" class="ds-btn ds-btn--sm ds-btn--primary" data-admin-payroll-final="${escapeHtml(empId)}">אישור סופי</button>`
       : '';
-    const lockReleaseBtn = (workflow.status === 'submitted' || workflow.status === 'manager_approved' || workflow.status === 'approved')
+    const lockReleaseBtn = (workflow.status === 'manager_approved'
+      || (workflow.status === 'approved' && text(finalApproval?.status) !== 'approved_for_payroll'))
       ? `<button type="button" class="ds-btn ds-btn--sm" data-admin-payroll-release="${escapeHtml(empId)}">שחרור נעילה</button>`
       : '';
     const managerPdfUrl = text(workflowRow.manager_pdf_sharepoint_url);
@@ -1325,7 +1323,7 @@ async function renderPayrollAttendanceAdmin(boardRoot, context, roster, renderTo
       <td>${approvalCell(workflowRow.manager_approved_by_name, workflowRow.manager_approved_at, 'טרם אושר מנהל')}</td>
       <td>${approvalCell(finalApproval?.approved_by_name, finalApproval?.approved_at, 'טרם אושר סופית')}</td>
       <td><span class="manager-workspace-status ${workflow.status === 'approved' ? 'is-ok' : (workflow.status === 'not_submitted' ? 'is-muted' : 'is-pending')}">${escapeHtml(workflow.label)}</span></td>
-      <td><div class="manager-workspace-actions">${adminSubmitBtn}${finalApproveBtn}${openPdfBtn}${lockReleaseBtn}</div></td>
+      <td><div class="manager-workspace-actions">${finalApproveBtn}${openPdfBtn}${lockReleaseBtn}</div></td>
     </tr>`;
   }).join('');
 
@@ -1360,34 +1358,6 @@ async function renderPayrollAttendanceAdmin(boardRoot, context, roster, renderTo
   view.querySelector('[data-admin-payroll-refresh]')?.addEventListener('click', () => {
     lastContextSignature = '';
     void renderWorkspace(true);
-  });
-
-  view.querySelectorAll('[data-admin-payroll-submit-on-behalf]').forEach((button) => {
-    button.addEventListener('click', async () => {
-      const empId = text(button.dataset.adminPayrollSubmitOnBehalf);
-      if (!empId) return;
-      const employeeRow = roster.find((row) => text(row.emp_id) === empId);
-      const employeeName = text(employeeRow?.full_name) || empId;
-      const reason = window.prompt(`סיבה לאישור הדיווח של ${employeeName} בשם העובד:`, '') || '';
-      if (!text(reason)) return;
-      button.disabled = true;
-      try {
-        setStatus('שומר אישור אדמין בשם העובד…');
-        await api.adminSubmitAttendanceMonthOnBehalf({
-          employee_id: empId,
-          month_key: monthKey,
-          reason
-        });
-        setStatus(`הדיווח של ${employeeName} אושר ע״י אדמין והועבר לבקרת מנהל.`);
-        attendanceSummaryCache.clear();
-        lastContextSignature = '';
-        await renderWorkspace(true);
-      } catch (error) {
-        setStatus(error?.message || 'אישור הדיווח ע״י אדמין נכשל.', true);
-      } finally {
-        button.disabled = false;
-      }
-    });
   });
 
   view.querySelectorAll('[data-admin-payroll-open-pdf]').forEach((button) => {
@@ -1548,6 +1518,15 @@ function startWorkspaceRuntime() {
   observer.observe(app, { childList: true, subtree: true });
   window.addEventListener('storage', (event) => {
     if (event.key === MANAGER_WORKSPACE_TAB_KEY || event.key?.startsWith('manager_board_manager:')) scheduleSync();
+  });
+  document.addEventListener('app:notifications-refresh', () => {
+    attendanceSummaryCache.clear();
+    const openAttendanceHost = document.querySelector('[data-manager-attendance-host]:not([hidden])');
+    if (openAttendanceHost) {
+      return;
+    }
+    lastContextSignature = '';
+    scheduleSync();
   });
   scheduleSync();
 }

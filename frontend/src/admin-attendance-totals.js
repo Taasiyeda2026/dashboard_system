@@ -48,7 +48,10 @@ export function buildAdminAttendanceTotals(records = [], { monthKey, employeeIds
           ? roundCancellationMinutesUp(Math.max(0, number(outbound) - 45)) + roundCancellationMinutesUp(Math.max(0, number(inbound) - 45))
           : null
       },
-      kilometers: [true, 'true', 1].includes(first(row, ['publicTransport', 'PublicTransport', 'public_transport']))
+      kilometers: (
+        [true, 'true', 1].includes(first(row, ['publicTransport', 'PublicTransport', 'public_transport']))
+        && text(first(row, ['generationKind', 'generation_kind'])) !== 'daily_travel_cancellation'
+      )
         ? 0 : number(first(row, ['kilometers', 'Kilometers', 'roundtrip_km']))
     });
   }
