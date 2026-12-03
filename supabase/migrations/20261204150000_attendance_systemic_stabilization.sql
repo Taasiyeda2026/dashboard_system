@@ -2742,4 +2742,3 @@ $$;
 
 revoke all on function public.av2_submit_attendance_month(text, text) from public, anon;
 grant execute on function public.av2_submit_attendance_month(text, text) to authenticated;
-
