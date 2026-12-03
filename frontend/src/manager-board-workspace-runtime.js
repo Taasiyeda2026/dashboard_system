@@ -909,9 +909,11 @@ async function bindEmbeddedAttendance(report, roster, context, onWrite) {
     [data-manager-attendance-host] .attendance-control__day > .attendance-control__compact-row,
     [data-manager-attendance-host] .attendance-control__compact-columns {
       display: grid;
-      grid-template-columns: 5.8rem 5rem minmax(0,1.2fr) minmax(0,1fr) 6.5rem 4.5rem minmax(0,1fr) minmax(0,1fr);
-      padding: 6px 8px;
-      gap: 6px;
+      grid-template-columns: minmax(82px,9fr) minmax(60px,8fr) minmax(0,22fr) minmax(0,23fr) minmax(96px,12fr) minmax(48px,6fr) minmax(76px,10fr) minmax(76px,10fr);
+      padding: 0;
+      gap: 0;
+      align-items: stretch;
+      box-sizing: border-box;
       font-size: .83rem;
       overflow-wrap: anywhere;
     }
@@ -920,7 +922,24 @@ async function bindEmbeddedAttendance(report, roster, context, onWrite) {
     }
     [data-manager-attendance-host] .attendance-control__compact-heading { margin: 6px 8px; font-size: .9rem; }
     [data-manager-attendance-host] .attendance-control__compact-row .attendance-control__row-status { grid-column: auto; }
-    [data-manager-attendance-host] .attendance-control__employee-days { gap: 4px; }
+    [data-manager-attendance-host] .attendance-control__employee-days { gap: 0; padding: 0; margin: 0 8px 8px; border: 1px solid #dbe5ed; border-top: 0; border-radius: 0 0 6px 6px; overflow: hidden; }
+    [data-manager-attendance-host] .attendance-control__compact-columns { margin: 0 8px; border: 1px solid #dbe5ed; border-radius: 6px 6px 0 0; }
+    [data-manager-attendance-host] .attendance-control__employee-days > .attendance-control__day { margin: 0; border: 0; border-bottom: 1px solid #dbe5ed; border-radius: 0; }
+    [data-manager-attendance-host] .attendance-control__employee-days > .attendance-control__day:last-child { border-bottom: 0; }
+    [data-manager-attendance-host] .attendance-control__compact-row > *,
+    [data-manager-attendance-host] .attendance-control__compact-columns > * { min-width: 0; padding: 5px 6px; border-inline-end: 1px solid #e0e7ef; display: flex; align-items: center; justify-content: center; text-align: center; box-sizing: border-box; overflow-wrap: anywhere; }
+    [data-manager-attendance-host] :is(.attendance-control__compact-row,.attendance-control__compact-columns) > :is(:nth-child(3),:nth-child(4)) { justify-content: flex-start; text-align: start; }
+    [data-manager-attendance-host] :is(.attendance-control__compact-row,.attendance-control__compact-columns) > :last-child { border-inline-end: 0; }
+    [data-manager-attendance-host] .attendance-control__day > .attendance-control__compact-row { background: #fff; }
+    [data-manager-attendance-host] .attendance-control__day > .attendance-control__compact-row:hover { background: #f2f8fb; }
+    [data-manager-attendance-host] .attendance-control__reports { padding: 6px; }
+    [data-manager-attendance-host] .attendance-control__report { border-radius: 4px; box-shadow: none; }
+    [data-manager-attendance-host] .attendance-control__comparison-wrap { margin: 6px 8px; }
+    [data-manager-attendance-host] .attendance-control__comparison-table { border-radius: 4px; }
+    [data-manager-attendance-host] .attendance-control__comparison-table :is(th,td) { padding: 5px 8px; border-inline-end: 1px solid #e0e7ef; }
+    [data-manager-attendance-host] .attendance-control__comparison-table :is(th,td):last-child { border-inline-end: 0; }
+    [data-manager-attendance-host] .attendance-control__daily-travel > summary:not(.attendance-control__compact-row) { padding: 6px 8px; }
+    [data-manager-attendance-host] .attendance-control__conflict-marker { color: #946200; font-weight: 700; margin-inline-start: 4px; }
     [data-manager-attendance-host] .attendance-control__expense--compact {
       display: grid; grid-template-columns: auto minmax(0,1fr) auto auto; align-items: center; gap: 6px;
       padding: 6px 8px;
@@ -931,7 +950,7 @@ async function bindEmbeddedAttendance(report, roster, context, onWrite) {
     @media (max-width: 760px) {
       [data-manager-attendance-host] .attendance-control__compact-columns { display:none; }
       [data-manager-attendance-host] .attendance-control__day > .attendance-control__compact-row {
-        grid-template-columns: repeat(4,minmax(0,1fr)); gap: 3px 5px; font-size: .78rem;
+        grid-template-columns: repeat(4,minmax(0,1fr)); gap: 0; font-size: .78rem;
       }
       [data-manager-attendance-host] .attendance-control__compact-row > :is(:nth-child(3), :nth-child(4), :nth-child(7), :nth-child(8)) {
         grid-column: span 2;

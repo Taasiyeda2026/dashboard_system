@@ -2718,7 +2718,7 @@ export function resultsHtml(result, month = '', options = {}) {
           ${options.canDeleteAttendance && !approved && attendanceEntryRecordId(item) && !exportGenerationKind(item.attendance || row, (item.attendance || row)?._source) && !exportSourceRecordId(item.attendance || row, (item.attendance || row)?._source)
             ? `<button type="button" class="ds-btn ds-btn--sm" data-attendance-delete-record="${escapeHtml(item.id)}">מחיקת רשומה</button>` : ''}
           ${approved
-            ? `<span class="attendance-control__record-approved-indicator" aria-label="רשומה אושרה">✓ רשומה אושרה</span>${options.canDeleteAttendance && item.managerRecordApproved && attendanceEntryRecordId(item) && exportGenerationKind(item.attendance || row, (item.attendance || row)?._source) !== 'daily_travel_cancellation'
+            ? `${compact ? '' : '<span class="attendance-control__record-approved-indicator" aria-label="רשומה אושרה">✓ רשומה אושרה</span>'}${options.canDeleteAttendance && item.managerRecordApproved && attendanceEntryRecordId(item) && exportGenerationKind(item.attendance || row, (item.attendance || row)?._source) !== 'daily_travel_cancellation'
               ? `<button type="button" class="ds-btn ds-btn--sm" data-attendance-unapprove-record="${escapeHtml(item.id)}">ביטול אישור רשומה</button>` : ''}`
             : `<button type="button" class="ds-btn ds-btn--sm ds-btn--primary" data-attendance-approve-reported="${escapeHtml(item.id)}">אישור רשומה</button>`}
         </div>`;
@@ -2881,9 +2881,10 @@ export function resultsHtml(result, month = '', options = {}) {
         const current = item.final || item.attendance || item.dashboard || {};
         const hours = rowWorkHours(current);
         const needsApproval = !attendanceEntryIsResolved(item) || (attached ? !attendanceEntryIsResolved(attached) : false);
-        const dataIssue = hasDoubleCancellation
-          || (!attendanceEntryIsResolved(item) && ((row.kind === 'comparison' && comparisonHasIssue(item)) || trainingDetailsForRow(current)?.issue));
-        const rowStatus = !needsApproval && !hasDoubleCancellation ? '✓ אושר' : (dataIssue ? 'לבדיקה' : 'ממתין לאישור');
+        const cancellationRow = isAttendanceTravelTimeCancellation(item) || normalizeAttendanceName(current.activityType).includes('ביטולזמן');
+        const rowConflict = hasDoubleCancellation && cancellationRow;
+        const dataIssue = !attendanceEntryIsResolved(item) && ((row.kind === 'comparison' && comparisonHasIssue(item)) || trainingDetailsForRow(current)?.issue);
+        const rowStatus = !needsApproval ? '✓ אושר' : (dataIssue ? 'לבדיקה' : 'ממתין לאישור');
         const label = activityTypeDisplayLabel(current.activityType) || 'דיווח';
         const comparison = item.unmatched ? 'ללא התאמה'
           : row.kind !== 'comparison' || item.excludedFromActivityComparison ? '—'
@@ -2902,7 +2903,7 @@ export function resultsHtml(result, month = '', options = {}) {
              <span>${formatDurationHours(hours)} שעות</span>
              <span${item.unmatched || (item.differences || []).length ? ' class="attendance-control__row-status--issue"' : ''}>${shown(comparison)}</span>`
           : `<span>${shown(dateLabel(date))} · ${shown(label)}</span><span>${formatDurationHours(hours)} שעות</span>`;
-        return `<details class="attendance-control__day${needsApproval || hasDoubleCancellation ? '' : ' attendance-control__day--ok'}"${hasDoubleCancellation ? ' open' : ''} data-payroll-date="${escapeHtml(date)}" data-attendance-row-id="${escapeHtml(entryRecordId(item))}"${hasDoubleCancellation ? ' data-double-cancellation-day="1"' : ''}><summary${compact ? ' class="attendance-control__compact-row"' : ''}>${summary}<span class="attendance-control__row-status ${dataIssue ? 'attendance-control__row-status--issue' : needsApproval ? '' : 'attendance-control__row-status--ok'}">${rowStatus}</span></summary><div class="attendance-control__reports">${conflictNote}${reportHtml({ ...row, employeeId: employee.id, date })}</div></details>`;
+        return `<details class="attendance-control__day${needsApproval || rowConflict ? '' : ' attendance-control__day--ok'}" data-payroll-date="${escapeHtml(date)}" data-attendance-row-id="${escapeHtml(entryRecordId(item))}"${rowConflict ? ' data-double-cancellation-day="1"' : ''}><summary${compact ? ' class="attendance-control__compact-row"' : ''}>${summary}<span class="attendance-control__row-status ${dataIssue ? 'attendance-control__row-status--issue' : needsApproval ? '' : 'attendance-control__row-status--ok'}">${rowStatus}${rowConflict ? '<span class="attendance-control__conflict-marker" role="img" aria-label="חשד לכפל ביטול זמן" title="חשד לכפל ביטול זמן">⚠</span>' : ''}</span></summary><div class="attendance-control__reports">${rowConflict && !compact ? conflictNote : ''}${reportHtml({ ...row, employeeId: employee.id, date })}</div></details>`;
       }).join('');
     }).join('');
     const bulkAction = compact && currentEmployeeCanMutate && employeeEntries.some(entry =>
