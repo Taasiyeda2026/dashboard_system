@@ -378,6 +378,16 @@ api.attendanceControlRecordReviews = async function ({ recordIds = [] } = {}) {
   return Array.isArray(data) ? data : [];
 };
 
+api.managerBulkCourseReview = async function ({ employeeId, monthKey, records, apply = false }) {
+  await waitForSupabaseAuthSession({ timeoutMs: 7000 }).catch(() => null);
+  const { data, error } = await supabase.rpc('manager_bulk_course_review', {
+    p_employee_id: Number(employeeId), p_month: monthKey + '-01', p_records: records, p_apply: apply
+  });
+  if (error) throw new Error(error.message);
+  if (!Array.isArray(data)) throw new Error('attendance_bulk_invalid_response');
+  return data;
+};
+
 api.attendanceControlApproveRecord = async function (recordId, approved = true, expectedUpdatedAt = null) {
   const id = text(recordId);
   if (!id) throw new Error('חסר מזהה רשומת נוכחות לאישור.');

@@ -69,6 +69,13 @@ test('empty month is safe, counts stay zero and already-approved rows have no ac
   const approved = managerAttendancePriorityRows([members[0]], summary, resolveManagerAttendanceOverviewState);
   assert.equal(approved[0].priority, 4);
   assert.equal(approved[0].needsAttention, false);
+  const employee = { emp_id: '999' };
+  const [travelOnly] = managerAttendancePriorityRows([employee], {
+    supplementalReportsByEmployee: new Map([['999', true]])
+  }, resolveManagerAttendanceOverviewState);
+  assert.equal(travelOnly.recordCount, 0);
+  assert.equal(travelOnly.overview.actionKind, 'view');
+  assert.equal(travelOnly.overview.status, 'awaiting_employee');
 });
 
 test('overview queries record approvals and daily travel in team scope without writing', () => {
