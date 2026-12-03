@@ -1,7 +1,8 @@
 /**
  * Merge a previewed travel leg with a previously saved leg.
  * Preserves instructor-entered km/mode/cost when the route segment still matches.
- * sameLocation defaults to 0 km only when nothing was saved yet.
+ * A transition between activities at the same institution is part of the work
+ * sequence and always carries 0 minutes, 0 km and no fare.
  */
 
 export function legsShareRoute(previewLeg = {}, savedLeg = null) {
@@ -16,20 +17,16 @@ export function legsShareRoute(previewLeg = {}, savedLeg = null) {
 export function mergeDailyTravelLegValues(previewLeg = {}, savedLeg = null) {
   const same = legsShareRoute(previewLeg, savedLeg);
   const sameLocation = previewLeg.kind === 'between' && previewLeg.sameLocation === true;
-  const savedKm = same && savedLeg?.kilometers != null && savedLeg.kilometers !== ''
-    ? Number(savedLeg.kilometers)
-    : null;
+  if (sameLocation) {
+    return { ...previewLeg, minutes: 0, kilometers: 0, mode: 'car', transportCost: 0 };
+  }
   return {
     ...previewLeg,
     minutes: previewLeg.kind === 'between'
       ? previewLeg.gapMinutes
       : (same ? savedLeg.minutes : null),
-    kilometers: sameLocation
-      ? (Number.isFinite(savedKm) ? savedKm : 0)
-      : (same ? savedLeg.kilometers : null),
-    mode: same
-      ? (savedLeg.mode || 'car')
-      : (sameLocation ? 'car' : ''),
+    kilometers: same ? savedLeg.kilometers : null,
+    mode: same ? (savedLeg.mode || 'car') : '',
     transportCost: same ? Number(savedLeg.transportCost || 0) : 0,
   };
 }

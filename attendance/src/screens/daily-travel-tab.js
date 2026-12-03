@@ -3,7 +3,7 @@ import { saveHistoricalTravel } from '../services/historical-travel-save.js';
 import { createInputField } from '../components/field.js';
 import { createCompactSelect } from '../components/compact-select.js';
 import { createBoundedMonthPicker } from '../components/bounded-month-picker.js';
-import { summarizeDailyTravel } from '../services/daily-travel.js';
+import { summarizeDailyTravel, isSameInstitutionLeg } from '../services/daily-travel.js';
 import { withTravelDeadline, savedTravelMatchesDraft } from '../services/travel-request-guard.js';
 import { createReportedTravelTable } from '../components/reported-daily-travel.js';
 import { getMonthApproval, invalidateAttendanceCache } from '../services/attendance.service.js';
@@ -20,6 +20,7 @@ import {
 } from '../services/travel-readiness-sync.js';
 
 const LEG_LABELS = {outbound:'יציאה',between:'מעבר בין פעילויות',return:'חזרה'};
+const SAME_INSTITUTION_LABEL = 'רצף באותו מוסד';
 
 export function createDailyTravelTab({empId, initialDate, onEditHistorical}) {
   const panel = document.createElement('section');
@@ -409,7 +410,7 @@ export function createDailyTravelTab({empId, initialDate, onEditHistorical}) {
       const result=summarizeDailyTravel(reportLegs);
       const km=report?.total_km??result.kilometers;
       const minutes=report?.cancellation_minutes??result.cancellationMinutes;
-      const hasCarTravel=reportLegs.some(leg=>leg.mode!=='public_transport');
+      const hasCarTravel=reportLegs.some(leg=>leg.mode!=='public_transport' && !isSameInstitutionLeg(leg));
       if(hasCarTravel || Number(km||0)>0)addDetail('קילומטרים',Number(km||0).toLocaleString('he-IL')+' ק״מ');
       if(hasCarTravel || Number(minutes||0)>0)
         addDetail('ביטול זמן',formatTripDuration(minutes??0));
@@ -460,8 +461,10 @@ export function createDailyTravelTab({empId, initialDate, onEditHistorical}) {
     }
     for(const [index,leg] of legs.entries()){
       if(leg.kind==='between'){
-        // Keep server-side gap minutes without exposing them in the instructor UI.
-        if(leg.gapMinutes!=null)leg.minutes=Number(leg.gapMinutes);
+        // Gap minutes stay on the leg for different institutions; same-institution gaps are not travel.
+        if(isSameInstitutionLeg(leg)){
+          leg.minutes=0;leg.kilometers=0;leg.mode='car';leg.transportCost=0;
+        }else if(leg.gapMinutes!=null)leg.minutes=Number(leg.gapMinutes);
         continue;
       }
       if(leg.mode==='public_transport'){leg.minutes=0;continue;}
@@ -477,7 +480,7 @@ export function createDailyTravelTab({empId, initialDate, onEditHistorical}) {
     const totals=summarizeDailyTravel(legs);
     const publicTransportFare=legs.reduce((sum,leg)=>
       sum+(leg.mode==='public_transport'?Number(leg.transportCost||0):0),0);
-    const hasCarTravel=legs.some(leg=>leg.mode!=='public_transport');
+    const hasCarTravel=legs.some(leg=>leg.mode!=='public_transport' && !isSameInstitutionLeg(leg));
     const hasTransit=legs.some(leg=>leg.mode==='public_transport');
     const travelDetails=hasCarTravel && totals.kilometers!=null
       ? totals.kilometers+' ק״מ'
@@ -495,6 +498,21 @@ export function createDailyTravelTab({empId, initialDate, onEditHistorical}) {
       && (!legs[1]?.mode || legs[1].mode===legs[0]?.mode);
     let syncReturnMode=null;
     for(const [index,leg] of legs.entries()){
+      if(isSameInstitutionLeg(leg)){
+        leg.minutes=0;leg.kilometers=0;leg.mode='car';leg.transportCost=0;
+        const sequence=document.createElement('div');
+        sequence.className='av2-daily-travel__leg av2-daily-travel__sequence';
+        const sequenceLabel=document.createElement('strong');
+        sequenceLabel.textContent=SAME_INSTITUTION_LABEL;
+        sequence.append(sequenceLabel);
+        if(leg.to){
+          const place=document.createElement('span');
+          place.textContent=leg.to;
+          sequence.append(place);
+        }
+        legsArea.append(sequence);
+        continue;
+      }
       const block=document.createElement('div');
       block.className='av2-daily-travel__leg';
       const heading=document.createElement('strong');
@@ -582,8 +600,7 @@ export function createDailyTravelTab({empId, initialDate, onEditHistorical}) {
       mode.value=(leg.kind==='return' && sharedReturnMode ? legs[0].mode : leg.mode)||'';
       leg.mode=mode.value;
       modeWrap.append(modeText,mode);
-      if((leg.kind==='between' && leg.sameLocation===true)
-        || (leg.kind==='return' && sharedReturnMode))modeWrap.hidden=true;
+      if(leg.kind==='return' && sharedReturnMode)modeWrap.hidden=true;
       const fare=createInputField({
         id:'av2-leg-'+index+'-fare',label:'עלות',type:'number',
         value:leg.transportCost==null?'':String(leg.transportCost),
@@ -598,14 +615,6 @@ export function createDailyTravelTab({empId, initialDate, onEditHistorical}) {
       let transitDraft=Number(leg.transportCost||0);
       function syncMode(){
         const nextMode=mode.value;
-        if(leg.kind==='between' && leg.sameLocation===true){
-          leg.mode='car';
-          if(leg.kilometers==null || leg.kilometers==='')leg.kilometers=0;
-          leg.transportCost=0;
-          if(kmInput){kmInput.disabled=false;kmInput.value=String(leg.kilometers);}
-          if(kmWrap)kmWrap.hidden=false;
-          fare.wrap.hidden=true;fare.input.disabled=true;showSummary();return;
-        }
         if(previousMode==='car' && nextMode==='public_transport'){
           showSummary();
           carDraft={minutes:leg.minutes,kilometers:leg.kilometers};

@@ -2,17 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 
-test('travel preview defaults same-location km to 0 and preserves saved values via merge',async()=>{
+test('travel preview zeroes same-institution legs and keeps saved values for other legs via merge',async()=>{
  const api=await readFile(new URL('../attendance/src/services/daily-travel.service.js',import.meta.url),'utf8');
  const ui=await readFile(new URL('../attendance/src/screens/daily-travel-tab.js',import.meta.url),'utf8');
- const merge=await readFile(new URL('../attendance/src/services/daily-travel-leg-merge.js',import.meta.url),'utf8');
  assert.match(api,/leg\.kind==='between' && leg\.sameLocation===true/);
- assert.match(api,/leg\.kilometers==null \|\| leg\.kilometers==='' \? 0/);
  assert.match(ui,/mergeDailyTravelLegsList\(available, stored\?\.legs \|\| \[\]\)/);
  assert.match(ui,/if\(leg\.kind==='between'\)/);
- assert.match(ui,/leg\.kind==='between' && leg\.sameLocation===true/);
+ assert.match(ui,/isSameInstitutionLeg\(leg\)/);
  assert.match(ui,/noTravelLabel.hidden=!legs.length \|\| legs.some\(leg=>leg.kind==='between'\)/);
- assert.match(merge,/sameLocation defaults to 0 km only when nothing was saved/);
 });
 
 test('database RPC derives middle-gap minutes from attendance and applies 45-minute outer deductible',async()=>{

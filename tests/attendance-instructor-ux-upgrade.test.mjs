@@ -7,15 +7,17 @@ import { instructorAttendanceError } from '../attendance/src/services/instructor
 
 const read = (path) => readFile(new URL(`../${path}`, import.meta.url), 'utf8');
 
-test('merge preserves saved km on same-location between legs instead of forcing zero', () => {
+test('merge never carries kilometers or minutes on same-institution between legs', () => {
   const preview = {
     kind: 'between', from: 'א', to: 'א', sameLocation: true, gapMinutes: 40, contextFingerprint: 'fp1',
   };
   const saved = {
-    kind: 'between', from: 'א', to: 'א', sameLocation: true, kilometers: 12, mode: 'car',
+    kind: 'between', from: 'א', to: 'א', sameLocation: true, kilometers: 12, minutes: 40, mode: 'car',
     transportCost: 0, contextFingerprint: 'fp1',
   };
-  assert.equal(mergeDailyTravelLegValues(preview, saved).kilometers, 12);
+  const merged = mergeDailyTravelLegValues(preview, saved);
+  assert.equal(merged.kilometers, 0);
+  assert.equal(merged.minutes, 0);
   assert.equal(mergeDailyTravelLegValues(preview, null).kilometers, 0);
   assert.equal(
     mergeDailyTravelLegValues(
@@ -42,14 +44,14 @@ test('list merge rematches saved legs by route when preview order changes', () =
   assert.equal(merged[1].minutes, 50);
 });
 
-test('summarize includes corrected same-location kilometers', () => {
+test('summarize ignores stale kilometers and minutes on same-institution legs', () => {
   const legs = [
     { kind: 'outbound', minutes: 60, kilometers: 31, mode: 'car' },
     { kind: 'between', gapMinutes: 40, minutes: 40, kilometers: 8, sameLocation: true, mode: 'car' },
     { kind: 'return', minutes: 70, kilometers: 31, mode: 'car' },
   ];
   assert.deepEqual(summarizeDailyTravel(legs), {
-    complete: true, kilometers: 70, cancellationMinutes: 80,
+    complete: true, kilometers: 62, cancellationMinutes: 40,
   });
 });
 
@@ -85,19 +87,4 @@ test('month-submit missing travel maps to short instructor copy', () => {
     instructorAttendanceError({ message: 'attendance_daily_travel_reports_missing' }),
     /נסיעות לפני הגשת החודש/,
   );
-});
-
-test('staged migration preserves same-location km and caches bumped', async () => {
-  const migration = await read('supabase/migrations/20261123120000_preserve_same_location_travel_km.sql');
-  const sw = await read('attendance/sw.js');
-  const index = await read('attendance/index.html');
-  const frontendSw = await read('frontend/sw.js');
-  const config = await read('frontend/src/config.js');
-  assert.match(migration, /jsonb_typeof\(v_item->'kilometers'\) is distinct from 'number'/);
-  assert.match(migration, /do not apply to production without explicit approval/i);
-  assert.match(sw, /const CACHE_VERSION = 190/);
-  assert.match(index, /\?v=190/);
-  assert.doesNotMatch(index, /\?v=18[345]/);
-  assert.match(frontendSw, /const CACHE_VERSION = 2133/);
-  assert.match(config, /instructor-mobile-compact-20261123-v1/);
 });
