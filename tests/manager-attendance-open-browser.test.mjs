@@ -192,6 +192,7 @@ test('opens the selected manager report from its snapshot and reloads it across 
     await row.locator('[data-attendance-delete-record]').click();
     await row.waitFor({ state: 'detached' });
     await firstRow.getByText('קיים · 0 דיווחים').waitFor();
+    await first.locator('.attendance-control__daily-travel:not(.attendance-control__expense)').waitFor();
     assert.equal(await first.isVisible(), true);
     assert.equal(await attention.getAttribute('aria-pressed'), 'true');
     const reads = await page.evaluate(() => window.qaReads);

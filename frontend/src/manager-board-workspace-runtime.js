@@ -8,7 +8,7 @@ import { requestAttendanceCorrectionReason } from './manager-attendance-return-d
 import {
   managerAttendancePriorityRows,
   managerAttendanceAttentionTotals
-} from './manager-attendance-priority.js?v=20261203-manager-attendance-continuity-v1';
+} from './manager-attendance-priority.js?v=20261203-manager-travel-only-v1';
 import {
   managerAttendanceHandoffState,
   managerAttendanceHandoffTotals
@@ -25,7 +25,7 @@ import {
   attendanceMonthDateRange,
   bindAttendanceControl,
   resolveManagerAttendanceOverviewState
-} from './screens/attendance-control.js?v=20261203-manager-bulk-review-v1';
+} from './screens/attendance-control.js?v=20261203-manager-travel-only-v1';
 import { tableHtml as trackingTableHtml } from './manager-board-employee-file-tracking.js?v=20261004-overdue-date-red-v1';
 
 const MANAGER_WORKSPACE_TAB_KEY = 'manager_board_workspace_tab';
@@ -420,6 +420,7 @@ async function loadAttendanceSummary(roster, ym, force = false) {
   const pendingRecordsByEmployee = new Map(ids.map(id => [id, 0]));
   const pendingTravelByEmployee = new Map(ids.map(id => [id, 0]));
   const missingTravelByEmployee = new Map(ids.map(id => [id, 0]));
+  const supplementalReportsByEmployee = new Map();
   const pendingExpensesByEmployee = new Map(ids.map(id => [id, 0]));
   const reviewRows = recordsError ? [] : normalizeAttendanceApiRows(records)
     .filter(row => recordCounts.has(row.employeeId) && row.date.slice(0, 7) === ym);
@@ -456,6 +457,7 @@ async function loadAttendanceSummary(roster, ym, force = false) {
   }
   for (const [key, report] of travelByDay) {
     const [id, date] = key.split('|');
+    if (date.slice(0, 7) === ym && recordCounts.has(id)) supplementalReportsByEmployee.set(id, true);
     if (date.slice(0, 7) === ym && pendingTravelByEmployee.has(id)
       && !requiredTravelDays.has(key) && attendanceTravelHasCancellation(report) && !isDailyTravelReadyForSignoff(report)) {
       increment(pendingTravelByEmployee, id);
@@ -463,15 +465,15 @@ async function loadAttendanceSummary(roster, ym, force = false) {
   }
   for (const row of expensesError ? [] : expenses.value) {
     const id = text(row.emp_id);
-    if (pendingExpensesByEmployee.has(id) && text(row.expense_date).slice(0, 7) === ym && attendanceExpenseNeedsReview(row)) {
-      increment(pendingExpensesByEmployee, id);
-    }
+    if (!recordCounts.has(id) || text(row.expense_date).slice(0, 7) !== ym) continue;
+    supplementalReportsByEmployee.set(id, true);
+    if (attendanceExpenseNeedsReview(row)) increment(pendingExpensesByEmployee, id);
   }
 
   const value = {
     recordCounts, workflowByEmployee, approvals, records, recordsError, approvalsError, workflowError,
     auditByEmployee, auditError, pendingRecordsByEmployee, pendingTravelByEmployee,
-    missingTravelByEmployee, pendingExpensesByEmployee, reviewsError, travelError, expensesError
+    missingTravelByEmployee, pendingExpensesByEmployee, supplementalReportsByEmployee, reviewsError, travelError, expensesError
   };
   attendanceSummaryCache.set(key, { value, loadedAt: Date.now() });
   return value;

@@ -1202,7 +1202,7 @@ export function canManagerFinalizeEmployeeMonth(workflow = {}, { bypassMonthSubm
  * Single source of truth for manager-overview status + action.
  * Status badge and action button must always derive from this helper together.
  */
-export function resolveManagerAttendanceOverviewState({ workflow = {}, recordCount = 0 } = {}) {
+export function resolveManagerAttendanceOverviewState({ workflow = {}, recordCount = 0, hasSupplementalReports = false } = {}) {
   const resolved = resolvePayrollMonthWorkflow(workflow);
   const submissionStatus = normalizeAttendanceSubmissionStatus(
     workflow.attendance_submission_status || workflow.attendanceSubmissionStatus || resolved.submissionStatus
@@ -1258,7 +1258,7 @@ export function resolveManagerAttendanceOverviewState({ workflow = {}, recordCou
       opensManagerReview: true
     };
   }
-  if (!count) {
+  if (!count && !hasSupplementalReports) {
     return {
       status: 'no_report',
       statusLabel: 'לא נמצא דיווח',
@@ -3529,7 +3529,7 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
       );
       const travelEmployeeIds = [...new Set([
         ...attendanceRows.map(row => Number(row.employeeId)),
-        ...(compactManagerReview && selectedInstructor ? [Number(selectedInstructor)] : [])
+        ...(compactManagerReview ? [Number(selectedInstructor || initialTarget?.employeeId)] : [])
       ].filter(id => Number.isSafeInteger(id) && id > 0))];
       const scopedTravel = compactManagerReview && travelEmployeeIds.length
         ? await api.attendanceControlDailyTravelReports({ employeeIds: travelEmployeeIds, fromDate, toDate })
