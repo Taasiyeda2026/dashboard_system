@@ -1,3 +1,4 @@
+import { BASKET_114, peopleReview114, recommendationCount114 } from './questionnaire-114.js';
 import { PROGRAM_DETAIL_FIELDS, ADMIN_SECTIONS } from './constants.js';
 import { administrativeCompleted } from './readiness.js';
 import { answerText } from './final-answers.js';
@@ -31,7 +32,8 @@ export function questionnaireAssessment(association = {}, payload = {}) {
     const required = Array.isArray(question.required_documents) ? question.required_documents : [];
     const docs = (Array.isArray(payload.documents) ? payload.documents : []).filter((doc) => doc && typeof doc === 'object');
     const missingDocuments = required.some((id) => !docs.some((doc) => doc.id === id || doc.requirement_id === id));
-    const state = !has ? 'empty' : over ? 'over' : missingDocuments ? 'missing-document' : partial ? 'draft' : 'ok';
+    const optional114 = Number(association.code) === BASKET_114 && question.required === false;
+    const state = !has ? (optional114 && !filled(question.answer) && !filled(question.answer_extra) ? 'ok' : 'empty') : over ? 'over' : missingDocuments ? 'missing-document' : partial ? 'draft' : 'ok';
     return { has, partial, over, missingDocuments, state, complete: state === 'ok' };
   });
   return { total: rows.length, filled: rows.filter((r) => r.complete).length, started: rows.some((r) => r.has),
@@ -90,8 +92,19 @@ export function workspaceReadiness(row, allRows = []) {
   if (!checks.find((check) => check.id === 'administrative').verified) {
     gaps.push({ id: 'administrative', label: 'הגשה מנהלית', state: administrativeCompleted(admin) ? 'חלקי' : 'חסר' });
   }
+  if (associations.some((item) => Number(item.code) === BASKET_114)) {
+    const staff = peopleReview114(row, allRows);
+    const recommendations = recommendationCount114(p);
+    if (staff.some((item) => item.review !== 'טעון אימות מקצועי')) {
+      gaps.push({ id: 'people', label: 'סל 114 — השכלה, ניסיון ואסמכתאות צוות', state: 'חסר' });
+    }
+    if (recommendations < 3) {
+      gaps.push({ id: 'experience', label: `סל 114 — המלצות מתועדות מ־${recommendations} מתוך 3 מוסדות`, state: 'חסר' });
+    }
+    checks.push({ id: 'questionnaires', field: 'basket114', label: 'סל 114 — אימות שאלון, אסמכתאות ותנאי סף', professional: true, verified: false });
+  }
   const reviews = checks.filter((check) => check.professional && (
-    check.field === 'stem' ? !check.verified : !thresholdVerified
+    ['stem', 'basket114'].includes(check.field) ? !check.verified : !thresholdVerified
   )).map((check) => ({ ...check, state: 'לבדיקה' }));
   return { areas, checks, gaps, reviews, stem, total, answered, over,
     contentPct: total ? Math.round(answered / total * 100) : 0,

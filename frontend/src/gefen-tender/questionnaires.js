@@ -1,5 +1,6 @@
 import { BASKETS, PROGRAM_DETAIL_FIELDS } from './constants.js';
 import { answerText } from './final-answers.js';
+import { BASKET_114 } from './questionnaire-114.js';
 import {
   BASKET_112, displayAnswerValue, enrichQuestion112
 } from './questionnaire-112.js';
@@ -189,9 +190,7 @@ export function buildSubmissionAnswers(row) {
         key: `association.${i}.${j}`,
         question_id: enriched.id,
         number: enriched.number,
-        group: a.code === BASKET_112
-          ? (enriched.chapter_label || group)
-          : group,
+        group: [BASKET_112, BASKET_114].includes(a.code) ? (enriched.chapter_label || group) : group,
         label: enriched.label,
         value: a.code === BASKET_112 ? displayAnswerValue(enriched) : answerText(enriched.answer),
         limit: enriched.limit,

@@ -1,3 +1,6 @@
+import { BASKET_114, peopleReview114 } from './questionnaire-114.js';
+import { normalizeExperienceRecords, normalizeRecommendationRecords } from './program-records.js';
+import { submissionReadiness } from './workspace-readiness.js';
 import { EXCEL_FORMS, SHAREPOINT_BASE } from './constants.js';
 import { answerText, isFinalAnswer } from './final-answers.js';
 import { buildSubmissionAnswers } from './questionnaires.js';
@@ -67,14 +70,15 @@ export async function exportApprovedAnswersWorkbook(XLSX, program, code = null) 
   groups.forEach((g, gi) => {
     const entries = answers.filter((a) => a.group === g);
     const ws = XLSX.utils.aoa_to_sheet([
-      ['שאלה', 'מזהה', 'תשובה', 'תווים', 'מצב', 'מיפוי'],
+      ['שאלה', 'מזהה', 'תשובה', 'תווים', 'מצב', 'מיפוי', ...(Number(code) === BASKET_114 ? ['טקסט משלים'] : [])],
       ...entries.map((a) => [
         a.label,
         a.question_id || a.key,
         a.value,
         a.value.length,
         String(a.value || '').trim() ? 'מולאה' : 'להשלמה',
-        a.mapping_verified === true ? 'אומת' : 'לא אומת'
+        a.mapping_verified === true ? 'אומת' : 'לא אומת',
+        ...(Number(code) === BASKET_114 ? [a.answer_extra || ''] : [])
       ])
     ]);
     ws['!cols'] = [{ wch: 55 }, { wch: 24 }, { wch: 85 }, { wch: 10 }, { wch: 12 }, { wch: 12 }];
@@ -151,4 +155,42 @@ export async function exportOfficialFormPackage(XLSX, program, allRows, { approv
 
 export function downloadWorkbook(XLSX, wb, filename) {
   XLSX.writeFile(wb, filename);
+}
+
+export async function exportDraftPackage114(XLSX, program, allRows) {
+  const payload = program.payload || {};
+  const association = payload.associations?.find((item) => Number(item.code) === BASKET_114);
+  if (!association?.questions?.length) throw new Error('לא נמצא שאלון סל 114');
+  const scoped = { ...program, payload: { ...payload, associations: [association] } };
+  const answers = await exportApprovedAnswersWorkbook(XLSX, scoped, BASKET_114);
+  const { wb: forms } = await exportOfficialFormPackage(XLSX, scoped, allRows);
+  const append = (name, rows) => XLSX.utils.book_append_sheet(forms, XLSX.utils.aoa_to_sheet(rows), name);
+  append('ניסיון קודם', [
+    ['מוסד', 'תקופה', 'קהל יעד', 'פעילות', 'איש קשר', 'אסמכתה'],
+    ...normalizeExperienceRecords(payload.experience_records).map((r) =>
+      [r.organization, r.period, r.audience, r.activity, r.contact, r.evidence_url])
+  ]);
+  append('המלצות', [
+    ['ארגון', 'שם ממליץ', 'תפקיד', 'פרטי קשר', 'תאריך', 'קישור למסמך'],
+    ...normalizeRecommendationRecords(payload.recommendation_records).map((r) =>
+      [r.organization, r.recommender, r.role, r.contact, r.date, r.document_url])
+  ]);
+  append('בקרת צוות', [
+    ['תפקיד', 'שם', 'השכלה', 'ניסיון', 'אסמכתאות', 'מצב'],
+    ...peopleReview114(scoped, allRows).map((item) => Object.values(item))
+  ]);
+  const { gaps, reviews } = submissionReadiness(scoped, association, allRows);
+  append('בקרת סל 114', [
+    ['תוכנית', program.title, payload.number ?? ''],
+    ['סטטוס', 'טיוטה — טעון אימות מול שאלון 2027 הרשמי'],
+    ['דרישה', 'מצב'],
+    ...[...gaps, ...reviews].map((item) => [item.label, item.state]),
+    ...association.questions.filter((q) => q.attachments).map((q) => [q.label, q.attachments])
+  ]);
+  const { zipSync } = await import('fflate');
+  const workbook = (wb) => new Uint8Array(XLSX.write(wb, { bookType: 'xlsx', type: 'array' }));
+  return zipSync({
+    '114-draft-answers.xlsx': workbook(answers),
+    '114-draft-supporting-forms.xlsx': workbook(forms)
+  });
 }
