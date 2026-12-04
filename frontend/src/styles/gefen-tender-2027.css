@@ -1564,22 +1564,21 @@ html.dark .gt,
   font-weight: 600;
 }
 
-/* Program List Association Sub-Rows */
-.gt-association-cell {
-  padding: 0 !important;
+.gt-submission-group [data-submission-row] {
+  cursor: pointer;
 }
 
-.gt-association-line {
-  display: grid;
-  grid-template-columns: 14fr 9fr 12fr 14fr;
-  align-items: center;
-  gap: 8px;
-  padding: 7px 10px;
-  border-bottom: 1px solid var(--gt-border-subtle);
+.gt-submission-group [data-submission-row] > td,
+.gt-table .gt-submission-group-heading > th {
+  padding-block: 6px;
 }
 
-.gt-association-line:last-child {
-  border-bottom: 0;
+.gt-submission-group--valid {
+  background: color-mix(in srgb, var(--gt-surface), var(--gt-border) 22%);
+}
+
+.gt-table .gt-submission-group--valid .gt-submission-group-heading > th {
+  border-top: 2px solid var(--gt-border);
 }
 
 .gt-association-progress {
@@ -2048,11 +2047,6 @@ dialog.gt-work-dialog::backdrop {
 
   .gt-q-actions button {
     flex: 1 1 auto;
-  }
-
-  .gt-association-line {
-    grid-template-columns: 1fr 1fr;
-    gap: 4px 8px;
   }
 
   .gt button.gt-nav__btn {
