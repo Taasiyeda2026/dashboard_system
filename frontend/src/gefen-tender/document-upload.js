@@ -4,21 +4,21 @@
  */
 
 import { supabase } from '../supabase-client.js';
-import { RECOMMENDATION_FOLDER_BY_PROGRAM } from './constants.js';
+import { ADMIN_SECTIONS, RECOMMENDATION_FOLDER_BY_PROGRAM, SHAREPOINT_BASE } from './constants.js';
 
 export const GEFEN_DOC_MAX_BYTES = 5 * 1024 * 1024;
 
 /** Admin section file rules from tender practice: 5MB + allowed types. */
 export const ADMIN_FILE_RULES = {
   // Registration / tax certificates — PDF or image
-  1: { accept: ['.pdf', '.jpg', '.jpeg', '.png'], mime: ['application/pdf', 'image/jpeg', 'image/png'], maxBytes: GEFEN_DOC_MAX_BYTES, multiple: false, label: 'PDF / JPG / PNG עד 5MB' },
-  2: { accept: ['.pdf', '.jpg', '.jpeg', '.png'], mime: ['application/pdf', 'image/jpeg', 'image/png'], maxBytes: GEFEN_DOC_MAX_BYTES, multiple: false, label: 'PDF / JPG / PNG עד 5MB' },
-  3: { accept: ['.pdf'], mime: ['application/pdf'], maxBytes: GEFEN_DOC_MAX_BYTES, multiple: false, label: 'PDF עד 5MB' },
-  4: { accept: ['.pdf', '.jpg', '.jpeg', '.png'], mime: ['application/pdf', 'image/jpeg', 'image/png'], maxBytes: GEFEN_DOC_MAX_BYTES, multiple: false, label: 'PDF / JPG / PNG עד 5MB' },
+  1: { accept: ['.pdf', '.jpg', '.jpeg', '.png'], mime: ['application/pdf', 'image/jpeg', 'image/png'], maxBytes: GEFEN_DOC_MAX_BYTES, multiple: true, label: 'PDF / JPG / PNG עד 5MB' },
+  2: { accept: ['.pdf', '.jpg', '.jpeg', '.png'], mime: ['application/pdf', 'image/jpeg', 'image/png'], maxBytes: GEFEN_DOC_MAX_BYTES, multiple: true, label: 'PDF / JPG / PNG עד 5MB' },
+  3: { accept: ['.pdf'], mime: ['application/pdf'], maxBytes: GEFEN_DOC_MAX_BYTES, multiple: true, label: 'PDF עד 5MB' },
+  4: { accept: ['.pdf', '.jpg', '.jpeg', '.png'], mime: ['application/pdf', 'image/jpeg', 'image/png'], maxBytes: GEFEN_DOC_MAX_BYTES, multiple: true, label: 'PDF / JPG / PNG עד 5MB' },
   5: { accept: ['.pdf'], mime: ['application/pdf'], maxBytes: GEFEN_DOC_MAX_BYTES, multiple: true, label: 'PDF עד 5MB (ניתן כמה קבצים)' },
   6: { accept: ['.pdf'], mime: ['application/pdf'], maxBytes: GEFEN_DOC_MAX_BYTES, multiple: true, label: 'PDF עד 5MB (ניתן כמה קבצים)' },
   10: { accept: ['.pdf'], mime: ['application/pdf'], maxBytes: GEFEN_DOC_MAX_BYTES, multiple: true, label: 'PDF עד 5MB (ניתן כמה קבצים)' },
-  12: { accept: ['.pdf'], mime: ['application/pdf'], maxBytes: GEFEN_DOC_MAX_BYTES, multiple: false, label: 'PDF עד 5MB' }
+  12: { accept: ['.pdf'], mime: ['application/pdf'], maxBytes: GEFEN_DOC_MAX_BYTES, multiple: true, label: 'PDF עד 5MB' }
 };
 
 const DEFAULT_RULE = {
@@ -39,11 +39,7 @@ const DEFAULT_RULE = {
 
 export function fileRuleForArea(area, sectionNumber = null) {
   if (area === 'administrative' && sectionNumber != null) {
-    return ADMIN_FILE_RULES[Number(sectionNumber)] || {
-      ...DEFAULT_RULE,
-      multiple: true,
-      label: 'PDF / מסמך עד 5MB'
-    };
+    return ADMIN_FILE_RULES[Number(sectionNumber)] || DEFAULT_RULE;
   }
   return DEFAULT_RULE;
 }
@@ -61,6 +57,70 @@ export function normalizeDocuments(value) {
     }];
   }
   return [];
+}
+
+export function administrativeDocuments(section) {
+  const docs = normalizeDocuments(section?.documents);
+  // Older sections can have only a URL, including alongside an empty array.
+  return docs.length ? docs : normalizeDocuments(section?.url);
+}
+
+export function administrativeDocumentProgress(sections) {
+  let attached = 0;
+  let approved = 0;
+  for (let n = 1; n <= ADMIN_SECTIONS.length; n++) {
+    const section = sections?.[n];
+    if (!administrativeDocuments(section).length) continue;
+    attached++;
+    if (section.document_review === 'approved') approved++;
+  }
+  return { attached, approved };
+}
+
+export function withAdministrativeDocuments(section, documents) {
+  return {
+    ...section,
+    documents,
+    url: primaryDocumentUrl(documents),
+    document_review: ''
+  };
+}
+
+function documentUrl(value) {
+  try {
+    const url = new URL(value);
+    return ['http:', 'https:'].includes(url.protocol) ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+export function makeAdministrativeLink(value, name, docs) {
+  const url = documentUrl(value);
+  if (!url || url.protocol !== 'https:' || url.host !== new URL(SHAREPOINT_BASE).host
+      || url.username || url.password) {
+    throw new Error('יש להזין קישור HTTPS ל־SharePoint של הארגון.');
+  }
+
+  const identity = (href) => {
+    const link = documentUrl(href);
+    if (!link) return null;
+    // Direct document paths and library-view links can refer to the same file.
+    const path = (link.searchParams.get('id') || link.pathname).replace(/^\/:[a-z]:\/r(?=\/sites\/)/i, '');
+    if (path.startsWith('/sites/') && !/\.aspx$/i.test(path)) {
+      return link.host + new URL(path, link.origin).pathname.toLowerCase();
+    }
+    link.hash = '';
+    link.searchParams.sort();
+    return link.href;
+  };
+  if (docs.some((doc) => identity(doc.url) === identity(url.href))) {
+    throw new Error('המסמך כבר משויך לדרישה זו.');
+  }
+  const path = (url.searchParams.get('id') || url.pathname).split('/').at(-1);
+  let fileName = path;
+  try { fileName = decodeURIComponent(path); } catch { /* Use the URL segment as-is. */ }
+  return makeLinkedDocument(url.href, name || fileName);
 }
 
 export function primaryDocumentUrl(docs) {
@@ -167,7 +227,7 @@ export function renderDocumentUploader({
         <span class="gt-docs__name" title="${esc(d.name || '')}">${esc(d.name || 'מסמך')}</span>
         <span class="gt-docs__meta">${esc(fmtDate(d.uploaded_at || d.linked_at))}${d.source === 'link' ? ' · קישור' : ''}</span>
         <span class="gt-docs__actions">
-          ${d.url ? `<a class="gt-btn--sm" target="_blank" rel="noopener noreferrer" href="${esc(d.url)}">פתיחה</a>
+          ${documentUrl(d.url) ? `<a class="gt-btn--sm" target="_blank" rel="noopener noreferrer" href="${esc(d.url)}">${area === 'administrative' ? 'פתיחה וצפייה' : 'פתיחה'}</a>
           <a class="gt-btn--sm" target="_blank" rel="noopener noreferrer" href="${esc(d.url)}" download>הורדה</a>` : ''}
           <button type="button" class="gt-btn--sm" data-doc-replace="${esc(scopeKey)}" data-doc-index="${i}" ${disabled ? 'disabled' : ''}>החלפה</button>
           <button type="button" class="gt-btn--sm" data-doc-unlink="${esc(scopeKey)}" data-doc-index="${i}" ${disabled ? 'disabled' : ''}>הסרת שיוך</button>

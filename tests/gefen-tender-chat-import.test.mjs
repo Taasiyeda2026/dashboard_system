@@ -43,6 +43,45 @@ test('one paste resolves stable question IDs, basket numbers and current fields'
   assert.deepEqual(next.final_answers, row.payload.final_answers);
 });
 
+const affectedTitles = [
+  'MIT App Inventor', 'פורצות דרך', 'מנהיגות ירוקה', 'רוקחים עולם',
+  'אופק לתעשייה', 'התנסות בתעשייה', 'הקורס לפיתוח ופיצוח משחקי לוח'
+];
+
+for (const title of affectedTitles) {
+  test(`missing program name can be imported even when the display title is ${title}`, () => {
+    const row = { ...program(), title };
+    const input = packet([{ field: 'details.name', value: title }], title);
+    const { entries, revision } = prepareChatImport(input, [row]);
+    assert.equal(revision, row.revision);
+    assert.equal(entries[0].error, undefined);
+    assert.equal(entries[0].before.value, undefined);
+    assert.equal(entries[0].unchanged, false);
+    assert.equal(Object.hasOwn(row.payload.details, 'name'), false);
+    const saved = { ...row, payload: applyChatImport(row.payload, entries) };
+    assert.equal(saved.payload.details.name, title);
+    assert.ok(verifyChatImport(saved.payload, entries));
+    assert.equal(prepareChatImport(input, [saved]).entries[0].unchanged, true);
+    saved.payload.final_answers['details.name'] = { text: title };
+    assert.match(prepareChatImport(input, [saved]).entries[0].error, /אושרה/);
+  });
+}
+
+test('missing and null fields remain distinct from empty display values', () => {
+  const row = program();
+  row.payload.details.goal = null;
+  row.payload.details.mode = ['פרונטלי'];
+  const { entries } = prepareChatImport(packet([
+    { field: 'details.goal', value: '' },
+    { field: 'details.summary', value: row.payload.details.summary },
+    { field: 'details.mode', value: ['פרונטלי'] },
+    { field: 'syllabus', value: '' }
+  ]), [row]);
+  assert.ok(entries.every((entry) => !entry.error));
+  assert.deepEqual(entries.map(({ before }) => before.value), [null, 'תקציר קיים', ['פרונטלי'], undefined]);
+  assert.deepEqual(entries.map(({ unchanged }) => unchanged), [false, true, true, false]);
+});
+
 test('preview blocks approved fields, invalid limits and choices, duplicate targets and unknown fields', () => {
   const row = program();
   const { entries } = prepareChatImport(packet([
@@ -66,13 +105,20 @@ test('preview blocks approved fields, invalid limits and choices, duplicate targ
 
 test('full syllabus import preserves linked documents and matching session metadata', () => {
   const row = program();
+  row.payload.syllabus_sessions.push({ id: 'known', topic: 'קודם', duration_minutes: 60 });
   const { entries } = prepareChatImport(packet([{ field: 'syllabus_sessions', value: [
     { id: 'existing', topic: 'חדש', content: 'תוכן', meeting_from: 1, meeting_to: 2 },
-    { topic: 'נוסף', content: 'תוכן נוסף', duration_minutes: 45 }
+    { id: 'known', topic: 'משך קיים', content: 'תוכן' },
+    { topic: 'נוסף', content: 'תוכן נוסף', duration_minutes: 45 },
+    { topic: 'משך לא ידוע', content: 'תוכן נוסף' }
   ] }], row.title), [row]);
   assert.equal(entries[0].error, undefined);
   const next = applyChatImport(row.payload, entries);
-  assert.equal(next.syllabus_sessions.length, 2);
+  assert.equal(next.syllabus_sessions.length, 4);
+  assert.equal(Object.hasOwn(next.syllabus_sessions[0], 'duration_minutes'), false);
+  assert.equal(next.syllabus_sessions[1].duration_minutes, 60);
+  assert.equal(next.syllabus_sessions[2].duration_minutes, 45);
+  assert.equal(Object.hasOwn(next.syllabus_sessions[3], 'duration_minutes'), false);
   assert.equal(next.syllabus_sessions[0].source, 'מקור');
   assert.equal(next.syllabus_sessions[0].meeting_label, '1–2');
   assert.deepEqual(next.syllabus_documents, row.payload.syllabus_documents);

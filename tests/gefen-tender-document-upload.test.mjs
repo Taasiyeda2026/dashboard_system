@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { runInNewContext } from 'node:vm';
 import { transformSync } from 'esbuild';
 import {
-  ADMIN_FILE_RULES,
+  administrativeDocuments, administrativeDocumentProgress, withAdministrativeDocuments,
+  makeAdministrativeLink, ADMIN_FILE_RULES,
   GEFEN_DOC_MAX_BYTES,
   fileRuleForArea,
   makeLinkedDocument,
@@ -22,8 +23,9 @@ test('admin file rules enforce 5MB and typed accepts for key sections', () => {
   assert.equal(ADMIN_FILE_RULES[1].maxBytes, GEFEN_DOC_MAX_BYTES);
   assert.deepEqual(ADMIN_FILE_RULES[3].accept, ['.pdf']);
   assert.equal(ADMIN_FILE_RULES[5].multiple, true);
-  assert.equal(ADMIN_FILE_RULES[12].multiple, false);
+  assert.equal(ADMIN_FILE_RULES[12].multiple, true);
   const rule = fileRuleForArea('administrative', 3);
+  assert.equal(rule.multiple, true);
   assert.equal(rule.accept.includes('.pdf'), true);
   assert.equal(rule.accept.includes('.docx'), false);
 });
@@ -58,6 +60,32 @@ test('makeLinkedDocument keeps SharePoint link option', () => {
   assert.equal(doc.name, 'אישור');
   assert.equal(doc.url.includes('sharepoint.com'), true);
   assert.throws(() => makeLinkedDocument(''), /קישור/);
+});
+
+test('administrative attachments preserve legacy data and track review independently of submission', () => {
+  const url = 'https://think365orgil.sharepoint.com/sites/taasiyeda2027/file.pdf';
+  const section = { documents: [], url, expiry: '2026-05-01', status: 'הועלה / נחתם בגפ״ן', notes: 'לשמור' };
+  const docs = administrativeDocuments(section);
+  assert.equal(docs[0].url, url);
+  assert.deepEqual(administrativeDocumentProgress({ 1: section, 2: { document_review: 'approved' } }),
+    { attached: 1, approved: 0 });
+  const approved = { ...section, document_review: 'approved' };
+  assert.deepEqual(administrativeDocumentProgress({ 1: approved }), { attached: 1, approved: 1 });
+  const updated = withAdministrativeDocuments(approved, []);
+  assert.deepEqual(updated, { ...section, documents: [], url: '', document_review: '' });
+  assert.deepEqual(administrativeDocumentProgress({ 1: updated }), { attached: 0, approved: 0 });
+});
+
+test('administrative links accept existing organizational SharePoint files without duplicate associations', () => {
+  const base = 'https://think365orgil.sharepoint.com';
+  const path = '/sites/taasiyeda2027/Shared Documents/test.pdf';
+  const doc = makeAdministrativeLink(base + path, '', []);
+  assert.equal(doc.name, 'test.pdf');
+  assert.throws(() => makeAdministrativeLink(base + path + '?web=1#view', '', [doc]), /כבר משויך/);
+  assert.throws(() => makeAdministrativeLink(base + '/:b:/r' + path + '?csf=1', '', [doc]), /כבר משויך/);
+  assert.throws(() => makeAdministrativeLink(base + '/sites/taasiyeda2027/Forms/AllItems.aspx?id=' + encodeURIComponent(path), '', [doc]),
+    /כבר משויך/);
+  assert.throws(() => makeAdministrativeLink('https://example.test/test.pdf', '', []), /SharePoint/);
 });
 
 test('renderDocumentUploader is compact and exposes open/replace/unlink hooks', () => {
@@ -108,7 +136,7 @@ test('screen wires upload zones across admin program operator and documents tabs
   assert.match(src, /recommendations_documents/);
   assert.match(src, /scopeKey: `operator:\$\{row\.id\}`/);
   assert.match(src, /data-doc-drop/);
-  assert.match(src, /section\.documents = normalizeDocuments/);
+  assert.match(src, /withAdministrativeDocuments\(a\.payload/);
   assert.doesNotMatch(src, /section\.status\s*=\s*['"]הושלם['"]/);
 });
 

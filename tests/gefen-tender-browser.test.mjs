@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { build } from 'esbuild';
 import { chromium, expect } from '@playwright/test';
+import { ADMIN_SECTIONS } from '../frontend/src/gefen-tender/constants.js';
 import { DEFAULT_TEMPLATE_MAPS, OFFICIAL_HEADERS } from '../frontend/src/gefen-tender/excel-templates.js';
 
 // Test-only dependency injection. The app's real authentication and Supabase
@@ -67,11 +68,22 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
         person_experience_records: [{ id: 'pexp1', domain: 'תחום קיים', detail: 'פירוט', archived_evidence: 'preserve' }],
         person_recommenders: [{ id: 'prec1', name: 'ממליץ בדיקה', notes: 'לשמר' }]
       } },
-      { id: 'admin-test', kind: 'administrative', title: 'מנהל בדיקה', revision: 1, payload: { sections: { 1: { notes: 'הערה קיימת', status: 'בהכנה' } } } }
+      { id: 'admin-test', kind: 'administrative', title: 'מנהל בדיקה', revision: 1, payload: { sections: { 1: { notes: 'הערה קיימת', status: 'בהכנה', expiry: '2027-12-31' } } } }
     ];
     window.fixtureWrites = [];
     window.fixtureHistory = [];
+    window.fixtureSharePointActions = [];
     window.tenderTestApi = {
+      functions: {
+        async invoke(name, { body }) {
+          window.fixtureSharePointActions.push(body.action);
+          if (name !== 'gefen-tender-sharepoint' || body.action !== 'upload') throw new Error('Unexpected SharePoint action');
+          return { data: { document: {
+            name: body.file_name, source: 'upload', item_id: body.file_name,
+            url: `https://think365orgil.sharepoint.com/sites/taasiyeda2027/${body.file_name}`
+          } } };
+        }
+      },
       from(table) {
         let id;
         const filters = [];
@@ -293,6 +305,55 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
     await page.locator('button[data-admin-edit="1"]').first().click();
     await page.locator('[data-admin-panel="1"] [data-a="notes"]').fill('הערה מנהלית שנשמרת אוטומטית');
     await expect.poll(() => page.evaluate(() => window.fixtureRows.find((r) => r.kind === 'administrative').payload.sections[1].notes)).toBe('הערה מנהלית שנשמרת אוטומטית');
+    const adminRow = page.locator('[data-admin-expand="1"]');
+    const adminPanel = page.locator('[data-admin-panel="1"]');
+    const adminTable = page.locator('.gt-admin-table');
+    const adminSection = () => page.evaluate(() => window.fixtureRows.find((r) => r.kind === 'administrative').payload.sections[1]);
+    const documentStatus = (status, tone) => expect(adminRow.locator(`.gt-status-text--${tone}`).filter({ hasText: status })).toBeVisible();
+    await expect(adminTable.getByRole('columnheader', { name: 'תוקף', exact: true })).toHaveCount(0);
+    await expect(adminTable.locator('input[type="date"]')).toHaveCount(0);
+    assert.ok(decodeURIComponent(await page.getByRole('link', { name: 'פתיחת תיקיית SharePoint' }).getAttribute('href'))
+      .endsWith('/ניהול/מכרז גפן 2027/11 - טופס מנהלי והצהרות'));
+    await documentStatus('חסר מסמך', 'danger');
+    const file = (name) => ({ name, mimeType: 'application/pdf', buffer: Buffer.from('%PDF fixture') });
+    const input = adminPanel.locator('[data-doc-file]');
+    await input.setInputFiles([file('first.pdf'), file('second.pdf')]);
+    await expect(adminPanel.locator('.gt-docs__item')).toHaveCount(2);
+    await documentStatus('ממתין לבדיקה', 'warn');
+    await expect(page.getByText(`צורפו 1 מתוך ${ADMIN_SECTIONS.length}`)).toBeVisible();
+    await adminPanel.locator('[data-a="document_review"]').selectOption('approved');
+    await documentStatus('נבדק ואושר', 'ok');
+    await expect(page.getByText(`אושרו 1 מתוך ${ADMIN_SECTIONS.length}`)).toBeVisible();
+    await expect(page.getByText(`הוגשו בגפ״ן 0 מתוך ${ADMIN_SECTIONS.length}`)).toBeVisible();
+
+    await adminPanel.locator('[data-doc-link-open]').click();
+    const linkDialog = page.getByRole('dialog', { name: 'צירוף אסמכתא' });
+    const linkInput = linkDialog.getByLabel('כתובת המסמך');
+    const sharePointSite = 'https://think365orgil.sharepoint.com/sites/taasiyeda2027';
+    await linkInput.fill(`${sharePointSite}/first.pdf?web=1`);
+    await linkDialog.getByRole('button', { name: 'צירוף קישור' }).click();
+    await expect(linkDialog.getByRole('alert')).toContainText('כבר משויך');
+    await linkInput.fill(`${sharePointSite}/existing.pdf`);
+    await linkDialog.getByRole('button', { name: 'צירוף קישור' }).click();
+    await expect(adminPanel.locator('.gt-docs__item')).toHaveCount(3);
+    await expect(adminPanel.getByRole('link', { name: 'פתיחה וצפייה' }).last()).toHaveAttribute('href', `${sharePointSite}/existing.pdf`);
+    await documentStatus('ממתין לבדיקה', 'warn');
+
+    const replacementPicker = page.waitForEvent('filechooser');
+    await adminPanel.locator('[data-doc-replace]').first().click();
+    await (await replacementPicker).setFiles(file('replaced.pdf'));
+    await expect(adminPanel.locator('.gt-docs__item').first()).toContainText('replaced.pdf');
+    await page.evaluate(() => { window.confirm = () => false; });
+    await adminPanel.locator('[data-doc-unlink]').last().click();
+    await expect(adminPanel.locator('.gt-docs__item')).toHaveCount(3);
+    await page.evaluate(() => { window.confirm = () => true; });
+    await adminPanel.locator('[data-doc-unlink]').last().click();
+    await expect(adminPanel.locator('.gt-docs__item')).toHaveCount(2);
+    const savedAdmin = await adminSection();
+    assert.equal(savedAdmin.expiry, '2027-12-31');
+    assert.equal(savedAdmin.status, 'בהכנה');
+    assert.deepEqual(savedAdmin.documents.map(({ name }) => name), ['replaced.pdf', 'second.pdf']);
+    assert.deepEqual(await page.evaluate(() => window.fixtureSharePointActions), ['upload', 'upload', 'upload']);
     await page.locator('[data-tab="operator"]').click();
     await page.locator('button[data-select="test-person"]').first().click();
     await page.locator('[data-pexp-id="pexp1"][data-pexp-field="detail"]').fill('ניסיון מקצועי מעודכן לבדיקה');
@@ -436,6 +497,7 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
     await importDialog.getByRole('button', { name: 'אישור ושמירת הנבחרים' }).click();
     await expect(page.getByText(/נשמרו ואומתו 2 שינויים מול Supabase/)).toBeVisible();
     assert.equal(await page.evaluate(() => window.fixtureRows[0].payload.syllabus_sessions[0].topic), 'סילבוס לבדיקה');
+    assert.equal(await page.evaluate(() => Object.hasOwn(window.fixtureRows[0].payload.syllabus_sessions[0], 'duration_minutes')), false);
     assert.equal(await page.evaluate(() => window.fixtureRows[0].payload.associations[0].questions[1].answer), 'תשובה באישור מרוכז');
     assert.deepEqual(errors, []);
   } finally {
