@@ -60,7 +60,7 @@ test('all structured editors and non-112 question normalization retain unrecogni
 });
 
 test('a syllabus with an unfinished meeting remains in the program gap list', () => {
-  const row = { kind: 'program', payload: { syllabus_sessions: [
+  const row = { kind: 'program', payload: { associations: [{ code: 112, status: 'להגיש' }], syllabus_sessions: [
     { id: 'one', topic: 'Research', content: 'Preparing a question' },
     { id: 'two', topic: 'Presentation', content: '' }
   ] } };
@@ -68,4 +68,20 @@ test('a syllabus with an unfinished meeting remains in the program gap list', ()
   assert.equal(syllabusState(), 'חלקי');
   row.payload.syllabus_sessions[1].content = 'Present findings';
   assert.equal(syllabusState(), 'מולא');
+});
+
+test('valid baskets add no submission work while shared requirements still apply to mixed programs', () => {
+  const current = { code: 112, status: 'חידוש / תוכנית חדשה', eligibility_verified: true, mapping_verified: true };
+  const validStem = { code: 706, status: 'בתוקף', validity: 'תשפ״ח', submitted_at: '2026-11-30',
+    questions: [{ answer: 'retained response', limit: 1 }] };
+  const validOnly = { kind: 'program', payload: { associations: [validStem] } };
+  const mixed = { kind: 'program', payload: { associations: [validStem, current] } };
+  const archived = workspaceReadiness(validOnly);
+  assert.deepEqual([archived.areas, archived.gaps, archived.reviews, archived.stem], [[], [], [], null]);
+  const readiness = workspaceReadiness(mixed);
+  assert.deepEqual(readiness, workspaceReadiness({ ...mixed, payload: { associations: [current] } }));
+  assert.ok(readiness.gaps.some(({ id }) => id === 'syllabus'));
+  assert.deepEqual(workspaceMetrics([mixed, validOnly]), {
+    programs: 2, requiredPrograms: 1, required: 1, completed: 0, inProgress: 0, gaps: 1
+  });
 });

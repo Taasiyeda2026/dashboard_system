@@ -6,7 +6,7 @@ import { normalizeSyllabusSessions, experienceFilled, recommendationsFilled, doc
 import { stemAssessment } from './stem-criteria.js';
 
 const filled = (value) => Boolean(answerText(value).trim());
-export const requiresSubmission = (association) => ['תוכנית חדשה', 'חידוש / תוכנית חדשה', 'להגיש'].includes(association.status);
+export const requiresSubmission = (association) => ['תוכנית חדשה', 'חידוש / תוכנית חדשה', 'להגיש'].includes(association?.status);
 
 export function questionnaireAssessment(association = {}, payload = {}) {
   const questions = association.questions || [];
@@ -44,6 +44,10 @@ export function questionnaireAssessment(association = {}, payload = {}) {
 export function workspaceReadiness(row, allRows = []) {
   const p = row.payload || {};
   const associations = (p.associations || []).filter(requiresSubmission);
+  if (!associations.length) {
+    return { areas: [], checks: [], gaps: [], reviews: [], stem: null,
+      total: 0, answered: 0, over: 0, contentPct: 0, complianceVerified: false };
+  }
   const questions = associations.map((a) => questionnaireAssessment(a, p));
   const total = questions.reduce((n, q) => n + q.total, 0);
   const answered = questions.reduce((n, q) => n + q.filled, 0);
@@ -52,7 +56,7 @@ export function workspaceReadiness(row, allRows = []) {
   const people = allRows.filter((item) => item.kind === 'operator');
   const developers = (p.developer_ids || []).filter((id) => people.some((person) => person.id === id));
   const operators = (p.operator_ids || []).filter((id) => people.some((person) => person.id === id));
-  const hasStem = (p.associations || []).some((a) => Number(a.code) === 706);
+  const hasStem = associations.some((a) => Number(a.code) === 706);
   const stem = hasStem ? stemAssessment(p) : null;
   const admin = allRows.find((item) => item.kind === 'administrative');
   const forms = hasStem ? [151, 159, 160, 174] : [159, 160, 174];
@@ -60,7 +64,7 @@ export function workspaceReadiness(row, allRows = []) {
     const template = admin?.payload?.excel_templates?.[code];
     return template?.mapping_verified === true && Boolean(template.base64 || template.storage_path);
   });
-  const thresholdVerified = associations.length > 0 && associations.every((a) => a.eligibility_verified === true);
+  const thresholdVerified = associations.every((a) => a.eligibility_verified === true);
   const sessions = normalizeSyllabusSessions(p.syllabus_sessions).filter((session) => !session.optional);
   const hasSyllabusContent = sessions.some((session) => session.topic.trim() || session.content.trim())
     || Boolean(String(p.syllabus || '').trim());
@@ -70,7 +74,7 @@ export function workspaceReadiness(row, allRows = []) {
   const completeOrMissing = (has) => has ? 'מולא' : 'חסר';
   const areas = [
     { id: 'details', label: 'פרטי התוכנית', state: detailCount === PROGRAM_DETAIL_FIELDS.length ? 'מולא' : detailCount ? 'חלקי' : 'חסר', field: 'summary' },
-    { id: 'questionnaires', label: 'תשובות לשאלונים', state: !associations.length ? 'לא רלוונטי' : over ? 'חריגה' : questions.every((q) => q.complete) ? 'מולא' : questions.some((q) => q.started) ? 'חלקי' : 'חסר', field: 'questionnaires' },
+    { id: 'questionnaires', label: 'תשובות לשאלונים', state: over ? 'חריגה' : questions.every((q) => q.complete) ? 'מולא' : questions.some((q) => q.started) ? 'חלקי' : 'חסר', field: 'questionnaires' },
     { id: 'syllabus', label: 'סילבוס', state: syllabusState },
     { id: 'people', label: 'מפתחים ומפעילים', state: developers.length && operators.length ? 'מולא' : developers.length || operators.length ? 'חלקי' : 'חסר' },
     { id: 'experience', label: 'ניסיון והמלצות', state: experienceFilled(p) && recommendationsFilled(p) ? 'מולא' : experienceFilled(p) || recommendationsFilled(p) ? 'חלקי' : 'חסר' },
@@ -83,11 +87,11 @@ export function workspaceReadiness(row, allRows = []) {
     { id: 'administrative', label: 'הגשה מנהלית', verified: administrativeCompleted(admin) === ADMIN_SECTIONS.length }
   ];
   const gaps = areas.filter((area) => !['מולא', 'לא רלוונטי'].includes(area.state));
-  if (associations.length && !checks.find((check) => check.id === 'administrative').verified) {
+  if (!checks.find((check) => check.id === 'administrative').verified) {
     gaps.push({ id: 'administrative', label: 'הגשה מנהלית', state: administrativeCompleted(admin) ? 'חלקי' : 'חסר' });
   }
   const reviews = checks.filter((check) => check.professional && (
-    check.field === 'stem' ? !check.verified : associations.length && !thresholdVerified
+    check.field === 'stem' ? !check.verified : !thresholdVerified
   )).map((check) => ({ ...check, state: 'לבדיקה' }));
   return { areas, checks, gaps, reviews, stem, total, answered, over,
     contentPct: total ? Math.round(answered / total * 100) : 0,
@@ -102,7 +106,8 @@ export function workspaceMetrics(rows) {
     required: required.length, completed,
     inProgress: required.filter(({ association }) => !association.submitted_at && questionnaireAssessment(association).started).length,
     gaps: required.filter(({ row, association }) => {
-      const { gaps, reviews } = workspaceReadiness(row, rows);
-      return !questionnaireAssessment(association, row.payload).complete || gaps.length > 0 || reviews.length > 0;
+      const scopedRow = { ...row, payload: { ...row.payload, associations: [association] } };
+      const { gaps, reviews } = workspaceReadiness(scopedRow, rows);
+      return gaps.length > 0 || reviews.length > 0;
     }).length };
 }

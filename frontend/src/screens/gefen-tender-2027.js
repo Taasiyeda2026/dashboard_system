@@ -682,24 +682,25 @@ export async function mountGefenTender(root) {
         const associations = r.payload?.associations || [];
         const readiness = workspaceReadiness(r, rows);
         const assessmentRows = associations.map(a => {
-          const assessment = questionnaireAssessment(a, r.payload);
+          const required = needsSubmission(a);
+          const assessment = required ? questionnaireAssessment(a, r.payload) : null;
           const binder = `${a.code} · ${BASKETS[a.code] || ''}`;
           return `<div class="gt-association-line">
             <span>${esc(binder)}</span>
             <span>${statusText(a.validity || '—')}</span>
-            <span>${statusText(a.status || '—', needsSubmission(a) ? 'info' : 'muted')}</span>
-            ${assessment.total || needsSubmission(a)
+            <span>${statusText(a.status || '—', required ? 'info' : 'muted')}</span>
+            ${required
               ? `<button type="button" class="gt-text-action gt-association-progress" data-goto-submission="${esc(r.id)}" data-submission-code="${Number(a.code)}" aria-label="פתיחת שאלון ${esc(a.code)}">
                 ${assessment.total ? `<progress max="${assessment.total}" value="${assessment.filled}" aria-label="תשובות שמולאו"></progress><bdi>${assessment.filled}/${assessment.total}</bdi>` : 'שאלון טרם הוזן'}
-              </button>` : '<span>—</span>'}
+              </button>` : '<span></span>'}
           </div>`;
         }).join('');
         return `<tr><td><bdi>${esc(r.payload?.number ?? '—')}</bdi></td>
           <td><button type="button" class="gt-text-action gt-program-name" data-select="${esc(r.id)}">${esc(r.title)}</button></td>
           <td colspan="4" class="gt-association-cell">${assessmentRows || '—'}</td>
-          <td><button type="button" class="gt-text-action" data-program-gaps="${esc(r.id)}">
+          <td>${readiness.areas.length ? `<button type="button" class="gt-text-action" data-program-gaps="${esc(r.id)}">
             ${statusText(gapSummary(readiness), readiness.gaps.length ? 'warn' : readiness.reviews.length ? 'info' : 'muted')}
-          </button></td>
+          </button>` : ''}</td>
         </tr>`;
     }).join('') || `<tr><td colspan="7"><div class="gt-empty">אין תוכניות להצגה.</div></td></tr>`}</tbody></table></div>`;
   }
@@ -858,19 +859,20 @@ export async function mountGefenTender(root) {
     }, { filled: 0, total: 0 });
     let content;
     if (area === 'questionnaires') {
-      const hasStem = associations.some((a) => Number(a.code) === 706);
       const association = associations.find((a) => Number(a.code) === submissionCode);
-      if (hasStem && stemMode) {
-        const status = association?.status;
+      if (stemMode && Number(association?.code) === 706) {
+        const required = needsSubmission(association);
+        const status = [association.validity, association.status].filter(Boolean).join(' · ');
         content = `<div class="gt-toolbar gt-submission-scope">
           ${associations.length > 1
             ? `<label>תת סל <select data-submission-code-select>${scopeOptions(associations, submissionCode)}</select></label>`
             : association ? `<strong>${esc(association.code)} · ${esc(BASKETS[association.code] || '')}</strong>` : ''}
-          ${status ? `<span class="gt-scope-status">סטטוס השיוך: ${statusText(status, needsSubmission(association) ? 'info' : 'muted')}</span>` : ''}
+          ${status ? `<span class="gt-scope-status">סטטוס השיוך: ${statusText(status, required ? 'info' : 'muted')}</span>` : ''}
           <button type="button" data-questionnaire-mode>לשאלון תת סל 706</button>
-        <button type="button" data-direct-form="151">ייצוא Excel</button></div>${renderStemCriteria(p, esc)}`;
+          ${required ? '<button type="button" data-direct-form="151">ייצוא Excel</button>' : ''}
+        </div>${renderStemCriteria(p, esc, required)}`;
       } else {
-        content = submissionTab(row, { associations, association, hasStem, readiness, requiredAssocs, reqTotals });
+        content = submissionTab(row, { associations, association, readiness, requiredAssocs, reqTotals });
       }
     } else if (area === 'documents') {
       content = `<nav class="gt-subnav" aria-label="מסמכים ומאגר ידע">${[['documents', 'מסמכים'], ['knowledge', 'מאגר ידע'], ['historical', 'תשובות היסטוריות']].map(([key, label]) =>
@@ -886,7 +888,7 @@ export async function mountGefenTender(root) {
         <span class="gt-status" data-gt-status role="status" aria-live="polite"></span>
       </div>
       <div class="gt-dossier-head__actions">
-        <button type="button" data-program-gaps="${esc(row.id)}">${statusText(gapSummary(readiness), readiness.gaps.length ? 'warn' : readiness.reviews.length ? 'info' : 'ok')}</button>
+        ${requiredAssocs.length ? `<button type="button" data-program-gaps="${esc(row.id)}">${statusText(gapSummary(readiness), readiness.gaps.length ? 'warn' : readiness.reviews.length ? 'info' : 'ok')}</button>` : ''}
         <button type="button" data-chat-import>קליטה מ־ChatGPT</button>
         <button type="button" data-change-history>היסטוריית שינויים</button>
         <button type="button"${tab === 'submission' ? ' class="gt-btn--primary"' : ''} data-export-dialog>הפקת מסמכים</button>
@@ -898,11 +900,11 @@ export async function mountGefenTender(root) {
       ${research ? `${statusText('מסמך משויך', 'ok')}
         <span>${esc(research.name)}</span>
         <a class="gt-btn--sm" href="${esc(research.url)}" target="_blank" rel="noopener noreferrer">צפייה במסמך</a>`
-        : statusText('טרם שויך מסמך')}
+        : requiredAssocs.length ? statusText('טרם שויך מסמך') : ''}
     </div>
     <div class="gt-dossier-layout">
       <nav class="gt-dossier-nav" aria-label="אזורי תיק התוכנית">${sections.map(([id, title]) => {
-        const state = readiness.areas.find((item) => item.id === id)?.state || 'נדרשת בדיקה';
+        const state = readiness.areas.find((item) => item.id === id)?.state;
         const scopeHint = id === 'questionnaires'
           ? (requiredAssocs.length
             ? `להגשה ${reqTotals.filled}/${reqTotals.total}`
@@ -910,7 +912,7 @@ export async function mountGefenTender(root) {
           : '';
         return `<button type="button" data-dossier-toggle="${id}" aria-current="${id === area}" aria-controls="gt-dossier-content">
           <span class="gt-dossier-nav__label">${title}</span>
-          <span class="gt-dossier-nav__meta">${statusText(state)}${scopeHint ? `<span class="gt-dossier-nav__scope">${esc(scopeHint)}</span>` : ''}</span>
+          <span class="gt-dossier-nav__meta">${state ? statusText(state) : ''}${scopeHint ? `<span class="gt-dossier-nav__scope">${esc(scopeHint)}</span>` : ''}</span>
         </button>`;
       }).join('')}</nav>
       <section id="gt-dossier-content" class="gt-dossier-content" data-dossier-section="${esc(area)}" tabindex="-1">${content}</section>
@@ -1413,7 +1415,7 @@ export async function mountGefenTender(root) {
     return `<textarea data-q-text class="${long ? 'gt-ta--long' : ''}" rows="${long ? 6 : 3}">${esc(typeof q.answer === 'string' ? q.answer : answerText(q.answer))}</textarea>`;
   }
 
-  function questionReferences(row, answer, question) {
+  function questionReferences(row, answer, question, isAssocRequired) {
     const knowledge = relevantKnowledge(row.payload?.knowledge_items, answer, row);
     const history = historicalForQuestion(row.payload?.historical_answers, answer.question_id, answer.label);
     const source = question?.source || answer.source;
@@ -1430,7 +1432,7 @@ export async function mountGefenTender(root) {
         <strong>מכרז ${esc(item.tender_year || 'קודם')}</strong><p>${esc(item.answer)}</p>
         <button type="button" data-import-hist-text="${esc(item.answer)}">העתקה לשדה התשובה</button></div>`).join('') || '<p>אין תשובות קודמות לשאלה.</p>'],
       ['אסמכתאות', docs.length, `${docs.map((doc) => `<p>${sourceLinkHtml(doc.url)}</p>`).join('')}
-        ${answer.missing_documents ? '<p>חסר מסמך נדרש.</p>' : !docs.length ? '<p>אין אסמכתאות משויכות לשאלה.</p>' : ''}
+        ${isAssocRequired ? (answer.missing_documents ? '<p>חסר מסמך נדרש.</p>' : !docs.length ? '<p>אין אסמכתאות משויכות לשאלה.</p>' : '') : ''}
         <button type="button" data-open-program-sub="documents">מסמכי התוכנית</button>`]
     ];
     return `<div class="gt-question-references" aria-label="כלי עזר ומקורות">${extras.map(([label, count, body]) =>
@@ -1457,7 +1459,8 @@ export async function mountGefenTender(root) {
     const p = row.payload || {};
     const associations = scopeCtx.associations || p.associations || [];
     const association = scopeCtx.association || associations.find((a) => Number(a.code) === submissionCode);
-    const hasStem = scopeCtx.hasStem ?? associations.some((a) => Number(a.code) === 706);
+    const isAssocRequired = needsSubmission(association);
+    const hasStem = Number(association?.code) === 706;
     const readiness = scopeCtx.readiness || workspaceReadiness(row, rows);
     const requiredAssocs = scopeCtx.requiredAssocs || associations.filter(needsSubmission);
     const reqTotals = scopeCtx.reqTotals || requiredAssocs.reduce((acc, item) => {
@@ -1471,13 +1474,18 @@ export async function mountGefenTender(root) {
       ? `<label class="gt-scope-picker"><span>תת סל</span><select data-submission-code-select>${scopeOptions(associations, submissionCode)}</select></label>`
       : association ? `<strong class="gt-scope-single">${esc(association.code)} · ${esc(BASKETS[association.code] || '')}</strong>` : '';
     const stemBtnHtml = hasStem
-      ? '<button type="button" class="gt-btn--sm" data-stem-mode>קריטריוני STEM · טופס 151</button>'
+      ? `<button type="button" class="gt-btn--sm" data-stem-mode>קריטריוני STEM${isAssocRequired ? ' · טופס 151' : ''}</button>`
       : '';
 
+    const validityHtml = association ? `<div class="gt-status-strip__item" data-status-validity>
+      <span class="gt-status-strip__label">שיוך ${esc(submissionCode)}:</span>
+      ${statusText([association.validity, association.status].filter(Boolean).join(' · '), isAssocRequired ? 'info' : 'muted')}
+    </div>` : '';
+    const emptyQuestionnaire = isAssocRequired ? '<p class="gt-empty">שאלון טרם הוזן.</p>' : '';
     const questions = (association?.questions || []).map((q, j) => submissionCode === 112 ? enrichQuestion112({ ...q, number: q.number ?? j + 1 }) : q);
     if (!questions.length) {
       return `<div class="gt-q-controlbar gt-submission-scope">${scopeSelectHtml}${stemBtnHtml}</div>
-        <div class="gt-empty">${association ? 'שאלון טרם הוזן.' : 'אין שאלונים משויכים לתוכנית.'}</div>`;
+        ${validityHtml}${association ? emptyQuestionnaire : '<div class="gt-empty">אין שאלונים משויכים לתוכנית.</div>'}`;
     }
 
     const answers = activeAnswers(row);
@@ -1505,13 +1513,6 @@ export async function mountGefenTender(root) {
       ${stepButton(entries[index + 1], true)}
     </div>`;
 
-    const isAssocRequired = needsSubmission(association);
-    const assocValidityText = [
-      association?.validity || '',
-      association?.status || '—',
-      isAssocRequired ? 'נדרש להגשה' : 'אינו להגשה'
-    ].filter(Boolean).join(' · ');
-
     const selectedBreakdown = [
       `${approved}/${answers.length} מולאו`,
       partial ? `${partial} חלקי` : '',
@@ -1519,9 +1520,7 @@ export async function mountGefenTender(root) {
       over ? `${over} חריגות` : ''
     ].filter(Boolean).join(' · ');
 
-    const requiredText = requiredAssocs.length
-      ? `${reqCodes}: ${reqTotals.filled}/${reqTotals.total} (${reqState})`
-      : 'אין שיוך המחייב הגשה';
+    const requiredText = `${reqCodes}: ${reqTotals.filled}/${reqTotals.total} (${reqState})`;
 
     const readinessText = readiness.gaps.length ? `${readiness.gaps.length} להשלמה` : 'מולא';
     const readinessTone = readiness.gaps.length ? 'warn' : 'ok';
@@ -1530,12 +1529,12 @@ export async function mountGefenTender(root) {
       <div class="gt-q-controlbar__start">
         ${scopeSelectHtml}
         ${stemBtnHtml}
-        <span class="gt-q-progress-wrap" title="שאלון ${esc(submissionCode)}: ${approved} מתוך ${answers.length} מולאו">
+        ${isAssocRequired ? `<span class="gt-q-progress-wrap" title="שאלון ${esc(submissionCode)}: ${approved} מתוך ${answers.length} מולאו">
           <strong>${approved}/${answers.length}</strong>
           <progress max="${answers.length || 1}" value="${approved}" aria-label="תשובות שמולאו"></progress>
         </span>
         ${over ? statusText(`${over} חריגות`, 'danger') : ''}
-        ${missing >= 0 ? `<button type="button" class="gt-btn--sm" data-q-missing="${missing}">לשאלה להשלמה</button>` : ''}
+        ${missing >= 0 ? `<button type="button" class="gt-btn--sm" data-q-missing="${missing}">לשאלה להשלמה</button>` : ''}` : ''}
       </div>
       <div class="gt-q-controlbar__end">
         <div class="gt-segmented" role="group" aria-label="תצוגת שאלון">
@@ -1546,25 +1545,22 @@ export async function mountGefenTender(root) {
       </div>
     </div>
     <div class="gt-status-strip" data-status-clarification>
-      <div class="gt-status-strip__item" data-status-validity>
-        <span class="gt-status-strip__label">שיוך ${esc(submissionCode)}:</span>
-        ${statusText(assocValidityText, isAssocRequired ? 'info' : 'muted')}
-      </div>
-      <div class="gt-status-strip__item" data-status-selected>
+      ${validityHtml}
+      ${isAssocRequired ? `<div class="gt-status-strip__item" data-status-selected>
         <span class="gt-status-strip__label">שאלון נבחר:</span>
         ${statusText(selectedBreakdown, approved === answers.length && !over ? 'ok' : over ? 'danger' : 'warn')}
       </div>
       <div class="gt-status-strip__item" data-status-required>
         <span class="gt-status-strip__label">נדרש להגשה:</span>
-        ${statusText(requiredText, requiredAssocs.length ? statusToneFor(reqState, 'muted') : 'muted')}
+        ${statusText(requiredText, statusToneFor(reqState, 'muted'))}
       </div>
       <div class="gt-status-strip__item" data-status-readiness>
         <span class="gt-status-strip__label">שלמות המידע:</span>
         ${statusText(readinessText, readinessTone)}
-      </div>
+      </div>` : ''}
     </div>`;
 
-    if (!entries.length) return `${h}<p class="gt-empty">שאלון טרם הוזן.</p>`;
+    if (!entries.length) return `${h}${emptyQuestionnaire}`;
     if (questionView === 'all') {
       let previousChapter = null;
       const cards = entries.map(({ a, i }) => {
@@ -1576,18 +1572,18 @@ export async function mountGefenTender(root) {
         const state = a.responseState;
         const limited = limitedAnswerText({ ...q, code: submissionCode });
         return `${chapterHeading}<details class="gt-question-card" data-question-card="${i}"${openQuestionCards.get(questionKey())?.has(i) ? ' open' : ''}>
-          <summary><span>${esc(a.number || i + 1)}. ${esc(a.label)}</span>${statusText(answerStateLabel(state), answerTone(state))}</summary>
+          <summary><span>${esc(a.number || i + 1)}. ${esc(a.label)}</span>${isAssocRequired ? statusText(answerStateLabel(state), answerTone(state)) : ''}</summary>
           <div class="gt-question-card__body">
             ${requirementsCollapsibleHtml(question, a)}
-            ${questionFormActions(a.number)}
+            ${isAssocRequired ? questionFormActions(a.number) : ''}
             <div class="gt-answer-area" data-answer-block="${i}" data-question-index="${i}">${renderQuestionInput(a, q, i)}</div>
-            <div class="gt-answer-meta"><span class="gt-count" data-answer-count="${i}">${limited.length}${question.limit ? ` / ${Number(question.limit)}` : ''} תווים · ${countWords(limited)}${question.limit_words ? ` / ${Number(question.limit_words)}` : ''} מילים</span></div>
+            ${isAssocRequired ? `<div class="gt-answer-meta"><span class="gt-count" data-answer-count="${i}">${limited.length}${question.limit ? ` / ${Number(question.limit)}` : ''} תווים · ${countWords(limited)}${question.limit_words ? ` / ${Number(question.limit_words)}` : ''} מילים</span></div>` : ''}
             <div class="gt-q-actions">
               <button type="button" class="gt-btn--sm gt-btn--primary" data-save-answer="${i}">${icon('save')}שמירה</button>
               <button type="button" class="gt-btn--sm" data-final-copy="${i}" ${String(a.value || '').trim() ? '' : 'disabled'}>${icon('copy')}העתקת תשובה</button>
               <button type="button" class="gt-btn--sm" data-context-preview="${i}">${icon('copy')}סיוע בניסוח באמצעות ChatGPT</button>
             </div>
-            ${questionReferences(row, a, question)}
+            ${questionReferences(row, a, question, isAssocRequired)}
             ${steps(i)}
           </div>
         </details>`;
@@ -1619,9 +1615,9 @@ export async function mountGefenTender(root) {
       return `<div class="gt-qnav__chapter">${esc(chapter)}</div>
         <div class="gt-qnav__grid">${items.map(({ a, i }) => {
           const s = a.responseState;
-          return `<button type="button" class="gt-qnav__num gt-status-text--${answerTone(s)}" data-q-state="${esc(s)}" data-q-goto="${i}"
+          return `<button type="button" class="gt-qnav__num${isAssocRequired ? ` gt-status-text--${answerTone(s)}` : ''}"${isAssocRequired ? ` data-q-state="${esc(s)}"` : ''} data-q-goto="${i}"
             ${i === currentIdx ? 'aria-current="step"' : ''} title="${esc(a.label)}"
-            aria-label="${esc(`${a.number ?? i + 1}. ${a.label} · ${answerStateLabel(s)}`)}">${esc(a.number ?? i + 1)}</button>`;
+            aria-label="${esc(`${a.number ?? i + 1}. ${a.label}${isAssocRequired ? ` · ${answerStateLabel(s)}` : ''}`)}">${esc(a.number ?? i + 1)}</button>`;
         }).join('')}</div>`;
     }).join('');
 
@@ -1636,24 +1632,24 @@ export async function mountGefenTender(root) {
     h += `<div class="gt-submit">
       <aside class="gt-qnav" aria-label="ניווט שאלות">
         ${nav}
-        <div class="gt-qnav__legend" aria-label="מקרא סטטוסים">
+        ${isAssocRequired ? `<div class="gt-qnav__legend" aria-label="מקרא סטטוסים">
           <span class="gt-status-text--ok">מולא</span>
           <span class="gt-status-text--warn">חלקי</span>
           <span class="gt-status-text--danger">חסר</span>
           <span class="gt-qnav__legend-over">חריגה</span>
-        </div>
+        </div>` : ''}
       </aside>
       <section class="gt-qwork">
         <div class="gt-qwork__head">
           <h2 class="gt-qwork__title">${current.number}. ${esc(current.label)}</h2>
-          ${statusText(answerStateLabel(st), answerTone(st))}
+          ${isAssocRequired ? statusText(answerStateLabel(st), answerTone(st)) : ''}
         </div>
         ${requirementsCollapsibleHtml(qObj, current)}
-        ${questionFormActions(current.number)}
+        ${isAssocRequired ? questionFormActions(current.number) : ''}
         <div class="gt-answer-area" data-answer-block="${currentIdx}" data-question-index="${currentIdx}">
           ${renderQuestionInput(current, qObj, currentIdx)}
         </div>
-        ${showCount ? `<div class="gt-answer-meta">
+        ${isAssocRequired && showCount ? `<div class="gt-answer-meta">
           <span class="gt-count${overChars || overWords ? ' is-over' : ''}" data-answer-count>${limitLabel}${overChars || overWords ? ' · חריגה מהמגבלה' : ''}</span>
         </div>` : ''}
         <div class="gt-q-actions">
@@ -1668,7 +1664,7 @@ export async function mountGefenTender(root) {
             <button type="button" data-context-preview-close>סגירה</button>
           </div>
         </div>` : ''}
-        ${questionReferences(row, current, qObj)}
+        ${questionReferences(row, current, qObj, isAssocRequired)}
       </section>
     </div>`;
     return h;
@@ -2472,12 +2468,13 @@ export async function mountGefenTender(root) {
     const programId = tab === 'documents' ? exportProgramId : tab === 'submission' ? submissionId : selected;
     const row = rows.find((item) => item.kind === 'program' && item.id === programId);
     if (!row || row.kind !== 'program') { setStatus('יש לבחור תוכנית להפקה.', 'warn'); return; }
-    const forms = EXCEL_FORMS.filter((form) => !form.requiresBasket
-      || (row.payload.associations || []).some((association) => Number(association.code) === form.requiresBasket && needsSubmission(association)));
+    const requiredAssocs = activeAssociations(row);
+    const forms = EXCEL_FORMS.filter((form) => requiredAssocs.some((association) =>
+      !form.requiresBasket || Number(association.code) === form.requiresBasket));
     const questionnaires = questionnaireAssociations(row);
     const preferredCode = selected === row.id && questionnaires.some((item) => Number(item.code) === submissionCode)
       ? submissionCode : Number((questionnaires.find(needsSubmission) || questionnaires[0])?.code);
-    const dialog = openWorkDialog('הפקת מסמכים', `<div class="gt-toolbar"><button type="button" class="gt-btn--primary" data-export-all-official>הורדת כל טופסי החובה (ZIP)</button></div><div class="gt-overflow"><table class="gt-table gt-export-table">
+    const dialog = openWorkDialog('הפקת מסמכים', `${forms.length ? '<div class="gt-toolbar"><button type="button" class="gt-btn--primary" data-export-all-official>הורדת כל טופסי החובה (ZIP)</button></div>' : ''}<div class="gt-overflow"><table class="gt-table gt-export-table">
       <thead><tr><th>טופס</th><th>מצב</th><th>פעולה</th></tr></thead><tbody>
       ${forms.map((form) => {
         const availability = formPreparation(administrative()?.payload?.excel_templates?.[form.code]);
@@ -2489,7 +2486,7 @@ export async function mountGefenTender(root) {
           </details>`}
         </td></tr>`;
       }).join('')}
-      <tr><th scope="row">תשובות לשאלון</th><td>${questionnaires.length ? `<label>תת סל <select data-export-code>${scopeOptions(questionnaires, preferredCode)}</select></label>` : 'שאלון טרם הוזן'}</td>
+      <tr><th scope="row">תשובות לשאלון</th><td>${questionnaires.length ? `<label>תת סל <select data-export-code>${scopeOptions(questionnaires, preferredCode)}</select></label>` : requiredAssocs.length ? 'שאלון טרם הוזן' : '—'}</td>
         <td><button type="button" data-export-selected-answers${questionnaires.length ? '' : ' disabled'}>הורדה</button></td></tr>
       </tbody></table></div><details class="gt-details"><summary>גיליון עזר לעבודה</summary>
         <button type="button" data-export-data-package>הורדת גיליון עזר</button></details><p data-export-error role="alert"></p>`, { variant: 'export' });
@@ -2636,7 +2633,7 @@ export async function mountGefenTender(root) {
       return;
     }
     if (t.matches('[data-dossier-toggle],[data-stem-mode],[data-questionnaire-mode]')) {
-      showDossier(selected, t.dataset.dossierToggle || 'questionnaires', undefined, t.hasAttribute('data-stem-mode'));
+      showDossier(selected, t.dataset.dossierToggle || 'questionnaires', t.hasAttribute('data-questionnaire-mode') ? 706 : undefined, t.hasAttribute('data-stem-mode'));
       return;
     }
     if (t.matches('[data-question-view]')) {

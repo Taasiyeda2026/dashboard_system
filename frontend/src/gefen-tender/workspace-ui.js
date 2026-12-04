@@ -2,7 +2,7 @@ import { limitedAnswerText } from './questionnaire-112.js';
 import { documentsFilled } from './program-records.js';
 import { answerText } from './final-answers.js';
 
-const NEEDS_SUBMISSION = new Set(['תוכנית חדשה', 'חידוש / תוכנית חדשה', 'להגיש']);
+import { requiresSubmission } from './workspace-readiness.js';
 
 function associationStats(association) {
   const questions = Array.isArray(association?.questions) ? association.questions : [];
@@ -20,14 +20,14 @@ function associationStats(association) {
 export function programWorkspaceStats(row) {
   const payload = row?.payload || {};
   const associations = payload.associations || [];
-  const active = associations.filter((association) => NEEDS_SUBMISSION.has(association.status));
+  const active = associations.filter(requiresSubmission);
   const stats = active.map(associationStats);
   const questionTotal = stats.reduce((sum, item) => sum + item.total, 0);
   const filled = stats.reduce((sum, item) => sum + item.filled, 0);
   const missing = stats.reduce((sum, item) => sum + item.missing, 0);
   const over = stats.reduce((sum, item) => sum + item.over, 0);
   const hasDocuments = documentsFilled(payload);
-  const answerState = !questionTotal ? 'unverified'
+  const answerState = !active.length ? 'not-required' : !questionTotal ? 'unverified'
     : over ? 'over'
       : filled === 0 ? 'missing'
         : missing ? 'partial' : 'filled';
@@ -52,7 +52,7 @@ export function filterProgramRows(rows, filter) {
     if (filter === 'missing') return stats.answerState === 'missing' || stats.answerState === 'unverified';
     if (filter === 'partial') return stats.answerState === 'partial';
     if (filter === 'over') return stats.over > 0;
-    if (filter === 'missing-documents') return !stats.hasDocuments;
+    if (filter === 'missing-documents') return stats.activeAssociationCount > 0 && !stats.hasDocuments;
     if (filter === 'filled') return stats.answerState === 'filled';
     return true;
   });
