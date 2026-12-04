@@ -162,8 +162,11 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
       window.tenderTestState.user = { role: 'admin' };
     });
     await expect(page.locator('.gt-metrics > div')).toHaveCount(6);
-    await expect(page.locator('.gt-program-table tbody > tr')).toHaveCount(3);
-    await expect(page.locator('.gt-program-table tbody > tr').first().locator('.gt-association-line')).toHaveCount(2);
+    await expect(page.locator('[data-submission-row]')).toHaveCount(5);
+    await expect(page.locator('[data-submission-row="test-program"]')).toHaveCount(2);
+    await expect(page.locator('.gt-submission-group--valid [data-submission-row="test-program"] progress')).toHaveCount(0);
+    assert.ok(await page.locator('[data-submission-row]').evaluateAll((rows) => rows.every((row) =>
+      row.cells.length === 7 && [...row.cells].every((cell) => cell.colSpan === 1))));
     await page.locator('[data-program-gaps="single-program"]').click();
     const gapsDialog = page.getByRole('dialog', { name: 'תוכנית בשיוך אחד' });
     await expect(gapsDialog).toContainText('נושאים לטיפול');
@@ -182,7 +185,7 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
     await page.locator('dialog [data-gap-area="details"]').click();
     await expect(page.locator('.gt-dossier-title')).toContainText('תוכנית בשיוך אחד');
     await page.locator('[data-list-back]').click();
-    await page.locator('[data-select="single-program"]').click();
+    await page.locator('[data-select="single-program"][data-submission-code="114"]').click();
     await page.locator('[data-dossier-toggle="questionnaires"]').click();
     await expect(page.locator('[data-submission-code-select]')).toHaveValue('114');
     await expect(page.locator('[data-submission-code-select] optgroup')).toHaveCount(2);
@@ -202,7 +205,7 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
     await expect(page.locator('[data-status-validity]')).toContainText('בתוקף');
     await expect(page.getByText('שאלון טרם הוזן.', { exact: true })).toHaveCount(0);
     await page.locator('[data-list-back]').click();
-    await page.locator('[data-select="test-program"]').click();
+    await page.locator('[data-select="test-program"][data-submission-code="106"]').click();
     await expect(page.locator('.gt-dossier-nav [data-dossier-toggle]')).toHaveCount(6);
     await expect(page.locator('[data-dossier-section]')).toHaveCount(1);
     const editor = page.locator('.gt-program-editor');
@@ -366,7 +369,7 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
     await expect.poll(() => page.evaluate(() => window.fixtureRows.find((row) => row.id === "test-person").payload.person_experience_records[0].detail)).toBe('ניסיון מקצועי מעודכן לבדיקה');
     assert.equal(await page.evaluate(() => window.fixtureRows.find((row) => row.id === "test-person").payload.person_experience_records[0].archived_evidence), 'preserve');
     await page.locator('[data-tab="program"]').click();
-    await page.locator('[data-select="test-program"]').click();
+    await page.locator('[data-select="test-program"][data-submission-code="106"]').click();
     await expect(page.locator('[data-dossier-section="questionnaires"]')).toBeVisible();
     await expect(page.locator('[data-question-view="single"]')).toBeDisabled();
     await page.locator('[data-dossier-toggle="people"]').click();
@@ -451,7 +454,7 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
       assert.equal(overflow, false, `page must fit viewport ${width}`);
     }
-    await page.locator('[data-select="test-program"]').click();
+    await page.locator('[data-select="test-program"][data-submission-code="106"]').click();
     await expect(page.locator('[data-dossier-toggle="details"]')).toBeVisible();
     await expect(page.locator('#fixture')).not.toContainText(/מיפוי|לא מופה|תבנית לא אומתה/);
     await expect(filters).toHaveCount(0);
@@ -511,7 +514,7 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
       const records = Array.from({ length: 18 }, (_, index) => ({
         id: `batch-fixture-${index}`, kind: 'program', title: `תוכנית מקבץ ${index + 1}`, revision: 1,
         payload: { number: 92000 + index, details: { summary: 'תקציר קודם', goal: 'מטרה קודמת' },
-          final_answers: { 'details.goal': { value: 'מטרה קודמת' } }, associations: [] }
+          final_answers: { 'details.goal': { value: 'מטרה קודמת' } }, associations: [{ code: 112, status: 'להגיש' }] }
       }));
       window.fixtureRows = records;
       window.fixtureWrites = [];
@@ -765,6 +768,22 @@ test('Round 2 shell layout, full-width workspace, status clarity and non-overlap
     // Open Program 6089 questionnaire (basket 112 is valid, basket 706 is required)
     await page.setViewportSize({ width: 1366, height: 768 });
     await expect(page.locator('[data-goto-submission="prog-6089"][data-submission-code="112"]')).toHaveCount(0);
+    const validRow = page.locator('.gt-submission-group--valid [data-submission-row="prog-6089"][data-submission-code="112"]');
+    await expect(validRow).toHaveCount(1);
+    await expect(validRow.locator('progress, [data-program-gaps]')).toHaveCount(0);
+    await page.locator('[data-list-basket]').selectOption('112');
+    await expect(validRow).toHaveCount(1);
+    await expect(page.locator('[data-submission-row][data-submission-code="706"]')).toHaveCount(0);
+    await page.locator('[data-list-basket]').selectOption('');
+    await page.locator('[data-list-sort]').selectOption('basket');
+    for (const group of await page.locator('.gt-submission-group').all()) {
+      const codes = await group.locator('[data-submission-row]').evaluateAll((rows) =>
+        rows.map((row) => Number(row.dataset.submissionCode)));
+      assert.deepEqual(codes, [...codes].sort((a, b) => a - b));
+    }
+    await validRow.locator('td').first().click();
+    await expect(page.locator('[data-submission-code-select]')).toHaveValue('112');
+    await page.locator('[data-list-back]').click();
     const currentProgress = page.locator('[data-goto-submission="prog-6089"][data-submission-code="706"]');
     await expect(currentProgress.locator('progress')).toHaveAttribute('value', '2');
     await currentProgress.click();

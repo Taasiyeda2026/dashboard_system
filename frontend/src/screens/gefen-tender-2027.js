@@ -6,7 +6,7 @@ import { state } from '../state.js';
 import { createSaveCoordinator, mergeEditedRecords, compareDraft } from '../gefen-tender/save-coordinator.js';
 import { historyAreaLabel, historyChanges, historyValue } from '../gefen-tender/history-display.js';
 import { collectStemCriteria, renderStemCriteria } from '../gefen-tender/stem-criteria.js';
-import { workspaceReadiness, workspaceMetrics, questionnaireAssessment, requiresSubmission } from '../gefen-tender/workspace-readiness.js';
+import { workspaceReadiness, submissionReadiness, workspaceMetrics, questionnaireAssessment, requiresSubmission } from '../gefen-tender/workspace-readiness.js';
 import {
   ADMIN_SECTIONS, ADMIN_STATUSES, BASKETS, EXCEL_FORMS, GOOGLE_DRIVE_PROGRAMS,
   KNOWLEDGE_TYPES, PROGRAM_DETAIL_FIELDS, RECOMMENDATION_FOLDER_BY_PROGRAM,
@@ -254,6 +254,8 @@ export async function mountGefenTender(root) {
   let stemMode = false;
   let questionView = 'single';
   let rendering = false;
+  let listBasket = '';
+  let listSort = 'number';
   let submissionId = '';
   let submissionCode = 112;
   const needsSubmission = requiresSubmission;
@@ -670,39 +672,61 @@ export async function mountGefenTender(root) {
   }
 
   function programList() {
-    const items = rows.filter((r) => r.kind === 'program');
+    const all = rows.filter((row) => row.kind === 'program').flatMap((row) =>
+      (row.payload?.associations || []).filter((association) => needsSubmission(association) || association.status === 'בתוקף')
+        .map((association) => ({ row, association })));
+    const baskets = [...new Set(all.map(({ association }) => Number(association.code)))].sort((a, b) => a - b);
+    const collator = new Intl.Collator('he', { numeric: true });
+    const byTitle = (a, b) => collator.compare(a.row.title, b.row.title);
+    const comparators = {
+      number: (a, b) => collator.compare(String(a.row.payload?.number ?? ''), String(b.row.payload?.number ?? '')),
+      title: byTitle,
+      basket: (a, b) => Number(a.association.code) - Number(b.association.code),
+      status: (a, b) => collator.compare(a.association.status, b.association.status)
+    };
+    const items = all.filter(({ association }) => !listBasket || String(association.code) === listBasket)
+      .sort((a, b) => comparators[listSort](a, b) || byTitle(a, b) || Number(a.association.code) - Number(b.association.code));
+    const renderRow = ({ row, association }) => {
+      const code = Number(association.code);
+      const required = needsSubmission(association);
+      const assessment = required ? questionnaireAssessment(association, row.payload) : null;
+      const readiness = required ? submissionReadiness(row, association, rows) : null;
+      const scope = `data-submission-code="${code}"`;
+      return `<tr data-submission-row="${esc(row.id)}" ${scope}>
+        <td><bdi>${esc(row.payload?.number ?? '—')}</bdi></td>
+        <td><button type="button" class="gt-text-action gt-program-name" data-select="${esc(row.id)}" ${scope}>${esc(row.title)}</button></td>
+        <td>${esc(code)} · ${esc(BASKETS[code] || '')}</td>
+        <td>${statusText(association.validity || '—')}</td>
+        <td>${statusText(association.status, required ? 'info' : 'muted')}</td>
+        <td>${assessment ? `<button type="button" class="gt-text-action gt-association-progress" data-goto-submission="${esc(row.id)}" ${scope} aria-label="פתיחת שאלון ${code}">
+          ${assessment.total ? `<progress max="${assessment.total}" value="${assessment.filled}" aria-label="תשובות שמולאו"></progress><bdi>${assessment.filled}/${assessment.total}</bdi>` : 'שאלון טרם הוזן'}
+        </button>` : ''}</td>
+        <td>${readiness ? `<button type="button" class="gt-text-action" data-program-gaps="${esc(row.id)}" ${scope}>
+          ${statusText(gapSummary(readiness), readiness.gaps.length ? 'warn' : readiness.reviews.length ? 'info' : 'muted')}
+        </button>` : ''}</td>
+      </tr>`;
+    };
+    const renderGroup = (required, title) => `<tbody class="gt-submission-group${required ? '' : ' gt-submission-group--valid'}">
+      <tr class="gt-submission-group-heading"><th colspan="7" scope="rowgroup">${title}</th></tr>
+      ${items.filter(({ association }) => needsSubmission(association) === required).map(renderRow).join('')
+        || '<tr><td colspan="7">אין שיוכים להצגה.</td></tr>'}
+    </tbody>`;
     return `<div class="gt-toolbar">
-      <p class="gt-result-count" role="status">${items.length} תוכניות</p>
+      <p class="gt-result-count" role="status">${items.length} שיוכים</p>
+      <label>תת סל <select data-list-basket>
+        <option value="">כל תתי הסלים</option>
+        ${baskets.map((code) => `<option value="${code}"${String(code) === listBasket ? ' selected' : ''}>${code} · ${esc(BASKETS[code] || '')}</option>`).join('')}
+      </select></label>
+      <label>מיון לפי <select data-list-sort>${[['number', 'מספר תוכנית'], ['title', 'שם התוכנית'], ['basket', 'תת סל'], ['status', 'סטטוס הגשה']]
+        .map(([key, label]) => `<option value="${key}"${key === listSort ? ' selected' : ''}>${label}</option>`).join('')}</select></label>
       <button type="button" data-chat-import>קליטה מ־ChatGPT</button>
     </div>
     <div class="gt-overflow gt-overflow--natural"><table class="gt-table gt-program-table">
       <colgroup><col style="width:6%"><col style="width:22%"><col style="width:14%"><col style="width:9%"><col style="width:12%"><col style="width:14%"><col style="width:23%"></colgroup>
       <thead><tr><th>מס׳</th><th>שם התוכנית</th><th>תת סל</th><th>תוקף</th><th>סטטוס הגשה</th><th>התקדמות</th><th>פערים להשלמה</th></tr></thead>
-      <tbody>${items.map(r => {
-        const associations = r.payload?.associations || [];
-        const readiness = workspaceReadiness(r, rows);
-        const assessmentRows = associations.map(a => {
-          const required = needsSubmission(a);
-          const assessment = required ? questionnaireAssessment(a, r.payload) : null;
-          const binder = `${a.code} · ${BASKETS[a.code] || ''}`;
-          return `<div class="gt-association-line">
-            <span>${esc(binder)}</span>
-            <span>${statusText(a.validity || '—')}</span>
-            <span>${statusText(a.status || '—', required ? 'info' : 'muted')}</span>
-            ${required
-              ? `<button type="button" class="gt-text-action gt-association-progress" data-goto-submission="${esc(r.id)}" data-submission-code="${Number(a.code)}" aria-label="פתיחת שאלון ${esc(a.code)}">
-                ${assessment.total ? `<progress max="${assessment.total}" value="${assessment.filled}" aria-label="תשובות שמולאו"></progress><bdi>${assessment.filled}/${assessment.total}</bdi>` : 'שאלון טרם הוזן'}
-              </button>` : '<span></span>'}
-          </div>`;
-        }).join('');
-        return `<tr><td><bdi>${esc(r.payload?.number ?? '—')}</bdi></td>
-          <td><button type="button" class="gt-text-action gt-program-name" data-select="${esc(r.id)}">${esc(r.title)}</button></td>
-          <td colspan="4" class="gt-association-cell">${assessmentRows || '—'}</td>
-          <td>${readiness.areas.length ? `<button type="button" class="gt-text-action" data-program-gaps="${esc(r.id)}">
-            ${statusText(gapSummary(readiness), readiness.gaps.length ? 'warn' : readiness.reviews.length ? 'info' : 'muted')}
-          </button>` : ''}</td>
-        </tr>`;
-    }).join('') || `<tr><td colspan="7"><div class="gt-empty">אין תוכניות להצגה.</div></td></tr>`}</tbody></table></div>`;
+      ${renderGroup(true, 'הגשות נדרשות במכרז 2027')}
+      ${renderGroup(false, 'תוכניות בתוקף שאינן נדרשות להגשה')}
+    </table></div>`;
   }
 
   function knowledgePanel(p) {
@@ -825,10 +849,10 @@ export async function mountGefenTender(root) {
       .filter(Boolean).join(' · ') || 'אין נושאים לטיפול';
   }
 
-  function gapList(row, { gaps, reviews }) {
+  function gapList(row, { gaps, reviews }, code) {
     const group = (items, label, tone) => items.length ? `<section class="gt-gap-group" aria-label="${label}">
       <h3>${label}</h3>
-      ${items.map((item) => `<button type="button" class="gt-gap-row" data-gap-area="${esc(item.id)}" data-gap-field="${esc(item.field || '')}" data-program-id="${esc(row.id)}">
+      ${items.map((item) => `<button type="button" class="gt-gap-row" data-gap-area="${esc(item.id)}" data-gap-field="${esc(item.field || '')}" data-program-id="${esc(row.id)}"${code == null ? '' : ` data-submission-code="${code}"`}>
         <span>${esc(item.label)}</span>${statusText(item.state, tone)}<span aria-hidden="true">${icon('chevL')}</span>
       </button>`).join('')}
     </section>` : '';
@@ -2547,7 +2571,7 @@ export async function mountGefenTender(root) {
     }
     selected = id;
     programSub = area || saved?.area || 'details';
-    stemMode = programSub === 'questionnaires' && (area ? stem : saved?.stem === true);
+    stemMode = programSub === 'questionnaires' && (area ? stem : saved?.stem === true && (code === undefined || code === 706));
     tab = programSub === 'questionnaires' && !stemMode ? 'submission' : 'program';
     submissionId = id;
     submissionCode = stemMode ? 706 : code ?? saved?.code ?? defaultSubmissionCode(row);
@@ -2568,7 +2592,8 @@ export async function mountGefenTender(root) {
         return;
       }
       const row = rows.find((item) => item.id === gap.dataset.programId);
-      const code = row && gap.dataset.gapArea === 'questionnaires' ? defaultSubmissionCode(row) : undefined;
+      const code = gap.hasAttribute('data-submission-code') ? Number(gap.dataset.submissionCode)
+        : row && gap.dataset.gapArea === 'questionnaires' ? defaultSubmissionCode(row) : undefined;
       showDossier(gap.dataset.programId, gap.dataset.gapArea, code, gap.dataset.gapField === 'stem');
       const section = root.querySelector('[data-dossier-section]');
       const target = gap.dataset.gapField === 'summary' ? section?.querySelector('[data-field="summary"]') : section;
@@ -2580,11 +2605,20 @@ export async function mountGefenTender(root) {
       if (!(await saveQuestionBeforeNavigation())) return;
       const row = rows.find((item) => item.id === gapButton.dataset.programGaps);
       if (row) {
-        const readiness = workspaceReadiness(row, rows);
+        const code = gapButton.hasAttribute('data-submission-code') ? Number(gapButton.dataset.submissionCode) : undefined;
+        const association = row.payload?.associations?.find((item) => Number(item.code) === code);
+        const readiness = association ? submissionReadiness(row, association, rows) : workspaceReadiness(row, rows);
         const total = readiness.gaps.length + readiness.reviews.length;
-        openWorkDialog(row.title, gapList(row, readiness), {
+        openWorkDialog(row.title, gapList(row, readiness, code), {
           variant: 'gaps', subtitle: total === 1 ? 'נושא אחד לטיפול' : `${total} נושאים לטיפול`
         });
+      }
+      return;
+    }
+    const submissionRow = ev.target.closest('[data-submission-row]');
+    if (submissionRow && !ev.target.closest('button, a, input, select')) {
+      if (await saveQuestionBeforeNavigation()) {
+        showDossier(submissionRow.dataset.submissionRow, 'questionnaires', Number(submissionRow.dataset.submissionCode));
       }
       return;
     }
@@ -2646,7 +2680,8 @@ export async function mountGefenTender(root) {
       if (!(await saveQuestionBeforeNavigation())) return;
       const picked = rows.find((r) => r.id === t.dataset.select);
       if (picked?.kind === 'program') {
-        showDossier(picked.id);
+        const code = t.dataset.submissionCode;
+        showDossier(picked.id, undefined, code === undefined ? undefined : Number(code));
       } else {
         rememberDossier();
         selected = t.dataset.select;
@@ -3233,6 +3268,14 @@ export async function mountGefenTender(root) {
     if (rendering) return;
     const t = ev.target;
     if (t.closest('dialog')) return;
+    if (t.matches('[data-list-basket],[data-list-sort]')) {
+      if (t.hasAttribute('data-list-basket')) listBasket = t.value;
+      else listSort = t.value;
+      const selector = t.hasAttribute('data-list-basket') ? '[data-list-basket]' : '[data-list-sort]';
+      draw();
+      root.querySelector(selector)?.focus({ preventScroll: true });
+      return;
+    }
     const editingField = t.matches('[data-field],[data-a],[data-q-text],[data-q-extra],[data-q-choice],[data-q-multi],[data-dev-id],[data-op-id],[data-exp-field],[data-rec-field],[data-syl-field],[data-pexp-field],[data-prec-field],[data-stem-field],[data-person-field],[data-k-related]') || t.closest('[data-multi]') || t.closest('[data-add-knowledge-form]');
     if (!editingField && dirty && !(await saveQuestionBeforeNavigation())) return;
     if (t.matches('[data-doc-file]') && t.files?.length) {

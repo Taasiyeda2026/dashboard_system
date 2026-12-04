@@ -98,6 +98,10 @@ export function workspaceReadiness(row, allRows = []) {
     complianceVerified: checks.every((check) => check.verified) && areas.every((area) => ['מולא', 'לא רלוונטי'].includes(area.state)) };
 }
 
+export function submissionReadiness(row, association, allRows) {
+  return workspaceReadiness({ ...row, payload: { ...row.payload, associations: [association] } }, allRows);
+}
+
 export function workspaceMetrics(rows) {
   const programs = rows.filter((row) => row.kind === 'program');
   const required = programs.flatMap((row) => (row.payload?.associations || []).filter(requiresSubmission).map((association) => ({ row, association })));
@@ -106,8 +110,7 @@ export function workspaceMetrics(rows) {
     required: required.length, completed,
     inProgress: required.filter(({ association }) => !association.submitted_at && questionnaireAssessment(association).started).length,
     gaps: required.filter(({ row, association }) => {
-      const scopedRow = { ...row, payload: { ...row.payload, associations: [association] } };
-      const { gaps, reviews } = workspaceReadiness(scopedRow, rows);
+      const { gaps, reviews } = submissionReadiness(row, association, rows);
       return gaps.length > 0 || reviews.length > 0;
     }).length };
 }
