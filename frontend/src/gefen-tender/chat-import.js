@@ -44,6 +44,24 @@ function recommendationDocument(value) {
   }
 }
 
+export function researchDocument(value, programNumber) {
+  if (!onlyKeys(value, ['name', 'url']) || !text(value.name) || !text(value.url)) return null;
+  const name = value.name.trim();
+  const prefix = name.match(/^(\d+)\s*[-–—]\s*.+\.pdf$/i);
+  if (!prefix || prefix[1] !== String(programNumber)) return null;
+  try {
+    const url = new URL(value.url.trim());
+    const base = new URL(SHAREPOINT_BASE);
+    const filename = decodeURIComponent(url.pathname.split('/').at(-1));
+    if (url.origin !== base.origin || url.username || url.password
+      || !url.pathname.startsWith(base.pathname.split('/').slice(0, 3).join('/') + '/')
+      || filename !== name) return null;
+    return { name, url: url.href };
+  } catch {
+    return null;
+  }
+}
+
 function recommendationRows(items, existing) {
   if (!Array.isArray(items) || !items.length) throw new Error('נדרש מערך המלצות שאינו ריק.');
   const merged = [...existing];
@@ -190,6 +208,7 @@ program הוא מספר גפ״ן או מזהה פנימי (למשל "p-new-ardui
 תשובה לשאלה: {"basket":112,"question":1,"value":"תשובה","extra":"טקסט משלים"}. מזהה שאלה מלא (למשל "112.1") יכול להישלח בלי basket. מספר שאלה מקומי דורש basket. extra הוא מחרוזת אופציונלית רק לשאלות שתומכות בטקסט משלים. לשדה מספרי אפשר לשלוח מספר או מחרוזת מספרית. לבחירה מרובה יש לשלוח מערך מחרוזות. השתמש בערכי הבחירה המקוריים. שאלות ושדות עיליים שלא נכללו לא ישתנו.
 שדה טופס: {"field":"details.summary","value":"טקסט"}. המפתחות הנתמכים וסוג הערך:
 ${fields.join('\n')}
+- research_document · שיוך PDF אחד של ביסוס אקדמי ומחקרי. value הוא אובייקט עם name (שם הקובץ המלא כולל מספר גפ״ן בתחילתו) ו־url (קישור ישיר לקובץ באתר SharePoint של המכרז). יש לשלוח שיוך אחד לכל תוכנית. השיוך אינו מעדכן את תשובת שאלון המכרז.
 - recommendation_records · מערך המלצות להוספה. לכל המלצה organization (שם המוסד), ואפשר לציין institution_code (סמל מוסד כמחרוזת בת שש ספרות), recommender, role, contact, date (YYYY-MM-DD), document_url (SharePoint), status (טיוטה, התקבל או חסר) ו־notes. השמט פרטים חסרים. רשומות קיימות נשמרות ואימות נעשה לאחר בדיקת המסמך.
 - syllabus_sessions · מערך מפגשים מלא. השתמש בו רק להחלפת הרשימה המלאה. יש לרשום מפגש נפרד לכל התאמה לשלב גיל, גם אם מספר המפגש זהה. אפשר לשייך למפגש קיים לפי id שנמסר מהדשבורד, או לפי שלב גיל ומספר מפגש עקביים כשהם מזהים אותו חד־משמעית. להשמטת מפגש מהרשימה יש משמעות של הסרה.
 שדות מפגש:
@@ -354,7 +373,19 @@ export function prepareChatImportPacket(packet, row) {
         }));
         return;
       }
-      if (item.field === 'recommendation_records') {
+      if (item.field === 'research_document') {
+        label = 'מסמך ביסוס אקדמי ומחקרי';
+        key = item.field;
+        path = [key];
+        const document = researchDocument(item.value, payload.number);
+        if (!document || Object.hasOwn(item, 'extra')) {
+          throw new Error('נדרש קישור SharePoint ישיר ל־PDF ששמו תואם למספר גפ״ן של התוכנית.');
+        }
+        const existing = researchDocument(payload[key], payload.number);
+        before = { value: payload[key] };
+        after = { value: existing && new URL(existing.url).pathname === new URL(document.url).pathname
+          && existing.name === document.name ? payload[key] : document };
+      } else if (item.field === 'recommendation_records') {
         label = 'המלצות · הוספת רשומות';
         key = item.field;
         path = [key];

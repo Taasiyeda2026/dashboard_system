@@ -1,5 +1,5 @@
 import './../styles/gefen-tender-2027.css';
-import { applyChatImport, chatImportInstructions, parseChatImport, prepareChatImportPacket, resolveChatImportProgram, verifyChatImport } from '../gefen-tender/chat-import.js';
+import { applyChatImport, chatImportInstructions, parseChatImport, prepareChatImportPacket, resolveChatImportProgram, researchDocument, verifyChatImport } from '../gefen-tender/chat-import.js';
 import { hasPersonalGefenTenderAccess } from '../gefen-tender/access.js';
 import { supabase, waitForSupabaseAuthSession } from '../supabase-client.js';
 import { state } from '../state.js';
@@ -840,6 +840,7 @@ export async function mountGefenTender(root) {
     if (!row || row.kind !== 'program') return programList();
     const p = row.payload || {};
     const readiness = workspaceReadiness(row, rows);
+    const research = researchDocument(p.research_document, p.number);
     const sections = [
       ['details', 'פרטי התוכנית'],
       ['questionnaires', 'שאלוני הגשה'],
@@ -891,6 +892,13 @@ export async function mountGefenTender(root) {
         <button type="button"${tab === 'submission' ? ' class="gt-btn--primary"' : ''} data-export-dialog>הפקת מסמכים</button>
         ${tab === 'submission' ? '' : `<button type="button" class="gt-btn--primary" data-save-program>${icon('save')}שמירה</button>`}
       </div>
+    </div>
+    <div class="gt-toolbar" data-research-document>
+      <strong>ביסוס אקדמי ומחקרי</strong>
+      ${research ? `${statusText('מסמך משויך', 'ok')}
+        <span>${esc(research.name)}</span>
+        <a class="gt-btn--ghost" href="${esc(research.url)}" target="_blank" rel="noopener noreferrer">צפייה במסמך</a>`
+        : statusText('טרם שויך מסמך')}
     </div>
     <div class="gt-dossier-layout">
       <nav class="gt-dossier-nav" aria-label="אזורי תיק התוכנית">${sections.map(([id, title]) => {
