@@ -806,3 +806,4 @@ config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-gefen-chat-batch-20261204-v1`;
 config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-gefen-chat-completion-20261204-v1`;
 config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-gefen-research-document-20261204-v1`;
 config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-gefen-current-submission-20261204-v1`;
+config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-gefen-add-basket-20261204-v1`;
