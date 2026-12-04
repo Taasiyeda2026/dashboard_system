@@ -353,3 +353,22 @@ test('batch research documents follow the program number and preserve questionna
     assert.ok(prepareChatImport(packet([foreign], raw.program), rows).entries[0].error);
   }
 });
+
+
+test('foundation and program evaluation PDFs keep separate links and leave the evaluation answer unchanged', () => {
+  const row = program();
+  const makeDoc = (suffix) => {
+    const name = `123 - ${suffix}.pdf`;
+    return { name, url: `https://think365orgil.sharepoint.com/sites/taasiyeda2027/Shared%20Documents/${encodeURIComponent(name)}` };
+  };
+  const foundation = { field: 'research_document', value: makeDoc('ביסוס אקדמי') };
+  const evaluation = { field: 'evaluation_research_document', value: makeDoc('מחקר הערכה') };
+  const preview = prepareChatImport(packet([foundation, evaluation]), [row]);
+  assert.ok(preview.entries.every(({ error }) => !error));
+  const saved = applyChatImport(row.payload, preview.entries);
+  assert.deepEqual(saved.research_document, foundation.value);
+  assert.deepEqual(saved.evaluation_research_document, evaluation.value);
+  assert.deepEqual(saved.details, row.payload.details);
+  const duplicate = prepareChatImport(packet([foundation, { ...evaluation, value: foundation.value }]), [row]);
+  assert.match(duplicate.entries[1].error, /משויך לסוג המחקר השני/);
+});

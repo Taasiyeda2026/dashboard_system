@@ -32,7 +32,7 @@ const SESSION_FLAGS = ['optional', 'catalog_only'];
 const RECOMMENDATION_FIELDS = ['organization', 'institution_code', 'recommender', 'role',
   'contact', 'date', 'document_url', 'status', 'notes'];
 
-function recommendationDocument(value) {
+function sharePointDocumentPath(value) {
   try {
     const url = new URL(value);
     if (url.origin !== new URL(SHAREPOINT_BASE).origin || url.username || url.password) return '';
@@ -71,7 +71,7 @@ function recommendationRows(items, existing) {
     const next = Object.fromEntries(Object.entries(item).map(([key, value]) => [key, value.trim()]));
     const code = next.institution_code || '';
     const date = next.date || '';
-    const document = recommendationDocument(next.document_url);
+    const document = sharePointDocumentPath(next.document_url);
     const status = next.status || 'טיוטה';
     if ((code && !/^\d{6}$/.test(code))
       || (date && (!/^\d{4}-\d{2}-\d{2}$/.test(date)
@@ -80,7 +80,7 @@ function recommendationRows(items, existing) {
       throw new Error(`סמל המוסד, התאריך, קישור SharePoint או סטטוס המלצה ${index + 1} אינם תקינים. אימות נעשה לאחר בדיקת המסמך.`);
     }
     if (merged.some((row) => row && ((code && String(row.institution_code) === code)
-      || (document && recommendationDocument(row.document_url) === document)
+      || (document && sharePointDocumentPath(row.document_url) === document)
       || (normalize(row.organization) === normalize(next.organization)
         && normalize(row.recommender) === normalize(next.recommender))))) continue;
     merged.push({ ...emptyRecommendationRecord(), ...next, status });
@@ -209,6 +209,8 @@ program הוא מספר גפ״ן או מזהה פנימי (למשל "p-new-ardui
 שדה טופס: {"field":"details.summary","value":"טקסט"}. המפתחות הנתמכים וסוג הערך:
 ${fields.join('\n')}
 - research_document · שיוך PDF אחד של ביסוס אקדמי ומחקרי. value הוא אובייקט עם name (שם הקובץ המלא כולל מספר גפ״ן בתחילתו) ו־url (קישור ישיר לקובץ באתר SharePoint של המכרז). יש לשלוח שיוך אחד לכל תוכנית. השיוך אינו מעדכן את תשובת שאלון המכרז.
+- evaluation_research_document · PDF של מחקר הערכה אקדמי שנערך על התוכנית עצמה. אותם שדות name ו־url. יש לקשר כאן רק מסמך שבוחן בפועל את השפעות התוכנית, תכניה או יעילותה.
+- details.research · שדה רשות לקיום מחקר הערכה על התוכנית עצמה. יש לשלוח ״כן״ רק על סמך מחקר הערכה כזה, ולעזוב את השדה ריק כשאין מידע מאומת. מסמך ביסוס או סקירת ספרות אינם אסמכתה לקיום מחקר הערכה.
 - recommendation_records · מערך המלצות להוספה. לכל המלצה organization (שם המוסד), ואפשר לציין institution_code (סמל מוסד כמחרוזת בת שש ספרות), recommender, role, contact, date (YYYY-MM-DD), document_url (SharePoint), status (טיוטה, התקבל או חסר) ו־notes. השמט פרטים חסרים. רשומות קיימות נשמרות ואימות נעשה לאחר בדיקת המסמך.
 - syllabus_sessions · מערך מפגשים מלא. השתמש בו רק להחלפת הרשימה המלאה. יש לרשום מפגש נפרד לכל התאמה לשלב גיל, גם אם מספר המפגש זהה. אפשר לשייך למפגש קיים לפי id שנמסר מהדשבורד, או לפי שלב גיל ומספר מפגש עקביים כשהם מזהים אותו חד־משמעית. להשמטת מפגש מהרשימה יש משמעות של הסרה.
 שדות מפגש:
@@ -373,13 +375,20 @@ export function prepareChatImportPacket(packet, row) {
         }));
         return;
       }
-      if (item.field === 'research_document') {
-        label = 'מסמך ביסוס אקדמי ומחקרי';
+      if (['research_document', 'evaluation_research_document'].includes(item.field)) {
+        const evaluation = item.field === 'evaluation_research_document';
+        label = evaluation ? 'מסמך מחקר הערכה אקדמי על התוכנית' : 'מסמך ביסוס אקדמי ומחקרי';
         key = item.field;
         path = [key];
         const document = researchDocument(item.value, payload.number);
         if (!document || Object.hasOwn(item, 'extra')) {
           throw new Error('נדרש קישור SharePoint ישיר ל־PDF ששמו תואם למספר גפ״ן של התוכנית.');
+        }
+        const otherKey = evaluation ? 'research_document' : 'evaluation_research_document';
+        const other = seen.get(otherKey)?.after?.value;
+        if ([payload[otherKey], other].some((value) =>
+          value && sharePointDocumentPath(value.url) === sharePointDocumentPath(document.url))) {
+          throw new Error('המסמך כבר משויך לסוג המחקר השני.');
         }
         const existing = researchDocument(payload[key], payload.number);
         before = { value: payload[key] };

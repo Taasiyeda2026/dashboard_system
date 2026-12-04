@@ -39,17 +39,6 @@ function firstContent(list) {
   return hit ? { value: plain(hit.content), source: hit.source || hit.type || 'מאגר ידע', item_id: hit.id } : null;
 }
 
-function researchEvidence(items) {
-  const markers = /מחקר\s+אקדמי|מאמר\s+אקדמי|פרסום\s+מדעי|peer[\s-]?reviewed|academic\s+research/i;
-  for (const i of items || []) {
-    const blob = `${i.title || ''} ${i.content || ''} ${i.source || ''} ${i.notes || ''}`;
-    if (markers.test(blob) && /מצורף|קיים|צורף|attached|document|מסמך/i.test(blob)) {
-      return { value: 'כן', source: i.source || i.title || 'מאגר ידע', item_id: i.id };
-    }
-  }
-  return null;
-}
-
 /**
  * Build proposals for PROGRAM_DETAIL_FIELDS from knowledge + syllabus hints.
  * @returns {Array<{ field, label, value, source, item_id, multi }>}
@@ -119,15 +108,6 @@ export function proposeProgramDetailFills(payload = {}, { force = false } = {}) 
 
   const emergency = pickChoice(topicBlob, fieldMeta.emergency.choices);
   if (emergency) push('emergency', fieldMeta.emergency.label, emergency, 'התאמה מתוך מאגר ידע', '');
-
-  // Research: only propose "כן" with evidence; otherwise may propose "לא" when knowledge asserts none.
-  const yes = researchEvidence(items);
-  if (yes) {
-    push('research', fieldMeta.research.label, 'כן', yes.source, yes.item_id);
-  } else {
-    const noHit = (items || []).find((i) => /אין\s+מסמך\s+מחקר|ללא\s+מחקר\s+אקדמי|לא\s+צורף\s+מחקר/i.test(`${i.content || ''} ${i.notes || ''}`));
-    if (noHit) push('research', fieldMeta.research.label, 'לא', noHit.source || noHit.title || 'מאגר ידע', noHit.id);
-  }
 
   return proposals;
 }

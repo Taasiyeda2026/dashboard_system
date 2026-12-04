@@ -26,7 +26,7 @@ test('propose fills empty fields from knowledge without inventing research yes',
   assert.equal(byField.research, undefined);
 });
 
-test('research כן only with explicit evidence; apply does not wipe others', () => {
+test('general academic evidence never proposes evaluation research; apply preserves other fields', () => {
   const yes = proposeProgramDetailFills({
     details: {},
     knowledge_items: [{
@@ -34,7 +34,7 @@ test('research כן only with explicit evidence; apply does not wipe others', ()
       content: 'מצורף מסמך מחקר אקדמי מהאוניברסיטה', source: 'תיק מסמכים'
     }]
   });
-  assert.equal(yes.find((p) => p.field === 'research')?.value, 'כן');
+  assert.equal(yes.find((p) => p.field === 'research'), undefined);
 
   const applied = applyDetailProposals({ name: 'נשמר', summary: 'קיים' }, [
     { field: 'goal', value: 'חדש' },

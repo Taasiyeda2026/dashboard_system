@@ -866,6 +866,7 @@ export async function mountGefenTender(root) {
     const p = row.payload || {};
     const readiness = workspaceReadiness(row, rows);
     const research = researchDocument(p.research_document, p.number);
+    const evaluation = researchDocument(p.evaluation_research_document, p.number);
     const sections = [
       ['details', 'פרטי התוכנית'],
       ['questionnaires', 'שאלוני הגשה'],
@@ -925,6 +926,11 @@ export async function mountGefenTender(root) {
         <span>${esc(research.name)}</span>
         <a class="gt-btn--sm" href="${esc(research.url)}" target="_blank" rel="noopener noreferrer">צפייה במסמך</a>`
         : requiredAssocs.length ? statusText('טרם שויך מסמך') : ''}
+    </div>
+    <div class="gt-toolbar" data-evaluation-research-document>
+      <strong>מחקר הערכה אקדמי על התוכנית (רשות)</strong>
+      ${evaluation ? `<span>${esc(evaluation.name)}</span>
+        <a class="gt-btn--sm" href="${esc(evaluation.url)}" target="_blank" rel="noopener noreferrer">צפייה במחקר</a>` : ''}
     </div>
     <div class="gt-dossier-layout">
       <nav class="gt-dossier-nav" aria-label="אזורי תיק התוכנית">${sections.map(([id, title]) => {

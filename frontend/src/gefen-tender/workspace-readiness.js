@@ -5,6 +5,7 @@ import { limitedAnswerText, countWords, detailRequiresYes, enrichQuestion112 } f
 import { normalizeSyllabusSessions, experienceFilled, recommendationsFilled, documentsFilled } from './program-records.js';
 import { stemAssessment } from './stem-criteria.js';
 
+const requiredDetailFields = PROGRAM_DETAIL_FIELDS.filter(([key]) => key !== 'research');
 const filled = (value) => Boolean(answerText(value).trim());
 export const requiresSubmission = (association) => ['תוכנית חדשה', 'חידוש / תוכנית חדשה', 'להגיש'].includes(association?.status);
 
@@ -52,7 +53,7 @@ export function workspaceReadiness(row, allRows = []) {
   const total = questions.reduce((n, q) => n + q.total, 0);
   const answered = questions.reduce((n, q) => n + q.filled, 0);
   const over = questions.reduce((n, q) => n + q.over, 0);
-  const detailCount = PROGRAM_DETAIL_FIELDS.filter(([key]) => filled(p.details?.[key])).length;
+  const detailCount = requiredDetailFields.filter(([key]) => filled(p.details?.[key])).length;
   const people = allRows.filter((item) => item.kind === 'operator');
   const developers = (p.developer_ids || []).filter((id) => people.some((person) => person.id === id));
   const operators = (p.operator_ids || []).filter((id) => people.some((person) => person.id === id));
@@ -73,7 +74,7 @@ export function workspaceReadiness(row, allRows = []) {
     ? 'מולא' : hasSyllabusContent ? 'חלקי' : 'חסר';
   const completeOrMissing = (has) => has ? 'מולא' : 'חסר';
   const areas = [
-    { id: 'details', label: 'פרטי התוכנית', state: detailCount === PROGRAM_DETAIL_FIELDS.length ? 'מולא' : detailCount ? 'חלקי' : 'חסר', field: 'summary' },
+    { id: 'details', label: 'פרטי התוכנית', state: detailCount === requiredDetailFields.length ? 'מולא' : detailCount ? 'חלקי' : 'חסר', field: 'summary' },
     { id: 'questionnaires', label: 'תשובות לשאלונים', state: over ? 'חריגה' : questions.every((q) => q.complete) ? 'מולא' : questions.some((q) => q.started) ? 'חלקי' : 'חסר', field: 'questionnaires' },
     { id: 'syllabus', label: 'סילבוס', state: syllabusState },
     { id: 'people', label: 'מפתחים ומפעילים', state: developers.length && operators.length ? 'מולא' : developers.length || operators.length ? 'חלקי' : 'חסר' },
