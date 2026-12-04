@@ -324,3 +324,32 @@ test('batch parses both array formats and resolves number and internal ID withou
   assert.throws(() => parseChatImport('[]'), /לפחות/);
   assert.throws(() => resolveChatImportProgram({ version: 1, ...packets[0], program: 'First' }, rows, true), /לא זוהתה/);
 });
+
+test('batch research documents follow the program number and preserve questionnaire answers', () => {
+  const rows = [program(), { ...program(), id: 'second', payload: { ...program().payload, number: 456 } }];
+  const changes = rows.map(({ payload: { number } }) => {
+    const name = `${number} - ביסוס אקדמי ומחקרי.pdf`;
+    const url = `https://think365orgil.sharepoint.com/sites/taasiyeda2027/Shared%20Documents/${encodeURIComponent(name)}`;
+    return { field: 'research_document', value: { name, url } };
+  });
+  const { packets } = parseChatImport(JSON.stringify({ version: 1, programs: rows.map((row, index) => ({
+    program: row.payload.number, changes: [changes[index]]
+  })) }));
+  for (const [index, raw] of packets.entries()) {
+    const input = { ...raw, version: 1 };
+    const row = resolveChatImportProgram(input, rows, true);
+    const preview = prepareChatImport(JSON.stringify(input), rows);
+    assert.equal(preview.entries[0].error, undefined);
+    const saved = applyChatImport(row.payload, preview.entries);
+    assert.equal(verifyChatImport(saved, preview.entries), true);
+    assert.deepEqual(saved.research_document, changes[index].value);
+    assert.deepEqual(saved.associations, row.payload.associations);
+    assert.deepEqual(saved.final_answers, row.payload.final_answers);
+    const retry = prepareChatImport(JSON.stringify(input), [{ ...row, payload: saved }]);
+    assert.equal(retry.entries[0].unchanged, true);
+    const wrongProgram = prepareChatImport(packet([changes[1 - index]], raw.program), rows);
+    assert.ok(wrongProgram.entries[0].error);
+    const foreign = { ...changes[index], value: { ...changes[index].value, url: 'https://example.org/file.pdf' } };
+    assert.ok(prepareChatImport(packet([foreign], raw.program), rows).entries[0].error);
+  }
+});
