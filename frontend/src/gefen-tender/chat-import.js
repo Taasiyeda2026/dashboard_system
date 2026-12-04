@@ -147,7 +147,7 @@ function stemChanges(item, payload, append) {
 export function chatImportInstructions(row) {
   const number = row?.payload?.number;
   const program = identifier(number) ? number : row?.id ?? 'מזהה תוכנית';
-  const fields = (row ? buildSubmissionAnswers(row) : [])
+  const fields = (row ? buildSubmissionAnswers(row) : buildSubmissionAnswers({ payload: {} }))
     .filter((answer) => answer.code == null)
     .map(({ key, label, limit, choices, multi }) => {
       const type = multi ? 'מערך מחרוזות' : 'מחרוזת';
@@ -165,7 +165,7 @@ export function chatImportInstructions(row) {
       ] }
     ]
   };
-  let stem = '';
+  let stem = '\nלתת סל 706 אפשר לשלוח stem_criteria לפי שמות התחומים ומזהי הקריטריונים בטופס 151 השמור, וכן stem_mapping עם source_url של המקור הרשמי השמור.';
   if (row && stemAssociations(row.payload || {}).length) {
     try {
       const groups = stemCatalog(row.payload);
@@ -184,7 +184,9 @@ ${groups.map((group) => `- ${group.group} · ${group.criteria.map(({ id, label }
   return `הכן מקבץ JSON אחד למכרז גפ״ן 2027 והחזר את ה־JSON בלבד. השתמש רק בנתונים שסופקו בשיחה. השמט דוגמאות ופריטים שלא התבקשו. שמור את שפת המקור בעברית או בערבית.
 מבנה המקבץ:
 ${JSON.stringify(example, null, 2)}
-כל מקבץ מיועד לתוכנית אחת. program הוא מספר גפ״ן, מזהה פנימי (למשל "p-new-arduino" לתוכנית בלי מספר), או שם מדויק וייחודי.
+לתוכנית אחת השתמש במבנה שלמעלה. לכמה תוכניות שלח מקבץ אחד, עם פריט אחד לכל תוכנית:
+{"version":1,"programs":[{"program":"p-6089","changes":[{"field":"details.emergency","value":"כן"}]},{"program":53828,"changes":[{"field":"details.emergency","value":"כן"}]}]}
+program הוא מספר גפ״ן או מזהה פנימי (למשל "p-new-arduino" לתוכנית בלי מספר). בפורמט של תוכנית אחת אפשר גם לציין שם מדויק וייחודי. לכל תוכנית השתמש בשדות, בשאלות ובקריטריונים הקיימים שלה בלבד.
 תשובה לשאלה: {"basket":112,"question":1,"value":"תשובה","extra":"טקסט משלים"}. מזהה שאלה מלא (למשל "112.1") יכול להישלח בלי basket. מספר שאלה מקומי דורש basket. extra הוא מחרוזת אופציונלית רק לשאלות שתומכות בטקסט משלים. לשדה מספרי אפשר לשלוח מספר או מחרוזת מספרית. לבחירה מרובה יש לשלוח מערך מחרוזות. השתמש בערכי הבחירה המקוריים. שאלות ושדות עיליים שלא נכללו לא ישתנו.
 שדה טופס: {"field":"details.summary","value":"טקסט"}. המפתחות הנתמכים וסוג הערך:
 ${fields.join('\n')}
@@ -271,7 +273,7 @@ function valueFor(answer, item, before) {
   return before.extra === undefined ? { value } : { value, extra };
 }
 
-export function prepareChatImport(input, rows) {
+export function parseChatImport(input) {
   if (input.length > 500000) throw new Error('המקבץ גדול מדי.');
   let packet;
   try {
@@ -279,15 +281,41 @@ export function prepareChatImport(input, rows) {
   } catch {
     throw new Error('יש להדביק מקבץ JSON תקין.');
   }
+  if (Array.isArray(packet)) {
+    if (!packet.length) throw new Error('יש לכלול לפחות תוכנית אחת.');
+    return { batch: true, packets: packet };
+  }
+  if (record(packet) && Object.hasOwn(packet, 'programs')) {
+    if (!onlyKeys(packet, ['version', 'programs']) || packet.version !== 1
+      || !Array.isArray(packet.programs) || !packet.programs.length) {
+      throw new Error('לקליטה מרובה נדרשים version: 1 ומערך programs שאינו ריק.');
+    }
+    return { batch: true, packets: packet.programs };
+  }
+  return { batch: false, packets: [packet] };
+}
+
+export function resolveChatImportProgram(packet, rows, batch = false) {
   if (!onlyKeys(packet, ['version', 'program', 'changes']) || packet.version !== 1
     || !identifier(packet.program) || !Array.isArray(packet.changes) || !packet.changes.length) {
     throw new Error('נדרשים version: 1, מזהה תוכנית ומערך changes שאינו ריק.');
   }
   const program = normalize(packet.program);
-  const programs = rows.filter((row) => row.kind === 'program'
-    && [row.id, row.payload?.number, row.title, row.payload?.details?.name].some((key) => normalize(key) === program));
+  const candidates = rows.filter((row) => row.kind === 'program');
+  const matches = (keys) => candidates.filter((row) => keys(row).some((key) => normalize(key) === program));
+  const programs = matches((row) => batch ? [row.id, row.payload?.number]
+    : [row.id, row.payload?.number, row.title, row.payload?.details?.name]);
   if (programs.length !== 1) throw new Error('התוכנית לא זוהתה באופן חד־משמעי. השתמשו במזהה או במספר מדויק.');
-  const row = programs[0];
+  return programs[0];
+}
+
+export function prepareChatImport(input, rows) {
+  const { batch, packets } = parseChatImport(input);
+  const packet = batch ? null : packets[0];
+  return prepareChatImportPacket(packet, resolveChatImportProgram(packet, rows));
+}
+
+export function prepareChatImportPacket(packet, row) {
   const payload = row.payload || {};
   const answers = buildSubmissionAnswers(row);
   const seen = new Map();
@@ -303,6 +331,7 @@ export function prepareChatImport(input, rows) {
     entries.push(entry);
   };
   packet.changes.forEach((item, index) => {
+    const start = entries.length;
     let label = `פריט ${index + 1}`;
     try {
       if (!onlyKeys(item, ['field', 'basket', 'question', 'value', 'extra']) || !Object.hasOwn(item, 'value')) {
@@ -370,6 +399,11 @@ export function prepareChatImport(input, rows) {
       append({ key, label, path, before, after, unchanged: sameImportValue(before, after) });
     } catch (error) {
       append({ label, error: error.message });
+    } finally {
+      for (const entry of entries.slice(start)) {
+        entry.sourceIndex = index;
+        entry.selectionId = JSON.stringify([index, item?.field === 'stem_criteria' ? entry.key : null]);
+      }
     }
   });
   return { row, revision: row.revision, entries };

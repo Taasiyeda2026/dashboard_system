@@ -499,6 +499,81 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
     assert.equal(await page.evaluate(() => window.fixtureRows[0].payload.syllabus_sessions[0].topic), 'סילבוס לבדיקה');
     assert.equal(await page.evaluate(() => Object.hasOwn(window.fixtureRows[0].payload.syllabus_sessions[0], 'duration_minutes')), false);
     assert.equal(await page.evaluate(() => window.fixtureRows[0].payload.associations[0].questions[1].answer), 'תשובה באישור מרוכז');
+    // Exercise the full import dialog on 18 isolated records with a stale revision in the middle.
+    const synthetic = await page.evaluate(async () => {
+      const records = Array.from({ length: 18 }, (_, index) => ({
+        id: `batch-fixture-${index}`, kind: 'program', title: `תוכנית מקבץ ${index + 1}`, revision: 1,
+        payload: { number: 92000 + index, details: { summary: 'תקציר קודם', goal: 'מטרה קודמת' },
+          final_answers: { 'details.goal': { value: 'מטרה קודמת' } }, associations: [] }
+      }));
+      window.fixtureRows = records;
+      window.fixtureWrites = [];
+      window.fixtureHistory = [];
+      await window.TenderFixture.mountGefenTender(document.querySelector('#fixture'));
+      return records;
+    });
+    await expect(page.locator('[data-select]')).toHaveCount(18);
+    await page.getByRole('button', { name: 'קליטה מ־ChatGPT' }).click();
+    const batchText = importDialog.getByRole('textbox', { name: 'מקבץ JSON לתוכנית אחת או לכמה תוכניות' });
+    const batchPacket = { version: 1, programs: synthetic.map((record, index) => ({
+      program: index % 2 ? record.payload.number : record.id,
+      changes: [
+        { field: 'details.summary', value: `תקציר חדש ${index + 1}` },
+        { field: 'details.goal', value: 'מטרה מוגנת' },
+        { field: 'syllabus', value: 'סילבוס אופציונלי' }
+      ]
+    })) };
+    await batchText.fill(JSON.stringify(batchPacket));
+    await importDialog.getByRole('button', { name: 'בדיקה והשוואה' }).click();
+    const programs = importDialog.locator('[data-import-program]');
+    await expect(programs).toHaveCount(18);
+    await expect(programs.first().getByText('התשובה כבר אושרה.')).toBeVisible();
+    const programCheck = programs.first().getByRole('checkbox', { name: 'בחירת התוכנית' });
+    await programCheck.check();
+    await expect(programs.first().locator('[data-import-index]:checked')).toHaveCount(2);
+    await programCheck.uncheck();
+    await expect(programs.first().locator('[data-import-index]:checked')).toHaveCount(0);
+    await importDialog.getByRole('button', { name: 'בחירת כל השינויים התקינים' }).click();
+    const failedProgram = programs.nth(8);
+    await failedProgram.getByRole('checkbox', { name: 'אישור סילבוס' }).uncheck();
+    await page.evaluate(() => {
+      window.fixtureRows[8].revision++;
+      const rpc = window.tenderTestApi.rpc;
+      window.tenderTestApi.rpc = async (name, args) => {
+        if (name === 'gefen_tender_2027_import' && args.p_id === 'batch-fixture-0') {
+          await new Promise((resolve) => { window.releaseFixtureImport = resolve; });
+        }
+        return rpc(name, args);
+      };
+    });
+    const saveSelected = importDialog.getByRole('button', { name: 'אישור ושמירת הנבחרים' });
+    await saveSelected.click();
+    await expect(importDialog.getByRole('progressbar')).toHaveAttribute('max', '18');
+    await page.evaluate(() => window.releaseFixtureImport());
+    const results = importDialog.locator('[data-import-results]');
+    await expect(results.getByRole('listitem')).toHaveCount(18);
+    await expect(results.getByText(/נשמרו ואומתו 2 שינויים/)).toHaveCount(17);
+    await expect(results.getByText(/הרשומה השתנתה מאז ההשוואה/)).toHaveCount(1);
+    assert.equal(await page.evaluate(() => window.fixtureWrites.length), 17);
+    await results.getByRole('button', { name: 'בדיקה מחדש של התוכניות שנכשלו' }).click();
+    await expect(programs).toHaveCount(1);
+    await expect(programs.first()).toContainText('תוכנית מקבץ 9');
+    await expect(programs.first().locator('[data-import-index]')).toHaveCount(1);
+    await importDialog.getByRole('button', { name: 'בחירת כל השינויים התקינים' }).click();
+    await saveSelected.click();
+    await expect(results.getByText(/נשמרו ואומתו/)).toHaveCount(18);
+    const afterBatch = await page.evaluate(() => ({
+      writes: window.fixtureWrites, history: window.fixtureHistory, records: window.fixtureRows
+    }));
+    assert.deepEqual(afterBatch.writes.map((write) => write.p_id).sort(), synthetic.map((record) => record.id).sort());
+    assert.equal(afterBatch.writes.at(-1).p_id, 'batch-fixture-8');
+    assert.equal(afterBatch.writes.at(-1).p_expected_revision, 2);
+    assert.equal(afterBatch.history.filter((entry) => entry.area === 'details').length, 18);
+    for (const [index, record] of afterBatch.records.entries()) {
+      assert.equal(record.payload.details.summary, `תקציר חדש ${index + 1}`);
+      assert.equal(record.payload.details.goal, 'מטרה קודמת');
+      assert.equal(record.payload.syllabus, index === 8 ? undefined : 'סילבוס אופציונלי');
+    }
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();
