@@ -42,11 +42,11 @@ export function collectStemCriteria(payload, elements) {
   return groups;
 }
 
-export function renderStemCriteria(payload, escape) {
+export function renderStemCriteria(payload, escape, required = true) {
   const groups = Array.isArray(payload.stem_criteria) ? payload.stem_criteria : [];
   const titles = [1, 7, 13, 20, 23].map((row) => OFFICIAL_HEADERS[151][`A${row}`]);
   const official = groups.length === titles.length && groups.every((group, i) => group.criteria?.length === [4, 4, 5, 2, 3][i]);
-  if (!groups.length) return '<div class="gt-empty" data-stem-empty>קריטריוני STEM טרם הוזנו.</div>';
+  if (!groups.length) return required ? '<div class="gt-empty" data-stem-empty>קריטריוני STEM טרם הוזנו.</div>' : '';
   return `<div class="gt-overflow gt-stem-workspace" data-stem-workspace><table class="gt-table"><tbody>
     ${groups.map((group,gi)=>`<tr><th colspan="3">${escape((official && titles[gi]) || group.group || group.title || '')}</th></tr>
       ${gi === 3 && official ? '' : '<tr><th>קריטריונים</th><th>תלמידים</th><th>צוותי חינוך</th></tr>'}

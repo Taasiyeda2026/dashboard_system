@@ -196,6 +196,12 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
     const filters = page.locator('input[type="search"], [data-required-only], [data-syllabus-age], [data-history-area], [data-history-date], [class*="gt-badge"], [class*="gt-qnav__dot"]');
     await expect(filters).toHaveCount(0);
     await expect(page.locator('[data-select="valid-program"]')).toBeVisible();
+    await expect(page.locator('[data-program-gaps="valid-program"]')).toHaveCount(0);
+    await page.locator('[data-select="valid-program"]').click();
+    await page.locator('[data-dossier-toggle="questionnaires"]').click();
+    await expect(page.locator('[data-status-validity]')).toContainText('בתוקף');
+    await expect(page.getByText('שאלון טרם הוזן.', { exact: true })).toHaveCount(0);
+    await page.locator('[data-list-back]').click();
     await page.locator('[data-select="test-program"]').click();
     await expect(page.locator('.gt-dossier-nav [data-dossier-toggle]')).toHaveCount(6);
     await expect(page.locator('[data-dossier-section]')).toHaveCount(1);
@@ -423,6 +429,7 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
     await expect.poll(() => page.evaluate(() => window.fixtureRows[0].payload.details.summary)).toBe(previousSummary);
     assert.equal(await page.evaluate(() => window.fixtureRows[0].revision), revisionBeforeRestore + 1);
     await page.locator('[data-dossier-toggle="questionnaires"]').click();
+    await page.locator('[data-submission-code-select]').selectOption('706');
     await page.locator('[data-stem-mode]').click();
     await expect(page.locator('[data-stem-workspace]')).toContainText('תחום התוכן');
     await expect(page.locator('[data-stem-workspace]')).not.toContainText(/criterion-0-0|מיפוי/);
@@ -757,24 +764,22 @@ test('Round 2 shell layout, full-width workspace, status clarity and non-overlap
 
     // Open Program 6089 questionnaire (basket 112 is valid, basket 706 is required)
     await page.setViewportSize({ width: 1366, height: 768 });
-    await page.locator('[data-goto-submission="prog-6089"][data-submission-code="112"]').click();
+    await expect(page.locator('[data-goto-submission="prog-6089"][data-submission-code="112"]')).toHaveCount(0);
+    const currentProgress = page.locator('[data-goto-submission="prog-6089"][data-submission-code="706"]');
+    await expect(currentProgress.locator('progress')).toHaveAttribute('value', '2');
+    await currentProgress.click();
+    await expect(page.locator('[data-status-required]')).toContainText('706: 2/2');
+    await page.locator('[data-submission-code-select]').selectOption('112');
     await expect(page.locator('[data-dossier-section="questionnaires"]')).toBeVisible();
 
     // Sidebar blends naturally (transparent background) and clarifies required scope explicitly
     await expect(page.locator('.gt-dossier-nav')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     await expect(page.locator('.gt-dossier-nav [data-dossier-toggle="questionnaires"]')).toContainText('להגשה 2/2');
 
-    // All 4 status distinctions are visibly rendered (not hover-only)
     const strip = page.locator('[data-status-clarification]');
-    await expect(strip).toBeVisible();
     await expect(strip.locator('[data-status-validity]')).toContainText('בתוקף');
-    await expect(strip.locator('[data-status-validity]')).toContainText('אינו להגשה');
-    await expect(strip.locator('[data-status-selected]')).toContainText('2/5 מולאו');
-    await expect(strip.locator('[data-status-selected]')).toContainText('1 חלקי');
-    await expect(strip.locator('[data-status-selected]')).toContainText('1 חסר');
-    await expect(strip.locator('[data-status-selected]')).toContainText('1 חריגות');
-    await expect(strip.locator('[data-status-required]')).toContainText('706: 2/2');
-    await expect(strip.locator('[data-status-readiness]')).toBeVisible();
+    await expect(strip.locator('[data-status-selected], [data-status-required], [data-status-readiness]')).toHaveCount(0);
+    await expect(page.locator('.gt-q-progress-wrap, [data-q-missing], [data-q-state]')).toHaveCount(0);
 
     // Collapsible requirements starts closed and opens on click
     const reqDetails = page.locator('details.gt-question-requirements');
@@ -813,12 +818,9 @@ test('Round 2 shell layout, full-width workspace, status clarity and non-overlap
     });
     await assertNoOverlap('long-question-scrolled');
 
-    // Choice question + all 4 state markers across chaptered grid
+    // The archived questionnaire keeps its chapter and question navigation.
     await expect(page.locator('.gt-qnav .gt-qnav__chapter')).toHaveCount(2);
-    await expect(page.locator('.gt-qnav [data-q-goto="0"]')).toHaveAttribute('data-q-state', 'ok');
-    await expect(page.locator('.gt-qnav [data-q-goto="1"]')).toHaveAttribute('data-q-state', 'draft');
-    await expect(page.locator('.gt-qnav [data-q-goto="3"]')).toHaveAttribute('data-q-state', 'empty');
-    await expect(page.locator('.gt-qnav [data-q-goto="4"]')).toHaveAttribute('data-q-state', 'over');
+    await expect(page.locator('.gt-qnav [data-q-state]')).toHaveCount(0);
     await page.locator('.gt-qnav [data-q-goto="2"]').click();
     await assertNoOverlap('multi-choice-question');
 
