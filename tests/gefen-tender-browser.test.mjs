@@ -601,6 +601,20 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
       assert.equal(record.payload.details.goal, 'מטרה קודמת');
       assert.equal(record.payload.syllabus, index === 8 ? undefined : 'סילבוס אופציונלי');
     }
+    await page.locator('[data-select="batch-fixture-0"]').click();
+    await page.locator('[data-add-basket]').click();
+    const basket = page.getByRole('dialog', { name: 'הוספת תת סל' });
+    await basket.locator('[name="code"]').selectOption('706');
+    await basket.locator('[name="status"]').selectOption('תוכנית חדשה');
+    await basket.getByRole('button', { name: 'הוספת תת סל' }).click();
+    await expect(basket).toHaveCount(0);
+    await expect(page.locator('.gt-assoc-row').filter({ hasText: '706' })).toContainText('תוכנית חדשה');
+    await page.locator('[data-add-basket]').click();
+    await expect(basket.locator('option[value="706"]')).toHaveCount(0);
+    await basket.locator('[data-dialog-close]').click();
+    const newPayload = await page.evaluate(() => window.fixtureRows.find(({ id }) => id === 'batch-fixture-0').payload);
+    assert.equal(newPayload.associations.find(({ code }) => code === 706).questions.length, 5);
+    assert.equal(newPayload.stem_criteria.flatMap(({ criteria }) => criteria).length, 18);
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

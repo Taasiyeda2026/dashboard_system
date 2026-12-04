@@ -1,3 +1,4 @@
+import { addBasketAssociation, ASSOCIATION_STATUSES, availableBaskets } from '../gefen-tender/association-catalog.js';
 import './../styles/gefen-tender-2027.css';
 import { applyChatImport, chatImportInstructions, parseChatImport, prepareChatImportPacket, resolveChatImportProgram, researchDocument, verifyChatImport } from '../gefen-tender/chat-import.js';
 import { hasPersonalGefenTenderAccess } from '../gefen-tender/access.js';
@@ -965,7 +966,10 @@ export async function mountGefenTender(root) {
         <section class="gt-edit-group gt-skills-group"><h3>מיומנויות</h3>
           ${fields.get('skills')}
         </section>
-        <section class="gt-edit-group"><h3>שיוכים</h3>
+        <section class="gt-edit-group"><div class="gt-toolbar gt-toolbar--compact">
+          <h3>שיוכים</h3>
+          ${availableBaskets(p).length ? '<button type="button" class="gt-btn--sm" data-add-basket>הוספת תת סל</button>' : ''}
+          </div>
           <div class="gt-overflow"><table class="gt-table gt-table--assoc"><thead><tr>
             <th>תת סל</th><th>שם</th><th>תוקף</th><th>סטטוס הגשה</th>
           </tr></thead><tbody>
@@ -1999,6 +2003,57 @@ export async function mountGefenTender(root) {
     return dialog;
   }
 
+  async function openAddBasket() {
+    if (!canUseTender() || !(await saveQuestionBeforeNavigation())) return;
+    const row = get();
+    if (row?.kind !== 'program') return;
+    const choices = availableBaskets(row.payload);
+    if (!choices.length) return;
+    const dialog = openWorkDialog('הוספת תת סל', `
+      <form data-basket-form>
+        <label>תת סל <select name="code" required>
+          <option value="">בחירת תת סל</option>
+          ${choices.map((code) => `<option value="${code}">${code} · ${esc(BASKETS[code])}</option>`).join('')}
+        </select></label>
+        <label>סטטוס הגשה <select name="status">
+          ${ASSOCIATION_STATUSES.map((status) => `<option>${esc(status)}</option>`).join('')}
+        </select></label>
+        <label>שנת תוקף <input name="validity"></label>
+        <p data-basket-catalog-note aria-live="polite"></p>
+        <p data-basket-error role="alert"></p>
+        <button type="submit" class="gt-btn--sm gt-btn--primary">הוספת תת סל</button>
+      </form>`);
+    const form = dialog.querySelector('[data-basket-form]');
+    const error = form.querySelector('[data-basket-error]');
+    form.onchange = () => {
+      const code = Number(form.elements.code.value);
+      form.querySelector('[data-basket-catalog-note]').textContent = [106, 114].includes(code)
+        ? 'שאלון המקור לתת סל זה עדיין לא זמין במאגר.' : '';
+    };
+    form.onsubmit = async (event) => {
+      event.preventDefault();
+      const submit = form.querySelector('[type="submit"]');
+      if (submit.disabled) return;
+      submit.disabled = true;
+      error.textContent = '';
+      try {
+        const next = addBasketAssociation(row.payload, Number(form.elements.code.value),
+          form.elements.status.value, form.elements.validity.value.trim());
+        if (!(await saveViaRpc(row, next))) {
+          error.textContent = statusMessage;
+          if (saves.hasConflict(row.id)) dialog.close();
+          return;
+        }
+        dialog.close();
+        draw();
+      } catch (failure) {
+        error.textContent = failure.message;
+      } finally {
+        submit.disabled = false;
+      }
+    };
+  }
+
   async function openChatImport(trigger) {
     if (trigger.disabled || !canUseTender()) return;
     trigger.disabled = true;
@@ -2599,6 +2654,7 @@ export async function mountGefenTender(root) {
       return;
     }
     if (ev.target.closest('[data-compare-conflict]')) { await compareConflict(); return; }
+    if (ev.target.closest('[data-add-basket]')) { await openAddBasket(); return; }
     const chatImport = ev.target.closest('[data-chat-import]');
     if (chatImport) { await openChatImport(chatImport); return; }
     if (ev.target.closest('[data-change-history]')) { await openHistory(); return; }

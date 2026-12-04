@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { addBasketAssociation, availableBaskets } from '../frontend/src/gefen-tender/association-catalog.js';
 import assert from 'node:assert/strict';
 import * as XLSX from 'xlsx';
 import { fillOfficialFormFile, OFFICIAL_HEADERS, rowsForForm } from '../frontend/src/gefen-tender/excel-templates.js';
@@ -352,4 +353,26 @@ test('batch research documents follow the program number and preserve questionna
     const foreign = { ...changes[index], value: { ...changes[index].value, url: 'https://example.org/file.pdf' } };
     assert.ok(prepareChatImport(packet([foreign], raw.program), rows).entries[0].error);
   }
+});
+
+test('a newly associated 706 accepts STEM answers and all form 151 criteria through ChatGPT import', () => {
+  const row = program();
+  row.payload = addBasketAssociation(row.payload, 112, 'תוכנית חדשה');
+  const original112 = structuredClone(row.payload.associations[1]);
+  assert.equal(original112.questions.length, 41);
+  row.payload = addBasketAssociation(row.payload, 706, 'להגיש');
+  assert.throws(() => addBasketAssociation(row.payload, 706, 'בתוקף'));
+  assert.ok(!availableBaskets(row.payload).includes(706));
+  assert.equal(row.payload.associations[2].questions.length, 5);
+  const updates = row.payload.stem_criteria.map((group) => stemUpdate(
+    group.criteria.map(({ id }) => ({ id, students: `תוכן ${id}` })), group.group));
+  const { entries } = prepareChatImport(packet([
+    { question: '706.1', value: 'מענה לבדיקה' }, ...updates
+  ]), [row]);
+  assert.equal(entries.length, 19);
+  assert.ok(entries.every(({ error }) => !error));
+  const next = applyChatImport(row.payload, entries);
+  assert.ok(verifyChatImport(next, entries));
+  assert.deepEqual(next.associations[1], original112);
+  assert.equal(rowsForForm(151, { ...row, payload: next }).length, 18);
 });
