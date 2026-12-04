@@ -1,5 +1,5 @@
 import './../styles/gefen-tender-2027.css';
-import { applyChatImport, chatImportInstructions, prepareChatImport, verifyChatImport } from '../gefen-tender/chat-import.js';
+import { applyChatImport, chatImportInstructions, parseChatImport, prepareChatImportPacket, resolveChatImportProgram, verifyChatImport } from '../gefen-tender/chat-import.js';
 import { hasPersonalGefenTenderAccess } from '../gefen-tender/access.js';
 import { supabase, waitForSupabaseAuthSession } from '../supabase-client.js';
 import { state } from '../state.js';
@@ -671,7 +671,10 @@ export async function mountGefenTender(root) {
 
   function programList() {
     const items = rows.filter((r) => r.kind === 'program');
-    return `<p class="gt-result-count" role="status">${items.length} תוכניות</p>
+    return `<div class="gt-toolbar">
+      <p class="gt-result-count" role="status">${items.length} תוכניות</p>
+      <button type="button" data-chat-import>קליטה מ־ChatGPT</button>
+    </div>
     <div class="gt-overflow gt-overflow--natural"><table class="gt-table gt-program-table">
       <colgroup><col style="width:6%"><col style="width:22%"><col style="width:14%"><col style="width:9%"><col style="width:12%"><col style="width:14%"><col style="width:23%"></colgroup>
       <thead><tr><th>מס׳</th><th>שם התוכנית</th><th>תת סל</th><th>תוקף</th><th>סטטוס הגשה</th><th>התקדמות</th><th>פערים להשלמה</th></tr></thead>
@@ -1994,15 +1997,19 @@ export async function mountGefenTender(root) {
 
   async function openChatImport() {
     if (!canUseTender() || !(await saveQuestionBeforeNavigation())) return;
+    const fromDossier = get()?.kind === 'program';
     const dialog = openWorkDialog('קליטה מ־ChatGPT', `
-      <label for="gt-chat-import-input">מקבץ JSON לתוכנית אחת</label>
+      <label for="gt-chat-import-input">${fromDossier ? 'מקבץ JSON לתוכנית אחת' : 'מקבץ JSON לתוכנית אחת או לכמה תוכניות'}</label>
+      ${fromDossier ? '<p>אפשר להדביק גם מקבץ לכמה תוכניות.</p>' : ''}
       <textarea id="gt-chat-import-input" class="gt-ta--long" rows="6" dir="ltr" maxlength="500000"></textarea>
       <div class="gt-toolbar">
         <button type="button" data-import-copy-format>העתקת הנחיות ל־ChatGPT</button>
         <button type="button" class="gt-btn--primary" data-import-review>בדיקה והשוואה</button>
       </div>
       <p data-import-status role="status" aria-live="polite"></p>
-      <div data-import-comparison></div>`);
+      <progress aria-label="התקדמות שמירת התוכניות" hidden></progress>
+      <div data-import-comparison></div>
+      <div data-import-results></div>`);
     const input = dialog.querySelector('textarea');
     const status = dialog.querySelector('[data-import-status]');
     const comparison = dialog.querySelector('[data-import-comparison]');
@@ -2018,7 +2025,6 @@ export async function mountGefenTender(root) {
         status.textContent = 'לא ניתן היה להעתיק את ההנחיות.';
       }
     };
-    input.oninput = () => { comparison.replaceChildren(); status.textContent = ''; };
     dialog.addEventListener('cancel', (event) => { if (working) event.preventDefault(); });
     const lock = (state) => {
       working = state;
@@ -2030,73 +2036,200 @@ export async function mountGefenTender(root) {
         ? JSON.stringify(value, null, 2) : Array.isArray(value) ? value.join(' · ') : String(value ?? '');
       return esc([rendered, extra].filter(Boolean).join('\n') || '—');
     };
-    review.onclick = async () => {
-      comparison.replaceChildren();
-      status.textContent = '';
+    const progress = dialog.querySelector('progress');
+    const results = dialog.querySelector('[data-import-results]');
+    let batch = false;
+    let jobs = [];
+    let changed = false;
+    const readProgram = (id) => supabase.from(TABLE).select('*').eq('id', id).single();
+    const eligible = (entry) => !entry.error && !entry.unchanged;
+    const showResults = () => {
+      results.innerHTML = jobs.some((job) => job.result) ? `<h3>תוצאות הקליטה</h3>
+        <ul>${jobs.filter((job) => job.result).map((job) =>
+          `<li>${esc(job.label)} · ${esc(job.result)}</li>`).join('')}</ul>
+        <button type="button" data-import-retry ${jobs.some((job) => job.retry) && !working ? '' : 'disabled'}>בדיקה מחדש של התוכניות שנכשלו</button>` : '';
+      const retry = results.querySelector('[data-import-retry]');
+      if (retry) retry.onclick = () => prepare(jobs.filter((job) => job.retry));
+    };
+    const showComparison = (targets) => {
+      const ready = targets.filter((job) => job.plan);
+      comparison.innerHTML = `
+        <div class="gt-toolbar">
+          <button type="button" data-select-import>בחירת כל השינויים התקינים</button>
+          <button type="button" class="gt-btn--primary" data-save-import disabled>אישור ושמירת הנבחרים</button>
+        </div>
+        ${targets.map((job) => `<section class="gt-panel" data-import-program="${jobs.indexOf(job)}">
+          <h3>${esc(job.label)}${job.plan ? ` · גרסה ${esc(job.plan.revision)}` : ''}</h3>
+          ${job.plan ? `<label><input type="checkbox" data-import-program-check> בחירת התוכנית</label>
+            <div class="gt-overflow gt-overflow--natural"><table class="gt-table">
+              <thead><tr><th scope="col">בחירה</th><th scope="col">שדה</th><th scope="col">ערך קיים</th><th scope="col">ערך מוצע</th></tr></thead>
+              <tbody>${job.entries.map((entry, index) => `<tr>
+                <td>${eligible(entry) ? `<input type="checkbox" data-import-index="${index}" aria-label="אישור ${esc(entry.label)}">` : '—'}</td>
+                <th scope="row">${esc(entry.label)}</th>
+                ${entry.error ? `<td colspan="2">${esc(entry.error)}</td>` : `<td class="gt-import-value" dir="auto">${renderValue(entry.before)}</td>
+                  <td class="gt-import-value" dir="auto">${entry.unchanged ? 'ללא שינוי' : renderValue(entry.after)}</td>`}
+              </tr>`).join('')}</tbody>
+            </table></div>` : `<p>${esc(job.result)}</p>`}
+        </section>`).join('')}`;
+      const save = comparison.querySelector('[data-save-import]');
+      const selectAll = comparison.querySelector('[data-select-import]');
+      const groups = ready.map((job) => {
+        const section = comparison.querySelector(`[data-import-program="${jobs.indexOf(job)}"]`);
+        return { job, group: section.querySelector('[data-import-program-check]'), fields: [...section.querySelectorAll('[data-import-index]')] };
+      });
+      const refreshSelection = () => {
+        for (const { group, fields } of groups) {
+          const count = fields.filter((field) => field.checked).length;
+          group.disabled = !fields.length;
+          group.checked = Boolean(count && count === fields.length);
+          group.indeterminate = count > 0 && count < fields.length;
+        }
+        save.disabled = !groups.some(({ fields }) => fields.some((field) => field.checked));
+      };
+      for (const { group, fields } of groups) {
+        group.onchange = () => { fields.forEach((field) => { field.checked = group.checked; }); refreshSelection(); };
+        fields.forEach((field) => { field.onchange = refreshSelection; });
+      }
+      selectAll.disabled = !groups.some(({ fields }) => fields.length);
+      selectAll.onclick = () => {
+        groups.forEach(({ fields }) => fields.forEach((field) => { field.checked = true; }));
+        refreshSelection();
+      };
+      refreshSelection();
+      save.onclick = () => saveSelected(groups.map(({ job, fields }) => ({
+        job, entries: fields.filter((field) => field.checked).map((field) => job.entries[Number(field.dataset.importIndex)])
+      })).filter(({ entries }) => entries.length));
+    };
+
+    async function prepare(targets) {
       lock(true);
+      comparison.replaceChildren();
+      showResults();
       try {
-        const local = prepareChatImport(input.value, rows);
-        const { data: remote, error } = await supabase.from(TABLE).select('*').eq('id', local.row.id).single();
-        if (error || !remote) throw new Error('לא ניתן לקרוא את הרשומה העדכנית מ־Supabase.');
-        const plan = prepareChatImport(input.value, [remote]);
-        const eligible = plan.entries.filter((entry) => !entry.error && !entry.unchanged);
-        status.textContent = `${remote.title} · גרסה ${plan.revision} · ${eligible.length} שינויים זמינים לאישור`;
-        comparison.innerHTML = `
-          <div class="gt-toolbar">
-            <button type="button" data-select-import ${eligible.length ? '' : 'disabled'}>בחירת כל השינויים התקינים</button>
-            <button type="button" class="gt-btn--primary" data-save-import disabled>אישור ושמירת הנבחרים</button>
-          </div>
-          <div class="gt-overflow gt-overflow--natural"><table class="gt-table">
-            <thead><tr><th scope="col">בחירה</th><th scope="col">שדה</th><th scope="col">ערך קיים</th><th scope="col">ערך מוצע</th></tr></thead>
-            <tbody>${plan.entries.map((entry, index) => `<tr>
-              <td>${entry.error || entry.unchanged ? '—' : `<input type="checkbox" data-import-index="${index}" aria-label="אישור ${esc(entry.label)}">`}</td>
-              <th scope="row">${esc(entry.label)}</th>
-              ${entry.error ? `<td colspan="2">${esc(entry.error)}</td>` : `<td class="gt-import-value" dir="auto">${renderValue(entry.before)}</td>
-                <td class="gt-import-value" dir="auto">${entry.unchanged ? 'ללא שינוי' : renderValue(entry.after)}</td>`}
-            </tr>`).join('')}</tbody>
-          </table></div>`;
-        const checks = [...comparison.querySelectorAll('[data-import-index]')];
-        const save = comparison.querySelector('[data-save-import]');
-        const selectAll = comparison.querySelector('[data-select-import]');
-        const refreshSelection = () => { save.disabled = !checks.some((check) => check.checked); };
-        checks.forEach((check) => { check.onchange = refreshSelection; });
-        selectAll.onclick = () => { checks.forEach((check) => { check.checked = true; }); refreshSelection(); };
-        save.onclick = async () => {
-          if (working || !canUseTender()) return;
-          const entries = checks.filter((check) => check.checked).map((check) => plan.entries[Number(check.dataset.importIndex)]);
-          if (!entries.length) return;
-          lock(true);
-          comparison.replaceChildren();
-          status.textContent = 'שומר ומאמת מול Supabase…';
-          let accepted = false;
+        for (const [index, job] of targets.entries()) {
+          if (!job.row || job.invalid) continue;
+          status.textContent = `טוען גרסאות עדכניות · ${index + 1}/${targets.length}`;
+          job.plan = null;
           try {
-            const { data: saved, error: saveError } = await supabase.rpc('gefen_tender_2027_import', {
-              p_id: remote.id, p_expected_revision: plan.revision, p_payload: applyChatImport(remote.payload, entries)
-            });
-            if (saveError) throw saveError;
-            accepted = true;
-            const { data: verified, error: readError } = await supabase.from(TABLE).select('*').eq('id', remote.id).single();
-            if (readError || !saved || !verified || Number(verified.revision) !== Number(saved.revision)
-              || !verifyChatImport(verified.payload, entries)) throw new Error('verification_failed');
-            Object.assign(local.row, verified);
-            saves.register(local.row);
-            saves.resolveConflict(local.row.id);
-            dialog.close();
-            showDossier(local.row.id);
-            setStatus(`נשמרו ואומתו ${entries.length} שינויים מול Supabase · גרסה ${verified.revision}`, 'ok');
+            const { data: remote, error } = await readProgram(job.row.id);
+            if (error || !remote) throw new Error('לא ניתן לקרוא את הרשומה העדכנית מ־Supabase.');
+            job.plan = prepareChatImportPacket(job.packet, remote);
+            job.entries = job.plan.entries.filter((entry) => !job.selection || job.selection.has(entry.selectionId)
+              || (entry.error && !entry.key && job.selectedSources.has(entry.sourceIndex)));
+            job.retry = false;
+            job.result = job.entries.some(eligible) ? '' : job.entries.some((entry) => entry.error)
+              ? 'אין שינויים זמינים לאישור. שגיאות מוצגות בהשוואה.' : 'אין שינויים לשמירה בגרסה העדכנית.';
           } catch (failure) {
-            status.textContent = /revision_conflict/.test(failure.message || '') || failure.code === '40001'
-              ? 'הרשומה השתנתה מאז ההשוואה. יש לבדוק מחדש ולאשר על סמך הגרסה העדכנית.'
-              : accepted ? 'Supabase קיבל את השמירה, אך הקריאה החוזרת לא אימתה אותה. יש לבדוק מחדש.'
-                : 'השמירה לא אומתה. יש לבדוק מחדש לפני ניסיון נוסף.';
-          } finally {
-            lock(false);
+            job.retry = true;
+            job.result = failure.message || 'לא ניתן להכין השוואה.';
           }
-        };
-      } catch (failure) {
-        status.textContent = failure.message || 'לא ניתן להכין השוואה.';
+        }
+        status.textContent = `${targets.length} תוכניות בהשוואה · ${targets.reduce((sum, job) => sum + (job.plan ? job.entries.filter(eligible).length : 0), 0)} שינויים זמינים לאישור`;
+        showComparison(targets);
       } finally {
         lock(false);
+        showResults();
+      }
+    }
+
+    async function saveSelected(targets) {
+      if (working || !canUseTender() || !targets.length) return;
+      lock(true);
+      comparison.replaceChildren();
+      progress.hidden = false;
+      progress.max = targets.length;
+      progress.value = 0;
+      const savingJobs = new Set(targets.map(({ job }) => job));
+      for (const job of jobs) {
+        if (savingJobs.has(job)) job.result = 'ממתינה לשמירה';
+        else if (!job.result) job.result = 'לא נבחרה לשמירה.';
+      }
+      showResults();
+      try {
+        for (const [index, { job, entries }] of targets.entries()) {
+          status.textContent = `שומר ומאמת מול Supabase · ${index + 1}/${targets.length} · ${job.label}`;
+          job.selection = new Set(entries.map((entry) => entry.selectionId));
+          job.selectedSources = new Set(entries.map((entry) => entry.sourceIndex));
+          const { row: remote, revision } = job.plan;
+          let accepted = false;
+          try {
+            const { data: saved, error } = await supabase.rpc('gefen_tender_2027_import', {
+              p_id: remote.id, p_expected_revision: revision, p_payload: applyChatImport(remote.payload, entries)
+            });
+            if (error) throw error;
+            accepted = true;
+            const { data: verified, error: readError } = await readProgram(remote.id);
+            if (readError || !saved || !verified || Number(verified.revision) !== Number(saved.revision)
+              || !verifyChatImport(verified.payload, entries)) throw new Error('verification_failed');
+            Object.assign(job.row, verified);
+            saves.register(job.row);
+            saves.resolveConflict(job.row.id);
+            changed = true;
+            job.retry = false;
+            const rejected = job.entries.filter((entry) => entry.error);
+            job.result = `נשמרו ואומתו ${entries.length} שינויים מול Supabase · גרסה ${verified.revision}`
+              + (batch && rejected.length ? ` · שדות שנדחו (${rejected.length}) ${rejected.map((entry) => `${entry.label} — ${entry.error}`).join(' · ')}` : '');
+            if (!batch) {
+              changed = false;
+              dialog.close();
+              showDossier(job.row.id);
+              setStatus(job.result, 'ok');
+              return;
+            }
+          } catch (failure) {
+            job.retry = true;
+            job.result = /revision_conflict/.test(failure.message || '') || failure.code === '40001'
+              ? 'הרשומה השתנתה מאז ההשוואה. יש לבדוק מחדש ולאשר על סמך הגרסה העדכנית.'
+              : accepted ? 'Supabase קיבל את השמירה, אך הקריאה החוזרת לא אימתה אותה. יש לבדוק מחדש.'
+                : `השמירה נכשלה. ${failure.message || 'יש לבדוק מחדש לפני ניסיון נוסף.'}`;
+          }
+          if (!batch) status.textContent = job.result;
+          progress.value = index + 1;
+          showResults();
+        }
+        if (batch) status.textContent = `הסתיים הטיפול ב־${targets.length} תוכניות · ${targets.filter(({ job }) => job.retry).length} דורשות בדיקה מחדש`;
+      } finally {
+        progress.hidden = true;
+        lock(false);
+        showResults();
+      }
+    }
+
+    input.oninput = () => {
+      jobs = [];
+      comparison.replaceChildren();
+      results.replaceChildren();
+      status.textContent = '';
+    };
+    dialog.addEventListener('close', () => { if (changed) draw(); });
+    review.onclick = async () => {
+      comparison.replaceChildren();
+      results.replaceChildren();
+      try {
+        const parsed = parseChatImport(input.value);
+        batch = parsed.batch;
+        jobs = parsed.packets.map((item, index) => {
+          const packet = batch && item && typeof item === 'object' ? { version: 1, ...item } : item;
+          const reference = packet?.program;
+          const label = ['string', 'number'].includes(typeof reference) ? String(reference) : `תוכנית ${index + 1}`;
+          try {
+            const row = resolveChatImportProgram(packet, rows, batch);
+            return { packet, row, label: `${row.title} · ${row.payload?.number ?? row.id}` };
+          } catch (error) {
+            return { label, invalid: true, result: error.message };
+          }
+        });
+        const counts = new Map();
+        jobs.forEach(({ row }) => { if (row) counts.set(row.id, (counts.get(row.id) || 0) + 1); });
+        for (const job of jobs) {
+          if (job.row && counts.get(job.row.id) > 1) {
+            job.invalid = true;
+            job.result = 'התוכנית מופיעה יותר מפעם אחת. יש לאחד את השינויים לפריט אחד.';
+          }
+        }
+        await prepare(jobs);
+      } catch (failure) {
+        status.textContent = failure.message || 'לא ניתן להכין השוואה.';
       }
     };
   }

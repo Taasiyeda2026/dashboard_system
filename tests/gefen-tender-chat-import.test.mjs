@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as XLSX from 'xlsx';
 import { fillOfficialFormFile, OFFICIAL_HEADERS, rowsForForm } from '../frontend/src/gefen-tender/excel-templates.js';
-import { applyChatImport, chatImportInstructions, prepareChatImport, verifyChatImport } from '../frontend/src/gefen-tender/chat-import.js';
+import { applyChatImport, chatImportInstructions, parseChatImport, prepareChatImport, resolveChatImportProgram, verifyChatImport } from '../frontend/src/gefen-tender/chat-import.js';
 
 function program() {
   return {
@@ -305,4 +305,22 @@ test('STEM import rejects duplicates, malformed cells, other baskets and attempt
   assert.match(prepareChatImport(packet(changes.slice(0, 1)), [row]).entries[0].error, /אושר/);
   row.payload.associations.pop();
   assert.match(prepareChatImport(packet(changes.slice(0, 1)), [row]).entries[0].error, /706/);
+});
+
+test('batch parses both array formats and resolves number and internal ID without a selected program', () => {
+  const rows = [
+    { kind: 'program', id: 'p-fixture', title: 'First', payload: { number: 6089 } },
+    { kind: 'program', id: 'p-second', title: 'Second', payload: { number: 53828 } }
+  ];
+  const packets = [6089, 'p-second'].map((program) => ({
+    program, changes: [{ field: 'details.emergency', value: 'כן' }]
+  }));
+  for (const input of [packets, { version: 1, programs: packets }]) {
+    const batch = parseChatImport(JSON.stringify(input));
+    assert.equal(batch.batch, true);
+    assert.deepEqual(batch.packets.map((packet) => resolveChatImportProgram({ version: 1, ...packet }, rows, true)), rows);
+  }
+  assert.throws(() => parseChatImport('{"version":2,"programs":[]}'), /version/);
+  assert.throws(() => parseChatImport('[]'), /לפחות/);
+  assert.throws(() => resolveChatImportProgram({ version: 1, ...packets[0], program: 'First' }, rows, true), /לא זוהתה/);
 });
