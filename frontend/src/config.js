@@ -803,3 +803,4 @@ config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-gefen-stem-chat-import-2026120
 config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-gefen-import-admin-20261204-v1`;
 config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-gefen-recommendation-import-20261204-v1`;
 config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-gefen-chat-batch-20261204-v1`;
+config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-gefen-chat-completion-20261204-v1`;

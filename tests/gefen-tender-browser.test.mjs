@@ -541,20 +541,32 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
       const rpc = window.tenderTestApi.rpc;
       window.tenderTestApi.rpc = async (name, args) => {
         if (name === 'gefen_tender_2027_import' && args.p_id === 'batch-fixture-0') {
+          window.firstProgramSaveCalls = (window.firstProgramSaveCalls || 0) + 1;
           await new Promise((resolve) => { window.releaseFixtureImport = resolve; });
         }
         return rpc(name, args);
       };
     });
     const saveSelected = importDialog.getByRole('button', { name: 'אישור ושמירת הנבחרים' });
-    await saveSelected.click();
+    await saveSelected.evaluate((button) => {
+      const submit = button.onclick;
+      button.click();
+      submit();
+    });
     await expect(importDialog.getByRole('progressbar')).toHaveAttribute('max', '18');
+    await expect(importDialog.getByRole('status')).toHaveText('נשמרו 0 מתוך 18 תוכניות שנבחרו');
+    await expect(saveSelected).toHaveCount(0);
+    assert.equal(await page.evaluate(() => window.firstProgramSaveCalls), 1);
     await page.evaluate(() => window.releaseFixtureImport());
     const results = importDialog.locator('[data-import-results]');
     await expect(results.getByRole('listitem')).toHaveCount(18);
     await expect(results.getByText(/נשמרו ואומתו 2 שינויים/)).toHaveCount(17);
     await expect(results.getByText(/הרשומה השתנתה מאז ההשוואה/)).toHaveCount(1);
     assert.equal(await page.evaluate(() => window.fixtureWrites.length), 17);
+    await expect(importDialog.getByRole('status')).toContainText('הקליטה הושלמה חלקית');
+    await expect(importDialog.locator('[data-import-totals]')).toContainText('תוכניות שעודכנו 17 · שדות שנשמרו 34 · שגיאות 19');
+    const finishImport = importDialog.getByRole('button', { name: 'סיום וחזרה לרשימת התוכניות' });
+    await expect(finishImport).toBeHidden();
     await results.getByRole('button', { name: 'בדיקה מחדש של התוכניות שנכשלו' }).click();
     await expect(programs).toHaveCount(1);
     await expect(programs.first()).toContainText('תוכנית מקבץ 9');
@@ -562,6 +574,14 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
     await importDialog.getByRole('button', { name: 'בחירת כל השינויים התקינים' }).click();
     await saveSelected.click();
     await expect(results.getByText(/נשמרו ואומתו/)).toHaveCount(18);
+    await expect(importDialog).toBeVisible();
+    await expect(importDialog.getByRole('status')).toContainText('הקליטה הושלמה בהצלחה');
+    await expect(importDialog.locator('[data-import-totals]')).toContainText('תוכניות שעודכנו 18 · שדות שנשמרו 35 · שגיאות 18');
+    await expect(finishImport).toBeFocused();
+    await page.evaluate(() => { window.fixtureRows[0].title = 'שם מעודכן מהשרת'; });
+    await finishImport.click();
+    await expect(importDialog).toBeHidden();
+    await expect(page.locator('[data-select="batch-fixture-0"]')).toContainText('שם מעודכן מהשרת');
     const afterBatch = await page.evaluate(() => ({
       writes: window.fixtureWrites, history: window.fixtureHistory, records: window.fixtureRows
     }));

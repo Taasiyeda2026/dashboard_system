@@ -1995,8 +1995,15 @@ export async function mountGefenTender(root) {
     return dialog;
   }
 
-  async function openChatImport() {
-    if (!canUseTender() || !(await saveQuestionBeforeNavigation())) return;
+  async function openChatImport(trigger) {
+    if (trigger.disabled || !canUseTender()) return;
+    trigger.disabled = true;
+    try {
+      if (!(await saveQuestionBeforeNavigation())) return;
+    } finally {
+      trigger.disabled = false;
+    }
+    if (root.querySelector('#gt-chat-import-input')) return;
     const fromDossier = get()?.kind === 'program';
     const dialog = openWorkDialog('קליטה מ־ChatGPT', `
       <label for="gt-chat-import-input">${fromDossier ? 'מקבץ JSON לתוכנית אחת' : 'מקבץ JSON לתוכנית אחת או לכמה תוכניות'}</label>
@@ -2008,6 +2015,12 @@ export async function mountGefenTender(root) {
       </div>
       <p data-import-status role="status" aria-live="polite"></p>
       <progress aria-label="התקדמות שמירת התוכניות" hidden></progress>
+      <div class="gt-panel" data-import-summary hidden>
+        <p data-import-totals></p>
+        <div data-import-finish-action hidden>
+          <button type="button" class="gt-btn--primary" data-import-finish>סיום וחזרה לרשימת התוכניות</button>
+        </div>
+      </div>
       <div data-import-comparison></div>
       <div data-import-results></div>`);
     const input = dialog.querySelector('textarea');
@@ -2038,11 +2051,56 @@ export async function mountGefenTender(root) {
     };
     const progress = dialog.querySelector('progress');
     const results = dialog.querySelector('[data-import-results]');
+    const summary = dialog.querySelector('[data-import-summary]');
+    const finishAction = dialog.querySelector('[data-import-finish-action]');
+    const totals = dialog.querySelector('[data-import-totals]');
+    const finish = dialog.querySelector('[data-import-finish]');
     let batch = false;
     let jobs = [];
     let changed = false;
+    let completionMessage = '';
     const readProgram = (id) => supabase.from(TABLE).select('*').eq('id', id).single();
     const eligible = (entry) => !entry.error && !entry.unchanged;
+    const showCompletion = () => {
+      const updated = jobs.filter((job) => job.savedFields);
+      const fields = updated.reduce((count, job) => count + job.savedFields, 0);
+      const errors = jobs.reduce((count, job) => count
+        + (job.invalid || job.retry || job.saveFailed ? 1 : 0)
+        + (job.rejectedFields?.size || 0), 0);
+      const incomplete = jobs.some((job) => job.invalid || job.retry || job.saveFailed);
+      completionMessage = incomplete
+        ? updated.length ? 'הקליטה הושלמה חלקית' : 'הקליטה נכשלה'
+        : 'הקליטה הושלמה בהצלחה';
+      summary.hidden = false;
+      const heading = document.createElement('strong');
+      heading.textContent = completionMessage;
+      status.replaceChildren(heading);
+      totals.textContent = `תוכניות שעודכנו ${updated.length} · שדות שנשמרו ${fields} · שגיאות ${errors}`;
+      finishAction.hidden = incomplete || !updated.length;
+      if (!finishAction.hidden) finish.focus();
+    };
+    finish.onclick = async () => {
+      if (working || finishAction.hidden) return;
+      lock(true);
+      finish.disabled = true;
+      status.textContent = 'מרענן את רשימת התוכניות…';
+      try {
+        await loadTenderRows();
+        rememberDossier();
+        selected = '';
+        tab = 'program';
+        changed = false;
+        dialog.close();
+        setStatus(`${completionMessage} · ${totals.textContent}`, 'ok');
+        draw();
+        root.querySelector('[data-chat-import]')?.focus();
+      } catch {
+        status.textContent = 'השינויים נשמרו. רענון הרשימה נכשל, אפשר לנסות שוב.';
+      } finally {
+        finish.disabled = false;
+        lock(false);
+      }
+    };
     const showResults = () => {
       results.innerHTML = jobs.some((job) => job.result) ? `<h3>תוצאות הקליטה</h3>
         <ul>${jobs.filter((job) => job.result).map((job) =>
@@ -2102,6 +2160,7 @@ export async function mountGefenTender(root) {
     };
 
     async function prepare(targets) {
+      if (working) return;
       lock(true);
       comparison.replaceChildren();
       showResults();
@@ -2116,7 +2175,14 @@ export async function mountGefenTender(root) {
             job.plan = prepareChatImportPacket(job.packet, remote);
             job.entries = job.plan.entries.filter((entry) => !job.selection || job.selection.has(entry.selectionId)
               || (entry.error && !entry.key && job.selectedSources.has(entry.sourceIndex)));
+            job.rejectedFields ??= new Set();
+            for (const entry of job.entries) {
+              if (entry.error) job.rejectedFields.add(JSON.stringify([entry.sourceIndex, entry.label]));
+            }
             job.retry = false;
+            if (job.saveFailed && job.entries.length && job.entries.every((entry) => !entry.error && entry.unchanged)) {
+              job.saveFailed = false;
+            }
             job.result = job.entries.some(eligible) ? '' : job.entries.some((entry) => entry.error)
               ? 'אין שינויים זמינים לאישור. שגיאות מוצגות בהשוואה.' : 'אין שינויים לשמירה בגרסה העדכנית.';
           } catch (failure) {
@@ -2126,6 +2192,9 @@ export async function mountGefenTender(root) {
         }
         status.textContent = `${targets.length} תוכניות בהשוואה · ${targets.reduce((sum, job) => sum + (job.plan ? job.entries.filter(eligible).length : 0), 0)} שינויים זמינים לאישור`;
         showComparison(targets);
+        if (batch && !summary.hidden && !targets.some((job) => job.entries?.some(eligible) && job.plan)) {
+          showCompletion();
+        }
       } finally {
         lock(false);
         showResults();
@@ -2135,7 +2204,10 @@ export async function mountGefenTender(root) {
     async function saveSelected(targets) {
       if (working || !canUseTender() || !targets.length) return;
       lock(true);
+      comparison.querySelector('[data-save-import]').disabled = true;
       comparison.replaceChildren();
+      summary.hidden = true;
+      finishAction.hidden = true;
       progress.hidden = false;
       progress.max = targets.length;
       progress.value = 0;
@@ -2145,9 +2217,13 @@ export async function mountGefenTender(root) {
         else if (!job.result) job.result = 'לא נבחרה לשמירה.';
       }
       showResults();
+      let savedCount = 0;
+      const showProgress = () => {
+        status.textContent = `נשמרו ${savedCount} מתוך ${targets.length} תוכניות שנבחרו`;
+      };
+      showProgress();
       try {
         for (const [index, { job, entries }] of targets.entries()) {
-          status.textContent = `שומר ומאמת מול Supabase · ${index + 1}/${targets.length} · ${job.label}`;
           job.selection = new Set(entries.map((entry) => entry.selectionId));
           job.selectedSources = new Set(entries.map((entry) => entry.sourceIndex));
           const { row: remote, revision } = job.plan;
@@ -2166,6 +2242,9 @@ export async function mountGefenTender(root) {
             saves.resolveConflict(job.row.id);
             changed = true;
             job.retry = false;
+            job.saveFailed = false;
+            job.savedFields = entries.length;
+            savedCount++;
             const rejected = job.entries.filter((entry) => entry.error);
             job.result = `נשמרו ואומתו ${entries.length} שינויים מול Supabase · גרסה ${verified.revision}`
               + (batch && rejected.length ? ` · שדות שנדחו (${rejected.length}) ${rejected.map((entry) => `${entry.label} — ${entry.error}`).join(' · ')}` : '');
@@ -2178,16 +2257,18 @@ export async function mountGefenTender(root) {
             }
           } catch (failure) {
             job.retry = true;
+            job.saveFailed = true;
             job.result = /revision_conflict/.test(failure.message || '') || failure.code === '40001'
               ? 'הרשומה השתנתה מאז ההשוואה. יש לבדוק מחדש ולאשר על סמך הגרסה העדכנית.'
               : accepted ? 'Supabase קיבל את השמירה, אך הקריאה החוזרת לא אימתה אותה. יש לבדוק מחדש.'
                 : `השמירה נכשלה. ${failure.message || 'יש לבדוק מחדש לפני ניסיון נוסף.'}`;
           }
-          if (!batch) status.textContent = job.result;
+          if (batch) showProgress();
+          else status.textContent = job.result;
           progress.value = index + 1;
           showResults();
         }
-        if (batch) status.textContent = `הסתיים הטיפול ב־${targets.length} תוכניות · ${targets.filter(({ job }) => job.retry).length} דורשות בדיקה מחדש`;
+        if (batch) showCompletion();
       } finally {
         progress.hidden = true;
         lock(false);
@@ -2197,12 +2278,17 @@ export async function mountGefenTender(root) {
 
     input.oninput = () => {
       jobs = [];
+      summary.hidden = true;
+      finishAction.hidden = true;
       comparison.replaceChildren();
       results.replaceChildren();
       status.textContent = '';
     };
     dialog.addEventListener('close', () => { if (changed) draw(); });
     review.onclick = async () => {
+      if (working) return;
+      summary.hidden = true;
+      finishAction.hidden = true;
       comparison.replaceChildren();
       results.replaceChildren();
       try {
@@ -2508,7 +2594,8 @@ export async function mountGefenTender(root) {
       return;
     }
     if (ev.target.closest('[data-compare-conflict]')) { await compareConflict(); return; }
-    if (ev.target.closest('[data-chat-import]')) { await openChatImport(); return; }
+    const chatImport = ev.target.closest('[data-chat-import]');
+    if (chatImport) { await openChatImport(chatImport); return; }
     if (ev.target.closest('[data-change-history]')) { await openHistory(); return; }
     const directForm = ev.target.closest('[data-direct-form]');
     if (directForm) {
@@ -3371,19 +3458,25 @@ export async function mountGefenTender(root) {
     void handleDocFiles(zone.dataset.docDrop, ev.dataTransfer?.files);
   });
 
+  async function loadTenderRows() {
+    const { data, error } = await supabase.from(TABLE).select('*').order('kind').order('title');
+    if (error) throw error;
+    rows = data || [];
+    rows.forEach((row) => saves.register(row));
+    // Ensure thresholds registry exists locally for 112 programs (non-destructive)
+    for (const r of rows.filter((x) => x.kind === 'program')) {
+      if (association112(r.payload || {}).index >= 0 && !r.payload?.thresholds_112) {
+        r.payload = { ...r.payload, thresholds_112: thresholdsPayload(r.payload?.thresholds_112) };
+      }
+    }
+  }
+
   await waitForSupabaseAuthSession();
-  const { data, error } = await supabase.from(TABLE).select('*').order('kind').order('title');
-  if (error) {
+  try {
+    await loadTenderRows();
+  } catch {
     root.innerHTML = `<p role="alert">טעינת המכרז נכשלה. אפשר לנסות שוב.</p>`;
     return;
-  }
-  rows = data || [];
-  rows.forEach((row) => saves.register(row));
-  // Ensure thresholds registry exists locally for 112 programs (non-destructive)
-  for (const r of rows.filter((x) => x.kind === 'program')) {
-    if (association112(r.payload || {}).index >= 0 && !r.payload?.thresholds_112) {
-      r.payload = { ...r.payload, thresholds_112: thresholdsPayload(r.payload?.thresholds_112) };
-    }
   }
   draw();
 }
