@@ -897,7 +897,7 @@ export async function mountGefenTender(root) {
       <strong>ביסוס אקדמי ומחקרי</strong>
       ${research ? `${statusText('מסמך משויך', 'ok')}
         <span>${esc(research.name)}</span>
-        <a class="gt-btn--ghost" href="${esc(research.url)}" target="_blank" rel="noopener noreferrer">צפייה במסמך</a>`
+        <a class="gt-btn--sm" href="${esc(research.url)}" target="_blank" rel="noopener noreferrer">צפייה במסמך</a>`
         : statusText('טרם שויך מסמך')}
     </div>
     <div class="gt-dossier-layout">
