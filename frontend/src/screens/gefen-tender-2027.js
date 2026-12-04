@@ -1004,9 +1004,10 @@ export async function mountGefenTender(root) {
             : ''}
         </div>
         <div class="gt-overflow" data-rec-table><table class="gt-table"><thead><tr>
-          <th>ארגון</th><th>ממליץ</th><th>תפקיד</th><th>יצירת קשר</th><th>תאריך</th><th>מסמך</th><th>סטטוס</th><th>הערות</th><th></th>
+          <th>מוסד</th><th>סמל מוסד</th><th>ממליץ</th><th>תפקיד</th><th>יצירת קשר</th><th>תאריך</th><th>מסמך</th><th>סטטוס</th><th>הערות</th><th></th>
         </tr></thead><tbody>${recRows.map((r) => `<tr>
           <td><input data-rec-id="${esc(r.id)}" data-rec-field="organization" value="${esc(r.organization)}"></td>
+          <td><input data-rec-id="${esc(r.id)}" data-rec-field="institution_code" inputmode="numeric" value="${esc(r.institution_code)}"></td>
           <td><input data-rec-id="${esc(r.id)}" data-rec-field="recommender" value="${esc(r.recommender)}"></td>
           <td><input data-rec-id="${esc(r.id)}" data-rec-field="role" value="${esc(r.role)}"></td>
           <td><input data-rec-id="${esc(r.id)}" data-rec-field="contact" value="${esc(r.contact)}"></td>
@@ -1015,7 +1016,7 @@ export async function mountGefenTender(root) {
           <td><select data-rec-id="${esc(r.id)}" data-rec-field="status">${opts(RECOMMENDATION_STATUSES, r.status)}</select></td>
           <td><input data-rec-id="${esc(r.id)}" data-rec-field="notes" value="${esc(r.notes)}"></td>
           <td><button type="button" class="gt-btn--sm" data-rec-remove="${esc(r.id)}">הסרה</button></td>
-        </tr>`).join('') || '<tr><td colspan="9"><div class="gt-empty">טרם נוספו המלצות.</div></td></tr>'}
+        </tr>`).join('') || '<tr><td colspan="10"><div class="gt-empty">טרם נוספו המלצות.</div></td></tr>'}
         </tbody></table></div>
         <div class="gt-field"><label>מסמכי המלצות</label>${renderDocumentUploader({
           docs: p.recommendations_documents, area: 'recommendations', scopeKey: `program:${row.id}:recommendations_documents`

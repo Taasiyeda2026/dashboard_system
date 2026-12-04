@@ -25,6 +25,35 @@ function program() {
 }
 const packet = (changes, id = 123) => JSON.stringify({ version: 1, program: id, changes });
 
+test('recommendation JSON appends only new records and leaves existing verification intact', () => {
+  const row = program();
+  const url = 'https://think365orgil.sharepoint.com/sites/taasiyeda2027/Shared%20Documents/letter.pdf';
+  const existing = { id: 'legacy', organization: 'מוסד קיים', document_url: url + '?web=1', status: 'אומת' };
+  row.payload.recommendation_records = [existing];
+  const fresh = { organization: 'מוסד חדש', institution_code: '012345', recommender: 'שם הממליץ',
+    role: 'מנהל', contact: 'school@example.test', status: 'התקבל', notes: 'בדיקה ממתינה' };
+  const input = packet([{ field: 'recommendation_records', value: [
+    { organization: 'שם שונה', document_url: url }, fresh, { ...fresh, organization: 'שם חלופי' }
+  ] }]);
+  const { entries } = prepareChatImport(input, [row]);
+  assert.equal(entries[0].error, undefined);
+  const saved = applyChatImport(row.payload, entries);
+  assert.equal(saved.recommendation_records.length, 2);
+  assert.deepEqual(saved.recommendation_records[0], existing);
+  assert.equal(saved.recommendation_records[1].institution_code, '012345');
+  assert.equal(saved.recommendation_records[1].date, '');
+  assert.ok(verifyChatImport(saved, entries));
+  assert.ok(prepareChatImport(input, [{ ...row, payload: saved }]).entries[0].unchanged);
+});
+
+test('recommendation JSON rejects invalid dates, non-SharePoint links and automatic verification', () => {
+  const invalid = [{ date: '2026-02-30' }, { document_url: 'https://example.test/letter.pdf' }, { status: 'אומת' }];
+  for (const item of invalid) {
+    const input = packet([{ field: 'recommendation_records', value: [{ organization: 'מוסד', ...item }] }]);
+    assert.ok(prepareChatImport(input, [program()]).entries[0].error);
+  }
+});
+
 test('one paste resolves stable question IDs, basket numbers and current fields', () => {
   const row = program();
   const plan = prepareChatImport('```json\n' + packet([

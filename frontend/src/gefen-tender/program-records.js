@@ -41,6 +41,7 @@ export function normalizeRecommendationRecords(value) {
     ...r,
     id: r.id || uid('rec'),
     organization: String(r.organization || '').trim(),
+    institution_code: String(r.institution_code || '').trim(),
     recommender: String(r.recommender || '').trim(),
     role: String(r.role || '').trim(),
     contact: String(r.contact || '').trim(),
@@ -55,6 +56,7 @@ export function emptyRecommendationRecord() {
   return {
     id: uid('rec'),
     organization: '',
+    institution_code: '',
     recommender: '',
     role: '',
     contact: '',

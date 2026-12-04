@@ -2,7 +2,8 @@ import { buildSubmissionAnswers } from './questionnaires.js';
 import { withinLimit } from './final-answers.js';
 import { detailRequiresYes, limitedAnswerText, withinWordLimit } from './questionnaire-112.js';
 import { DEFAULT_TEMPLATE_MAPS, OFFICIAL_HEADERS } from './excel-templates.js';
-import { emptySyllabusSession } from './program-records.js';
+import { emptyRecommendationRecord, emptySyllabusSession, RECOMMENDATION_STATUSES } from './program-records.js';
+import { SHAREPOINT_BASE } from './constants.js';
 
 const record = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const text = (value) => typeof value === 'string' && !value.includes('\0');
@@ -28,6 +29,46 @@ const SESSION_TEXT = ['age_stage', 'meeting_label', 'audience', 'topic', 'conten
 const SESSION_NUMBERS = ['meeting_number', 'meeting_from', 'meeting_to', 'duration_minutes'];
 const SESSION_SOURCE_TEXT = ['source', 'source_group_id'];
 const SESSION_FLAGS = ['optional', 'catalog_only'];
+const RECOMMENDATION_FIELDS = ['organization', 'institution_code', 'recommender', 'role',
+  'contact', 'date', 'document_url', 'status', 'notes'];
+
+function recommendationDocument(value) {
+  try {
+    const url = new URL(value);
+    if (url.origin !== new URL(SHAREPOINT_BASE).origin || url.username || url.password) return '';
+    const path = (url.searchParams.get('id') || decodeURIComponent(url.pathname))
+      .replace(/^\/:[a-z]:\/r(?=\/sites\/)/i, '');
+    return path.toLowerCase();
+  } catch {
+    return '';
+  }
+}
+
+function recommendationRows(items, existing) {
+  if (!Array.isArray(items) || !items.length) throw new Error('נדרש מערך המלצות שאינו ריק.');
+  const merged = [...existing];
+  for (const [index, item] of items.entries()) {
+    if (!onlyKeys(item, RECOMMENDATION_FIELDS) || Object.values(item).some((value) => !text(value))
+      || !item.organization?.trim()) throw new Error(`מבנה המלצה ${index + 1} אינו תקין.`);
+    const next = Object.fromEntries(Object.entries(item).map(([key, value]) => [key, value.trim()]));
+    const code = next.institution_code || '';
+    const date = next.date || '';
+    const document = recommendationDocument(next.document_url);
+    const status = next.status || 'טיוטה';
+    if ((code && !/^\d{6}$/.test(code))
+      || (date && (!/^\d{4}-\d{2}-\d{2}$/.test(date)
+        || Number.isNaN(Date.parse(date)) || new Date(date).toISOString().slice(0, 10) !== date))
+      || (next.document_url && !document) || !RECOMMENDATION_STATUSES.includes(status) || status === 'אומת') {
+      throw new Error(`סמל המוסד, התאריך, קישור SharePoint או סטטוס המלצה ${index + 1} אינם תקינים. אימות נעשה לאחר בדיקת המסמך.`);
+    }
+    if (merged.some((row) => row && ((code && String(row.institution_code) === code)
+      || (document && recommendationDocument(row.document_url) === document)
+      || (normalize(row.organization) === normalize(next.organization)
+        && normalize(row.recommender) === normalize(next.recommender))))) continue;
+    merged.push({ ...emptyRecommendationRecord(), ...next, status });
+  }
+  return merged;
+}
 
 const STEM_GROUPS = [
   ['תחום התוכן', 4], ['תחום פדגוגי', 4], ['תחום איכות והשפעה', 5],
@@ -147,6 +188,7 @@ ${JSON.stringify(example, null, 2)}
 תשובה לשאלה: {"basket":112,"question":1,"value":"תשובה","extra":"טקסט משלים"}. מזהה שאלה מלא (למשל "112.1") יכול להישלח בלי basket. מספר שאלה מקומי דורש basket. extra הוא מחרוזת אופציונלית רק לשאלות שתומכות בטקסט משלים. לשדה מספרי אפשר לשלוח מספר או מחרוזת מספרית. לבחירה מרובה יש לשלוח מערך מחרוזות. השתמש בערכי הבחירה המקוריים. שאלות ושדות עיליים שלא נכללו לא ישתנו.
 שדה טופס: {"field":"details.summary","value":"טקסט"}. המפתחות הנתמכים וסוג הערך:
 ${fields.join('\n')}
+- recommendation_records · מערך המלצות להוספה. לכל המלצה organization (שם המוסד), ואפשר לציין institution_code (סמל מוסד כמחרוזת בת שש ספרות), recommender, role, contact, date (YYYY-MM-DD), document_url (SharePoint), status (טיוטה, התקבל או חסר) ו־notes. השמט פרטים חסרים. רשומות קיימות נשמרות ואימות נעשה לאחר בדיקת המסמך.
 - syllabus_sessions · מערך מפגשים מלא. השתמש בו רק להחלפת הרשימה המלאה. יש לרשום מפגש נפרד לכל התאמה לשלב גיל, גם אם מספר המפגש זהה. אפשר לשייך למפגש קיים לפי id שנמסר מהדשבורד, או לפי שלב גיל ומספר מפגש עקביים כשהם מזהים אותו חד־משמעית. להשמטת מפגש מהרשימה יש משמעות של הסרה.
 שדות מפגש:
 - topic, content · מחרוזות חובה.
@@ -283,7 +325,16 @@ export function prepareChatImport(input, rows) {
         }));
         return;
       }
-      if (item.field === 'syllabus_sessions') {
+      if (item.field === 'recommendation_records') {
+        label = 'המלצות · הוספת רשומות';
+        key = item.field;
+        path = [key];
+        const existing = payload[key] ?? [];
+        if (!Array.isArray(existing) || Object.hasOwn(item, 'extra')) throw new Error('מבנה ההמלצות אינו תקין.');
+        if (Object.hasOwn(payload.final_answers || {}, key)) throw new Error('ההמלצות כבר אושרו.');
+        before = { value: existing };
+        after = { value: recommendationRows(item.value, existing) };
+      } else if (item.field === 'syllabus_sessions') {
         label = 'סילבוס · רשימת מפגשים מלאה';
         key = item.field;
         path = [key];
