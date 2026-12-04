@@ -171,10 +171,13 @@ export function chatImportInstructions(row) {
       const type = multi ? 'מערך מחרוזות' : 'מחרוזת';
       return `- ${key} · ${label} · ${type}${limit ? ` · עד ${limit} תווים` : ''}${choices ? ` · ערכים מותרים ${JSON.stringify(choices)}` : ''}`;
     });
+  const basket114 = row?.payload?.associations?.find((item) => Number(item.code) === 114);
+  const question114 = basket114?.questions?.find((item) => item.answer_type === 'text');
   const example = {
     version: 1, program,
     changes: [
-      { basket: 112, question: '112.1', value: 'תשובה' },
+      question114 ? { basket: 114, question: question114.id, value: 'תשובה' }
+        : { basket: 112, question: '112.1', value: 'תשובה' },
       { field: 'details.summary', value: 'תקציר' },
       { field: 'syllabus', value: 'הערות לסילבוס' },
       { field: 'syllabus_sessions', value: [
