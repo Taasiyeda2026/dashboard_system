@@ -43,7 +43,8 @@ import {
 } from '../gefen-tender/excel-forms.js';
 import { editPersonFormPayload, fillOfficialFormFile, hasPersonCvDocument, rowsForForm, templateMeta, validateOfficialTemplate, OFFICIAL_HEADERS } from '../gefen-tender/excel-templates.js';
 import {
-  fileRuleForArea, makeLinkedDocument, normalizeDocuments, primaryDocumentUrl,
+  administrativeDocuments, administrativeDocumentProgress, withAdministrativeDocuments,
+  fileRuleForArea, makeAdministrativeLink, makeLinkedDocument, normalizeDocuments,
   renderDocumentUploader, uploadGefenDocument, gefenSharePointInvoke
 } from '../gefen-tender/document-upload.js';
 import {
@@ -292,6 +293,7 @@ export async function mountGefenTender(root) {
   const sessionDrafts = new Map();
   let autosaveTimer = null;
   let adminSection = null;
+  let adminUploadPending = false;
   let returnToProgram = '';
   let knowledgeOpen = '';
   let showUnassigned = false;
@@ -588,50 +590,72 @@ export async function mountGefenTender(root) {
     </header>`;
   }
 
+  function adminProgress(a) {
+    const done = administrativeCompleted(a);
+    const { attached, approved } = administrativeDocumentProgress(a?.payload?.sections);
+    const total = ADMIN_SECTIONS.length;
+    return `<label>צורפו ${attached} מתוך ${total} <progress value="${attached}" max="${total}" aria-label="דרישות עם מסמך מצורף"></progress></label>
+      <label>אושרו ${approved} מתוך ${total} <progress value="${approved}" max="${total}" aria-label="דרישות עם מסמך מאושר"></progress></label>
+      <strong>הוגשו בגפ״ן ${done} מתוך ${total}</strong>
+      ${link('11 - טופס מנהלי והצהרות', 'פתיחת תיקיית SharePoint')}`;
+  }
+
+  function adminDocumentStatus(section, docs) {
+    if (!docs.length) return statusText('חסר מסמך');
+    return statusText(section.document_review === 'approved' ? 'נבדק ואושר' : 'ממתין לבדיקה');
+  }
+
+  function refreshAdminProgress(row) {
+    const progress = root.querySelector('[data-admin-progress]');
+    if (!progress) return;
+    progress.innerHTML = adminProgress(row);
+    root.querySelectorAll('[data-admin-expand]').forEach((tr) => {
+      const section = row.payload?.sections?.[tr.dataset.adminExpand] || {};
+      tr.querySelector('[data-admin-review-status]').innerHTML = adminDocumentStatus(section, administrativeDocuments(section));
+      tr.querySelector('[data-admin-submit-status]').innerHTML = statusText(section.status || ADMIN_STATUSES[0], toneForAdmin(section.status));
+    });
+  }
+
   function adminTab() {
     const a = administrative();
     const sections = a?.payload?.sections || {};
-    const done = administrativeCompleted(a);
     const list = ADMIN_SECTIONS.map((t, i) => {
       const n = i + 1;
       const v = sections[n] || {};
       return { n, t, v };
     });
-    return `<div class="gt-toolbar">
-      <strong>${done} / ${ADMIN_SECTIONS.length} הוגשו</strong>
-      <progress value="${done}" max="${ADMIN_SECTIONS.length}" aria-label="השלמת הגשה מנהלית"></progress>
-      ${link('11 - טופס מנהלי והצהרות', 'תיקיית SharePoint')}
-    </div>
+    return `<div class="gt-toolbar" data-admin-progress>${adminProgress(a)}</div>
     <div class="gt-overflow"><table class="gt-table gt-admin-table"><thead><tr>
-      <th>#</th><th>דרישה</th><th>סוג מסמך</th><th>תוקף</th><th>סטטוס</th><th>מסמך</th><th>פעולות</th>
+      <th>#</th><th>דרישה</th><th>סוג מסמך</th><th>מצב מסמכים</th><th>הגשה בגפ״ן</th><th>מסמך</th><th>פעולות</th>
     </tr></thead><tbody>${list.map(({ n, t, v }) => {
       const law = [5, 6, 10, 12].includes(n);
       const file = n <= 6 || [10, 12].includes(n);
       const kind = law ? 'הצהרה + עו״ד' : file ? 'קובץ' : 'הצהרה מקוונת';
+      const docs = administrativeDocuments(v);
       return `<tr data-admin-expand="${n}">
         <td>${n}</td>
         <td><button type="button" class="gt-text-action" data-admin-edit="${n}" aria-controls="gt-admin-${n}" aria-expanded="${n === adminSection}">${esc(t)}</button></td>
         <td>${kind}</td>
-        <td>${esc(v.expiry || '—')}</td>
-        <td>${statusText(v.status || ADMIN_STATUSES[0], toneForAdmin(v.status))}</td>
-        <td>${(() => {
-          const docs = normalizeDocuments(v.documents || v.url);
-          const first = docs[0];
-          if (!first?.url) return '<span class="gt-status-text gt-status-text--danger">טרם הוזן</span>';
-          return `<a class="gt-doc-link" target="_blank" rel="noopener noreferrer" href="${esc(first.url)}">${icon('link')}${esc(first.name || shortUrlLabel(first.url))}</a>${docs.length > 1 ? ` <span class="gt-status-text gt-status-text--muted">+${docs.length - 1}</span>` : ''}`;
-        })()}</td>
-        <td><button type="button" class="gt-btn--sm" data-admin-edit="${n}" aria-controls="gt-admin-${n}" aria-expanded="${n === adminSection}">${icon('edit')}עריכה</button></td>
+        <td data-admin-review-status>${adminDocumentStatus(v, docs)}</td>
+        <td data-admin-submit-status>${statusText(v.status || ADMIN_STATUSES[0], toneForAdmin(v.status))}</td>
+        <td>${docs.length ? `${esc(docs[0].name || shortUrlLabel(docs[0].url))}${docs.length > 1 ? ` +${docs.length - 1}` : ''}` : '—'}</td>
+        <td><button type="button" class="gt-btn--sm" data-admin-edit="${n}" aria-controls="gt-admin-${n}" aria-expanded="${n === adminSection}">${icon('edit')}ניהול מסמכים</button></td>
       </tr>
       <tr id="gt-admin-${n}" data-admin-panel="${n}"${n === adminSection ? '' : ' hidden'}><td colspan="7">
         <div class="gt-panel">
           <div class="gt-edit-grid gt-edit-grid--3">
-            <div class="gt-field"><label>סטטוס</label><select data-a="status">${opts(ADMIN_STATUSES, v.status || ADMIN_STATUSES[0])}</select></div>
-            ${file ? `<div class="gt-field"><label>תוקף</label><input data-a="expiry" type="date" value="${esc(v.expiry || '')}"></div>` : '<div></div>'}
+            <div class="gt-field"><label for="gt-admin-status-${n}">סטטוס הגשה בגפ״ן</label><select id="gt-admin-status-${n}" data-a="status">${opts(ADMIN_STATUSES, v.status || ADMIN_STATUSES[0])}</select></div>
+            <div class="gt-field"><label for="gt-admin-review-${n}">בדיקת מסמכים</label>
+              <select id="gt-admin-review-${n}" data-a="document_review"${docs.length ? '' : ' disabled'}>
+                <option value="">ממתין לבדיקה</option>
+                <option value="approved"${docs.length && v.document_review === 'approved' ? ' selected' : ''}>נבדק ואושר</option>
+              </select>
+            </div>
             ${law ? `<div class="gt-field"><label>קישור לתבנית</label><input data-a="template_url" type="url" value="${esc(v.template_url || '')}"></div>` : ''}
           </div>
           <div class="gt-field"><label>מסמכים</label>
             ${renderDocumentUploader({
-              docs: normalizeDocuments(v.documents || v.url),
+              docs,
               area: 'administrative',
               scopeKey: `admin:${n}`,
               sectionNumber: n,
@@ -1762,9 +1786,7 @@ export async function mountGefenTender(root) {
     if (kind === 'admin') {
       const a = administrative();
       if (!a) return false;
-      const section = { ...(a.payload?.sections?.[id] || {}) };
-      section.documents = list;
-      section.url = primaryDocumentUrl(list) || '';
+      const section = withAdministrativeDocuments(a.payload?.sections?.[id], list);
       return saveViaRpc(a, {
         ...a.payload,
         sections: { ...(a.payload?.sections || {}), [id]: section }
@@ -1787,7 +1809,7 @@ export async function mountGefenTender(root) {
     const { kind, id, field } = parseDocScope(scopeKey);
     if (kind === 'admin') {
       const section = administrative()?.payload?.sections?.[id] || {};
-      return normalizeDocuments(section.documents || section.url);
+      return administrativeDocuments(section);
     }
     if (kind === 'program') {
       const row = rows.find((r) => r.id === id);
@@ -1801,13 +1823,15 @@ export async function mountGefenTender(root) {
   }
 
   async function handleDocFiles(scopeKey, fileList, { replaceIndex = null } = {}) {
-    if (!(await saveQuestionBeforeNavigation())) return;
     const files = [...(fileList || [])];
-    if (!files.length) return;
-    const meta = docMetaForScope(scopeKey);
-    const rule = meta.rule || fileRuleForArea(meta.area, meta.section_number);
-    setStatus('מעלה ל־SharePoint...', '');
+    const administrativeUpload = parseDocScope(scopeKey).kind === 'admin';
+    if (!canUseTender() || !files.length || (administrativeUpload && adminUploadPending)) return;
+    if (administrativeUpload) adminUploadPending = true;
     try {
+      if (!(await saveQuestionBeforeNavigation())) return;
+      const meta = docMetaForScope(scopeKey);
+      const rule = meta.rule || fileRuleForArea(meta.area, meta.section_number);
+      setStatus('מעלה ל־SharePoint...', '');
       let docs = currentDocsForScope(scopeKey);
       const uploaded = [];
       for (const file of files) {
@@ -1817,7 +1841,7 @@ export async function mountGefenTender(root) {
         const previous = docs[replaceIndex];
         docs = docs.map((d, i) => (i === replaceIndex ? uploaded[0] : d));
         if (uploaded.length > 1) docs = docs.concat(uploaded.slice(1));
-        if (previous?.item_id && previous.source === 'upload') {
+        if (!administrativeUpload && previous?.item_id && previous.source === 'upload') {
           void gefenSharePointInvoke('delete', { item_id: previous.item_id }).catch(() => {});
         }
       } else if (rule.multiple === false) {
@@ -1830,7 +1854,9 @@ export async function mountGefenTender(root) {
         draw();
       }
     } catch (e) {
-      setStatus(`העלאת המסמך נכשלה. אפשר לנסות שוב.`, 'err');
+      setStatus('העלאת המסמך נכשלה. אפשר לנסות שוב.', 'err');
+    } finally {
+      if (administrativeUpload) adminUploadPending = false;
     }
   }
 
@@ -1889,7 +1915,9 @@ export async function mountGefenTender(root) {
       if (row?.kind === 'operator') return await saveViaRpc(row, collectOperatorPayload(row));
       if (tab === 'administrative') {
         const admin = administrative();
-        return admin ? await saveViaRpc(admin, collectAdministrativePayload(admin)) : false;
+        if (!admin || !(await saveViaRpc(admin, collectAdministrativePayload(admin)))) return false;
+        refreshAdminProgress(admin);
+        return true;
       }
       setStatus('יש לשמור את השינויים באזור הנוכחי לפני מעבר', 'warn');
       return false;
@@ -2365,6 +2393,7 @@ export async function mountGefenTender(root) {
     if (ev.target.closest('dialog') && !ev.target.closest('[data-tab]')) return;
     const t = ev.target.closest('[data-tab],[data-select],[data-person-dossier],[data-list-back],[data-admin-edit],[data-save-admin],[data-program-sub],[data-save-program],[data-save-operator],[data-goto-submission],[data-add-knowledge],[data-toggle-add-knowledge],[data-import-catalog],[data-import-historical],[data-import-knowledge-xlsx],[data-confirm-knowledge-import],[data-cancel-knowledge-import],[data-toggle-unassigned],[data-assign-knowledge],[data-save-k-related],[data-k-open],[data-context-preview],[data-context-preview-close],[data-context-copy],[data-final-copy],[data-final-toggle],[data-save-answer],[data-q-goto],[data-q-missing],[data-upload-template],[data-apply-catalog-112],[data-import-hist-text],[data-doc-pick],[data-doc-link-open],[data-doc-unlink],[data-doc-replace],[data-exp-add],[data-exp-remove],[data-rec-add],[data-rec-remove],[data-syl-add],[data-syl-remove],[data-syl-move],[data-syl-toggle-edit],[data-syl-source-toggle],[data-knowledge-fill],[data-fill-apply-all],[data-fill-apply-selected],[data-fill-cancel],[data-pexp-add],[data-pexp-remove],[data-prec-add],[data-prec-remove],[data-docs-browse],[data-docs-root],[data-open-program-sub],[data-people-add],[data-dossier-toggle],[data-stem-mode],[data-questionnaire-mode],[data-question-view]');
     if (!t) return;
+    if (adminUploadPending && t.closest('[data-admin-panel]')) return;
     if (dirty && !(await saveQuestionBeforeNavigation())) return;
 
     if (t.matches('[data-tab]')) {
@@ -2443,7 +2472,10 @@ export async function mountGefenTender(root) {
     }
     if (t.matches('[data-doc-pick]')) {
       const input = root.querySelector(`[data-doc-file="${t.dataset.docPick}"]`);
-      input?.click();
+      if (input) {
+        delete input.dataset.replaceIndex;
+        input.click();
+      }
       return;
     }
     if (t.matches('[data-doc-replace]')) {
@@ -2459,6 +2491,9 @@ export async function mountGefenTender(root) {
       const scope = t.dataset.docUnlink;
       const idx = Number(t.dataset.docIndex);
       const docs = currentDocsForScope(scope);
+      if (!docs[idx]) return;
+      if (parseDocScope(scope).kind === 'admin'
+        && !window.confirm(`להסיר את השיוך של ${docs[idx].name || 'המסמך'} לדרישה?`)) return;
       const next = docs.filter((_, i) => i !== idx);
       if (await saveDocumentsForScope(scope, next)) {
         // Unlinking a tender document never deletes the original SharePoint file.
@@ -2484,8 +2519,11 @@ export async function mountGefenTender(root) {
         error.hidden = true;
         try {
           const fields = new FormData(form);
-          const linked = makeLinkedDocument(fields.get('url'), fields.get('name'));
-          const docs = currentDocsForScope(scope).concat([linked]);
+          const current = currentDocsForScope(scope);
+          const linked = parseDocScope(scope).kind === 'admin'
+            ? makeAdministrativeLink(fields.get('url'), fields.get('name'), current)
+            : makeLinkedDocument(fields.get('url'), fields.get('name'));
+          const docs = current.concat(linked);
           if (await saveDocumentsForScope(scope, docs)) {
             dialog.close();
             toast('הקישור שויך');
@@ -2509,9 +2547,6 @@ export async function mountGefenTender(root) {
       const panel = root.querySelector(`[data-admin-panel="${n}"]`);
       const section = { ...(a.payload?.sections?.[n] || {}) };
       panel?.querySelectorAll('[data-a]').forEach((el) => { section[el.dataset.a] = el.value; });
-      // Preserve documents; never auto-mark complete from upload alone.
-      section.documents = normalizeDocuments(section.documents || section.url);
-      section.url = primaryDocumentUrl(section.documents) || section.url || '';
       const payload = {
         ...a.payload,
         sections: { ...(a.payload?.sections || {}), [n]: section }

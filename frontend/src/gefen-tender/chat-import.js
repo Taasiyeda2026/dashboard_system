@@ -151,7 +151,7 @@ ${fields.join('\n')}
 שדות מפגש:
 - topic, content · מחרוזות חובה.
 - ${SESSION_TEXT.filter((key) => !['topic', 'content'].includes(key)).join(', ')} · מחרוזות אופציונליות. catalog_item_url מקבל קישור http או https.
-- ${SESSION_NUMBERS.join(', ')} · מספרים שלמים חיוביים אופציונליים. meeting_from ו־meeting_to מציינים טווח כולל.
+- ${SESSION_NUMBERS.join(', ')} · מספרים שלמים חיוביים אופציונליים. meeting_from ו־meeting_to מציינים טווח כולל. השמט duration_minutes כשהמשך אינו ידוע.
 - ${SESSION_FLAGS.join(', ')} · true או false, אופציונלי.
 - id · מזהה מפגש קיים בלבד. ${SESSION_SOURCE_TEXT.join(', ')} · מחרוזות מקור אופציונליות. source_page · מספר עמוד שלם לא שלילי. הזן פרטי מקור רק אם סופקו. שדות אופציונליים שלא נשלחו במפגש קיים מזוהה נשמרים.${stem}`;
 }
@@ -192,6 +192,9 @@ function syllabusRows(items, existing) {
       meeting_number: number, meeting_from: from, meeting_to: to,
       meeting_label: item.meeting_label ?? (sameRange ? original?.meeting_label : undefined) ?? (from === to ? String(from) : `${from}–${to}`)
     };
+    if (!Object.hasOwn(item, 'duration_minutes') && !Object.hasOwn(original || {}, 'duration_minutes')) {
+      delete next.duration_minutes;
+    }
     if (original) ids.add(original);
     return next;
   });
@@ -309,7 +312,7 @@ export function prepareChatImport(input, rows) {
           before = { value: question.answer ?? '', extra: question.answer_extra ?? '' };
         } else {
           path = parts;
-          before = { value: valueAt(payload, path) ?? answer.value ?? '' };
+          before = { value: valueAt(payload, path) };
         }
         after = valueFor(answer, item, before);
       }

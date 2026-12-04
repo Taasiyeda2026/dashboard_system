@@ -800,3 +800,4 @@ config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-gefen-official-forms-20261203-
 config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-gefen-chatgpt-20261203-v1`;
 config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-gefen-chat-import-20261203-v2`;
 config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-gefen-stem-chat-import-20261204-v1`;
+config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-gefen-import-admin-20261204-v1`;
