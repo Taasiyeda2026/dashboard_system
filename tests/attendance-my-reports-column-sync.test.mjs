@@ -108,3 +108,27 @@ test('all layout changes are desktop/table-scoped and cache version is synchroni
   const versions = [...indexHtml.matchAll(/\?v=(\d+)/g)].map(match => match[1]);
   assert.deepEqual([...new Set(versions)], [version]);
 });
+
+test('instructor report filters prioritize pending reviews and count only reviewable records', () => {
+  const { window } = new JSDOM(`<div id="list">
+    <div data-record-review="approved"></div>
+    <div data-record-review="pending"></div>
+    <div data-record-review="supplemental"></div>
+  </div>`);
+  const { document } = window;
+  const implementation = reports.slice(reports.indexOf('function buildReportReviewFilters('),
+    reports.indexOf('function isBaseTrainingAllowedDate('));
+  const buildFilters = runInNewContext(implementation + '\nbuildReportReviewFilters;', { document });
+  const list = document.getElementById('list');
+  const filters = buildFilters(list);
+  const pending = filters.querySelector('[data-review-filter="pending"]');
+  assert.equal(pending.getAttribute('aria-pressed'), 'true');
+  assert.equal(pending.textContent, 'ממתינות לאישור (1)');
+  assert.deepEqual([...list.querySelectorAll(':scope > div:not([hidden])')].map(row => row.dataset.recordReview), ['pending']);
+  filters.querySelector('[data-review-filter="approved"]').click();
+  assert.deepEqual([...list.querySelectorAll(':scope > div:not([hidden])')].map(row => row.dataset.recordReview), ['approved']);
+  const all = filters.querySelector('[data-review-filter="all"]');
+  assert.equal(all.textContent, 'כל הדיווחים (2)');
+  all.click();
+  assert.equal(list.querySelectorAll(':scope > div:not([hidden])').length, 3);
+});

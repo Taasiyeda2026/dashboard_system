@@ -27,7 +27,7 @@ import { loadAttendanceCalendarContext } from '../services/calendar.service.js';
 import { getMonthRecords, calcMonthSummary, updateRecord, deleteRecord,
          getMonthApproval, getActivityTypes, getOperationOptions, sourceAttendanceRecords,
          generatedCancellationFor, reportTravelTime, reconcileTravelCompensation,
-         getMonthDashboardValidation } from '../services/attendance.service.js';
+         getMonthDashboardValidation, getMyAttendanceRecordReviewStates } from '../services/attendance.service.js';
 import { canEditMonth, editBlockReason, getMonthKey, formatMonthLabel, latestReportDate } from '../services/month-gate.service.js';
 import { calcHours, ONLINE_REPORT_TYPE, OPERATIONS_REPORT_TYPE } from '../services/activities.service.js';
 import { deleteAttachment, getSignedUrl } from '../services/storage.service.js';
@@ -45,6 +45,36 @@ import { buildMonthlySummaryItems, buildDailyTotalHoursByRecord, formatDurationH
 
 const COURSE_REPORT_TYPE = 'קורס';
 const BASE_TRAINING_ALLOWED_DATES = new Set(['2026-09-15', '2026-09-16', '2026-09-17']);
+
+function buildReportReviewFilters(list) {
+  const rows = [...list.querySelectorAll('[data-record-review]')];
+  const approved = rows.filter(row => row.dataset.recordReview === 'approved').length;
+  const pending = rows.filter(row => row.dataset.recordReview === 'pending').length;
+  const filters = document.createElement('div');
+  filters.className = 'av2-reports__review-filters';
+  filters.setAttribute('role', 'group');
+  filters.setAttribute('aria-label', 'סינון רשומות לפי אישור מנהל');
+  const choices = [['all', 'כל הדיווחים', approved + pending], ['pending', 'ממתינות לאישור', pending],
+    ['approved', 'מאושרות', approved]];
+  const select = (selected) => {
+    for (const button of filters.querySelectorAll('button')) {
+      button.setAttribute('aria-pressed', String(button.dataset.reviewFilter === selected));
+    }
+    for (const row of rows) {
+      row.hidden = selected !== 'all' && row.dataset.recordReview !== selected;
+    }
+  };
+  for (const [value, label, count] of choices) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.dataset.reviewFilter = value;
+    button.textContent = `${label} (${count})`;
+    button.addEventListener('click', () => select(value));
+    filters.append(button);
+  }
+  select(pending ? 'pending' : 'all');
+  return filters;
+}
 
 function isBaseTrainingAllowedDate(dateStr) {
   return BASE_TRAINING_ALLOWED_DATES.has(String(dateStr || '').trim());
@@ -109,12 +139,13 @@ async function loadAndRender({ instructor, year, month, contentArea, toolbar, on
   const monthKey = getMonthKey(year, month);
 
   try {
-    const [records, approval, activityTypes, calendarContext, dashboardValidation] = await Promise.all([
+    const [records, approval, activityTypes, calendarContext, dashboardValidation, reviewStates] = await Promise.all([
       getMonthRecords(instructor.empId, year, month, { force: true }),
       getMonthApproval(instructor.empId, monthKey, { force: true }),
       getActivityTypes(),
       loadAttendanceCalendarContext(year, month, { scope: instructor.empId }),
       getMonthDashboardValidation(instructor.empId, year, month),
+      getMyAttendanceRecordReviewStates(year, month).catch(() => null),
     ]);
 
     const sourceRecords = sourceAttendanceRecords(records);
@@ -291,8 +322,18 @@ async function loadAndRender({ instructor, year, month, contentArea, toolbar, on
       contentArea.append(expenseStatus);
     }
 
+    const reviewableRecords = sourceRecords.filter(record => !record.generation_kind);
+    const verifiedReviewStates = reviewStates && reviewableRecords.every(record => reviewStates.has(String(record.id)));
+    if (!verifiedReviewStates && sourceRecords.length) {
+      const reviewWarning = document.createElement('p');
+      reviewWarning.className = 'av2-reports__lock-msg';
+      reviewWarning.textContent = 'סטטוס אישורי הרשומות אינו זמין כרגע.';
+      contentArea.append(reviewWarning);
+    }
+
     // ── Empty state ───────────────────────────────────────────────────────
     if (!sourceRecords.length) {
+      if (verifiedReviewStates) contentArea.append(buildReportReviewFilters(document.createElement('div')));
       const empty = document.createElement('p');
       empty.className = 'av2-reports__empty';
       empty.textContent = `אין דיווחים לחודש ${formatMonthLabel(year, month)}.`;
@@ -339,6 +380,18 @@ async function loadAndRender({ instructor, year, month, contentArea, toolbar, on
         dashboardValidation:dashboardValidationByRecord.get(String(record.id))||null
       });
       row.dataset.reportDate=reportDate;
+      if (verifiedReviewStates) {
+        const state = reviewStates.get(String(record.id));
+        row.dataset.recordReview = state === 'reapproval' ? 'pending' : state || 'supplemental';
+        if (row.dataset.recordReview === 'pending') {
+          const reason = document.createElement('span');
+          reason.className = 'av2-report-row__review-reason';
+          reason.textContent = state === 'reapproval'
+            ? 'הדיווח השתנה לאחר אישור הרשומה'
+            : !approval || approval.status === 'reopened' ? 'יש להגיש את החודש לאישור מנהל' : 'ממתין לאישור מנהל';
+          row.querySelector('.av2-rr__actions').append(reason);
+        }
+      }
       listWrap.append(row);
       if(index===sorted.length-1 || String(sorted[index+1].report_date||'').slice(0,10)!==reportDate){
         const dayRecords=sorted.filter(item=>String(item.report_date||'').slice(0,10)===reportDate);
@@ -354,6 +407,8 @@ async function loadAndRender({ instructor, year, month, contentArea, toolbar, on
         }));
       }
     }
+
+    if (verifiedReviewStates) contentArea.append(buildReportReviewFilters(listWrap));
 
     // ── Totals row ────────────────────────────────────────────────────────
     const totals = document.createElement('div');

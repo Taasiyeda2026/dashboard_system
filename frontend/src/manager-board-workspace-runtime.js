@@ -17,6 +17,7 @@ import {
   attendanceControlHtml,
   attendanceExpenseNeedsReview,
   attendanceNeedsDailyTravel,
+  attendanceIsReviewRecord,
   attendanceRecordReviewIsApproved,
   attendanceTravelHasCancellation,
   isDailyTravelReadyForSignoff,
@@ -25,7 +26,7 @@ import {
   attendanceMonthDateRange,
   bindAttendanceControl,
   resolveManagerAttendanceOverviewState
-} from './screens/attendance-control.js?v=20261204-attendance-same-institution-v1';
+} from './screens/attendance-control.js?v=20261205-attendance-review-visibility-v1';
 import { tableHtml as trackingTableHtml } from './manager-board-employee-file-tracking.js?v=20261004-overdue-date-red-v1';
 
 const MANAGER_WORKSPACE_TAB_KEY = 'manager_board_workspace_tab';
@@ -425,7 +426,7 @@ async function loadAttendanceSummary(roster, ym, force = false) {
   const supplementalReportsByEmployee = new Map();
   const pendingExpensesByEmployee = new Map(ids.map(id => [id, 0]));
   const reviewRows = recordsError ? [] : normalizeAttendanceApiRows(records)
-    .filter(row => recordCounts.has(row.employeeId) && row.date.slice(0, 7) === ym);
+    .filter(row => recordCounts.has(row.employeeId) && row.date.slice(0, 7) === ym && attendanceIsReviewRecord(row));
   const recordIds = [...new Set(reviewRows.map(row => row.recordId)
     .filter(id => /^[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(id)))];
   const [reviews, travel, expenses] = await Promise.allSettled([
@@ -624,8 +625,8 @@ function managementAlertsHtml(roster, summary) {
   const totals = managerAttendanceAttentionTotals(rows);
   return `<div class="manager-workspace-alert-strip" dir="rtl" aria-label="סיכום בקרת נוכחות">
     <div class="manager-workspace-alert-strip__title"><strong>מה ממתין לבקרה?</strong></div>
-    <article><span>מדריכים לבקרת מנהל</span><strong>${totals.awaitingManager}</strong></article>
-    <article class="${totals.pendingRecords ? 'is-warning' : ''}"><span>רשומות לאישור</span><strong>${totals.pendingRecords}</strong></article>
+    <article><span>דוחות חודשיים לבקרת מנהל</span><strong>${totals.awaitingManager}</strong></article>
+    <article class="${totals.pendingRecords ? 'is-warning' : ''}"><span>רשומות לאישור</span>${totals.pendingRecords ? `<button type="button" class="manager-workspace-link-button" data-manager-attendance-open-pending aria-label="פתיחת ${totals.pendingRecords} רשומות לאישור">${totals.pendingRecords}</button>` : '<strong>0</strong>'}</article>
     <article class="${totals.pendingTravel ? 'is-warning' : ''}"><span>נסיעות יומיות לבדיקה</span><strong>${totals.pendingTravel}</strong></article>
     <article><span>ימי נסיעה חסרים</span><strong>${totals.missingTravel}</strong></article>
     <article><span>הוצאות לבדיקה</span><strong>${totals.pendingExpenses}</strong></article>
@@ -693,7 +694,7 @@ function attendanceSummaryRowHtml(item, summary) {
     ? `<p class="manager-workspace-handoff-note${handoff.pdfPending ? ' is-warning' : ''}" data-manager-handoff-phase="${handoff.step}">${escapeHtml(handoff.label)}</p>`
     : '';
   const reviewNotes = overview.status === 'submitted'
-    ? `<div class="manager-workspace-attention-notes">${recordsToReview ? `<span>${recordsToReview} רשומות לאישור</span>` : ''}
+    ? `<div class="manager-workspace-attention-notes">${recordsToReview ? `<button type="button" class="manager-workspace-link-button" data-manager-attendance-open-pending-employee="${escapeHtml(empId)}">${recordsToReview} רשומות לאישור</button>` : ''}
          ${travelToReview ? `<span>${travelToReview} נסיעות לבדיקה</span>` : ''}
           ${missingTravel ? `<span>${missingTravel} ימי נסיעה חסרים</span>` : ''}
          ${expensesToReview ? `<span>${expensesToReview} הוצאות לבדיקה</span>` : ''}
@@ -858,8 +859,8 @@ function scopedAttendanceState() {
   };
 }
 
-async function openEmployeeAttendance(host, empId, roster, context, onWrite) {
-  const selectedRoster = roster.filter((row) => text(row.emp_id) === text(empId));
+async function openEmployeeAttendance(host, empId, roster, context, onWrite, reviewFilter) {
+  const selectedRoster = empId ? roster.filter((row) => text(row.emp_id) === text(empId)) : roster;
   const loading = document.createElement('p');
   loading.className = 'manager-workspace-loading';
   loading.textContent = 'טוען דוח מדריך…';
@@ -875,7 +876,7 @@ async function openEmployeeAttendance(host, empId, roster, context, onWrite) {
     const timeout = new Promise((_, reject) => {
       timer = window.setTimeout(() => reject(new Error('טעינת הדוח ארכה זמן רב מדי. יש לנסות שוב.')), ATTENDANCE_REVIEW_OPEN_TIMEOUT_MS);
     });
-    await Promise.race([bindEmbeddedAttendance(report, selectedRoster, context, onWrite), timeout]);
+    await Promise.race([bindEmbeddedAttendance(report, selectedRoster, context, onWrite, empId, reviewFilter), timeout]);
     if (!report.isConnected) return;
     loading.remove();
     report.hidden = false;
@@ -893,11 +894,10 @@ async function openEmployeeAttendance(host, empId, roster, context, onWrite) {
   }
 }
 
-async function bindEmbeddedAttendance(report, roster, context, onWrite) {
-  const employeeId = text(roster[0].emp_id);
+async function bindEmbeddedAttendance(report, roster, context, onWrite, employeeId, reviewFilter) {
   let snapshot = null;
   try {
-    if (typeof api.managerAttendanceReviewSnapshot === 'function') {
+    if (employeeId && typeof api.managerAttendanceReviewSnapshot === 'function') {
       snapshot = await api.managerAttendanceReviewSnapshot({ employeeId, monthKey: context.ym });
     }
   } catch (error) {
@@ -925,6 +925,7 @@ async function bindEmbeddedAttendance(report, roster, context, onWrite) {
       font-weight: 700; background: #f8fafc; color: #475569;
     }
     [data-manager-attendance-host] .attendance-control__compact-heading { margin: 6px 8px; font-size: .9rem; }
+    [data-manager-attendance-host] .attendance-control__compact-row > .attendance-control__review-cell { display:grid; justify-items:center; white-space:normal; }
     [data-manager-attendance-host] .attendance-control__compact-row .attendance-control__row-status { grid-column: auto; white-space: nowrap; }
     [data-manager-attendance-host] .attendance-control__employee-days { gap: 0; padding: 0; margin: 0 8px 8px; border: 1px solid #dbe5ed; border-top: 0; border-radius: 0 0 6px 6px; overflow-x: auto; }
     [data-manager-attendance-host] .attendance-control__compact-columns { margin: 0 8px; border: 1px solid #dbe5ed; border-radius: 6px 6px 0 0; overflow-x: auto; }
@@ -937,6 +938,7 @@ async function bindEmbeddedAttendance(report, roster, context, onWrite) {
     [data-manager-attendance-host] :is(.attendance-control__compact-row,.attendance-control__compact-columns) > :last-child { border-inline-end: 0; }
     [data-manager-attendance-host] .attendance-control__day > .attendance-control__compact-row { background: #fff; }
     [data-manager-attendance-host] .attendance-control__day > .attendance-control__compact-row:hover { background: #f2f8fb; }
+    [data-manager-attendance-host] .attendance-control__day[data-attendance-review-state="pending"] > .attendance-control__compact-row { background: #fff2df; }
     [data-manager-attendance-host] .attendance-control__reports { padding: 8px; }
     [data-manager-attendance-host] .attendance-control__report { border-radius: 6px; box-shadow: none; }
     [data-manager-attendance-host] .attendance-control__comparison-wrap { margin: 6px 8px; }
@@ -975,7 +977,7 @@ async function bindEmbeddedAttendance(report, roster, context, onWrite) {
     api: buildScopedAttendanceApi(roster, snapshot, onWrite),
     state: scopedAttendanceState(),
     standalone: true,
-    initialTarget: { employeeId, monthKey: context.ym },
+    initialTarget: { employeeId, monthKey: context.ym, reviewFilter },
     compactManagerReview: true,
     onMonthApproved: onWrite
   });
@@ -1059,6 +1061,7 @@ async function renderAttendance(boardRoot, context, roster, renderToken) {
       filter.textContent = `דורשים טיפול (${totals.attentionCount})`;
       view.querySelector('.manager-workspace-alert-strip')?.replaceWith(
         fragmentFromHtml(managementAlertsHtml(roster, summary)));
+      bindPendingTotal();
       view.querySelector('.manager-workspace-handoff-strip')?.replaceWith(
         fragmentFromHtml(managerAttendanceHandoffSummaryHtml(roster, summary)));
       applyAttendanceFilter();
@@ -1092,21 +1095,44 @@ async function renderAttendance(boardRoot, context, roster, renderToken) {
     });
   });
 
+  function bindPendingTotal() {
+    const button = view.querySelector('[data-manager-attendance-open-pending]');
+    button?.addEventListener('click', openPendingReports);
+  }
+  async function openPendingReports(event) {
+    const button = event.currentTarget;
+    const pendingRoster = managerAttendancePriorityRows(roster, summary, resolveManagerAttendanceOverviewState)
+      .filter(item => item.recordsToReview > 0).map(item => item.row);
+    if (!pendingRoster.length) return;
+    selectedEmployee = '';
+    button.disabled = true;
+    view.querySelector('[data-manager-attendance-live] tbody').prepend(detailRow);
+    detailRow.hidden = false;
+    try {
+      await openEmployeeAttendance(host, '', pendingRoster, context, () => {
+        pendingRoster.forEach(row => { void refreshEmployeeSummary(text(row.emp_id)); });
+      }, 'pending');
+    } finally {
+      button.disabled = false;
+    }
+  }
+  bindPendingTotal();
+
   function bindEmployeeActions(container) {
-    container.querySelectorAll('[data-manager-attendance-open-employee]').forEach((button) => {
+    container.querySelectorAll('[data-manager-attendance-open-employee], [data-manager-attendance-open-pending-employee]').forEach((button) => {
       button.addEventListener('click', async () => {
         const previousText = button.textContent;
         button.disabled = true;
         button.textContent = 'טוען דוח…';
         try {
-          const employeeId = button.dataset.managerAttendanceOpenEmployee;
+          const employeeId = button.dataset.managerAttendanceOpenEmployee || button.dataset.managerAttendanceOpenPendingEmployee;
           selectedEmployee = employeeId;
           button.closest('tr').after(detailRow);
           detailRow.hidden = false;
           applyAttendanceFilter();
           await openEmployeeAttendance(host, employeeId, roster, context, () => {
             void refreshEmployeeSummary(employeeId);
-          });
+          }, button.hasAttribute('data-manager-attendance-open-pending-employee') ? 'pending' : undefined);
         } finally {
           button.disabled = false;
           button.textContent = previousText;

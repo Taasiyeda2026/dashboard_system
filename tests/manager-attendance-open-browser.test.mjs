@@ -31,6 +31,7 @@ const records = (ids, date) => ids.filter(id => !removed.has(recordId(id))).map(
   publicTransport: false, publicTransportCost: 0, expensesDetails: '', notes: '',
   employmentType: '', attachmentsNames: '', status: '', approvedBy: '', approvedDate: '',
   recordId: recordId(id), workHours: 1, recordUpdatedAt: '2026-12-10T10:00:00Z',
+  reviewRequiresReapproval: id === '102' && location.search.includes('stale'),
   programName: 'Attendance ' + id + ' ' + date.slice(0, 7),
   ...(bulkScenario ? {activityType:'קורס', activityRowId:'bulk-course', sessionNumber:'1', schoolName:'School'} : {}),
   ...updated.get(recordId(id))
@@ -201,11 +202,30 @@ test('opens the selected manager report from its snapshot and reloads it across 
 
     assert.match(await first.locator('.attendance-control__expense').textContent(), /Expense 101/);
 
+    const pendingTotal = page.locator('[data-manager-attendance-open-pending]');
+    assert.equal(await pendingTotal.innerText(), '1');
+    await pendingTotal.click();
+    const teamPending = page.locator('[data-manager-attendance-host] [data-attendance-review-state="pending"]:visible');
+    await teamPending.waitFor();
+    assert.equal(await teamPending.count(), 1);
+    assert.match(await teamPending.locator('summary').innerText(), /לא נמצאה פעילות תואמת בדשבורד/);
+    assert.equal(await teamPending.locator('summary').evaluate(row => getComputedStyle(row).backgroundColor), 'rgb(255, 242, 223)');
+    const pendingLink = page.locator('[data-manager-attendance-open-pending-employee="102"]');
+    await pendingLink.click();
+    const second = page.locator('[data-manager-attendance-host] [data-payroll-employee="102"][open]');
+    await second.waitFor();
+    assert.match(await second.locator('.attendance-control__employee-record-progress').innerText(), /סה״כ 1 · מאושרות 0 · ממתינות לאישור 1/);
+    assert.equal(await second.locator('[data-attendance-review-filter="pending"]').getAttribute('aria-pressed'), 'true');
+    await second.locator('[data-attendance-review-filter="approved"]').click();
+    assert.equal(await second.locator('[data-attendance-review-state]:visible').count(), 0);
+    await second.locator('[data-attendance-review-filter="all"]').click();
+    await second.locator('summary [data-attendance-approve-reported]').waitFor();
+
     await openReport('102', '2026-12');
     await page.locator('[data-manager-board-month="-1"]').click();
     await openReport('102', '2026-11');
     await openReport('102', '2026-11');
-    assert.deepEqual(snapshots, [['101', '2026-12'], ['102', '2026-12'], ['102', '2026-11'], ['102', '2026-11']]);
+    assert.deepEqual(snapshots, [['101', '2026-12'], ['102', '2026-12'], ['102', '2026-12'], ['102', '2026-11'], ['102', '2026-11']]);
 
     const host = page.locator('[data-manager-attendance-host]');
     const openSecond = page.locator('[data-manager-attendance-open-employee="102"]');
@@ -245,6 +265,12 @@ test('opens the selected manager report from its snapshot and reloads it across 
     await page.locator('[data-attendance-status]').getByText('אושרו 1 רשומות.').waitFor();
     assert.equal(await bulkReport.isVisible(), true);
     assert.equal(await bulkReport.locator('[data-attendance-bulk-record]').count(), 0);
+
+    await page.goto(origin + '/?stale=1');
+    await page.locator('[data-manager-workspace-tab="attendance"]').click();
+    const stale = await openReport('102', '2026-12');
+    await stale.getByText('הדיווח השתנה לאחר אישור הרשומה', { exact: true }).waitFor();
+    await stale.getByRole('button', { name: 'אישור מחדש', exact: true }).waitFor();
 
     await page.goto(origin + '/admin');
     await page.locator('[data-admin-attendance-open]').click();
