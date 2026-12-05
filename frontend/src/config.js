@@ -810,3 +810,4 @@ config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-gefen-submission-rows-20261204
 config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-gefen-evaluation-research-20261204-v1`;
 config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-gefen-basket-114-20261205-v1`;
 config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-gefen-question-documents-20261205-v1`;
+config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-gefen-stem-initialization-20261205-v1`;

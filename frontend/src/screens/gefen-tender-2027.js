@@ -7,7 +7,7 @@ import { supabase, waitForSupabaseAuthSession } from '../supabase-client.js';
 import { state } from '../state.js';
 import { createSaveCoordinator, mergeEditedRecords, compareDraft } from '../gefen-tender/save-coordinator.js';
 import { historyAreaLabel, historyChanges, historyValue } from '../gefen-tender/history-display.js';
-import { collectStemCriteria, renderStemCriteria } from '../gefen-tender/stem-criteria.js';
+import { collectStemCriteria, initializeStemPayload, renderStemCriteria } from '../gefen-tender/stem-criteria.js';
 import { workspaceReadiness, submissionReadiness, workspaceMetrics, questionnaireAssessment, requiresSubmission } from '../gefen-tender/workspace-readiness.js';
 import {
   ADMIN_SECTIONS, ADMIN_STATUSES, BASKETS, EXCEL_FORMS, GOOGLE_DRIVE_PROGRAMS,
@@ -862,6 +862,11 @@ export async function mountGefenTender(root) {
       || '<p class="gt-gap-empty">אין נושאים לטיפול.</p>';
   }
 
+  function stemInitialization(row) {
+    const template = rows.find(({ id }) => id === 'p-new-google-ai');
+    return initializeStemPayload(row, saves.baseline(row?.id), template?.payload);
+  }
+
   function programDetail() {
     const row = get();
     if (!row || row.kind !== 'program') return programList();
@@ -915,6 +920,7 @@ export async function mountGefenTender(root) {
         <span class="gt-status" data-gt-status role="status" aria-live="polite"></span>
       </div>
       <div class="gt-dossier-head__actions">
+        ${stemInitialization(row) ? '<button type="button" data-initialize-stem>שיוך לסל 706 ואתחול שאלון STEM</button>' : ''}
         ${requiredAssocs.length ? `<button type="button" data-program-gaps="${esc(row.id)}">${statusText(gapSummary(readiness), readiness.gaps.length ? 'warn' : readiness.reviews.length ? 'info' : 'ok')}</button>` : ''}
         <button type="button" data-chat-import>קליטה מ־ChatGPT</button>
         <button type="button" data-change-history>היסטוריית שינויים</button>
@@ -2734,6 +2740,20 @@ export async function mountGefenTender(root) {
           button.disabled = false;
         }
       };
+      return;
+    }
+    const initializeStem = ev.target.closest('[data-initialize-stem]');
+    if (initializeStem) {
+      const row = get();
+      if (busy) return;
+      initializeStem.disabled = true;
+      try {
+        if (!(await saveQuestionBeforeNavigation()) || get() !== row) return;
+        const payload = stemInitialization(row);
+        if (payload && await saveViaRpc(row, payload)) showDossier(row.id, 'questionnaires', 706);
+      } finally {
+        initializeStem.disabled = false;
+      }
       return;
     }
     if (ev.target.closest('[data-export-dialog]')) { await openExportDialog(); return; }
