@@ -17,6 +17,7 @@ export function isCancellationRecord(record = {}) {
 
 export function instructorReportHours(record = {}) {
   const hours = numberValue(record?.total_hours);
+  if (record?.generation_kind === 'daily_travel_cancellation') return Math.round(hours * 60) / 60;
   return isCancellationRecord(record) ? roundCancellationMinutesUp(hours * 60) / 60 : hours;
 }
 
@@ -148,6 +149,17 @@ export function buildMonthlySummaryItems(records = [], travelReports = null) {
       value: formatDurationHours(hours),
       numericValue: hours
     }));
+
+  if (modernTravel && travelReports.some(row => row?.approved_cancellation_minutes != null)) {
+    const approvedMinutes = travelReports.reduce((sum, row) =>
+      sum + numberValue(row?.approved_cancellation_minutes), 0);
+    items.push({
+      key: 'approved-daily-travel-cancellation',
+      kind: 'travel',
+      label: 'ביטול זמן בנסיעות שאושר',
+      value: formatDurationHours(approvedMinutes / 60)
+    });
+  }
 
   if (totalKm > 0) {
     items.push({

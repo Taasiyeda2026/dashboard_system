@@ -409,11 +409,14 @@ export function createDailyTravelTab({empId, initialDate, onEditHistorical}) {
       const reportLegs=report?.legs||[];
       const result=summarizeDailyTravel(reportLegs);
       const km=report?.total_km??result.kilometers;
-      const minutes=report?.cancellation_minutes??result.cancellationMinutes;
+      const minutes = report && 'cancellation_minutes' in report
+        ? report.cancellation_minutes : result.cancellationMinutes;
       const hasCarTravel=reportLegs.some(leg=>leg.mode!=='public_transport' && !isSameInstitutionLeg(leg));
       if(hasCarTravel || Number(km||0)>0)addDetail('קילומטרים',Number(km||0).toLocaleString('he-IL')+' ק״מ');
       if(hasCarTravel || Number(minutes||0)>0)
-        addDetail('ביטול זמן',formatTripDuration(minutes??0));
+        addDetail('ביטול זמן שדווח', minutes == null ? 'נדרשת בדיקת שעות' : formatTripDuration(minutes));
+      if (report?.approved_cancellation_minutes != null)
+        addDetail('ביטול זמן שאושר', formatTripDuration(report.approved_cancellation_minutes));
       const cost=Number(report?.public_transport_cost??reportLegs.reduce((sum,leg)=>
         sum+(leg.mode==='public_transport'?Number(leg.transportCost||0):0),0));
       if(reportLegs.some(leg=>leg.mode==='public_transport'))
@@ -487,7 +490,11 @@ export function createDailyTravelTab({empId, initialDate, onEditHistorical}) {
       : '';
     summary.textContent=noTravel.checked ? 'ללא נסיעה'
       : !totals.complete ? 'יש להשלים קילומטרים'
-      : [travelDetails,hasTransit?'עלות: ₪'+publicTransportFare.toFixed(2):''].filter(Boolean).join(' · ');
+      : [travelDetails,
+        totals.cancellationMinutes == null ? 'ביטול זמן: נדרשת בדיקת שעות'
+          : 'ביטול זמן: ' + formatTripDuration(totals.cancellationMinutes),
+        hasTransit ? 'עלות: ₪' + publicTransportFare.toFixed(2) : ''
+      ].filter(Boolean).join(' · ');
   }
   function renderLegs(){
     legsArea.replaceChildren();

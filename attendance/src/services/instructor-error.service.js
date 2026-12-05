@@ -52,8 +52,14 @@ export function instructorAttendanceError(error, fallback = 'הפעולה נכש
     // handles eligibility. Prefer a retry/support message over a save gate.
     return 'שמירת ביטול הזמן נחסמה בגרסת שרת ישנה. רעננו את האפליקציה ונסו שוב.';
   }
-  if (/attendance_double_cancellation_same_day/.test(haystack)) {
-    return 'קיים כפל ביטול זמן באותו יום. יש להשאיר מסלול תשלום אחד בלבד לפני העברה לשכר.';
+  if (/attendance_cancellation_exceeds_unpaid_time/.test(haystack)) {
+    return 'משך ביטול הזמן חורג מהזמן המזכה. בדקו את שעות העבודה ואת דיווחי הנסיעות.';
+  }
+  if (/attendance_cancellation_paid_windows_unverified/.test(haystack)) {
+    return 'לא ניתן לאמת את חלונות השכר של היום. יש לבדוק את פרטי המפגשים.';
+  }
+  if (/attendance_double_cancellation_same_day|attendance_cancellation_payable_mismatch/.test(haystack)) {
+    return 'נדרשת בדיקה של חפיפה בביטול זמן או של התאמת האישור לרשומת התשלום.';
   }
   if (/attendance_payroll_hold_active/.test(haystack)) {
     return 'העברה לשכר מושהית לחודש זה. הסירו את ההשהיה רק אחרי רענון הדוח.';

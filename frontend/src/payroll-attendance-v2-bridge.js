@@ -523,6 +523,12 @@ api.attendanceControlReviewDailyTravel = async function ({employeeId,date,decisi
       throw new Error('פרטי הנוכחות השתנו מאז דיווח הנסיעות. יש להשתמש ב״תיקון ואישור״ (או דחייה) ולאשר מחדש את הקילומטרים וביטול הזמן.');
     if(/attendance_month_locked/.test(error.message||''))
       throw new Error('החודש נעול. לא ניתן לשנות את אישור הנסיעות.');
+    if (/attendance_cancellation_exceeds_unpaid_time/.test(error.message || ''))
+      throw new Error('משך ביטול הזמן חורג מהזמן המזכה ביום זה.');
+    if (/attendance_cancellation_paid_windows_unverified/.test(error.message || ''))
+      throw new Error('לא ניתן לאמת את חלונות השכר. יש לבדוק את פרטי המפגשים.');
+    if (/attendance_cancellation_payable_mismatch/.test(error.message || ''))
+      throw new Error('רשומת השכר אינה תואמת את דקות ביטול הזמן שאושרו.');
     throw new Error(error.message||'בקרת הנסיעות נכשלה');
   }
   notifyWorkflowChanged();
