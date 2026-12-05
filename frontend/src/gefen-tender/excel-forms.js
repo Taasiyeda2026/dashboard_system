@@ -1,3 +1,4 @@
+import { visibleQuestionDocuments } from './question-documents.js';
 import { BASKET_114, peopleReview114 } from './questionnaire-114.js';
 import { normalizeExperienceRecords, normalizeRecommendationRecords } from './program-records.js';
 import { submissionReadiness } from './workspace-readiness.js';
@@ -63,6 +64,29 @@ export function officialTemplateLink(form) {
   return `${SHAREPOINT_BASE}/${('02 - תבניות וטפסים/' + form.file).split('/').map(encodeURIComponent).join('/')}`;
 }
 
+function appendQuestionDocuments(XLSX, wb, program, code) {
+  const rows = buildSubmissionAnswers(program)
+    .filter((answer) => answer.code != null && (code == null || Number(answer.code) === Number(code)))
+    .flatMap((answer) => visibleQuestionDocuments(program.payload, answer.code, answer.question_id)
+      .map((doc) => [program.payload.number || program.id, answer.code, answer.question_id,
+        answer.label, doc.name, doc.type, doc.url, 'שיוך בלבד']));
+  if (!rows.length) return false;
+  const ws = XLSX.utils.aoa_to_sheet([
+    ['מספר תוכנית', 'תת סל', 'מזהה שאלה', 'שאלה', 'שם המסמך', 'סוג', 'קישור SharePoint', 'מצב'],
+    ...rows
+  ]);
+  rows.forEach((row, index) => { ws[`G${index + 2}`].l = { Target: row[6] }; });
+  ws['!cols'] = [16, 10, 14, 45, 55, 25, 40, 16].map((wch) => ({ wch }));
+  XLSX.utils.book_append_sheet(wb, ws, 'מסמכים משויכים');
+  return true;
+}
+
+export function questionDocumentsWorkbook(XLSX, program) {
+  const wb = XLSX.utils.book_new();
+  wb.Workbook = { Views: [{ RTL: true }] };
+  return appendQuestionDocuments(XLSX, wb, program) ? wb : null;
+}
+
 export async function exportApprovedAnswersWorkbook(XLSX, program, code = null) {
   const answers = buildSubmissionAnswers(program).filter(a => code == null || Number(a.code) === Number(code));
   const wb = XLSX.utils.book_new();
@@ -84,6 +108,7 @@ export async function exportApprovedAnswersWorkbook(XLSX, program, code = null) 
     ws['!cols'] = [{ wch: 55 }, { wch: 24 }, { wch: 85 }, { wch: 10 }, { wch: 12 }, { wch: 12 }];
     XLSX.utils.book_append_sheet(wb, ws, sheetName(g, gi));
   });
+  appendQuestionDocuments(XLSX, wb, program, code);
   wb.Workbook = { Views: [{ RTL: true }] };
   return wb;
 }
@@ -149,6 +174,7 @@ export async function exportOfficialFormPackage(XLSX, program, allRows, { approv
     XLSX.utils.book_append_sheet(wb, ws, 'תשובות שמורות');
   }
 
+  appendQuestionDocuments(XLSX, wb, program);
   wb.Workbook = { Views: [{ RTL: true }] };
   return { wb, stamp, forms: EXCEL_FORMS };
 }

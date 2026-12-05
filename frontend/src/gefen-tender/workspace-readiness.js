@@ -1,3 +1,4 @@
+import { questionDocumentTypes, visibleQuestionDocuments } from './question-documents.js';
 import { BASKET_114, peopleReview114, recommendationCount114 } from './questionnaire-114.js';
 import { PROGRAM_DETAIL_FIELDS, ADMIN_SECTIONS } from './constants.js';
 import { administrativeCompleted } from './readiness.js';
@@ -33,9 +34,12 @@ export function questionnaireAssessment(association = {}, payload = {}) {
     const required = Array.isArray(question.required_documents) ? question.required_documents : [];
     const docs = (Array.isArray(payload.documents) ? payload.documents : []).filter((doc) => doc && typeof doc === 'object');
     const missingDocuments = required.some((id) => !docs.some((doc) => doc.id === id || doc.requirement_id === id));
+    const linked = visibleQuestionDocuments(payload, association.code, question.id);
+    const missingLinkedTypes = questionDocumentTypes(association.code, question.number)
+      .filter((type) => !linked.some((doc) => doc.type === type));
     const optional114 = Number(association.code) === BASKET_114 && question.required === false;
     const state = !has ? (optional114 && !filled(question.answer) && !filled(question.answer_extra) ? 'ok' : 'empty') : over ? 'over' : missingDocuments ? 'missing-document' : partial ? 'draft' : 'ok';
-    return { has, partial, over, missingDocuments, state, complete: state === 'ok' };
+    return { has, partial, over, missingDocuments, missingLinkedTypes, linkedDocumentCount: linked.length, state, complete: state === 'ok' };
   });
   return { total: rows.length, filled: rows.filter((r) => r.complete).length, started: rows.some((r) => r.has),
     partial: rows.filter((r) => r.partial).length, over: rows.filter((r) => r.over).length,
@@ -90,6 +94,15 @@ export function workspaceReadiness(row, allRows = []) {
     { id: 'administrative', label: 'הגשה מנהלית', verified: administrativeCompleted(admin) === ADMIN_SECTIONS.length }
   ];
   const gaps = areas.filter((area) => !['מולא', 'לא רלוונטי'].includes(area.state));
+  associations.forEach((association, index) => {
+    const assessment = questions[index];
+    assessment.rows.forEach(({ missingLinkedTypes }, questionIndex) => {
+      if (!missingLinkedTypes.length) return;
+      const question = association.questions[questionIndex];
+      gaps.push({ id: 'questionnaires', field: 'questionnaires',
+        label: `סל ${association.code} · שאלה ${question.number} · ${missingLinkedTypes.join(', ')}`, state: 'חסר שיוך' });
+    });
+  });
   if (!checks.find((check) => check.id === 'administrative').verified) {
     gaps.push({ id: 'administrative', label: 'הגשה מנהלית', state: administrativeCompleted(admin) ? 'חלקי' : 'חסר' });
   }

@@ -1,3 +1,4 @@
+import { normalizeQuestionDocument, questionDocumentIdentity, questionDocuments } from './question-documents.js';
 import { buildSubmissionAnswers } from './questionnaires.js';
 import { withinLimit } from './final-answers.js';
 import { detailRequiresYes, limitedAnswerText, withinWordLimit } from './questionnaire-112.js';
@@ -208,6 +209,7 @@ ${JSON.stringify(example, null, 2)}
 לתוכנית אחת השתמש במבנה שלמעלה. לכמה תוכניות שלח מקבץ אחד, עם פריט אחד לכל תוכנית:
 {"version":1,"programs":[{"program":"p-6089","changes":[{"field":"details.emergency","value":"כן"}]},{"program":53828,"changes":[{"field":"details.emergency","value":"כן"}]}]}
 program הוא מספר גפ״ן או מזהה פנימי (למשל "p-new-arduino" לתוכנית בלי מספר). בפורמט של תוכנית אחת אפשר גם לציין שם מדויק וייחודי. לכל תוכנית השתמש בשדות, בשאלות ובקריטריונים הקיימים שלה בלבד.
+לשיוך אסמכתאות שלח {"basket":112,"question":"112.21","documents":[{"name":"שם הקובץ המלא.pdf","type":"מדדי הערכה","url":"קישור ישיר לקובץ באתר SharePoint של המכרז"}]}. שלח פריט אחד עם מערך documents לכל שאלה, ללא value או extra. בשאלה 6 בסל 112 השתמש בסוג "התאמה ורלוונטיות". בשאלה 21 השתמש ב"מדדי הערכה" וב"כלי הערכה". במיפוי הקיים של סל 114 השתמש ב־114.10 לסוג "התאמה ורלוונטיות" וב־114.13 לסוג "מדדי הערכה". בסל 706 השתמש בדרישות השאלה השמורה, ולשאלה 5 (טופס 151) השתמש בסוג "טבלת קריטריוני STEM". אל תנחש קישורים או מזהים ואל תשלח שדות אימות.
 תשובה לשאלה: {"basket":112,"question":1,"value":"תשובה","extra":"טקסט משלים"}. מזהה שאלה מלא (למשל "112.1") יכול להישלח בלי basket. מספר שאלה מקומי דורש basket. extra הוא מחרוזת אופציונלית רק לשאלות שתומכות בטקסט משלים. לשדה מספרי אפשר לשלוח מספר או מחרוזת מספרית. לבחירה מרובה יש לשלוח מערך מחרוזות. השתמש בערכי הבחירה המקוריים. שאלות ושדות עיליים שלא נכללו לא ישתנו.
 שדה טופס: {"field":"details.summary","value":"טקסט"}. המפתחות הנתמכים וסוג הערך:
 ${fields.join('\n')}
@@ -358,7 +360,8 @@ export function prepareChatImportPacket(packet, row) {
     const start = entries.length;
     let label = `פריט ${index + 1}`;
     try {
-      if (!onlyKeys(item, ['field', 'basket', 'question', 'value', 'extra']) || !Object.hasOwn(item, 'value')) {
+      if (!onlyKeys(item, ['field', 'basket', 'question', 'value', 'extra', 'documents'])
+        || (!Object.hasOwn(item, 'value') && !Object.hasOwn(item, 'documents'))) {
         throw new Error('מבנה שינוי לא תקין.');
       }
       const hasField = Object.hasOwn(item, 'field');
@@ -367,6 +370,7 @@ export function prepareChatImportPacket(packet, row) {
         || (hasQuestion && (!identifier(item.question) || (Object.hasOwn(item, 'basket') && !identifier(item.basket))))) {
         throw new Error('יש לציין שדה או מזהה שאלה.');
       }
+      if (hasField && Object.hasOwn(item, 'documents')) throw new Error('לשיוך מסמכים נדרש מזהה שאלה.');
       let key;
       let path;
       let before;
@@ -424,6 +428,38 @@ export function prepareChatImportPacket(packet, row) {
               || (item.basket !== undefined && normalize(answer.number) === normalize(item.question))));
         if (matches.length !== 1) throw new Error('השדה או השאלה לא זוהו באופן חד־משמעי.');
         const answer = matches[0];
+        if (Object.hasOwn(item, 'documents')) {
+          label = `${answer.code} · ${answer.question_id} · אסמכתאות · ${answer.label}`;
+          if (!hasQuestion || !answer.code || !answer.question_id || Object.hasOwn(item, 'value')
+            || Object.hasOwn(item, 'extra') || !Array.isArray(item.documents) || !item.documents.length) {
+            throw new Error('לשיוך מסמכים נדרשים שאלה קיימת ומערך מסמכים, ללא ערך תשובה.');
+          }
+          const [ , associationIndex, questionIndex ] = answer.key.split('.');
+          const savedQuestion = payload.associations?.[associationIndex]?.questions?.[questionIndex];
+          if (!savedQuestion || String(savedQuestion.id) !== String(answer.question_id)
+            || !/^\d+$/.test(String(answer.code)) || ['__proto__', 'constructor', 'prototype'].includes(answer.question_id)) {
+            throw new Error('השאלה אינה קיימת ברשומה השמורה.');
+          }
+          const existing = questionDocuments(payload, answer.code, answer.question_id);
+          const required = new Set(answer.required_documents);
+          const legacy = Array.isArray(payload.documents) ? payload.documents.filter((doc) =>
+            doc && (required.has(doc.id) || required.has(doc.requirement_id))) : [];
+          const identities = new Set([...existing, ...legacy].map((doc) => questionDocumentIdentity(doc?.url)).filter(Boolean));
+          const added = [];
+          for (const raw of item.documents) {
+            const document = normalizeQuestionDocument(raw);
+            if (!document) throw new Error('לכל מסמך נדרשים שם קובץ מדויק, סוג וקישור ישיר לקובץ באתר SharePoint של המכרז.');
+            const identity = questionDocumentIdentity(document.url);
+            if (identities.has(identity)) continue;
+            identities.add(identity);
+            added.push(document);
+          }
+          path = ['question_documents', String(answer.code), answer.question_id];
+          append({ key: JSON.stringify(path), label, path,
+            before: { value: [...legacy, ...existing] }, after: { value: [...existing, ...added] },
+            previewAfter: { value: added }, unchanged: !added.length });
+          return;
+        }
         key = answer.key;
         label = `${answer.code ? `${answer.code} · ${answer.question_id} · ` : ''}${answer.label}`;
         if (Object.hasOwn(payload.final_answers || {}, key)) throw new Error('התשובה כבר אושרה.');
