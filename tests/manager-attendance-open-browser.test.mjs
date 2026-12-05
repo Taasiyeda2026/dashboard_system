@@ -31,6 +31,7 @@ const records = (ids, date) => ids.filter(id => !removed.has(recordId(id))).map(
   publicTransport: false, publicTransportCost: 0, expensesDetails: '', notes: '',
   employmentType: '', attachmentsNames: '', status: '', approvedBy: '', approvedDate: '',
   recordId: recordId(id), workHours: 1, recordUpdatedAt: '2026-12-10T10:00:00Z',
+  duplicateAttendanceRecord: id === '102' && location.search.includes('duplicate'),
   reviewRequiresReapproval: id === '102' && location.search.includes('stale'),
   programName: 'Attendance ' + id + ' ' + date.slice(0, 7),
   ...(bulkScenario ? {activityType:'קורס', activityRowId:'bulk-course', sessionNumber:'1', schoolName:'School'} : {}),
@@ -271,6 +272,13 @@ test('opens the selected manager report from its snapshot and reloads it across 
     const stale = await openReport('102', '2026-12');
     await stale.getByText('הדיווח השתנה לאחר אישור הרשומה', { exact: true }).waitFor();
     await stale.getByRole('button', { name: 'אישור מחדש', exact: true }).waitFor();
+
+    await page.goto(origin + '/?duplicate=1');
+    await page.locator('[data-manager-workspace-tab="attendance"]').click();
+    const duplicate = await openReport('102', '2026-12');
+    await duplicate.getByRole('alert').filter({ hasText: /נמצא דיווח נוכחות כפול/ }).waitFor();
+    await duplicate.locator('[data-attendance-row-id] summary').getByText('דיווח נוכחות כפול', { exact: true }).waitFor();
+    assert.equal(await duplicate.locator('[data-payroll-finish]').isDisabled(), true);
 
     await page.goto(origin + '/admin');
     await page.locator('[data-admin-attendance-open]').click();

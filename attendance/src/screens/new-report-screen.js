@@ -1230,6 +1230,7 @@ export function renderNewReportScreen(container, {
     formLocked = false;
     formArea.querySelector('form')?.querySelectorAll('input,select,button,.av2-ssel__trigger,.av2-csel__trigger')
       .forEach((el) => {
+        if (el === saveBtn && el.hasAttribute('aria-busy')) return;
         if ((el === kmField?.input || el === publicTransportInput) && isOnlineReportType()) {
           el.disabled = true;
           return;
@@ -1970,7 +1971,10 @@ export function renderNewReportScreen(container, {
       e.preventDefault();
       if (draftGuard.busy) return;
       if (formLocked) return;
-      draftGuard.busy=true;
+      const submitButton = saveBtn;
+      draftGuard.busy = true;
+      submitButton.disabled = true;
+      submitButton.setAttribute('aria-busy', 'true');
       try {
       syncDateWarning();
 
@@ -2261,14 +2265,15 @@ export function renderNewReportScreen(container, {
         errorEl.hidden = false;
         saveBtn.disabled = false;
         saveBtn.querySelector('span').textContent = 'שמור';
-      } finally {
-        draftGuard.busy = false;
       }
       } catch (error) {
         errorEl.textContent=error.message||'הפעולה נכשלה. הנתונים נשארו בטופס.';
         errorEl.hidden=false;
-        saveBtn.disabled=false;
-      } finally {draftGuard.busy=false;}
+      } finally {
+        draftGuard.busy = false;
+        submitButton.removeAttribute('aria-busy');
+        if (saveBtn === submitButton) submitButton.disabled = formLocked;
+      }
     });
 
     const workdayBar = document.createElement('div');

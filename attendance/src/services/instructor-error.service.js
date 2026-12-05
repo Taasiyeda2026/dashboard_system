@@ -58,6 +58,9 @@ export function instructorAttendanceError(error, fallback = 'הפעולה נכש
   if (/attendance_payroll_hold_active/.test(haystack)) {
     return 'העברה לשכר מושהית לחודש זה. הסירו את ההשהיה רק אחרי רענון הדוח.';
   }
+  if (/attendance_duplicate_course_source|attendance_records_no_exact_duplicate_v1/.test(haystack)) {
+    return 'הדיווח כבר קיים. אפשר לפתוח אותו דרך הדיווחים שלי.';
+  }
   if (/duplicate|23505/.test(haystack)) {
     return 'כבר קיימת רשומה דומה. רעננו את הרשימה ובדקו לפני שמירה חוזרת.';
   }
