@@ -1,3 +1,4 @@
+import { visibleQuestionDocuments } from '../gefen-tender/question-documents.js';
 import { BASKET_114, copyCandidates114, peopleReview114 } from '../gefen-tender/questionnaire-114.js';
 import './../styles/gefen-tender-2027.css';
 import { applyChatImport, chatImportInstructions, parseChatImport, prepareChatImportPacket, resolveChatImportProgram, researchDocument, verifyChatImport } from '../gefen-tender/chat-import.js';
@@ -40,7 +41,7 @@ import { applyCatalog112 } from '../gefen-tender/catalog-112.js';
 import { administrativeCompleted, programReadinessRows112 } from '../gefen-tender/readiness.js';
 import { thresholdsPayload } from '../gefen-tender/thresholds-112.js';
 import {
-  downloadWorkbook, exportApprovedAnswersWorkbook, exportDraftPackage114, exportOfficialFormPackage, officialTemplateLink
+  downloadWorkbook, exportApprovedAnswersWorkbook, exportDraftPackage114, exportOfficialFormPackage, officialTemplateLink, questionDocumentsWorkbook
 } from '../gefen-tender/excel-forms.js';
 import { editPersonFormPayload, fillOfficialFormFile, hasPersonCvDocument, rowsForForm, templateMeta, validateOfficialTemplate, OFFICIAL_HEADERS } from '../gefen-tender/excel-templates.js';
 import {
@@ -282,7 +283,7 @@ export async function mountGefenTender(root) {
     return buildSubmissionAnswers(row || {}).filter(a => Number(a.code) === submissionCode && !a.unmapped)
       .map((a) => {
         const result = assessment.rows[Number(a.key.split('.').at(-1))];
-        return { ...a, responseState: result?.state || 'empty', missing_documents: result?.missingDocuments === true };
+        return { ...a, responseState: result?.state || 'empty', missing_documents: result?.missingDocuments === true, missingLinkedTypes: result?.missingLinkedTypes || [] };
       });
   };
   let questionIndex = 0;
@@ -1453,6 +1454,11 @@ export async function mountGefenTender(root) {
     const required = new Set(Array.isArray(question?.required_documents) ? question.required_documents : []);
     const docs = normalizeDocuments(row.payload?.documents).filter((doc) =>
       required.has(doc.id) || required.has(doc.requirement_id));
+    const linked = visibleQuestionDocuments(row.payload, answer.code, answer.question_id);
+    const links = linked.length ? `<div class="gt-question-reference__body">
+      <strong>מסמכי SharePoint משויכים</strong>
+      <ul>${linked.map((doc) => `<li><a target="_blank" rel="noopener noreferrer" href="${esc(doc.url)}">${esc(doc.name)}</a> · ${esc(doc.type)} · שיוך בלבד</li>`).join('')}</ul>
+    </div>` : '';
     const knowledgeItems = [...(knowledge.linked_to_question || []), ...(knowledge.additional_program_knowledge || [])];
     const knowledgeCount = knowledgeItems.length + (source ? 1 : 0);
     const extras = [
@@ -1463,10 +1469,11 @@ export async function mountGefenTender(root) {
         <strong>מכרז ${esc(item.tender_year || 'קודם')}</strong><p>${esc(item.answer)}</p>
         <button type="button" data-import-hist-text="${esc(item.answer)}">העתקה לשדה התשובה</button></div>`).join('') || '<p>אין תשובות קודמות לשאלה.</p>'],
       ['אסמכתאות', docs.length, `${docs.map((doc) => `<p>${sourceLinkHtml(doc.url)}</p>`).join('')}
-        ${isAssocRequired ? (answer.missing_documents ? '<p>חסר מסמך נדרש.</p>' : !docs.length ? '<p>אין אסמכתאות משויכות לשאלה.</p>' : '') : ''}
+        ${isAssocRequired ? (answer.missing_documents ? '<p>חסר מסמך נדרש.</p>' : !docs.length && !linked.length ? '<p>אין אסמכתאות משויכות לשאלה.</p>' : '') : ''}
+        ${isAssocRequired && answer.missingLinkedTypes?.length ? `<p>חסר שיוך · ${esc(answer.missingLinkedTypes.join(', '))}</p>` : ''}
         <button type="button" data-open-program-sub="documents">מסמכי התוכנית</button>`]
     ];
-    return `<div class="gt-question-references" aria-label="כלי עזר ומקורות">${extras.map(([label, count, body]) =>
+    return `${links}<div class="gt-question-references" aria-label="כלי עזר ומקורות">${extras.map(([label, count, body]) =>
       `<details class="gt-question-reference"><summary><span>${label}</span>${count ? `<span class="gt-ref-count">${count}</span>` : ''}</summary><div class="gt-question-reference__body">${body}</div></details>`).join('')}</div>`;
   }
 
@@ -2182,7 +2189,7 @@ export async function mountGefenTender(root) {
                 <td>${eligible(entry) ? `<input type="checkbox" data-import-index="${index}" aria-label="אישור ${esc(entry.label)}">` : '—'}</td>
                 <th scope="row">${esc(entry.label)}</th>
                 ${entry.error ? `<td colspan="2">${esc(entry.error)}</td>` : `<td class="gt-import-value" dir="auto">${renderValue(entry.before)}</td>
-                  <td class="gt-import-value" dir="auto">${entry.unchanged ? 'ללא שינוי' : renderValue(entry.after)}</td>`}
+                  <td class="gt-import-value" dir="auto">${entry.unchanged ? 'ללא שינוי' : renderValue(entry.previewAfter || entry.after)}</td>`}
               </tr>`).join('')}</tbody>
             </table></div>` : `<p>${esc(job.result)}</p>`}
         </section>`).join('')}`;
@@ -2556,6 +2563,9 @@ export async function mountGefenTender(root) {
           for (const form of forms) {
             files[`form-${form.code}-${row.payload.number || row.id}.xlsx`] = await officialFormBytes(form.code,row);
           }
+          const XLSX = await import('xlsx');
+          const evidence = questionDocumentsWorkbook(XLSX, row);
+          if (evidence) files['question-documents.xlsx'] = new Uint8Array(XLSX.write(evidence, { bookType: 'xlsx', type: 'array' }));
           downloadFormBytes(zipSync(files), `gefen-forms-${row.payload.number || row.id}.zip`, 'application/zip');
         } else if (button.matches('[data-export-official]')) {
           const code = Number(button.dataset.exportOfficial);

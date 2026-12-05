@@ -461,10 +461,12 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
     await page.getByRole('button', { name: 'קליטה מ־ChatGPT' }).click();
     const importDialog = page.getByRole('dialog', { name: 'קליטה מ־ChatGPT' });
     const importText = importDialog.getByRole('textbox', { name: 'מקבץ JSON לתוכנית אחת' });
+    const evidenceUrl = 'https://think365orgil.sharepoint.com/sites/taasiyeda2027/Shared%20Documents/evidence.pdf?web=1';
     await importText.fill(JSON.stringify({
       version: 1, program: 123,
       changes: [
         { field: 'details.summary', value: 'תקציר חדש ממקבץ' },
+        { basket: 106, question: '106.1', documents: [{ name: 'evidence.pdf', type: 'אסמכתה', url: evidenceUrl }] },
         { basket: 106, question: 2, value: 'תשובה שלא נבחרה' },
         { basket: 106, question: 3, value: 'לא מספר' },
         { field: 'stem_criteria', value: [{ group: 'תחום התוכן', criteria: [
@@ -482,8 +484,18 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
     const stemPreview = importDialog.getByRole('row').filter({ hasText: 'מענה חדש לתלמידים' });
     await expect(stemPreview).toContainText('מענה STEM מעודכן לבדיקה');
     await stemPreview.getByRole('checkbox').check();
+    const evidencePreview = importDialog.getByRole('row').filter({ hasText: 'evidence.pdf' });
+    await expect(evidencePreview).toContainText(evidenceUrl);
+    await evidencePreview.getByRole('checkbox').check();
     await importDialog.getByRole('button', { name: 'אישור ושמירת הנבחרים' }).click();
-    await expect(page.getByText(/נשמרו ואומתו 2 שינויים מול Supabase/)).toBeVisible();
+    await expect(page.getByText(/נשמרו ואומתו 3 שינויים מול Supabase/)).toBeVisible();
+    if (!await page.locator('[data-dossier-section="questionnaires"]').isVisible()) {
+      await page.locator('[data-dossier-toggle="questionnaires"]').click();
+    }
+    if (!await page.getByRole('link', { name: 'evidence.pdf' }).isVisible()) {
+      await page.locator('.gt-qnav__num').first().click();
+    }
+    await expect(page.getByRole('link', { name: 'evidence.pdf' })).toHaveAttribute('href', evidenceUrl);
     assert.equal(await page.evaluate(() => window.fixtureRows[0].payload.details.summary), 'תקציר חדש ממקבץ');
     const stemSaved = await page.evaluate(() => window.fixtureRows[0].payload.stem_criteria[0].criteria[0]);
     assert.equal(stemSaved.students, 'מענה חדש לתלמידים');
