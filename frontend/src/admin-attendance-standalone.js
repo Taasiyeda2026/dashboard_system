@@ -9,11 +9,11 @@ import {
   projectedPayrollKilometers,
   projectedPayrollPublicTransportCost
 } from './attendance-travel-payroll-exclusivity.js';
-import { attendanceControlHtml, attendanceControlStylesHtml, bindAttendanceControl } from './screens/attendance-control.js?v=20261205-attendance-review-visibility-v1';
+import { attendanceControlHtml, attendanceControlStylesHtml, bindAttendanceControl } from './screens/attendance-control.js?v=20261205-attendance-course-duplicate-v1';
 import {
   resolveAdminAttendanceDefaultMonth,
   attendanceMonthDateRange
-} from './screens/attendance-control.js?v=20261205-attendance-review-visibility-v1';
+} from './screens/attendance-control.js?v=20261205-attendance-course-duplicate-v1';
 
 const ADMIN_ROLE = 'admin';
 const LEGACY_MANAGER_TAB = 'payroll-attendance';
@@ -1020,6 +1020,9 @@ function adminAttendanceActionError(error, fallback = 'הפעולה נכשלה.'
   if (/attendance_daily_travel_reviews_pending|attendance_travel_reviews_pending/i.test(raw)) {
     return 'יש דיווחי נסיעות שממתינים לאישור מנהל לפני העברה לשכר.';
   }
+  if (/attendance_duplicate_records_in_month/i.test(raw)) {
+    return 'לא ניתן לאשר את החודש עד לטיפול בדיווחי הנוכחות הכפולים.';
+  }
   if (/attendance_records_not_fully_approved/i.test(raw)) {
     return 'לא כל רשומות הנוכחות אושרו לפני חתימת המנהל.';
   }
@@ -1161,7 +1164,7 @@ async function openControlMode(root) {
   setMessage(root, '', false);
   host.innerHTML = '<div class="admin-attendance-loading">טוען את ממשק הבקרה הקיים…</div>';
   try {
-    const attendance = await import('./screens/attendance-control.js?v=20261205-attendance-review-visibility-v1');
+    const attendance = await import('./screens/attendance-control.js?v=20261205-attendance-course-duplicate-v1');
     host.innerHTML = `${attendance.attendanceControlStylesHtml()}${attendance.attendanceControlHtml()}`;
     const panel = host.querySelector('[data-attendance-control]');
     if (panel) panel.hidden = false;

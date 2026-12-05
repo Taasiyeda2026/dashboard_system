@@ -2951,6 +2951,12 @@ export function resultsHtml(result, month = '', options = {}) {
       doubleCancellationKeys.map((key) => String(key).split('|')[1]).filter((date) => /^\d{4}-\d{2}-\d{2}$/.test(date))
     );
     const doubleCancellationDays = doubleCancellationKeys.length;
+    const duplicateDates = [...new Set(employeeEntries
+      .filter(entry => entry.attendance?._source?.duplicateAttendanceRecord === true)
+      .map(entry => entry.attendance.date))].sort();
+    const duplicateNotice = duplicateDates.length
+      ? `<p class="attendance-control__manual-note attendance-control__row-status--issue" role="alert">נמצא דיווח נוכחות כפול בתאריכים ${shown(duplicateDates.map(dateLabel).join(', '))}. יש לטפל בכפל לפני אישור החודש.</p>`
+      : '';
     const totalRecordCount = employeeEntries.length;
     const approvedRecordCount = employeeEntries.filter(attendanceEntryIsResolved).length;
     const pendingRecordCount = totalRecordCount - approvedRecordCount;
@@ -2972,7 +2978,9 @@ export function resultsHtml(result, month = '', options = {}) {
         const dataIssue = !attendanceEntryIsResolved(item) && ((row.kind === 'comparison' && comparisonHasIssue(item)) || trainingDetailsForRow(current)?.issue);
         const pendingItem = !attendanceEntryIsResolved(item) ? item : needsApproval ? attached : null;
         const needsReapproval = pendingItem?.attendance?._source?.reviewRequiresReapproval === true;
-        const reviewReason = !pendingItem ? '' : needsReapproval ? 'הדיווח השתנה לאחר אישור הרשומה'
+        const isDuplicate = item.attendance?._source?.duplicateAttendanceRecord === true;
+        const reviewReason = isDuplicate ? 'דיווח נוכחות כפול'
+          : !pendingItem ? '' : needsReapproval ? 'הדיווח השתנה לאחר אישור הרשומה'
           : pendingItem !== item
           ? 'ביטול הזמן המשויך דורש בדיקה'
           : item.unmatched ? 'לא נמצאה פעילות תואמת בדשבורד'
@@ -3029,7 +3037,7 @@ export function resultsHtml(result, month = '', options = {}) {
     <p class="attendance-control__review-empty" role="status"${reviewCounts[reviewFilter] ? ' hidden' : ''}>אין רשומות נוכחות בסינון שנבחר.</p>`;
     const approval = options.approvalsByEmployee?.[employee.id];
     const awaitingMonthlyApproval = workflow.status === 'submitted' && totalRecordCount > 0
-      && !pendingRecordCount && !pendingTravelDays && !pendingExpenses && !doubleCancellationDays;
+      && !pendingRecordCount && !pendingTravelDays && !pendingExpenses && !doubleCancellationDays && !duplicateDates.length;
     const workflowHtml = `<p class="attendance-control__manual-note">סטטוס חודש: <strong>${awaitingMonthlyApproval
       ? 'הרשומות אושרו · נותר אישור חודשי' : escapeHtml(workflow.label)}</strong></p>`;
     const managerApprovedAt = workflowByEmployee[employee.id]?.manager_approved_at;
@@ -3056,7 +3064,7 @@ export function resultsHtml(result, month = '', options = {}) {
           ? `<button type="button" class="ds-btn" data-attendance-add-record="${escapeHtml(employee.id)}" data-attendance-add-employee-name="${escapeHtml(employee.name)}" title="הוספת רשומה" aria-label="הוספת רשומה">+</button>`
           : '';
         const finalizeBtn = finalizeAllowed
-          ? `<button type="button" class="ds-btn ds-btn--primary" data-payroll-finish="${escapeHtml(employee.id)}" data-payroll-employee-name="${shown(employee.name)}" data-payroll-pending-records="${pendingRecordCount}" data-payroll-pending-travel="${pendingTravelDays}" data-payroll-pending-expenses="${pendingExpenses}">אישור מנהל</button>`
+          ? `<button type="button" class="ds-btn ds-btn--primary" data-payroll-finish="${escapeHtml(employee.id)}" data-payroll-employee-name="${shown(employee.name)}" data-payroll-pending-records="${pendingRecordCount}"${duplicateDates.length ? ' data-payroll-duplicate-records="1" disabled' : ''} data-payroll-pending-travel="${pendingTravelDays}" data-payroll-pending-expenses="${pendingExpenses}">אישור מנהל</button>`
           : '';
         const reopenNotice = submissionStatus === 'reopened' && !bypassMonthSubmissionGate
           ? '<span class="attendance-control__manual-note">המדריך חייב לסיים ולאשר מחדש את החודש לפני אישור מנהל.</span>'
@@ -3075,7 +3083,7 @@ export function resultsHtml(result, month = '', options = {}) {
       }
     }
     const readonlyAttr = currentEmployeeCanMutate ? '' : ' data-payroll-employee-readonly="1"';
-    return `<details class="attendance-control__employee" data-payroll-employee="${escapeHtml(employee.id)}"${readonlyAttr}><summary><strong>${shown(employee.name)}</strong>${recordProgressHtml}</summary>${reviewFiltersHtml}${workflowHtml}${managerApprovedHtml}${approvedHtml}${finishControls}${expenseHtml}${bulkAction}${attendanceHead}<div class="attendance-control__employee-days">${days}</div></details>`;
+    return `<details class="attendance-control__employee" data-payroll-employee="${escapeHtml(employee.id)}"${readonlyAttr}><summary><strong>${shown(employee.name)}</strong>${recordProgressHtml}</summary>${reviewFiltersHtml}${duplicateNotice}${workflowHtml}${managerApprovedHtml}${approvedHtml}${finishControls}${expenseHtml}${bulkAction}${attendanceHead}<div class="attendance-control__employee-days">${days}</div></details>`;
   }).join('');
   const reviewEmployees = [...employees.values()].filter((employee) => {
     const hasWorkflowRow = Object.prototype.hasOwnProperty.call(workflowByEmployee, employee.id);
@@ -4704,6 +4712,8 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
         setStatusMessage('לא ניתן לחתום: לפחות יום פיזי אחד חסר דיווח נסיעות תקף ומאושר. רעננו את הבקרה ובדקו ימים חסרים או ימים שמסלולם השתנה.', { error: true });
       } else if (txt(error?.message).includes('attendance_expense_reviews_pending')) {
         setStatusMessage('לא ניתן לחתום: יש הוצאות שממתינות לבדיקה. רעננו את רשימת ההוצאות והשלימו את הבקרה.', { error: true });
+      } else if (txt(error?.message).includes('attendance_duplicate_records_in_month')) {
+        await loadAttendanceReview({ successMessage: 'האישור נעצר כי נמצאו דיווחי נוכחות כפולים.' });
       } else if (txt(error?.message).includes('attendance_records_not_fully_approved')) {
         await loadRecordReviews();
         paintResults();

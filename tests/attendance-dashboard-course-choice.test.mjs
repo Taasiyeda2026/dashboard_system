@@ -122,11 +122,16 @@ let historicalRows = fourRows;
 let saved = [];
 let rpcCalls = [];
 let failDashboard = false;
+let waitForDashboard;
+let onInsert;
+let onConfirm;
 let meetingSchedules = new Map();
+const abortable = response => Object.assign(Promise.resolve(response), { abortSignal() { return this; } });
 const client = {
   async rpc(name, args) {
     rpcCalls.push({ name, args });
     if (name === 'av2_get_current_instructor_activity_choices_for_date') {
+      if (waitForDashboard) await waitForDashboard;
       return failDashboard ? { error: { message: 'offline' } } : { data: dateRows.get(args.p_date) || [] };
     }
     if (name === 'av2_get_activity_meeting_dates') return {data:meetingSchedules.get(args.p_activity_row_id)||[]};
@@ -140,8 +145,9 @@ const client = {
       select() { return query; }, eq() { return query; }, or() { return query; },
       gte() { return query; }, lte() { return query; }, order() { return query; },
       insert(rows) { payload = rows[0]; return query; },
-      maybeSingle() { return Promise.resolve({ data: table === 'attendance_month_approvals' ? { status: 'reopened' } : null }); },
-      single() { saved.push(payload); return Promise.resolve({ data: { ...payload, id: 'saved' } }); },
+      abortSignal() { return query; },
+      maybeSingle() { return abortable({ data: table === 'attendance_month_approvals' ? { status: 'reopened' } : onConfirm?.() || null }); },
+      single() { saved.push(payload); return abortable(onInsert ? onInsert(payload) : { data: { ...payload, id: 'saved' } }); },
       then(resolve, reject) { Promise.resolve({ data: [] }).then(resolve, reject); },
     };
     return query;
@@ -198,6 +204,69 @@ test('real picker shows one option for four rows and saves one business report w
   assert.equal(saved[0].total_hours, 2);
   assert.doesNotMatch(document.querySelector('form').textContent, /כיתה|ה1|ה2|ה3|ה4|row_id/);
 });
+test('course save locks immediately, ignores double submit and confirms a lost response', async () => {
+  await render(fourRows);
+  options()[0].click();
+  await flush();
+
+  let finishDashboard;
+  let finishInsert;
+  waitForDashboard = new Promise(resolve => { finishDashboard = resolve; });
+  const pendingInsert = new Promise(resolve => { finishInsert = resolve; });
+  onInsert = () => pendingInsert;
+  onConfirm = () => saved[0];
+  const form = document.querySelector('form');
+  const button = form.querySelector('.av2-report__save');
+  const submit = () => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+
+  try {
+    button.click();
+    assert.equal(button.disabled, true);
+    button.click();
+    submit();
+    assert.equal(saved.length, 0);
+    finishDashboard();
+    await flush();
+    assert.equal(saved.length, 1);
+    assert.equal(button.disabled, true);
+    submit();
+    finishInsert({ error: { message: 'Failed to fetch' } });
+    await flush();
+    assert.equal(saved.length, 1);
+    assert.equal(document.body.textContent.includes('הנוכחות נשמרה.'), true);
+  } finally {
+    waitForDashboard = undefined;
+    onInsert = undefined;
+    onConfirm = undefined;
+    finishDashboard();
+    finishInsert({ error: { message: 'Failed to fetch' } });
+  }
+});
+
+test('retry reuses the request identifier and explains a duplicate returned by another device', async () => {
+  await render(fourRows);
+  options()[0].click();
+  await flush();
+
+  const form = document.querySelector('form');
+  const button = form.querySelector('.av2-report__save');
+  onInsert = () => ({ error: { message: 'Failed to fetch' } });
+  try {
+    button.click();
+    await flush();
+    assert.equal(saved.length, 1);
+    assert.equal(button.disabled, false);
+    onInsert = () => ({ error: { code: '23505', message: 'attendance_duplicate_course_source' } });
+    button.click();
+    await flush();
+    assert.equal(saved.length, 2);
+    assert.equal(saved[0].id, saved[1].id);
+    assert.match(form.querySelector('.av2-report__error').textContent, /הדיווח כבר קיים/);
+  } finally {
+    onInsert = undefined;
+  }
+});
+
 test('real grouped selection saves exact dashboard row, meeting, school, authority and paid course times', async () => {
   const actual = { ...base, row_id: 'substitute', id: 99, meeting_no: 8, start_time: '11:00', end_time: '12:30' };
   await render([actual]);
