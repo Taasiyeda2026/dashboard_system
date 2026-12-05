@@ -655,7 +655,7 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
       assert.equal(p_mode, 'save_payload');
       assert.deepEqual(p_payload.associations[0], basket112);
       assert.equal(p_payload.details.summary, 'תקציר קיים');
-      assert.equal(p_payload.associations[1].status, '');
+      assert.equal(p_payload.associations[1].status, 'להגיש');
       assert.ok(p_payload.associations[1].questions.every((q) => q.answer === '' && q.answer_extra === '' && !q.attachments));
       assert.ok(p_payload.stem_criteria.flatMap((g) => g.criteria).every((c) => !c.verified && c.students === '' && c.educators === ''));
     }
