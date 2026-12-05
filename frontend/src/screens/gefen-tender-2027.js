@@ -1,3 +1,4 @@
+import { BASKET_114, copyCandidates114, peopleReview114 } from '../gefen-tender/questionnaire-114.js';
 import './../styles/gefen-tender-2027.css';
 import { applyChatImport, chatImportInstructions, parseChatImport, prepareChatImportPacket, resolveChatImportProgram, researchDocument, verifyChatImport } from '../gefen-tender/chat-import.js';
 import { hasPersonalGefenTenderAccess } from '../gefen-tender/access.js';
@@ -39,7 +40,7 @@ import { applyCatalog112 } from '../gefen-tender/catalog-112.js';
 import { administrativeCompleted, programReadinessRows112 } from '../gefen-tender/readiness.js';
 import { thresholdsPayload } from '../gefen-tender/thresholds-112.js';
 import {
-  downloadWorkbook, exportApprovedAnswersWorkbook, exportOfficialFormPackage, officialTemplateLink
+  downloadWorkbook, exportApprovedAnswersWorkbook, exportDraftPackage114, exportOfficialFormPackage, officialTemplateLink
 } from '../gefen-tender/excel-forms.js';
 import { editPersonFormPayload, fillOfficialFormFile, hasPersonCvDocument, rowsForForm, templateMeta, validateOfficialTemplate, OFFICIAL_HEADERS } from '../gefen-tender/excel-templates.js';
 import {
@@ -1470,6 +1471,17 @@ export async function mountGefenTender(root) {
   }
 
   function questionFormActions(number) {
+    if (submissionCode === BASKET_114) {
+      const destination = {
+        11: ['syllabus', 'סילבוס'],
+        14: ['people', 'מפתחים'],
+        15: ['people', 'מפעילים'],
+        18: ['experience', 'רשומות ניסיון'],
+        19: ['experience', 'רשומות המלצות']
+      }[number];
+      if (!destination) return '';
+      return `<button type="button" data-open-program-sub="${destination[0]}">פתיחת ${destination[1]}</button>`;
+    }
     const code = submissionCode === 112 ? { 16: 174, 24: 159, 25: 160 }[number]
       : submissionCode === 706 && Number(number) === 5 ? 151 : null;
     if (!code) {
@@ -1590,6 +1602,17 @@ export async function mountGefenTender(root) {
       </div>` : ''}
     </div>`;
 
+    if (submissionCode === BASKET_114) {
+      const peopleReview = peopleReview114(row, rows);
+      h += `<p class="gt-panel">${esc(association.mapping_note || 'טיוטת עבודה — טעון אימות מול שאלון 2027 הרשמי')}</p>
+        ${copyCandidates114(p).length ? '<button type="button" data-copy-114>בחירת תשובות להעתקה מסל 112</button>' : ''}
+        <details class="gt-details"><summary>בקרת השכלה וניסיון לסל 114</summary>
+          <ul>${questions.filter((item) => item.chapter_id === 'people' && item.requirements).map((item) =>
+            `<li>${esc(item.requirements)}</li>`).join('')}</ul>
+          <div class="gt-overflow"><table class="gt-table"><thead><tr><th>תפקיד</th><th>שם</th><th>השכלה</th><th>ניסיון</th><th>אסמכתאות</th><th>מצב</th></tr></thead>
+          <tbody>${peopleReview.map((item) => `<tr>${Object.values(item).map((value) => `<td>${esc(value)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+        </details>`;
+    }
     if (!entries.length) return `${h}${emptyQuestionnaire}`;
     if (questionView === 'all') {
       let previousChapter = null;
@@ -2518,10 +2541,12 @@ export async function mountGefenTender(root) {
       }).join('')}
       <tr><th scope="row">תשובות לשאלון</th><td>${questionnaires.length ? `<label>תת סל <select data-export-code>${scopeOptions(questionnaires, preferredCode)}</select></label>` : requiredAssocs.length ? 'שאלון טרם הוזן' : '—'}</td>
         <td><button type="button" data-export-selected-answers${questionnaires.length ? '' : ' disabled'}>הורדה</button></td></tr>
-      </tbody></table></div><details class="gt-details"><summary>גיליון עזר לעבודה</summary>
+      </tbody></table></div>
+      ${questionnaires.some((item) => Number(item.code) === BASKET_114) ? '<p><button type="button" data-export-package-114>הורדת תיק טיוטה לסל 114 (ZIP)</button></p>' : ''}
+      <details class="gt-details"><summary>גיליון עזר לעבודה</summary>
         <button type="button" data-export-data-package>הורדת גיליון עזר</button></details><p data-export-error role="alert"></p>`, { variant: 'export' });
     dialog.onclick = async (event) => {
-      const button = event.target.closest('[data-export-all-official],[data-export-official],[data-export-selected-answers],[data-export-data-package]');
+      const button = event.target.closest('[data-export-all-official],[data-export-official],[data-export-selected-answers],[data-export-data-package],[data-export-package-114]');
       if (!button) return;
       button.disabled = true;
       try {
@@ -2535,6 +2560,10 @@ export async function mountGefenTender(root) {
         } else if (button.matches('[data-export-official]')) {
           const code = Number(button.dataset.exportOfficial);
           downloadFormBytes(await officialFormBytes(code,row), `form-${code}-${row.payload.number || row.id}.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        } else if (button.matches('[data-export-package-114]')) {
+          const XLSX = await import('xlsx');
+          downloadFormBytes(await exportDraftPackage114(XLSX, row, rows),
+            `gefen-114-draft-${row.payload.number || row.id}.zip`, 'application/zip');
         } else if (button.matches('[data-export-selected-answers]')) {
           const code = Number(dialog.querySelector('[data-export-code]').value);
           const XLSX = await import('xlsx');
@@ -2653,6 +2682,48 @@ export async function mountGefenTender(root) {
         downloadFormBytes(await officialFormBytes(code,row), `form-${code}-${row.payload.number || row.id}.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
       } catch(error) { setStatus(error.message || 'הפקת הטופס נכשלה', 'err'); }
       finally { directForm.disabled = false; }
+      return;
+    }
+    if (ev.target.closest('[data-copy-114]')) {
+      if (!(await saveQuestionBeforeNavigation())) return;
+      const row = rows.find((item) => item.id === submissionId);
+      if (!row || submissionCode !== BASKET_114) return;
+      const candidates = copyCandidates114(row.payload);
+      if (!candidates.length) return;
+      const dialog = openWorkDialog('העתקת תשובות מסל 112', `
+        ${candidates.map(({ question, previous, answer, extra }, index) => `
+          <div class="gt-panel"><label><input type="checkbox" value="${index}">
+          ${esc(question.label)}</label><p>${esc(previous.label)}</p><p>${esc([answer, extra].filter(Boolean).join(' · '))}</p></div>`).join('')}
+        <button type="button" data-apply-copy-114>העתקת התשובות שסומנו לסל 114</button>
+        <p role="status" data-copy-status></p>`);
+      dialog.querySelector('[data-apply-copy-114]').onclick = async (event) => {
+        const button = event.currentTarget;
+        const chosen = [...dialog.querySelectorAll('input:checked')].map((input) => candidates[Number(input.value)]);
+        if (!chosen.length) return;
+        const current = rows.find((item) => item.id === row.id);
+        const available = new Map(copyCandidates114(current.payload).map((item) => [item.question.id, item]));
+        if (chosen.some((item) => {
+          const candidate = available.get(item.question.id);
+          return !candidate || candidate.answer !== item.answer || candidate.extra !== item.extra;
+        })) {
+          dialog.querySelector('[data-copy-status]').textContent = 'הנתונים השתנו. יש לפתוח מחדש את חלון ההעתקה.';
+          return;
+        }
+        const selected = new Map(chosen.map((item) => [item.question.id, item]));
+        const payload = { ...current.payload, associations: current.payload.associations.map((item) =>
+          Number(item.code) === BASKET_114 ? { ...item, questions: item.questions.map((question) => {
+            const source = selected.get(question.id);
+            return source ? { ...question, answer: source.answer, answer_extra: source.extra } : question;
+          }) } : item) };
+        button.disabled = true;
+        if (await saveViaRpc(current, payload, 'set_answers')) {
+          dialog.close();
+          draw();
+        } else {
+          dialog.querySelector('[data-copy-status]').textContent = 'השמירה נכשלה. יש לבדוק את מצב השמירה לפני ניסיון נוסף.';
+          button.disabled = false;
+        }
+      };
       return;
     }
     if (ev.target.closest('[data-export-dialog]')) { await openExportDialog(); return; }

@@ -271,7 +271,7 @@ export function buildContextPacket(row, answer, latestRows = []) {
     ['מפתחים ומפעילים משויכים — ללא פרטי קשר אישיים', peopleForProgram(row, latestRows)],
     ['תשובות קשורות מאותה הגשה', allAnswers
       .filter((x) => x.key !== answer.key && answerText(x.value).trim())
-      .filter((x) => !for112 || x.code === BASKET_112 || String(x.question_id || '').startsWith('112.') || String(x.key).startsWith('details.') || !x.code)
+      .filter((x) => Number(answer.code) === 114 ? Number(x.code) === 114 || !x.code : !for112 || x.code === BASKET_112 || String(x.question_id || '').startsWith('112.') || String(x.key).startsWith('details.') || !x.code)
       .map((x) => ({
         question: x.label,
         answer: x.value,
@@ -285,7 +285,9 @@ export function buildContextPacket(row, answer, latestRows = []) {
     ['מידע חסר', gaps]
   ];
 
-  const prompt = for112 ? CHATGPT_SYSTEM_PROMPT_112 : CHATGPT_SYSTEM_PROMPT_112;
+  const prompt = Number(answer.code) === 114
+    ? 'יש לנסח טיוטת תשובה לתת סל 114 — חינוך טכנולוגי: התנסות, תעשייה ושירותים. השתמשו בדרישות המצורפות ובעובדות המתועדות בלבד. ציינו מידע חסר והתייחסו לנוסח שאלת העבודה כמיפוי הטעון אימות מול השאלון הרשמי.'
+    : CHATGPT_SYSTEM_PROMPT_112;
   return [
     prompt,
     '---',
