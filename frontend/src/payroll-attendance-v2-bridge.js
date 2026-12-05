@@ -69,6 +69,7 @@ function legacyRecord(row = {}, travel = null, { generated = false, location = n
     SchoolName: text(row.school_name),
     municipality: text(row.municipality),
     recordUpdatedAt: text(row.record_updated_at) || null,
+    reviewRequiresReapproval: row.review_requires_reapproval === true,
     Municipality: text(row.municipality),
     programName: text(row.program_name),
     ProgramName: text(row.program_name),

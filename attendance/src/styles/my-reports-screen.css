@@ -739,3 +739,10 @@
     max-width: none;
   }
 }
+
+.av2-reports__review-filters { display: flex; flex-wrap: wrap; gap: .5rem; margin-block: .75rem; }
+.av2-reports__review-filters button { padding: .35rem .75rem; border: 1px solid #cbd5e1; border-radius: .5rem; background: #fff; }
+.av2-reports__review-filters button[aria-pressed="true"] { border-color: #2563eb; background: #eff6ff; color: #1d4ed8; }
+.av2-report-list .av2-report-row[data-record-review="pending"] { background: #fff2df; }
+.av2-report-list .av2-report-row[data-record-review][hidden] { display: none !important; }
+.av2-report-row__review-reason { flex-basis: 100%; color: #78350f; white-space: normal; }

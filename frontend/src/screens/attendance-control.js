@@ -1901,6 +1901,10 @@ export function attendanceExpenseNeedsReview(expense) {
   return expense.review_status === 'pending_review';
 }
 
+export function attendanceIsReviewRecord(row) {
+  return normalizeAttendanceName(row?.activityType) !== normalizeAttendanceName('הוצאות');
+}
+
 export function attendanceRecordReviewIsApproved(row, approvedRecordIds, approvedTravelDays) {
   return approvedRecordIds.has(row.recordId)
     || (row.activityType === 'ביטול זמן' && row.program === 'נסיעות וביטולים מאושרים'
@@ -2344,6 +2348,13 @@ export function attendanceControlStylesHtml() {
 .attendance-control__employee-actions .ds-btn,.attendance-control__manager-actions .ds-btn{white-space:nowrap}
 @media(max-width:600px){.attendance-control__daily-travel>summary{grid-template-columns:1fr auto}.attendance-control__daily-travel>summary .attendance-control__row-status{grid-column:1/-1;white-space:normal}.attendance-control__row-action-buttons{flex-wrap:wrap}}
 
+.attendance-control__review-filters{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.attendance-control__review-filters [aria-pressed="true"]{border-color:#2563eb;color:#1d4ed8;background:#eff6ff}
+.attendance-control__day[data-attendance-review-state="pending"]>summary,
+.attendance-control__day[data-attendance-review-state="pending"]>summary:hover{background:#fff2df}
+.attendance-control__review-reason{display:block;font-size:.8rem;white-space:normal;color:#78350f}
+.attendance-control__review-cell{display:grid;justify-items:start;gap:5px}
+.attendance-control__day[hidden],.attendance-control__review-empty[hidden]{display:none!important}
 </style>`;
 }
 
@@ -2404,7 +2415,7 @@ export function resultsHtml(result, month = '', options = {}) {
   for (const entry of allAttendanceEntries) {
     if (!isAttendanceTravelTimeCancellation(entry)) continue;
     const sourceId = cancellationSourceRecordId(entry);
-    if (compact || !sourceId || !sourceEntryIds.has(sourceId)) continue;
+    if (compact || !attendanceEntryIsResolved(entry) || !sourceId || !sourceEntryIds.has(sourceId)) continue;
     generatedCancellationBySource.set(sourceId, entry);
     foldedCancellationEntryIds.add(entry.id);
   }
@@ -2839,7 +2850,7 @@ export function resultsHtml(result, month = '', options = {}) {
           ${approved
             ? `${compact ? '' : '<span class="attendance-control__record-approved-indicator" aria-label="רשומה אושרה">✓ רשומה אושרה</span>'}${options.canDeleteAttendance && item.managerRecordApproved && attendanceEntryRecordId(item) && recordGenerationKind !== 'daily_travel_cancellation'
               ? `<button type="button" class="ds-btn ds-btn--sm" data-attendance-unapprove-record="${escapeHtml(item.id)}">ביטול אישור רשומה</button>` : ''}`
-            : `<button type="button" class="ds-btn ds-btn--sm ds-btn--primary" data-attendance-approve-reported="${escapeHtml(item.id)}">אישור רשומה</button>`}
+            : !attendanceEntryRecordId(item) ? `<button type="button" class="ds-btn ds-btn--sm ds-btn--primary" data-attendance-approve-reported="${escapeHtml(item.id)}">אישור רשומה</button>` : ''}
         </div>`;
     const editFooter = editing
       ? `<div class="attendance-control__record-edit-footer">
@@ -2940,6 +2951,10 @@ export function resultsHtml(result, month = '', options = {}) {
       doubleCancellationKeys.map((key) => String(key).split('|')[1]).filter((date) => /^\d{4}-\d{2}-\d{2}$/.test(date))
     );
     const doubleCancellationDays = doubleCancellationKeys.length;
+    const totalRecordCount = employeeEntries.length;
+    const approvedRecordCount = employeeEntries.filter(attendanceEntryIsResolved).length;
+    const pendingRecordCount = totalRecordCount - approvedRecordCount;
+    const reviewFilter = options.reviewFilters?.get(employee.id) || (pendingRecordCount ? 'pending' : 'all');
     const days = [...employee.days.entries()].sort(([left], [right]) => left.localeCompare(right)).map(([date, rows]) => {
       rows.sort((left, right) => left.time.localeCompare(right.time));
       const hasDoubleCancellation = doubleCancellationDates.has(date);
@@ -2955,6 +2970,19 @@ export function resultsHtml(result, month = '', options = {}) {
         const cancellationRow = isAttendanceTravelTimeCancellation(item) || normalizeAttendanceName(current.activityType).includes('ביטולזמן');
         const rowConflict = hasDoubleCancellation && cancellationRow;
         const dataIssue = !attendanceEntryIsResolved(item) && ((row.kind === 'comparison' && comparisonHasIssue(item)) || trainingDetailsForRow(current)?.issue);
+        const pendingItem = !attendanceEntryIsResolved(item) ? item : needsApproval ? attached : null;
+        const needsReapproval = pendingItem?.attendance?._source?.reviewRequiresReapproval === true;
+        const reviewReason = !pendingItem ? '' : needsReapproval ? 'הדיווח השתנה לאחר אישור הרשומה'
+          : pendingItem !== item
+          ? 'ביטול הזמן המשויך דורש בדיקה'
+          : item.unmatched ? 'לא נמצאה פעילות תואמת בדשבורד'
+            : dataIssue ? 'נדרש בירור של פרטי הדיווח'
+              : 'נדרש אישור לגרסה הנוכחית של הדיווח';
+        const reviewAction = !pendingItem || !currentEmployeeCanMutate || pendingItem.__recordEditing
+          ? '' : pendingItem === item && !isAttendanceTravelTimeCancellation(item) && attendanceEntryRecordId(item)
+            ? `<button type="button" class="ds-btn ds-btn--sm ds-btn--primary" data-attendance-approve-reported="${escapeHtml(item.id)}">${needsReapproval ? 'אישור מחדש' : 'אישור רשומה'}</button>`
+            : '<button type="button" class="ds-btn ds-btn--sm" data-attendance-open-review>פתיחה לאישור</button>';
+        const rowReviewState = needsApproval ? 'pending' : 'approved';
         const rowStatus = !needsApproval ? '✓ אושר' : (dataIssue ? 'לבדיקה' : 'ממתין לאישור');
         const label = activityTypeDisplayLabel(current.activityType) || 'דיווח';
         const comparison = item.unmatched ? 'ללא התאמה'
@@ -2974,7 +3002,7 @@ export function resultsHtml(result, month = '', options = {}) {
              <span>${formatDurationHours(hours)} שעות</span>
              <span${item.unmatched || (item.differences || []).length ? ' class="attendance-control__row-status--issue"' : ''}>${shown(comparison)}</span>`
           : `<span>${shown(dateLabel(date))} · ${shown(label)}</span><span>${formatDurationHours(hours)} שעות</span>`;
-        return `<details class="attendance-control__day${needsApproval || rowConflict ? '' : ' attendance-control__day--ok'}" data-payroll-date="${escapeHtml(date)}" data-attendance-row-id="${escapeHtml(entryRecordId(item))}"${rowConflict ? ' data-double-cancellation-day="1"' : ''}><summary${compact ? ' class="attendance-control__compact-row"' : ''}>${summary}<span class="attendance-control__row-status ${dataIssue ? 'attendance-control__row-status--issue' : needsApproval ? '' : 'attendance-control__row-status--ok'}">${rowStatus}${rowConflict ? '<span class="attendance-control__conflict-marker" role="img" aria-label="חשד לכפל ביטול זמן" title="חשד לכפל ביטול זמן">⚠</span>' : ''}</span></summary><div class="attendance-control__reports">${rowConflict && !compact ? conflictNote : ''}${reportHtml({ ...row, employeeId: employee.id, date })}</div></details>`;
+        return `<details class="attendance-control__day${needsApproval || rowConflict ? '' : ' attendance-control__day--ok'}" data-payroll-date="${escapeHtml(date)}" data-attendance-row-id="${escapeHtml(entryRecordId(item))}" data-attendance-review-state="${rowReviewState}"${reviewFilter !== 'all' && reviewFilter !== rowReviewState && !item.__recordEditing ? ' hidden' : ''}${rowConflict ? ' data-double-cancellation-day="1"' : ''}><summary${compact ? ' class="attendance-control__compact-row"' : ''}>${summary}<span class="attendance-control__review-cell"><span class="attendance-control__row-status ${dataIssue ? 'attendance-control__row-status--issue' : needsApproval ? '' : 'attendance-control__row-status--ok'}">${rowStatus}${rowConflict ? '<span class="attendance-control__conflict-marker" role="img" aria-label="חשד לכפל ביטול זמן" title="חשד לכפל ביטול זמן">⚠</span>' : ''}</span>${reviewReason ? `<span class="attendance-control__review-reason">${shown(reviewReason)}</span>` : ''}${reviewAction}</span></summary><div class="attendance-control__reports">${rowConflict && !compact ? conflictNote : ''}${reportHtml({ ...row, employeeId: employee.id, date })}</div></details>`;
       }).join('');
     }).join('');
     const bulkAction = compact && currentEmployeeCanMutate && employeeEntries.some(entry =>
@@ -2993,14 +3021,17 @@ export function resultsHtml(result, month = '', options = {}) {
       return (needsDailyTravel(date, dayRows) || (compact && attendanceTravelHasCancellation(r)))
         && !isDailyTravelReadyForSignoff(r);
     }).length;
-    const totalRecordCount = employeeEntries.length;
-    const approvedRecordCount = employeeEntries.filter(attendanceEntryIsResolved).length;
-    const pendingRecordCount = Math.max(0, totalRecordCount - approvedRecordCount);
-    const recordProgressHtml = totalRecordCount
-      ? `<span class="attendance-control__employee-record-progress">אושרו ${approvedRecordCount} מתוך ${totalRecordCount} רשומות${pendingRecordCount ? ` · ${pendingRecordCount} ממתינות לאישור` : ''}${pendingTravelDays ? ` · ${pendingTravelDays} ימי נסיעות לבדיקה` : ''}${doubleCancellationDays ? ` · ${doubleCancellationDays} ימי חשד לכפל ביטול זמן` : ''}${pendingExpenses ? ` · ${pendingExpenses} הוצאות לבדיקה` : ''}</span>`
-      : (pendingExpenses ? `<span class="attendance-control__employee-record-progress">${pendingExpenses} הוצאות לבדיקה</span>` : '');
+    const recordProgressHtml = `<span class="attendance-control__employee-record-progress">סה״כ ${totalRecordCount} · מאושרות ${approvedRecordCount} · ממתינות לאישור ${pendingRecordCount}${pendingTravelDays ? ` · ${pendingTravelDays} ימי נסיעות לבדיקה` : ''}${doubleCancellationDays ? ` · ${doubleCancellationDays} ימי חשד לכפל ביטול זמן` : ''}${pendingExpenses ? ` · ${pendingExpenses} הוצאות לבדיקה` : ''}</span>`;
+    const reviewCounts = { all: totalRecordCount, pending: pendingRecordCount, approved: approvedRecordCount };
+    const reviewFiltersHtml = `<div class="attendance-control__review-filters" role="group" aria-label="סינון רשומות נוכחות">${[
+      ['all', 'כל הדיווחים'], ['pending', 'ממתינות לאישור'], ['approved', 'מאושרות']
+    ].map(([key, label]) => `<button type="button" class="ds-btn ds-btn--sm" data-attendance-review-filter="${key}" aria-pressed="${key === reviewFilter}">${label} (${reviewCounts[key]})</button>`).join('')}</div>
+    <p class="attendance-control__review-empty" role="status"${reviewCounts[reviewFilter] ? ' hidden' : ''}>אין רשומות נוכחות בסינון שנבחר.</p>`;
     const approval = options.approvalsByEmployee?.[employee.id];
-    const workflowHtml = `<p class="attendance-control__manual-note">סטטוס חודש: <strong>${escapeHtml(workflow.label)}</strong></p>`;
+    const awaitingMonthlyApproval = workflow.status === 'submitted' && totalRecordCount > 0
+      && !pendingRecordCount && !pendingTravelDays && !pendingExpenses && !doubleCancellationDays;
+    const workflowHtml = `<p class="attendance-control__manual-note">סטטוס חודש: <strong>${awaitingMonthlyApproval
+      ? 'הרשומות אושרו · נותר אישור חודשי' : escapeHtml(workflow.label)}</strong></p>`;
     const managerApprovedAt = workflowByEmployee[employee.id]?.manager_approved_at;
     const managerApprovedBy = workflowByEmployee[employee.id]?.manager_approved_by_name;
     const managerPdfUrl = workflowByEmployee[employee.id]?.manager_pdf_sharepoint_url;
@@ -3044,7 +3075,7 @@ export function resultsHtml(result, month = '', options = {}) {
       }
     }
     const readonlyAttr = currentEmployeeCanMutate ? '' : ' data-payroll-employee-readonly="1"';
-    return `<details class="attendance-control__employee" data-payroll-employee="${escapeHtml(employee.id)}"${readonlyAttr}><summary><strong>${shown(employee.name)}</strong>${recordProgressHtml}</summary>${workflowHtml}${managerApprovedHtml}${approvedHtml}${finishControls}${expenseHtml}${bulkAction}${attendanceHead}<div class="attendance-control__employee-days">${days}</div></details>`;
+    return `<details class="attendance-control__employee" data-payroll-employee="${escapeHtml(employee.id)}"${readonlyAttr}><summary><strong>${shown(employee.name)}</strong>${recordProgressHtml}</summary>${reviewFiltersHtml}${workflowHtml}${managerApprovedHtml}${approvedHtml}${finishControls}${expenseHtml}${bulkAction}${attendanceHead}<div class="attendance-control__employee-days">${days}</div></details>`;
   }).join('');
   const reviewEmployees = [...employees.values()].filter((employee) => {
     const hasWorkflowRow = Object.prototype.hasOwnProperty.call(workflowByEmployee, employee.id);
@@ -3234,6 +3265,7 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
     instructorInput.value = '';
   };
   let bulkEligible = new Set();
+  const reviewFilters = new Map();
   const toBulkRecord = (entry) => ({
     record_id: attendanceEntryRecordId(entry), updated_at: entry.attendance._source.recordUpdatedAt
   });
@@ -3274,6 +3306,7 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
       ? resultsHtml(result, result.month, {
         approvalsByEmployee,
         compactManagerReview,
+        reviewFilters,
         bulkEligible,
         workflowByEmployee,
         bypassMonthSubmissionGate,
@@ -3600,7 +3633,20 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
     if (!initialTarget || !employees || !panel.isConnected) return;
     const employeeId = txt(initialTarget.employeeId);
     const employee = employees.find(row => txt(row.employeeId || row.EmployeeId || row.ID) === employeeId);
+    if (!employeeId) {
+      if (initialTarget.reviewFilter) employees.forEach(row => {
+        reviewFilters.set(txt(row.employeeId || row.EmployeeId || row.ID), initialTarget.reviewFilter);
+      });
+      await loadAttendanceReview();
+      results.querySelectorAll('[data-payroll-employee]').forEach((detail) => {
+        if (detail.querySelector('[data-attendance-review-state="pending"]:not([hidden])')) detail.open = true;
+      });
+      results.scrollIntoView?.({ block: 'start' });
+      return;
+    }
     if (!employee) { status.textContent = 'אין הרשאה לעובד או שהשיוך השתנה.'; return; }
+    if (initialTarget.recordId) reviewFilters.set(employeeId, 'all');
+    else if (initialTarget.reviewFilter) reviewFilters.set(employeeId, initialTarget.reviewFilter);
     teamInput.value = txt(employee.team || employee.Team);
     if (canChooseTeam) { fillInstructorOptions(teamInput.value); instructorInput.value = employeeId; }
     await loadAttendanceReview();
@@ -3632,7 +3678,7 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
       const records = await api.attendanceControlRecords({ fromDate, toDate, force });
       const attendanceRows = filterAttendanceControlScopeRows(
         filterAttendanceRowsByMonth(normalizeAttendanceApiRows(records)
-          .filter(row=>normalizeAttendanceName(row.activityType)!==normalizeAttendanceName('הוצאות')), month),
+          .filter(attendanceIsReviewRecord), month),
         { selectedTeam, selectedInstructor }
       );
       const expenseRows=await api.attendanceControlExpenseReports({fromDate,toDate});
@@ -3829,6 +3875,31 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
     if (!clickEl) return;
     if (clickEl.matches('[data-attendance-bulk-record]')) {
       event.stopPropagation();
+      return;
+    }
+    const filterButton = clickEl.closest('[data-attendance-review-filter]');
+    if (filterButton) {
+      const report = filterButton.closest('[data-payroll-employee]');
+      const selected = filterButton.dataset.attendanceReviewFilter;
+      reviewFilters.set(report.dataset.payrollEmployee, selected);
+      report.querySelectorAll('[data-attendance-review-filter]').forEach((button) => {
+        button.setAttribute('aria-pressed', String(button === filterButton));
+      });
+      const rows = [...report.querySelectorAll('[data-attendance-review-state]')];
+      rows.forEach((row) => {
+        row.hidden = selected !== 'all' && selected !== row.dataset.attendanceReviewState
+          && !row.querySelector('[data-record-editing="1"]');
+        if (row.hidden) row.querySelectorAll('[data-attendance-bulk-record]').forEach(input => { input.checked = false; });
+      });
+      report.querySelector('.attendance-control__review-empty').hidden = rows.some(row => !row.hidden);
+      const bulkAction = report.querySelector('[data-attendance-bulk-approve]');
+      if (bulkAction) bulkAction.disabled = !report.querySelector('[data-attendance-bulk-record]:checked');
+      return;
+    }
+    const openReview = clickEl.closest('[data-attendance-open-review]');
+    if (openReview) {
+      event.preventDefault();
+      openReview.closest('details').open = true;
       return;
     }
     const bulkButton = clickEl.closest('[data-attendance-bulk-approve]');
@@ -4321,6 +4392,7 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
 
     const approveBtn = clickEl.closest('[data-attendance-approve-reported]');
     if (approveBtn && result) {
+      event.preventDefault();
       const entry = findEntry(approveBtn.dataset.attendanceApproveReported);
       if (!entry) {
         setStatusMessage('לא נמצאה רשומת הנוכחות לאישור.', { error: true });

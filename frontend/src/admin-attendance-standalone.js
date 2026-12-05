@@ -9,11 +9,11 @@ import {
   projectedPayrollKilometers,
   projectedPayrollPublicTransportCost
 } from './attendance-travel-payroll-exclusivity.js';
-import { attendanceControlHtml, attendanceControlStylesHtml, bindAttendanceControl } from './screens/attendance-control.js?v=20261204-attendance-same-institution-v1';
+import { attendanceControlHtml, attendanceControlStylesHtml, bindAttendanceControl } from './screens/attendance-control.js?v=20261205-attendance-review-visibility-v1';
 import {
   resolveAdminAttendanceDefaultMonth,
   attendanceMonthDateRange
-} from './screens/attendance-control.js?v=20261204-attendance-same-institution-v1';
+} from './screens/attendance-control.js?v=20261205-attendance-review-visibility-v1';
 
 const ADMIN_ROLE = 'admin';
 const LEGACY_MANAGER_TAB = 'payroll-attendance';
@@ -260,7 +260,7 @@ export function applyAdminHubPendingBadge(total = 0) {
         count.className = 'admin-management-tile__pending-count';
         count.setAttribute(PENDING_BADGE_COUNT_ATTR, 'true');
         count.textContent = totalText;
-        label.append(count, document.createTextNode(' ממתינים לאישור'));
+        label.append(count, document.createTextNode(' דוחות חודשיים ממתינים לאישור'));
         content.append(label);
         return;
       }
@@ -273,13 +273,13 @@ export function applyAdminHubPendingBadge(total = 0) {
       const hasExpectedStructure = count
         && label.childNodes.length === 2
         && suffix?.nodeType === Node.TEXT_NODE
-        && suffix.textContent === ' ממתינים לאישור';
+        && suffix.textContent === ' דוחות חודשיים ממתינים לאישור';
       if (!hasExpectedStructure) {
         const replacementCount = document.createElement('span');
         replacementCount.className = 'admin-management-tile__pending-count';
         replacementCount.setAttribute(PENDING_BADGE_COUNT_ATTR, 'true');
         replacementCount.textContent = totalText;
-        label.replaceChildren(replacementCount, document.createTextNode(' ממתינים לאישור'));
+        label.replaceChildren(replacementCount, document.createTextNode(' דוחות חודשיים ממתינים לאישור'));
       } else if (count.textContent !== totalText) {
         count.textContent = totalText;
       }
@@ -1161,7 +1161,7 @@ async function openControlMode(root) {
   setMessage(root, '', false);
   host.innerHTML = '<div class="admin-attendance-loading">טוען את ממשק הבקרה הקיים…</div>';
   try {
-    const attendance = await import('./screens/attendance-control.js?v=20261204-attendance-same-institution-v1');
+    const attendance = await import('./screens/attendance-control.js?v=20261205-attendance-review-visibility-v1');
     host.innerHTML = `${attendance.attendanceControlStylesHtml()}${attendance.attendanceControlHtml()}`;
     const panel = host.querySelector('[data-attendance-control]');
     if (panel) panel.hidden = false;

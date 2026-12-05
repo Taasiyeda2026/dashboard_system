@@ -144,6 +144,18 @@ export function generatedCancellationFor(records = [], sourceId = '') {
 
 // ─── Records ────────────────────────────────────────────────────────────────
 
+export async function getMyAttendanceRecordReviewStates(year, month) {
+  if (isAdminPreviewRequested()) return null;
+  const monthKey = `${year}-${String(month).padStart(2, '0')}`;
+  const lastDay = new Date(year, month, 0).getDate();
+  const { data, error } = await supabase.rpc('av2_my_attendance_record_review_states', {
+    p_from_date: `${monthKey}-01`,
+    p_to_date: `${monthKey}-${lastDay}`
+  });
+  if (error || !Array.isArray(data)) throw new Error('סטטוס אישורי הרשומות אינו זמין.');
+  return new Map(data.map(row => [String(row.record_id), row.review_state]));
+}
+
 /**
  * Returns all records for a given instructor-month, newest first.
  * Includes attached file stubs for display.
