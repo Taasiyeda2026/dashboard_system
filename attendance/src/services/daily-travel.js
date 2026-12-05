@@ -13,18 +13,38 @@ export function isSameInstitutionLeg(leg) {
   return leg?.kind === 'between' && leg.sameLocation === true;
 }
 
+function homeLegCancellationMinutes(leg, duration) {
+  const deductible = DAILY_TRAVEL_DEDUCTIBLE_MINUTES;
+  if (duration <= deductible) return 0;
+  if (!Object.hasOwn(leg, 'paidCoverage')) return duration - deductible;
+  if (!Array.isArray(leg.paidCoverage) || !Number.isFinite(leg.anchorSecond)) return null;
+  const outbound = leg.kind === 'outbound';
+  let cursor = leg.anchorSecond + (outbound ? -duration : deductible) * 60;
+  const end = leg.anchorSecond + (outbound ? -deductible : duration) * 60;
+  let minutes = 0;
+  for (const [start, finish] of leg.paidCoverage) {
+    if (finish <= cursor || start >= end) continue;
+    if (start > cursor) minutes += Math.floor((start - cursor) / 60);
+    cursor = Math.min(end, finish);
+  }
+  return minutes + Math.floor((end - cursor) / 60);
+}
+
 export function dailyTravelCancellationMinutes(legs = []) {
   if (!Array.isArray(legs)) return null;
   let total = 0;
   for (const leg of legs) {
     if (!DAILY_TRAVEL_LEG_KINDS.includes(leg.kind)) return null;
     if (isSameInstitutionLeg(leg)) continue;
-    const value = leg.kind === 'between' ? leg.gapMinutes : leg.minutes;
+    const between = leg.kind === 'between';
+    const value = between && Object.hasOwn(leg, 'eligibleMinutes') ? leg.eligibleMinutes
+      : between ? leg.gapMinutes : leg.minutes;
     if (value == null || value === '') return null;
     const minutes = Number(value);
     if (!Number.isInteger(minutes) || minutes < 0 || minutes > 1440) return null;
-    total += leg.kind === 'between' ? minutes
-      : Math.max(0, minutes - DAILY_TRAVEL_DEDUCTIBLE_MINUTES);
+    const eligible = between ? minutes : homeLegCancellationMinutes(leg, minutes);
+    if (eligible === null) return null;
+    total += eligible;
   }
   return total;
 }
@@ -50,7 +70,13 @@ export function summarizeDailyTravel(legs = []) {
       return sum + (isSameInstitutionLeg(leg) ? 0 : Number(leg.kilometers));
     }, 0) * 100) / 100
     : null;
-  return { complete: minutes !== null && kilometers !== null, kilometers,
+  const durationsValid = legs.every(leg => {
+    if (isSameInstitutionLeg(leg)) return true;
+    const value = leg.kind === 'between' ? leg.gapMinutes : leg.minutes;
+    return value != null && value !== '' && Number.isInteger(Number(value))
+      && Number(value) >= 0 && Number(value) <= 1440;
+  });
+  return { complete: durationsValid && kilometers !== null, kilometers,
     cancellationMinutes: minutes };
 }
 

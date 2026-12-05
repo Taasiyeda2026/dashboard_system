@@ -1012,7 +1012,7 @@ function adminAttendanceActionError(error, fallback = 'הפעולה נכשלה.'
     return 'העברה לשכר מושהית לחודש זה. רעננו את הדוח ושחררו את ההשהיה לפני השליחה.';
   }
   if (/attendance_double_cancellation_same_day/i.test(raw)) {
-    return 'קיים כפל ביטול זמן באותו יום. יש להשאיר מסלול תשלום אחד לפני העברה לשכר.';
+    return 'נדרשת בדיקה של חפיפה בביטול זמן או של התאמת האישור לרשומת התשלום.';
   }
   if (/attendance_expense_reviews_pending/i.test(raw)) {
     return 'יש הוצאות שממתינות לאישור מנהל לפני העברה לשכר.';
