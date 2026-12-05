@@ -20,7 +20,7 @@ export function initializeStemPayload(row, payload, template) {
   return {
     ...payload,
     associations: [...associations, {
-      code: 706, status: '', validity: '', mapping_verified: false,
+      code: 706, status: 'להגיש', validity: '', mapping_verified: false,
       questions: questions.map(({ id, number, label, order, requirements }) => ({
         id, number, label, order, ...(requirements ? { requirements } : {}),
         answer: '', answer_extra: '', mapping_verified: false
