@@ -1,5 +1,38 @@
 import { OFFICIAL_HEADERS } from './excel-templates.js';
 
+// One-time initialization for the two programs approved for basket 706.
+const STEM_INITIALIZATION_TARGETS = { 'p-960': 960, 'p-46091': 46091 };
+
+export function initializeStemPayload(row, payload, template) {
+  if (row?.kind !== 'program' || STEM_INITIALIZATION_TARGETS[row.id] !== Number(payload?.number)) return null;
+  const associations = payload.associations || [];
+  if (!associations.some(({ code }) => Number(code) === 112)
+    || associations.some(({ code }) => Number(code) === 706)
+    || Object.hasOwn(payload, 'stem_criteria')) return null;
+
+  const questions = template?.associations?.find(({ code }) => Number(code) === 706)?.questions;
+  const groups = template?.stem_criteria;
+  if (questions?.length !== 5 || groups?.length !== 5
+    || !questions.every((q, i) => q.id === `706.${i + 1}` && Number(q.number) === i + 1 && q.label)
+    || !groups.every((group, i) => group.group && group.criteria?.length === [4, 4, 5, 2, 3][i])
+    || !groups.flatMap((group) => group.criteria).every((criterion, i) => Number(criterion.id) === i + 1 && criterion.label)) return null;
+
+  return {
+    ...payload,
+    associations: [...associations, {
+      code: 706, status: '', validity: '', mapping_verified: false,
+      questions: questions.map(({ id, number, label, order, requirements }) => ({
+        id, number, label, order, ...(requirements ? { requirements } : {}),
+        answer: '', answer_extra: '', mapping_verified: false
+      }))
+    }],
+    stem_criteria: groups.map(({ group, minimum, criteria }) => ({
+      group, minimum,
+      criteria: criteria.map(({ id, label }) => ({ id, label, students: '', educators: '', verified: false }))
+    }))
+  };
+}
+
 /** Existing live STEM structure: groups with criteria[id,label,students,educators].
  * Official source references are not evidence of a program meeting a criterion.
  * Mapping verification is separate from both answer fill and human verification.

@@ -616,6 +616,60 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
       assert.equal(record.payload.details.goal, 'מטרה קודמת');
       assert.equal(record.payload.syllabus, index === 8 ? undefined : 'סילבוס אופציונלי');
     }
+    const ids = ['p-960', 'p-46091'];
+    const basket112 = { code: 112, status: 'להגיש', questions: [{ id: '112.1', answer: 'תשובה קיימת' }] };
+    await page.evaluate(({ ids, basket112 }) => {
+      let criterionId = 0;
+      window.fixtureRows = [
+        ...[...ids, 'game-lab'].map((id, i) => ({
+          id, kind: 'program', title: id, revision: 3,
+          payload: { number: [960, 46091, 42][i], associations: [basket112], details: { summary: 'תקציר קיים' } }
+        })),
+        { id: 'p-new-google-ai', kind: 'program', revision: 1, title: 'STEM template', payload: {
+          associations: [{ code: 706, status: 'להגיש', questions: Array.from({ length: 5 }, (_, i) => ({
+            id: `706.${i + 1}`, number: i + 1, label: `שאלה ${i + 1}`, answer: 'תשובת מקור', attachments: ['source']
+          })) }],
+          stem_criteria: [4, 4, 5, 2, 3].map((count, i) => ({
+            group: `קבוצה ${i + 1}`, minimum: 1, criteria: Array.from({ length: count }, () => ({
+              id: ++criterionId, label: `קריטריון ${criterionId}`, verified: true, students: 'תשובת מקור'
+            }))
+          }))
+        } }
+      ];
+      window.fixtureWrites = [];
+      return window.TenderFixture.mountGefenTender(document.querySelector('#fixture'));
+    }, { ids, basket112 });
+    for (const id of ids) {
+      await page.locator(`[data-select="${id}"]`).click();
+      await page.locator('[data-initialize-stem]').click();
+      await expect(page.locator('[data-submission-code-select]')).toHaveValue('706');
+      await expect(page.locator('.gt-qnav__num')).toHaveCount(5);
+      await page.locator('[data-stem-mode]').click();
+      await expect(page.locator('[data-stem-field="students"]')).toHaveCount(18);
+      await page.locator('[data-list-back]').click();
+    }
+    const writes = await page.evaluate(() => window.fixtureWrites);
+    assert.deepEqual(writes.map(({ p_id }) => p_id), ids);
+    for (const { p_payload, p_expected_revision, p_mode } of writes) {
+      assert.equal(p_expected_revision, 3);
+      assert.equal(p_mode, 'save_payload');
+      assert.deepEqual(p_payload.associations[0], basket112);
+      assert.equal(p_payload.details.summary, 'תקציר קיים');
+      assert.equal(p_payload.associations[1].status, '');
+      assert.ok(p_payload.associations[1].questions.every((q) => q.answer === '' && q.answer_extra === '' && !q.attachments));
+      assert.ok(p_payload.stem_criteria.flatMap((g) => g.criteria).every((c) => !c.verified && c.students === '' && c.educators === ''));
+    }
+    await page.evaluate(() => window.TenderFixture.mountGefenTender(document.querySelector('#fixture')));
+    for (const id of ids) {
+      await page.locator(`[data-select="${id}"]`).click();
+      await expect(page.locator('[data-initialize-stem]')).toHaveCount(0);
+      await page.locator('[data-dossier-toggle="questionnaires"]').click();
+      await page.locator('[data-submission-code-select]').selectOption('706');
+      await expect(page.locator('.gt-qnav__num')).toHaveCount(5);
+      await page.locator('[data-stem-mode]').click();
+      await expect(page.locator('[data-stem-field="educators"]')).toHaveCount(18);
+      await page.locator('[data-list-back]').click();
+    }
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();
