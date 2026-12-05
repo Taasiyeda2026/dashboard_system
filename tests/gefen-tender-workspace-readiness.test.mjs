@@ -1,3 +1,4 @@
+import { PROGRAM_DETAIL_FIELDS } from '../frontend/src/gefen-tender/constants.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { questionnaireAssessment, workspaceMetrics, workspaceReadiness } from '../frontend/src/gefen-tender/workspace-readiness.js';
@@ -84,4 +85,14 @@ test('valid baskets add no submission work while shared requirements still apply
   assert.deepEqual(workspaceMetrics([mixed, validOnly]), {
     programs: 2, requiredPrograms: 1, required: 1, completed: 0, inProgress: 0, gaps: 1
   });
+});
+
+
+test('evaluation research is optional even when no research documents are linked', () => {
+  const details = Object.fromEntries(PROGRAM_DETAIL_FIELDS.filter(([key]) => key !== 'research')
+    .map(([key]) => [key, 'מולא']));
+  const row = { kind: 'program', payload: { details, associations: [{ code: 112, status: 'להגיש' }] } };
+  const readiness = workspaceReadiness(row);
+  assert.equal(readiness.areas.find(({ id }) => id === 'details').state, 'מולא');
+  assert.ok(!readiness.gaps.some(({ id }) => id === 'details'));
 });
