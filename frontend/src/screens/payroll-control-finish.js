@@ -277,6 +277,7 @@ export function buildPayrollApprovedSnapshot({
   employeeName,
   monthKey,
   entries = [],
+  expenseReports = [],
   employeeApprovalName = '',
   employeeApprovalAt = '',
   managerApprovalName = '',
@@ -290,6 +291,16 @@ export function buildPayrollApprovedSnapshot({
       return !(date >= '2026-11-01' && kind === 'travel_time_cancellation');
     })
     .map(snapshotAttendanceRow);
+  const seen = new Set(rows.map(row => txt(row.recordId)).filter(Boolean));
+  for (const expense of expenseReports || []) {
+    const recordId = txt(expense.id);
+    const date = txt(expense.expense_date);
+    if (!recordId || seen.has(recordId) || txt(expense.emp_id) !== txt(employeeId) || date.slice(0, 7) !== txt(monthKey) || expense.review_status !== 'approved') continue;
+    const amount = optionalNumber(expense.approved_amount);
+    if (amount == null || amount < 0) throw new Error('סכום הוצאה מאושרת אינו תקין');
+    seen.add(recordId);
+    rows.push({ recordId, employeeId: txt(employeeId), employeeName: txt(employeeName), employmentType: txt(expense.employment_type), date, startTime: '', endTime: '', workHours: 0, activityType: 'הוצאות', school: '', authority: '', program: 'הוצאות מדריך', meetingNo: '', generationKind: 'standalone_expense', kilometers: 0, publicTransport: false, publicTransportCost: 0, expenses: amount, expenseDetails: txt(expense.details), notes: '', attachmentsNames: (expense.attachments || []).map(att => txt(att.file_name || att.fileName)).filter(Boolean).join(', ') });
+  }
   return {
     employeeId: txt(employeeId),
     employeeName: txt(employeeName),
@@ -401,6 +412,7 @@ export async function approvePayrollControlEmployee({
     employeeName: employeeName || entries[0]?.final?.employeeName || entries[0]?.attendance?.employeeName,
     monthKey,
     entries,
+    expenseReports: result.expenseReports || [],
     employeeApprovalName: txt(monthWorkflow?.submittedByName),
     employeeApprovalAt: txt(monthWorkflow?.submittedAt),
     managerApprovalName,
