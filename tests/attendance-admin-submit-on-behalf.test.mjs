@@ -28,9 +28,16 @@ test('employee self submission clears any prior admin-on-behalf audit state', ()
   assert.match(migration, /submitted_on_behalf_at=null/);
 });
 
-test('retired admin-on-behalf submission UI path is removed while historical audit migration remains', () => {
-  assert.doesNotMatch(api, /adminSubmitAttendanceMonthOnBehalf/);
+test('admin-on-behalf submission API is restored while legacy workspace remains retired', () => {
+  assert.match(api, /adminSubmitAttendanceMonthOnBehalf/);
   assert.doesNotMatch(api, /savePayrollControlApproval/);
   assert.doesNotMatch(workspace, /data-admin-payroll-submit-on-behalf/);
   assert.doesNotMatch(workspace, /אישור דיווח ע״י אדמין/);
+});
+
+const restored = await readFile(new URL('../supabase/migrations/20261206095500_restore_admin_attendance_submit.sql', import.meta.url), 'utf8');
+const standalone = await readFile(new URL('../frontend/src/admin-attendance-standalone.js', import.meta.url), 'utf8');
+test('restored flow requires admin, reason, confirmation, travel validation and refresh', () => {
+  for (const token of ["if v_role <> 'admin'", 'attendance_daily_travel_reports_missing', 'attendance_month_locked', 'pg_advisory_xact_lock', 'submitted_on_behalf_reason', 'to authenticated']) assert.ok(restored.includes(token), token);
+  for (const token of ['הגשת דוח בשם העובד', 'window.prompt', 'window.confirm', 'adminSubmitAttendanceMonthOnBehalf', 'await renderData(root, monthKey']) assert.ok(standalone.includes(token), token);
 });
