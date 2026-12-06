@@ -178,3 +178,13 @@ test('UI workflow mutations dispatch notifications refresh and listener runs on 
   assert.match(newReportJs, /resolveSelectedMonthEditable/);
   assert.match(homeScreenJs, /onSelectMonth\?\.\(year, month\)/);
 });
+
+
+test('approved standalone expenses enter payroll snapshot once, scoped to employee and month', () => {
+  const expense = { id: 'expense-1', emp_id: 1509, expense_date: '2026-11-02', review_status: 'approved', approved_amount: 107.60, details: 'receipt' };
+  const snapshot = buildPayrollApprovedSnapshot({employeeId:'1509', employeeName:'Test', monthKey:'2026-11', expenseReports:[expense, expense, {...expense,id:'pending',review_status:'pending_review'}, {...expense,id:'other',emp_id:1537}, {...expense,id:'next',expense_date:'2026-12-01'}]});
+  assert.equal(snapshot.rows.length,1);
+  assert.equal(snapshot.rows[0].expenses,107.60);
+  assert.equal(snapshot.rows[0].workHours,0);
+  assert.equal(snapshot.rows[0].generationKind,'standalone_expense');
+});
