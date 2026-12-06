@@ -232,7 +232,7 @@ export function transactionPreviewForVisit(data, mode = TRANSACTION_MODE_AUTOMAT
 
 function summaryCards(preview) {
   if(preview.mode===TRANSACTION_MODE_AUTOMATIC)return `<dl class="ds-fin-transaction-summary ds-fin-issuance-totals" data-gefen-billing-summary dir="rtl">
-    ${[['פעילויות',preview.totals.activities],['מפגשים',preview.totals.meetings],['שעות',compactNumber(preview.totals.hours)],['סה״כ להפקה',formatAmount(preview.totals.amount)]].map(([label,value])=>`<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(String(value))}</dd></div>`).join('')}
+    ${[['פעילויות',preview.totals.activities],['מפגשים',preview.totals.meetings],['שעות',Number(preview.totals.hours || 0).toLocaleString('he-IL',{maximumFractionDigits:0})],['סה״כ להפקה',formatAmount(preview.totals.amount)]].map(([label,value])=>`<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(String(value))}</dd></div>`).join('')}
   </dl>`;
   const cards = [
     ['חשבונות עסקה',preview.accounts.length],
@@ -299,7 +299,7 @@ function billingTableHtml(lines, data, mode) {
     const values=gefenBillingValues(data,group);
     const activity=(data.collectionActivities||[]).find(a=>String(a.row_id)===String(group.activityRowId));
     const label=[group.activityName,activity?.grade,activity?.class_group].filter(Boolean).join(' · ');
-    const input=(field,title,step)=>`<input class="ds-input ds-fin-gefen-billing-input" type="number" inputmode="decimal" min="${field==='meetings'?'1':'0.000001'}" step="${step}" aria-label="${escapeHtml(title+' · '+label)}" data-gefen-billing-key="${escapeHtml(group.key)}" data-gefen-billing-field="${field}" value="${escapeHtml(String(values[field]))}"${data.financeBusy||data.transactionRunning?' disabled':''}>`;
+    const input=(field,title,step)=>`<input class="ds-input ds-fin-gefen-billing-input" type="number" inputmode="decimal" min="${field==='meetings'?'1':'0.000001'}" step="${step}" aria-label="${escapeHtml(title+' · '+label)}" data-gefen-billing-key="${escapeHtml(group.key)}" data-gefen-billing-field="${field}" value="${escapeHtml(String(Number(Number(values[field]).toFixed(2))))}" title="${escapeHtml(String(values[field]))}"${data.financeBusy||data.transactionRunning?' disabled':''}>`;
     const dates=group.rows.flatMap(row=>row.unbilledSlots||[]).map(slot=>slot.date).filter(date=>/^\d{4}-\d{2}-\d{2}$/.test(date||'')).sort();
     const period=dates.length?`<details class="ds-fin-transaction-meetings"><summary>תקופת ביצוע: ${escapeHtml(formatDate(dates[0]))}–${escapeHtml(formatDate(dates.at(-1)))}</summary><div>${dates.map(date=>`<div>${escapeHtml(formatDate(date))}</div>`).join('')}</div></details>`:'';
     return `<tr data-gefen-billing-row="${escapeHtml(group.key)}"><td><strong>${escapeHtml(label)}</strong>${period}</td><td><span data-gefen-billing-meetings aria-label="מספר מפגשים לפי מועדי הפעילות">${escapeHtml(String(values.meetings))}</span></td><td>${input('hours','סה״כ שעות','0.000001')}</td><td>${input('rate','מחיר לשעה','0.000001')}</td><td><strong data-gefen-billing-amount>${escapeHtml(formatAmount(gefenBillingAmount(values)))}</strong></td></tr>`;
@@ -424,7 +424,7 @@ function historyView(data) {
     const lines = (account.finance_transaction_account_lines || []).map((line) => `<tr>
       <td>${escapeHtml(line.activity_name_snapshot || '—')}</td>
       <td>${escapeHtml(line.funding_snapshot || '—')} · ${escapeHtml(line.school_name_snapshot || '')}</td>
-      <td>${escapeHtml(String(line.billed_hours || 0))}</td>
+      <td>${escapeHtml(Number(line.billed_hours || 0).toLocaleString('he-IL',{maximumFractionDigits:2}))}</td>
       <td>${escapeHtml(formatAmount(line.amount))}</td>
     </tr>`).join('');
     const pdf = account.sharepoint_web_url

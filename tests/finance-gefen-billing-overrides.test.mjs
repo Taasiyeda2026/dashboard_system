@@ -52,3 +52,12 @@ test('old edited meeting counts are ignored and dates and period stay read-only'
  assert.equal(doc.querySelector('input[type="date"],input[type="month"]'),null);
  assert.equal(doc.querySelector('[data-finance-transaction-period-readonly]')!==null,true);
 });
+
+test('billing display rounds only presentation, preserving exact quote values',()=>{
+ const d=data();d.transactionContext.billingRows=[row({unbilledHours:3.000000001,unbilledCount:2,issuableAmount:1636.36})];
+ const p=transactionPreviewForVisit(d);const doc=new JSDOM(transactionAccountsViewHtml(d,()=>'' )).window.document;
+ assert.equal(doc.querySelector('[data-gefen-billing-field="hours"]').value,'3');
+ assert.equal(doc.querySelector('[data-gefen-billing-field="rate"]').value,'545.45');
+ assert.equal(p.totals.hours,3.000000001);assert.equal(p.totals.amount,1636.36);
+ const request=gefenBillingRequest(d,p.accounts[0],'2026-11-14');assert.equal(request.groups[0].hours,3.000000001);
+});
