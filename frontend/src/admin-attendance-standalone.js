@@ -399,6 +399,12 @@ function iconActionButton({ label, icon, attr, empId, primary = false, expanded 
 
 function actionButtons(empId, workflowRow, finalApproval, monthKey, priorDispatch) {
   const status = workflowStatus(workflowRow, finalApproval, monthKey, priorDispatch);
+  const submissionStatus = text(workflowRow.attendance_submission_status || 'open');
+  const submitButton = state?.user?.role === 'admin' && monthKey <= currentMonthKey() && !finalApproval
+    && ['not_submitted', 'reopened', 'correction_required'].includes(status.raw)
+    && ['open', 'reopened'].includes(submissionStatus)
+    ? '<button type="button" class="is-primary" data-admin-attendance-submit-on-behalf="' + escapeHtml(empId) + '">הגשת דוח בשם העובד</button>'
+    : '';
   const canApprove = monthMode(monthKey).key === 'closed';
   const finalButton = canApprove && status.raw === 'manager_approved' && !finalApproval
     ? iconActionButton({ label: 'אישור סופי', icon: 'approve', attr: 'data-admin-attendance-final', empId, primary: true })
@@ -432,7 +438,7 @@ function actionButtons(empId, workflowRow, finalApproval, monthKey, priorDispatc
   const holdNote = holdActive
     ? '<span class="admin-attendance-hold-note">מושהה לשכר — רעננו דוח ואז שחררו השהיה</span>'
     : '';
-  return `<div class="admin-attendance-actions">${editButton}${finalButton}${sendButton}${holdButton}${recordsButton}${pdfButton}${releaseButton}${holdNote}</div>`;
+  return `<div class="admin-attendance-actions">${editButton}${submitButton}${finalButton}${sendButton}${holdButton}${recordsButton}${pdfButton}${releaseButton}${holdNote}</div>`;
 }
 
 function approvedNumber(value) {
@@ -866,6 +872,28 @@ async function repairMissingManagerPdf(root, employeeId, monthKey) {
 
 async function handleAction(button, root) {
   const monthKey = text(root.querySelector('[data-admin-attendance-month]')?.value) || currentMonthKey();
+  const submitEmpId = text(button.dataset.adminAttendanceSubmitOnBehalf);
+  if (submitEmpId) {
+    if (state?.user?.role !== 'admin' || button.disabled) return;
+    const context = root.__adminAttendanceContext || {};
+    if (context.monthKey !== monthKey) return;
+    const employee = context.employees?.find(row => employeeId(row) === submitEmpId);
+    if (!employee) return;
+    const name = text(employee.full_name || employee.name) || submitEmpId;
+    const reason = text(window.prompt('סיבת הגשת הדוח בשם ' + name + ':', ''));
+    if (!reason || !window.confirm('להגיש את דוח ' + name + ' לחודש ' + monthKey + ' לבקרת מנהל?')) return;
+    button.disabled = true;
+    try {
+      await api.adminSubmitAttendanceMonthOnBehalf({ employee_id: submitEmpId, month_key: monthKey, reason });
+      await renderData(root, monthKey, 'הדוח הוגש בשם העובד וממתין לבקרת מנהל.');
+      await refreshPendingBadge(true);
+    } catch (error) {
+      setMessage(root, adminAttendanceActionError(error), true);
+    } finally {
+      button.disabled = false;
+    }
+    return;
+  }
   const editEmpId = text(button.dataset.adminAttendanceEdit);
   if (editEmpId) {
     button.disabled = true;
@@ -1326,7 +1354,7 @@ function handleClick(event) {
     window.setTimeout(() => void handleBatchPayroll(root), 0);
     return;
   }
-  const action = target.closest('[data-admin-attendance-edit], [data-admin-attendance-final], [data-admin-attendance-send-payroll], [data-admin-attendance-release], [data-admin-attendance-records], [data-admin-attendance-pdf], [data-admin-attendance-repair-pdf], [data-admin-attendance-hold], [data-admin-attendance-clear-hold]');
+  const action = target.closest('[data-admin-attendance-submit-on-behalf], [data-admin-attendance-edit], [data-admin-attendance-final], [data-admin-attendance-send-payroll], [data-admin-attendance-release], [data-admin-attendance-records], [data-admin-attendance-pdf], [data-admin-attendance-repair-pdf], [data-admin-attendance-hold], [data-admin-attendance-clear-hold]');
   if (action) window.setTimeout(() => void handleAction(action, root), 0);
 }
 
