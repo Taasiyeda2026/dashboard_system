@@ -7184,6 +7184,21 @@ export const api = {
     if (error) throw new Error(error.message || 'payroll_dispatches_read_failed');
     return Array.isArray(data) ? data : [];
   },
+  adminSubmitAttendanceMonthOnBehalf: async ({ employee_id, month_key, reason = '' } = {}) => {
+    if (state?.user?.role !== 'admin') throw new Error('attendance_admin_submission_not_authorized');
+    assertPermission('view_attendance_control', 'attendance_control_forbidden');
+    const normalizedReason = String(reason || '').trim();
+    if (!normalizedReason) throw new Error('יש להזין סיבת הגשה.');
+    const { data, error } = await supabase.rpc('admin_submit_attendance_month_on_behalf', {
+      p_employee_id: String(employee_id || '').trim(),
+      p_month_key: String(month_key || '').trim(),
+      p_reason: normalizedReason
+    });
+    if (error) throw new Error(error.message || 'admin_submit_attendance_month_on_behalf_failed');
+    if (data?.status !== 'submitted') throw new Error('השרת לא אישר את הגשת הדוח.');
+    notifyWorkflowChanged();
+    return data;
+  },
   adminReopenAttendanceMonthForCorrection: async ({
     employee_id,
     month_key,
