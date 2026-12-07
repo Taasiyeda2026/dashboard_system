@@ -6,6 +6,7 @@ import {
   blockingSchoolCalendarEvent,
   filterSchoolCalendarRowsBySector,
   isSummerActivitySeason,
+  normalizeCalendarSector,
   shortenedSchoolDayConflict
 } from './school-calendar-logic.js';
 import { getCachedSchoolCalendarRows, loadSchoolCalendarRows } from './school-calendar-data.js';
@@ -63,10 +64,19 @@ function parseSchoolRecords(form) {
 
 function schoolSector(form, schoolId) {
   const wanted = String(schoolId || '').trim();
-  const school = parseSchoolRecords(form).find((record) => (
-    String(record?.school_id ?? record?.id ?? '').trim() === wanted
-  ));
-  return String(school?.sector || school?.calendar_sector || '').trim();
+  if (!wanted) return 'general';
+  const matches = (record) => String(record?.school_id ?? record?.id ?? '').trim() === wanted;
+  const catalog = state?.clientSettings?.dropdown_options?.school_records;
+  for (const records of [catalog, parseSchoolRecords(form)]) {
+    const school = Array.isArray(records) ? records.find(matches) : null;
+    const sector = normalizeCalendarSector(school?.sector || school?.calendar_sector);
+    if (sector) return sector;
+  }
+  const original = parseOriginalActivity(form);
+  if (String(original.school_id || '').trim() === wanted) {
+    return normalizeCalendarSector(original.school_sector || original.calendar_sector || original.single_school_sector || original.sector) || 'general';
+  }
+  return 'general';
 }
 
 function calendarRowsForCurrentSchool(form, rows) {
@@ -79,7 +89,7 @@ function calendarRowsForCurrentSchool(form, rows) {
     || ''
   ).trim();
   const sector = schoolSector(form, schoolId);
-  return sector ? filterSchoolCalendarRowsBySector(source, sector) : source;
+  return filterSchoolCalendarRowsBySector(source, sector);
 }
 
 function originalMeetingDate(row, index) {
@@ -219,7 +229,7 @@ export function schoolCalendarValidationMessage(form, rows) {
   const endTime = String(form.querySelector('[name="end_time"]')?.value || '').trim();
   const original = parseOriginalActivity(form);
   const originalEndTime = String(original.end_time || endTime).trim();
-  const currentSchoolId = String(form.querySelector('[name="school_id"]')?.value || original.school_id || '').trim();
+  const currentSchoolId = String(form.querySelector('[name="school_id"]')?.value || form.querySelector('[data-role="activity-school-id"]')?.value || original.school_id || '').trim();
   const originalSchoolId = String(original.school_id || currentSchoolId).trim();
   const currentRows = filterSchoolCalendarRowsBySector(rows, schoolSector(form, currentSchoolId));
   const originalRows = filterSchoolCalendarRowsBySector(rows, schoolSector(form, originalSchoolId));
