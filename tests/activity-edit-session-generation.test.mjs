@@ -9,7 +9,7 @@ globalThis.sessionStorage = bootstrapDom.window.sessionStorage;
 globalThis.localStorage = bootstrapDom.window.localStorage;
 Object.defineProperty(globalThis, 'navigator', { value: bootstrapDom.window.navigator, configurable: true });
 
-const { generateSessionDatesFromFirstMeeting } = await import('../frontend/src/screens/shared/school-calendar-form-guard.js');
+const { generateSessionDatesFromFirstMeeting, schoolCalendarValidationMessage } = await import('../frontend/src/screens/shared/school-calendar-form-guard.js');
 
 const holiday = [{
   title: 'חופשת חנוכה', start_date: '2026-12-09', end_date: '2026-12-09',
@@ -117,4 +117,27 @@ test('existing activity is untouched until generation is explicitly requested', 
   inputs[1].value = '2026-11-20';
   inputs[2].value = '2026-12-01';
   assert.deepEqual(values(form), ['2026-11-11', '2026-11-20', '2026-12-01']);
+});
+
+test('winter vacation is scoped to school sector for generation and manual save', () => {
+  const winter = [
+    { title: 'חופשת חורף', start_date: '2026-12-24', end_date: '2027-01-08', calendar_sector: 'arab', blocks_scheduling: true },
+    { title: 'חופשת חורף', start_date: '2026-12-23', end_date: '2027-01-09', calendar_sector: 'druze', blocks_scheduling: true }
+  ];
+  for (const sector of ['יהודי', '', 'unknown']) {
+    const form = makeForm({ count: 2, first: '2026-12-24', schoolId: '244', schoolRecords: [{ school_id: 244, sector }] });
+    assert.equal(schoolCalendarValidationMessage(form, winter), '');
+    assert.deepEqual(generateSessionDatesFromFirstMeeting(form, winter).dates, ['2026-12-24', '2026-12-31']);
+  }
+  for (const sector of ['ערבי', 'בדואי', 'דרוזי', 'צרקסי']) {
+    const form = makeForm({ count: 2, first: '2026-12-24', schoolId: '245', schoolRecords: [{ school_id: 245, sector }] });
+    assert.match(schoolCalendarValidationMessage(form, winter), /חופשת חורף/);
+    assert.deepEqual(generateSessionDatesFromFirstMeeting(form, winter).dates, ['2027-01-14', '2027-01-21']);
+  }
+});
+test('original activity sector is used when the school catalog is incomplete', () => {
+  const form = makeForm({ count: 1, first: '2026-09-30', schoolId: '244' });
+  form.dataset.exportRow = JSON.stringify({ school_id: 244, single_school_sector: 'יהודי' });
+  assert.match(schoolCalendarValidationMessage(form, jewishSukkot), /סוכות/);
+  assert.deepEqual(generateSessionDatesFromFirstMeeting(form, jewishSukkot).dates, ['2026-10-07']);
 });
