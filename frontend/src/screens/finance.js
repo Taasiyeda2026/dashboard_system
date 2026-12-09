@@ -674,7 +674,11 @@ export const financeScreen = {
       visit.transactionActionMessage = 'מפיק חשבונות עסקה…';
       refresh();
       try {
-        const results = await runTransactionIssuance(visit, api, mode, month, accountKey);
+        // Reuse the issuer's Microsoft session; prompt only on this explicit
+        // approval/run click if silent acquisition fails. PDF still issues without mail.
+        const { financeDelegatedHeaders } = await import('../microsoft/finance-invoice-mail.js');
+        const mailHeaders = await financeDelegatedHeaders(state?.user, undefined, { interactive: true });
+        const results = await runTransactionIssuance(visit, api, mode, month, accountKey, mailHeaders);
         const issued = results.some(result => !result.error || result.dispatched?.documentPreserved);
         visit.transactionActionMessage = transactionIssuanceResultMessage(results);
         if (mode === 'manual' && issued) visit.transactionManualSelected = {};
