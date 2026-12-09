@@ -10,13 +10,15 @@ test('finance manual confirmation obtains Microsoft mail token before reserving 
   assert.match(manual,/delegatedMailToken\([\s\S]*?interactive: true[\s\S]*?runSelectedManualAccounts\(visit, api\)/);
 });
 test('finance monthly billing obtains Microsoft token before reserving or dispatching',()=>{
-  const month = finance.slice(finance.indexOf("const transactionRun ="),finance.indexOf("const tabBtn =",finance.indexOf("const transactionRun =")));
-  assert.match(month,/delegatedMailToken\([\s\S]*?interactive: true[\s\S]*?runTransactionIssuance\(visit, api/);
+  const execution = finance.slice(finance.indexOf("const executeTransactionRun ="),finance.indexOf("const executeTransactionRun =")+2500);
+  assert.match(execution,/financeDelegatedHeaders\([\s\S]*?interactive: true[\s\S]*?runTransactionIssuance\(visit, api, mode, month, accountKey, mailHeaders\)/);
+  const approve = finance.slice(finance.indexOf("const approveTransaction ="),finance.indexOf("const transactionRun ="));
+  assert.match(approve,/await executeTransactionRun\('automatic', approved.month, approved.accountKey\)/);
 });
 test('finance uses verified auth email before profile email for same mailbox',()=>{
   assert.match(delegated,/user\?\.auth_email \|\| user\?\.email/);
   assert.match(finance,/state\?\.user\?\.auth_email \|\| state\?\.user\?\.email/);
 });
 test('draft generation retains non-interactive path in background to avoid unsolicited popups',()=>{
-  assert.match(delegated,/interactive: false/);
+  assert.match(delegated,/interactive = false/);
 });
