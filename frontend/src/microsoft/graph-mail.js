@@ -42,7 +42,8 @@ function msalAccountForHint(loginHint = '') {
     : accounts[0];
 }
 
-export async function delegatedMailToken(loginHint = '', { interactive = true } = {}) {
+export async function delegatedMailToken(loginHint = '', { interactive = true, requireMatchingAccount = false } = {}) {
+  if (requireMatchingAccount && !String(loginHint).trim()) throw new Error('לא נמצאה כתובת Microsoft 365 מאומתת למשתמש.');
   await ensureMsalClient();
   const request = { scopes: ['Mail.ReadWrite'], loginHint: loginHint || undefined };
   const account = msalAccountForHint(loginHint);
@@ -55,6 +56,9 @@ export async function delegatedMailToken(loginHint = '', { interactive = true } 
   }
   if (!interactive) return '';
   const result = await msalClient.acquireTokenPopup(request);
+  if (requireMatchingAccount && String(result.account?.username || '').trim().toLowerCase() !== String(loginHint).trim().toLowerCase()) {
+    throw new Error('יש להתחבר לחשבון Microsoft 365 של המשתמש המחובר בדשבורד.');
+  }
   globalThis.window?.dispatchEvent(new Event('microsoft-mail-connected'));
   return result.accessToken;
 }
