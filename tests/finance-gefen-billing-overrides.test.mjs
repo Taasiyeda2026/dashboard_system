@@ -30,9 +30,10 @@ test('single and bulk issuance plus PDF preview use the same edited groups and p
  const d=data();d.transactionContext.billingRows.push(row({activityRowId:'b',institutionSymbol:'456',payerKey:'school:2'}));
  const first=transactionPreviewForVisit(d).accounts[0],key=transactionAccountPreviewKey(first);const g=gefenBillingGroups(first.lines)[0];
  assert.equal(updateGefenBillingValue(d,first.lines,g.key,'meetings','11'),false);updateGefenBillingValue(d,first.lines,g.key,'hours','4.25');
- const requests=[],ids=[];const api={quoteFinanceGefenBillingAccount:async p=>{requests.push(p);return{revision:'q'};},reserveFinanceGefenBillingAccount:async p=>{ids.push(p.idempotencyKey);assert.equal(p.revision,'q');return{id:'account'};},dispatchFinanceTransactionAccount:async()=>({outlookStatus:'draft_ready'}),previewFinanceGefenBillingAccount:async p=>{requests.push(p);return{pdfBase64:'pdf'};}};
+ const requests=[],ids=[],dispatches=[];const api={quoteFinanceGefenBillingAccount:async p=>{requests.push(p);return{revision:'q'};},reserveFinanceGefenBillingAccount:async p=>{ids.push(p.idempotencyKey);assert.equal(p.revision,'q');return{id:'account'};},dispatchFinanceTransactionAccount:async(...args)=>{dispatches.push(args);return {outlookStatus:'draft_ready'};},previewFinanceGefenBillingAccount:async p=>{requests.push(p);return{pdfBase64:'pdf'};}};
  await previewTransactionAccountGroup(d,api,'automatic',key);
- assert.equal((await runTransactionIssuance(d,api,'automatic','2026-11',key)).length,1);
+ assert.equal((await runTransactionIssuance(d,api,'automatic','2026-11',key,{'x-microsoft-mail-token':'approved-token'})).length,1);
+ assert.deepEqual(dispatches[0][1],{mailHeaders:{'x-microsoft-mail-token':'approved-token'}});
  assert.deepEqual(requests[0],requests[1]);assert.equal(requests[1].groups[0].meetings,5);assert.equal(requests[1].groups[0].hours,4.25);
  await runTransactionIssuance(d,api,'automatic','2026-11',key);assert.equal(ids[0],ids[1]);
  assert.equal((await runTransactionIssuance(d,api,'automatic')).length,2);
