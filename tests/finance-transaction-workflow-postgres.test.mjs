@@ -537,7 +537,7 @@ check('issued edited Gefen rate is reused for remaining real slots and not for o
   // Install the permanent-contract patch first when the fixture predates it, then the continuity migration.
   const contract=await read('../supabase/migrations/20261126210000_finance_gefen_permanent_contract_rate.sql');
   await db.query(contract.slice(0,contract.indexOf('-- Allow authorized finance users'))+'commit;');
-  await db.query(await read('../supabase/migrations/20261209162000_finance_gefen_issued_rate_continuity.sql'));
+  await db.query(await read('../supabase/migrations/20261209150110_finance_gefen_issued_rate_continuity.sql'));
   const baseline=(await rows()).find(r=>r.gefenFunding&&r.eligible);
   assert.ok(Number(baseline.hourlyRate)>475,'fixture source rate must differ from the edited invoice rate');
   const first=await gefenReserve(await gefenQuote({hours:7.5,rate:475}));
