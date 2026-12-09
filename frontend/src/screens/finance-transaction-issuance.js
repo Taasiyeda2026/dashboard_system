@@ -130,7 +130,8 @@ function activityMeetings(row) {
   return serviceActivity(row) ? `כמות ${compactNumber(invoiceQuantity(row))}` : `${compactNumber(row.unbilledCount)}/${compactNumber(row.plannedCount)}`;
 }
 function activityHours(row) {
-  return serviceActivity(row) ? '—' : `${compactNumber(row.unbilledHours)}/${compactNumber(row.plannedHours ?? row.plannedCount * TRANSACTION_MEETING_HOURS)}`;
+  const meetingHours = Number(row.meetingHours) > 0 ? Number(row.meetingHours) : TRANSACTION_MEETING_HOURS;
+  return serviceActivity(row) ? '—' : `${compactNumber(row.unbilledHours)}/${compactNumber(row.plannedHours ?? row.plannedCount * meetingHours)}`;
 }
 
 function groupProgress(lines) {
@@ -318,7 +319,7 @@ function billingLineHtml(line, data, mode) {
     : '';
   const meetingDetails = slots.length
     ? `<details class="ds-fin-transaction-meetings"><summary>${serviceActivity(line) ? 'פירוט מועדי פעילות' : 'פירוט מפגשים'}</summary>
-      <div>${slots.map(slot => `<div>${serviceActivity(line) ? 'מועד פעילות' : `מפגש ${escapeHtml(slot.slot)}`} · ${escapeHtml(formatDate(slot.date))}${serviceActivity(line) ? '' : ` · ${compactNumber(slot.remainingHours ?? TRANSACTION_MEETING_HOURS)} שעות`}</div>`).join('')}</div>
+      <div>${slots.map(slot => `<div>${serviceActivity(line) ? 'מועד פעילות' : `מפגש ${escapeHtml(slot.slot)}`} · ${escapeHtml(formatDate(slot.date))}${serviceActivity(line) ? '' : ` · ${compactNumber(slot.remainingHours ?? line.meetingHours ?? TRANSACTION_MEETING_HOURS)} שעות`}</div>`).join('')}</div>
     </details>` : '';
   return `<tr>
     <td><strong>${escapeHtml(line.activityName || line.activityRowId)}</strong>${line.gefenFunding ? `<small class="ds-fin-transaction-program" style="display:block;color:var(--ds-text-muted,#64748b)">מספר גפ״ן: ${escapeHtml(displayGefenProgramNumber(line))}</small>` : ''}${internalBillingBasis}${school}${line.periods?.length>0?`<small style="display:block;color:var(--ds-text-muted,#64748b)">חודשי ביצוע: ${escapeHtml(line.periods.map(p=>p.slice(0,7)).join(' · '))}</small>`:''}${meetingDetails}${data.financeCanComplete?`<button type="button" class="ds-btn ds-btn--ghost ds-btn--sm" data-finance-complete-open="${escapeHtml(line.activityRowId)}">עריכת נתוני חיוב</button>`:''}</td>

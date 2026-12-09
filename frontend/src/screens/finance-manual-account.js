@@ -25,8 +25,9 @@ export function manualHourlyRate(draft={}) {
 }
 function performanceSelection(row,quantity) {
   const slots=(row.unbilledSlots||[]).slice().sort((a,b)=>a.slot-b.slot).slice(0,quantity);
-  if(slots.length)return {amount:Math.round(slots.reduce((n,s)=>n+Number(s.remainingAmount),0)*100)/100,hours:slots.reduce((n,s)=>n+Number(s.remainingHours ?? TRANSACTION_MEETING_HOURS),0)};
-  return {amount:Number(row.issuableAmount)*quantity/Number(row.unbilledCount),hours:quantity*TRANSACTION_MEETING_HOURS};
+  const meetingHours=Number(row?.meetingHours)>0?Number(row.meetingHours):TRANSACTION_MEETING_HOURS;
+  if(slots.length)return {amount:Math.round(slots.reduce((n,s)=>n+Number(s.remainingAmount),0)*100)/100,hours:slots.reduce((n,s)=>n+Number(s.remainingHours ?? meetingHours),0)};
+  return {amount:Number(row.issuableAmount)*quantity/Number(row.unbilledCount),hours:quantity*meetingHours};
 }
 // Display grouped amounts without changing the values sent to the billing RPC.
 export function formatManualMoney(value, { unitPrice = false } = {}) {
@@ -167,11 +168,11 @@ export function prepareManualAccount(data,activityId,fundingKey,basis) {
   const days=/^(רשות|רשויות|authority|ויצו|wizo)$/i.test(text(row?.funding).replace(/["׳״\s]/g,''))?45:30;
   if (!data.manualFunderRecipientEmail) data.manualFunderRecipientEmail=normalizeManualRecipientEmails(row?.customerEmail);
   data.manualDraft={billing_basis:full?'full_funding':'performance',customer_name:row?.payerName||'',school_name:source.school||'',institution_symbol:row && manualRowPayer(row,source).key.startsWith('school:')?(row.institutionSymbol||''):'',program_number:source.activity_no||'',
-    description:source.activity_name||'',quantity,hours:manualService(data)?0:Number(full?(row?.plannedHours ?? quantity*TRANSACTION_MEETING_HOURS):(row?.unbilledHours ?? quantity*TRANSACTION_MEETING_HOURS)),unit_price:quantity?amount/quantity:0,amount,
+    description:source.activity_name||'',quantity,hours:manualService(data)?0:Number(full?(row?.plannedHours ?? quantity*(Number(row?.meetingHours)>0?Number(row.meetingHours):TRANSACTION_MEETING_HOURS)):(row?.unbilledHours ?? quantity*(Number(row?.meetingHours)>0?Number(row.meetingHours):TRANSACTION_MEETING_HOURS))),unit_price:quantity?amount/quantity:0,amount,
     activity_price:Number(row?.activityPrice ?? source.price ?? row?.fundingAmount ?? amount),
     funding_amount:Number(row?.fundingAmount ?? (full?row?.fullFundingAmount:amount) ?? 0),
     gefen_funding:row?.gefenFunding===true,hourly_rate:row?.gefenFunding?Number(row.hourlyRate||row.approvedGefenRate||0):null,
-    planned_count:Number(row?.plannedCount || quantity),planned_hours:Number(row?.plannedHours ?? (row?.plannedCount || quantity)*TRANSACTION_MEETING_HOURS),
+    planned_count:Number(row?.plannedCount || quantity),planned_hours:Number(row?.plannedHours ?? (row?.plannedCount || quantity)*(Number(row?.meetingHours)>0?Number(row.meetingHours):TRANSACTION_MEETING_HOURS)),
     issue_date:financeToday(),payment_due_date:financePaymentDueDate(financeToday(),days),customer_email:normalizeManualRecipientEmails(data.manualFunderRecipientEmail || row?.customerEmail),override_reason:''};
   data.manualQuote=null;data.manualPdf='';data.manualConsolidatedPreview=null;
 }

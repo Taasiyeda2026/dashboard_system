@@ -114,7 +114,7 @@ const FINANCE_COLLECTION_MEETING_DATE_COLUMNS = Array.from({ length: 35 }, (_, i
 export const FINANCE_COLLECTION_ACTIVITY_COLUMNS = [
   'id', 'row_id', 'activity_name', 'activity_type', 'authority', 'school',
   'school_id', 'authority_id', 'funding', 'price', 'status', 'activity_season', 'activity_no', 'sessions',
-  'contact_email', 'end_time', 'start_date', 'end_date', 'course_hourly_rate', ...FINANCE_COLLECTION_MEETING_DATE_COLUMNS
+  'contact_email', 'end_time', 'start_date', 'end_date', 'course_hourly_rate', 'course_meeting_hours', ...FINANCE_COLLECTION_MEETING_DATE_COLUMNS
 ].join(',');
 
 function permissionYes(value) {
