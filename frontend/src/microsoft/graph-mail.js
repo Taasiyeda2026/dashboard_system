@@ -12,7 +12,7 @@ function microsoftConfig() {
   };
 }
 
-export async function delegatedMailToken(loginHint = '', { interactive = true } = {}) {
+async function ensureMsalClient() {
   const config = microsoftConfig();
   if (!config.clientId || !config.tenantId) throw new Error('חיבור Microsoft 365 טרם הוגדר במערכת.');
   if (!msalClient) {
@@ -31,12 +31,21 @@ export async function delegatedMailToken(loginHint = '', { interactive = true } 
     });
   }
   await msalInitialization;
-  const request = { scopes: ['Mail.ReadWrite'], loginHint: loginHint || undefined };
-  const accounts = msalClient.getAllAccounts();
+  return msalClient;
+}
+
+function msalAccountForHint(loginHint = '') {
+  const accounts = msalClient?.getAllAccounts?.() || [];
   const normalizedLoginHint = String(loginHint || '').trim().toLowerCase();
-  const account = normalizedLoginHint
+  return normalizedLoginHint
     ? accounts.find((candidate) => String(candidate?.username || '').trim().toLowerCase() === normalizedLoginHint)
     : accounts[0];
+}
+
+export async function delegatedMailToken(loginHint = '', { interactive = true } = {}) {
+  await ensureMsalClient();
+  const request = { scopes: ['Mail.ReadWrite'], loginHint: loginHint || undefined };
+  const account = msalAccountForHint(loginHint);
   if (account) {
     try { return (await msalClient.acquireTokenSilent({ ...request, account })).accessToken; }
     catch (error) {
@@ -48,6 +57,19 @@ export async function delegatedMailToken(loginHint = '', { interactive = true } 
   const result = await msalClient.acquireTokenPopup(request);
   globalThis.window?.dispatchEvent(new Event('microsoft-mail-connected'));
   return result.accessToken;
+}
+
+// Silent status for finance operators. Never returns or logs tokens.
+export async function microsoftMailConnectionState(loginHint = '') {
+  try {
+    await ensureMsalClient();
+    const account = msalAccountForHint(loginHint);
+    const token = await delegatedMailToken(loginHint, { interactive: false });
+    if (token) return 'connected';
+    return account ? 'reconnect_required' : 'disconnected';
+  } catch {
+    return 'disconnected';
+  }
 }
 
 export async function graphMailRequest(token, path, options = {}) {

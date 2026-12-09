@@ -74,8 +74,16 @@ test('waiting Microsoft status offers connection only to the original issuer and
   const d=data([],{transactionTab:'history',financeAuthUserId:'issuer'});
   d.transactionContext.accounts=[{id:'a',document_status:'issued',outlook_status:'waiting_connection',outlook_owner_id:'issuer',
     outlook_owner_mailbox:'toni@think.org.il',transaction_account_number:8525,finance_transaction_account_lines:[]}];
-  assert.match(html(d),/ממתין לחיבור Microsoft/);assert.match(html(d),/data-finance-microsoft-connect/);
-  assert.doesNotMatch(html({...d,financeAuthUserId:'other'}),/data-finance-microsoft-connect/);
+  const issuerView=html(d);
+  assert.match(issuerView,/ממתין לחיבור Microsoft/);
+  assert.match(issuerView,/data-finance-outlook-draft-ops/);
+  assert.match(issuerView,/data-finance-complete-drafts/);
+  assert.equal([...issuerView.matchAll(/data-finance-microsoft-connect/g)].length,2,'panel + issuer account connect');
+  const otherView=html({...d,financeAuthUserId:'other'});
+  assert.match(otherView,/data-finance-outlook-draft-ops/);
+  assert.equal([...otherView.matchAll(/data-finance-microsoft-connect/g)].length,1,'non-issuer keeps self-serve panel connect only');
+  assert.doesNotMatch(otherView,/data-finance-account-draft=/);
+  assert.match(otherView,/טיוטות ממתינות בתיבתך: <strong>0<\/strong>/);
   const message=transactionIssuanceResultMessage([{dispatched:{outlookStatus:'waiting_connection',documentPreserved:true}}]);
   assert.match(message,/נשמרו 1 חשבונות/);assert.match(message,/יושלמו אוטומטית לאחר החיבור/);
 });

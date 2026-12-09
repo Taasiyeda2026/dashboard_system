@@ -38,7 +38,8 @@ import {
   transactionPreviewForVisit,
   transactionMaxMonth,
   transactionAccountPreviewKey,
-  transactionAccountsViewHtml
+  transactionAccountsViewHtml,
+  issuerOwnedOutlookAccounts
 } from './finance-transaction-issuance.js';
 import {
   bindYaelCommissions,
@@ -668,6 +669,13 @@ export const financeScreen = {
         visit.pendingPdfUploads = await api.financePendingPdfUploads();
       }
     };
+    const refreshMicrosoftMailStatus = async () => {
+      if (visit.financeTransactionsReadOnly) return;
+      try {
+        const { microsoftMailConnectionState } = await import('../microsoft/graph-mail.js');
+        visit.microsoftMailStatus = await microsoftMailConnectionState(state?.user?.auth_email || state?.user?.email || '');
+      } catch { visit.microsoftMailStatus = 'disconnected'; }
+    };
     const executeTransactionRun = async (mode, month, accountKey = null) => {
       if (visit.financeBusy || visit.transactionRunning) return;
       visit.transactionRunning = true;
@@ -686,7 +694,10 @@ export const financeScreen = {
         catch (loadError) { visit.transactionActionMessage += ' רענון רשימת החשבונות נכשל; יש לבדוק בהיסטוריה לפני ניסיון נוסף.'; }
         // Do not hide errors by navigating to an empty history when every account failed.
         if (issued) visit.transactionTab = 'history';
-        if (visit.transactionTab === 'history') await loadPendingPdfUploads().catch(() => {});
+        if (visit.transactionTab === 'history') {
+          await loadPendingPdfUploads().catch(() => {});
+          await refreshMicrosoftMailStatus();
+        }
       } catch (error) {
         await ensureCollectionLoaded(visit, api, { force: true }).catch(() => {});
         visit.transactionActionMessage = financeError(error);
@@ -773,12 +784,62 @@ export const financeScreen = {
         return;
       }
       if (ev.target.closest('[data-finance-microsoft-connect]')) {
+        if (visit.financeBusy || visit.transactionRunning) return;
+        visit.financeBusy = true;
+        visit.transactionActionMessage = 'מתחבר ל־Microsoft…';
+        refresh();
         try {
           const { delegatedMailToken } = await import('../microsoft/graph-mail.js');
-          await delegatedMailToken(state?.user?.auth_email || state?.user?.email || '');
-          visit.transactionActionMessage = 'Microsoft מחובר. הטיוטות של המפיק המקורי יושלמו אוטומטית.';
-        } catch { visit.transactionActionMessage = 'החיבור ל־Microsoft לא הושלם. החשבונות והמסמכים נשמרו.'; }
-        refresh(); return;
+          await delegatedMailToken(state?.user?.auth_email || state?.user?.email || '', { interactive: true });
+          visit.microsoftMailStatus = 'connected';
+          const pendingCount = issuerOwnedOutlookAccounts(visit).length;
+          visit.transactionActionMessage = pendingCount
+            ? `Microsoft מחובר. יש ${pendingCount} טיוטות ממתינות — לחצו על «השלם טיוטות ממתינות».`
+            : 'Microsoft מחובר.';
+        } catch {
+          visit.microsoftMailStatus = 'disconnected';
+          visit.transactionActionMessage = 'החיבור ל־Microsoft לא הושלם. החשבונות והמסמכים נשמרו.';
+        }
+        finally { visit.financeBusy = false; refresh(); }
+        return;
+      }
+      const completeDrafts = ev.target.closest('[data-finance-complete-drafts]');
+      if (completeDrafts) {
+        if (visit.financeBusy || visit.transactionRunning) return;
+        visit.financeBusy = true;
+        visit.transactionActionMessage = 'משלים טיוטות ממתינות…';
+        refresh();
+        try {
+          const { completePendingInvoiceDrafts, invoiceDraftProgressMessage } = await import('../microsoft/finance-invoice-mail.js');
+          const outcome = await completePendingInvoiceDrafts({ user: state?.user, api, interactive: true });
+          visit.microsoftMailStatus = outcome.connected ? 'connected' : (visit.microsoftMailStatus === 'connected' ? 'reconnect_required' : 'disconnected');
+          visit.draftCompletionProgress = outcome.summary;
+          visit.transactionActionMessage = invoiceDraftProgressMessage(outcome.summary, { connected: outcome.connected });
+          await ensureCollectionLoaded(visit, api, { force: true });
+          await refreshMicrosoftMailStatus();
+        } catch (error) { visit.transactionActionMessage = financeError(error); }
+        finally { visit.financeBusy = false; refresh(); }
+        return;
+      }
+      const retryFailedDrafts = ev.target.closest('[data-finance-retry-failed-drafts]');
+      if (retryFailedDrafts) {
+        if (visit.financeBusy || visit.transactionRunning) return;
+        const failedIds = issuerOwnedOutlookAccounts(visit, ['failed', 'needs_review']).map((account) => account.id);
+        if (!failedIds.length) return;
+        visit.financeBusy = true;
+        visit.transactionActionMessage = 'מנסה שוב טיוטות שנכשלו…';
+        refresh();
+        try {
+          const { completePendingInvoiceDrafts, invoiceDraftProgressMessage } = await import('../microsoft/finance-invoice-mail.js');
+          const outcome = await completePendingInvoiceDrafts({ user: state?.user, api, interactive: true, accountIds: failedIds });
+          visit.microsoftMailStatus = outcome.connected ? 'connected' : (visit.microsoftMailStatus === 'connected' ? 'reconnect_required' : 'disconnected');
+          visit.draftCompletionProgress = outcome.summary;
+          visit.transactionActionMessage = invoiceDraftProgressMessage(outcome.summary, { connected: outcome.connected });
+          await ensureCollectionLoaded(visit, api, { force: true });
+          await refreshMicrosoftMailStatus();
+        } catch (error) { visit.transactionActionMessage = financeError(error); }
+        finally { visit.financeBusy = false; refresh(); }
+        return;
       }
       const resumePdf = ev.target.closest('[data-finance-resume-pdf]');
       if (resumePdf) {
@@ -1099,6 +1160,7 @@ export const financeScreen = {
         if (visit.transactionTab === 'history') {
           try {
             await loadPendingPdfUploads();
+            await refreshMicrosoftMailStatus();
             if (visit.financeAdmin && api.financeInvoiceRevisionContext) {
               const result = await api.financeInvoiceRevisionContext(null);
               visit.invoiceRevisionAdminRequests = result.requests || [];
