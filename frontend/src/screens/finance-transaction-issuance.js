@@ -35,6 +35,52 @@ function statusLabel(status) {
   })[value] || value || '—';
 }
 
+const OUTLOOK_DRAFT_PENDING_STATUSES = ['pending', 'waiting_connection', 'failed', 'missing_recipient', 'needs_review'];
+const OUTLOOK_DRAFT_RETRY_STATUSES = ['failed', 'needs_review'];
+
+export function issuerOwnedOutlookAccounts(data, statuses = OUTLOOK_DRAFT_PENDING_STATUSES) {
+  const owner = text(data.financeAuthUserId);
+  if (!owner) return [];
+  return (data.transactionContext?.accounts || []).filter((account) =>
+    !account.deleted_at
+    && text(account.outlook_owner_id) === owner
+    && ['issued', 'mail_draft_ready'].includes(text(account.document_status))
+    && statuses.includes(text(account.outlook_status))
+  );
+}
+
+export function microsoftMailStatusLabel(status) {
+  return ({
+    connected: 'מחובר',
+    disconnected: 'לא מחובר',
+    reconnect_required: 'נדרש חיבור מחדש',
+    unknown: 'לא נבדק'
+  })[text(status)] || 'לא נבדק';
+}
+
+export function issuerOutlookDraftOpsHtml(data) {
+  if (data.financeTransactionsReadOnly) return '';
+  const pending = issuerOwnedOutlookAccounts(data);
+  const failed = issuerOwnedOutlookAccounts(data, OUTLOOK_DRAFT_RETRY_STATUSES);
+  const mailStatus = text(data.microsoftMailStatus) || 'unknown';
+  const connectLabel = mailStatus === 'connected' ? 'חיבור מחדש ל־Microsoft' : 'חיבור ל־Microsoft';
+  const progress = data.draftCompletionProgress;
+  const progressHtml = progress
+    ? `<p role="status">הושלמו ${Number(progress.ready || 0)} · ממתינות ${Number(progress.waiting || 0)} · נכשלו ${Number(progress.failed || 0)}${progress.missing ? ` · חסר נמען ${Number(progress.missing)}` : ''}</p>`
+    : '';
+  return `<section class="ds-fin-manual__section" data-finance-outlook-draft-ops>
+    <h3>טיוטות Outlook</h3>
+    <p>מצב חיבור Microsoft: <strong data-finance-microsoft-status>${escapeHtml(microsoftMailStatusLabel(mailStatus))}</strong></p>
+    <p>טיוטות ממתינות בתיבתך: <strong>${pending.length}</strong>${failed.length ? ` · נכשלו: <strong>${failed.length}</strong>` : ''}</p>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px">
+      <button type="button" class="ds-btn ds-btn--secondary ds-btn--sm" data-finance-microsoft-connect${data.financeBusy ? ' disabled' : ''}>${escapeHtml(connectLabel)}</button>
+      <button type="button" class="ds-btn ds-btn--primary ds-btn--sm" data-finance-complete-drafts${data.financeBusy || !pending.length ? ' disabled' : ''}>השלם טיוטות ממתינות</button>
+      ${failed.length ? `<button type="button" class="ds-btn ds-btn--ghost ds-btn--sm" data-finance-retry-failed-drafts${data.financeBusy ? ' disabled' : ''}>נסה שוב נכשלות בלבד</button>` : ''}
+    </div>
+    ${progressHtml}
+  </section>`;
+}
+
 export function transactionYearStart(data) {
   const year=Number(/school_(\d{4})/.exec(data.collectionPeriod || 'school_2027')?.[1]);
   return `${year-1}-09`;
@@ -417,8 +463,9 @@ function historyView(data) {
     ? `<section class="ds-fin-manual__section"><h3>חשבונות שהפקתם טרם אומתה</h3>
       ${data.pendingPdfUploads.map(account=>`<p>${escapeHtml(account.customerName)} · ${escapeHtml(formatAmount(account.total))}
         <button type="button" class="ds-btn ds-btn--secondary" data-finance-resume-pdf="${escapeHtml(account.id)}">השלמת הפקה</button></p>`).join('')}</section>` : '';
-  if (!accounts.length) return filters+recovery+invoiceRevisionAdminHtml(data)+invoiceRevisionEditorHtml(data)+dsEmptyState('אין חשבונות עסקה התואמים לסינון.');
-  return filters+recovery+invoiceRevisionAdminHtml(data)+invoiceRevisionEditorHtml(data)+accounts.map((account) => {
+  const draftOps = issuerOutlookDraftOpsHtml(data);
+  if (!accounts.length) return filters+draftOps+recovery+invoiceRevisionAdminHtml(data)+invoiceRevisionEditorHtml(data)+dsEmptyState('אין חשבונות עסקה התואמים לסינון.');
+  return filters+draftOps+recovery+invoiceRevisionAdminHtml(data)+invoiceRevisionEditorHtml(data)+accounts.map((account) => {
     const balance = balances.get(account.id);
     const actualCollectionStatus = collectionStatus(account);
     const lines = (account.finance_transaction_account_lines || []).map((line) => `<tr>
@@ -445,7 +492,7 @@ function historyView(data) {
         ${data.financeTransactionsReadOnly ? '' : `<button class="ds-btn ds-btn--ghost" data-invoice-revision-open="${escapeHtml(account.id)}">${['issued','mail_draft_ready','sent'].includes(account.document_status)?'עריכת חשבון':'גרסאות ופרטי התיקון'}</button>`}
         ${!data.financeTransactionsReadOnly && account.replaces_account_id?`<button class="ds-btn ds-btn--ghost" data-invoice-revision-open="${escapeHtml(account.replaces_account_id)}">חשבון מקורי שבוטל</button>`:''}
         ${!data.financeTransactionsReadOnly && account.replaced_by_account_id?`<button class="ds-btn ds-btn--ghost" data-invoice-revision-open="${escapeHtml(account.replaced_by_account_id)}">חשבון חלופי</button>`:''}
-        ${!data.financeTransactionsReadOnly && ['issued','mail_draft_ready'].includes(account.document_status) && ['pending','failed','missing_recipient','needs_review'].includes(account.outlook_status) ? `<button type="button" class="ds-btn ds-btn--ghost ds-btn--sm" data-finance-account-draft="${escapeHtml(account.id)}"${data.financeBusy ? ' disabled' : ''}>נסה להשלים את טיוטת הדוא״ל</button>` : ''}
+        ${!data.financeTransactionsReadOnly && ['issued','mail_draft_ready'].includes(account.document_status) && ['pending','waiting_connection','failed','missing_recipient','needs_review'].includes(account.outlook_status) && (!account.outlook_owner_id || account.outlook_owner_id===data.financeAuthUserId) ? `<button type="button" class="ds-btn ds-btn--ghost ds-btn--sm" data-finance-account-draft="${escapeHtml(account.id)}"${data.financeBusy ? ' disabled' : ''}>השלם טיוטת דוא״ל</button>` : ''}
         ${data.financeCanDeleteAccount ? `<button class="ds-btn ds-btn--ghost" data-finance-account-delete="${escapeHtml(account.id)}">מחיקת חשבון</button>` : ''}
         ${account.cancellation_reason ? `<span>${escapeHtml(account.cancellation_reason)}</span>` : ''}
       </div>

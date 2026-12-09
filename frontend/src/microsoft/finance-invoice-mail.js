@@ -10,18 +10,68 @@ export async function financeDelegatedHeaders(user, tokenProvider, { interactive
   } catch { return {}; } // PDF issuance must survive an unavailable Microsoft session.
 }
 
-export async function resumeFinanceInvoiceDrafts({ user, api, tokenProvider, reconnected = false }) {
+export function summarizeInvoiceDraftResults(results = []) {
+  const rows = Array.isArray(results) ? results : [];
+  const statusOf = (row) => row?.outlookStatus || row?.dispatched?.outlookStatus || (row?.error ? 'failed' : '');
+  return {
+    total: rows.length,
+    ready: rows.filter((row) => statusOf(row) === 'draft_ready').length,
+    waiting: rows.filter((row) => statusOf(row) === 'waiting_connection').length,
+    missing: rows.filter((row) => statusOf(row) === 'missing_recipient').length,
+    failed: rows.filter((row) => row?.error || ['failed', 'needs_review'].includes(statusOf(row))).length
+  };
+}
+
+export function invoiceDraftProgressMessage(summary, { connected = true } = {}) {
+  if (!connected) return 'נדרש חיבור Microsoft לפני השלמת הטיוטות.';
+  if (!summary?.total) return 'אין טיוטות ממתינות להשלמה.';
+  return `הושלמו ${summary.ready} טיוטות · ממתינות ${summary.waiting} · נכשלו ${summary.failed}${summary.missing ? ` · חסר נמען ${summary.missing}` : ''}.`;
+}
+
+export async function resumeFinanceInvoiceDrafts({ user, api, tokenProvider, reconnected = false, mailHeaders }) {
   if (!user?.auth_user_id || !hasPermission(user, 'manage_finance_transactions')) return [];
   const pending = await api.pendingFinanceDelegatedAccounts({ reconnected });
   if (!pending.length) return [];
-  const headers = await financeDelegatedHeaders(user, tokenProvider);
+  const headers = mailHeaders || await financeDelegatedHeaders(user, tokenProvider);
   if (!headers['x-microsoft-mail-token']) return [];
   const results = [];
   for (const account of pending) {
-    try { results.push(await api.dispatchFinanceTransactionAccount({ accountId: account.id }, { mailHeaders: headers })); }
-    catch (error) { results.push({ accountId: account.id, error: String(error?.message || error) }); }
+    try { results.push({ accountId: account.id, ...(await api.dispatchFinanceTransactionAccount({ accountId: account.id }, { mailHeaders: headers })) }); }
+    catch (error) { results.push({ accountId: account.id, error: String(error?.message || error), outlookStatus: 'failed' }); }
   }
   return results;
+}
+
+// Explicit operator-driven completion: connect once, then drain pending batches
+// without creating a second mail path. Server locks still prevent duplicates.
+export async function completePendingInvoiceDrafts({
+  user, api, tokenProvider, interactive = true, accountIds = null, maxBatches = 8
+} = {}) {
+  if (!user?.auth_user_id || !hasPermission(user, 'manage_finance_transactions')) {
+    return { connected: false, results: [], summary: summarizeInvoiceDraftResults([]) };
+  }
+  const headers = await financeDelegatedHeaders(user, tokenProvider, { interactive });
+  if (!headers['x-microsoft-mail-token']) {
+    return { connected: false, results: [], summary: summarizeInvoiceDraftResults([]) };
+  }
+  const selected = Array.isArray(accountIds) ? [...new Set(accountIds.filter(Boolean))] : null;
+  if (selected) {
+    const results = [];
+    for (const accountId of selected) {
+      try { results.push({ accountId, ...(await api.dispatchFinanceTransactionAccount({ accountId }, { mailHeaders: headers })) }); }
+      catch (error) { results.push({ accountId, error: String(error?.message || error), outlookStatus: 'failed' }); }
+    }
+    return { connected: true, results, summary: summarizeInvoiceDraftResults(results) };
+  }
+  const results = [];
+  for (let batch = 0; batch < maxBatches; batch += 1) {
+    const more = await resumeFinanceInvoiceDrafts({
+      user, api, tokenProvider, reconnected: batch === 0, mailHeaders: headers
+    });
+    if (!more.length) break;
+    results.push(...more);
+  }
+  return { connected: true, results, summary: summarizeInvoiceDraftResults(results) };
 }
 
 export function createFinanceInvoiceResumeRuntime({ getUser, api, target = globalThis.window, tokenProvider, onChanged = () => {} }) {
