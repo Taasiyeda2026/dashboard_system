@@ -572,7 +572,7 @@ export async function previewTransactionAccountGroup(data, api, mode, previewKey
   return output;
 }
 
-export async function runTransactionIssuance(data, api, mode, month = transactionMonth(data, mode), previewKey = null) {
+export async function runTransactionIssuance(data, api, mode, month = transactionMonth(data, mode), previewKey = null, mailHeaders) {
   const scoped = { ...data, transactionMonths: { ...data.transactionMonths, [mode]: month } };
   const preview = transactionPreviewForVisit(scoped, mode);
   if (!preview.accounts.length) throw new Error('אין חשבונות מוכנים להפקה.');
@@ -612,7 +612,7 @@ export async function runTransactionIssuance(data, api, mode, month = transactio
     if (accountKind === 'donation' && typeof api.setFinanceTransactionAccountKind === 'function') {
       await api.setFinanceTransactionAccountKind(reserved.id, 'donation');
     }
-    const dispatched = await api.dispatchFinanceTransactionAccount({ accountId: reserved.id });
+    const dispatched = await api.dispatchFinanceTransactionAccount({ accountId: reserved.id }, mailHeaders === undefined ? undefined : { mailHeaders });
     results.push({ reserved, dispatched });
     } catch (error) {
       if (reserved && api.cancelFinanceTransactionReservation && !['finance_pdf_upload_outcome_unknown','finance_pdf_connection_failed'].includes(error.message)) {
