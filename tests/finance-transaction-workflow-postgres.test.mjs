@@ -532,3 +532,31 @@ check('Gefen server derives quantity and dates even when an API payload omits co
  assert.ok(q.finance_transaction_account_lines.flatMap(l=>l.finance_transaction_account_meetings).every(m=>m.meeting_date<='2026-11-14'));
  assert.ok(q.finance_transaction_account_lines.every(l=>l.billing_override_snapshot.chosen.dates===undefined));
 });
+
+check('issued edited Gefen rate is reused for remaining real slots and not for other activities or payers',async()=>{
+  // Install the permanent-contract patch first when the fixture predates it, then the continuity migration.
+  const contract=await read('../supabase/migrations/20261126210000_finance_gefen_permanent_contract_rate.sql');
+  await db.query(contract.slice(0,contract.indexOf('-- Allow authorized finance users'))+'commit;');
+  await db.query(await read('../supabase/migrations/20261209162000_finance_gefen_issued_rate_continuity.sql'));
+  const baseline=(await rows()).find(r=>r.gefenFunding&&r.eligible);
+  assert.ok(Number(baseline.hourlyRate)>475,'fixture source rate must differ from the edited invoice rate');
+  const first=await gefenReserve(await gefenQuote({hours:7.5,rate:475}));
+  await finish(first.id);
+  const snapshot=(await db.query('select to_jsonb(a) as snapshot from finance_transaction_accounts a where id=$1',[first.id])).rows[0].snapshot;
+  const chosen=(await db.query(`select (billing_override_snapshot->'chosen'->>'rate')::numeric chosen,
+    (billing_override_snapshot->'source'->>'hourlyRate')::numeric source_rate
+    from finance_transaction_account_lines where account_id=$1 limit 1`,[first.id])).rows[0];
+  assert.equal(Number(chosen.chosen),475);
+  assert.notEqual(Number(chosen.source_rate),475);
+  await at('2026-12-01T00:00:00+02:00');
+  const next=row(await rows(),'2026-11-01');
+  assert.equal(next.hourlyRate,475);
+  assert.equal(next.issuableAmount,712.5);
+  assert.deepEqual(next.unbilledSlots.map(s=>s.slot),[6]);
+  assert.equal(Number((await db.query('select finance_private.gefen_prior_edited_rate($1,$2,null,public.finance_test_now()) rate',['a',gefen])).rows[0].rate),475);
+  assert.equal((await db.query('select finance_private.gefen_prior_edited_rate($1,$2,null,public.finance_test_now()) rate',['a',authority])).rows[0].rate,null);
+  assert.equal((await db.query('select finance_private.gefen_prior_edited_rate($1,$2,null,public.finance_test_now()) rate',['other',gefen])).rows[0].rate,null);
+  assert.deepEqual((await db.query('select to_jsonb(a) as snapshot from finance_transaction_accounts a where id=$1',[first.id])).rows[0].snapshot,snapshot);
+  await db.query("insert into finance_audit_events(event_type,occurred_at,details) values('billing_completion_saved',public.finance_test_now(),jsonb_build_object('activity_row_id','a','before',jsonb_build_object('rate',475),'after',jsonb_build_object('rate',600)))");
+  assert.equal((await db.query('select finance_private.gefen_prior_edited_rate($1,$2,null,public.finance_test_now()) rate',['a',gefen])).rows[0].rate,null,'new explicit finance contract change supersedes previous invoice rate');
+});
