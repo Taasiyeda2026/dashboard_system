@@ -674,7 +674,13 @@ export const financeScreen = {
       visit.transactionActionMessage = 'מפיק חשבונות עסקה…';
       refresh();
       try {
-        const results = await runTransactionIssuance(visit, api, mode, month, accountKey);
+        // Reuse the issuer's existing Microsoft session; request connection only on
+        // this explicit approval click if it expired. PDF issuance remains available.
+        const issuer = state?.user?.auth_user_id;
+        const { financeDelegatedHeaders } = await import('../microsoft/finance-invoice-mail.js');
+        const mailHeaders = await financeDelegatedHeaders(state?.user, undefined, { interactive: true });
+        if (!issuer || state?.user?.auth_user_id !== issuer) throw Error('invoice_original_issuer_required');
+        const results = await runTransactionIssuance(visit, api, mode, month, accountKey, mailHeaders);
         const issued = results.some(result => !result.error || result.dispatched?.documentPreserved);
         visit.transactionActionMessage = transactionIssuanceResultMessage(results);
         if (mode === 'manual' && issued) visit.transactionManualSelected = {};
