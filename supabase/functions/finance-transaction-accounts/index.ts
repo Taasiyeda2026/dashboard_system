@@ -234,7 +234,15 @@ function isGefenInvoiceLine(line: any): boolean {
 }
 // Customer-document-only equivalent of proposal-program-display.js.
 // Keep the original activity number, accounting snapshots and program identity.
+const HAELA_GREEN_INVOICE_IDS = new Set([
+  'ACT-868f7688-a8a5-42d3-939f-0523b159dfe1',
+  'ACT-bcedf1c6-d586-452b-8c5a-30283702fae4',
+]);
 function invoiceProposalProgramDisplay(line: any, service: boolean, gefenFunding: boolean) {
+  // Customer document only. Operational activity name stays מנהיגות ירוקה / 67867.
+  if (!service && HAELA_GREEN_INVOICE_IDS.has(clean(line.activity_row_id))) {
+    return {name: 'ביומימיקרי', gefen: '6089'};
+  }
   const name = clean(line.service_description_snapshot || line.activity_name_snapshot)
     .replace(/\s*[—–-]\s*מלוא\s+יתרת\s+הפעילות\s*$/u, '').trim();
   // Canonical identity for customer documents: רוקחים עולם is always Gefen 46091.

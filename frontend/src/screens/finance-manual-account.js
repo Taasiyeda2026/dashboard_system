@@ -4,6 +4,7 @@ const text=v=>String(v??'').trim();
 // Customer-facing display only. Poratzot 3604→52279; רוקחים עולם always 46091.
 // Source rows stay unchanged until the approved data migration runs.
 function displayManualGefenNumber(activity = {}) {
+  if (['ACT-868f7688-a8a5-42d3-939f-0523b159dfe1','ACT-bcedf1c6-d586-452b-8c5a-30283702fae4'].includes(text(activity.row_id))) return '6089';
   if (/רוקחים\s*עולם/u.test(text(activity.activity_name))) return '46091';
   const code = text(activity.activity_no || activity.gefen_number);
   return code === '3604' ? '52279' : (code || '—');
@@ -167,8 +168,9 @@ export function prepareManualAccount(data,activityId,fundingKey,basis) {
   const quantity=Number((full?row?.plannedCount:row?.unbilledCount)||0),amount=Number((full?row?.fullFundingAmount:row?.issuableAmount)||0);
   const days=/^(רשות|רשויות|authority|ויצו|wizo)$/i.test(text(row?.funding).replace(/["׳״\s]/g,''))?45:30;
   if (!data.manualFunderRecipientEmail) data.manualFunderRecipientEmail=normalizeManualRecipientEmails(row?.customerEmail);
-  data.manualDraft={billing_basis:full?'full_funding':'performance',customer_name:row?.payerName||'',school_name:source.school||'',institution_symbol:row && manualRowPayer(row,source).key.startsWith('school:')?(row.institutionSymbol||''):'',program_number:source.activity_no||'',
-    description:source.activity_name||'',quantity,hours:manualService(data)?0:Number(full?(row?.plannedHours ?? quantity*(Number(row?.meetingHours)>0?Number(row.meetingHours):TRANSACTION_MEETING_HOURS)):(row?.unbilledHours ?? quantity*(Number(row?.meetingHours)>0?Number(row.meetingHours):TRANSACTION_MEETING_HOURS))),unit_price:quantity?amount/quantity:0,amount,
+  const customerProgram=['ACT-868f7688-a8a5-42d3-939f-0523b159dfe1','ACT-bcedf1c6-d586-452b-8c5a-30283702fae4'].includes(activityId);
+  data.manualDraft={billing_basis:full?'full_funding':'performance',customer_name:row?.payerName||'',school_name:source.school||'',institution_symbol:row && manualRowPayer(row,source).key.startsWith('school:')?(row.institutionSymbol||''):'',program_number:customerProgram?'6089':(source.activity_no||''),
+    description:customerProgram?'ביומימיקרי':(source.activity_name||''),quantity,hours:manualService(data)?0:Number(full?(row?.plannedHours ?? quantity*(Number(row?.meetingHours)>0?Number(row.meetingHours):TRANSACTION_MEETING_HOURS)):(row?.unbilledHours ?? quantity*(Number(row?.meetingHours)>0?Number(row.meetingHours):TRANSACTION_MEETING_HOURS))),unit_price:quantity?amount/quantity:0,amount,
     activity_price:Number(row?.activityPrice ?? source.price ?? row?.fundingAmount ?? amount),
     funding_amount:Number(row?.fundingAmount ?? (full?row?.fullFundingAmount:amount) ?? 0),
     gefen_funding:row?.gefenFunding===true,hourly_rate:row?.gefenFunding?Number(row.hourlyRate||row.approvedGefenRate||0):null,

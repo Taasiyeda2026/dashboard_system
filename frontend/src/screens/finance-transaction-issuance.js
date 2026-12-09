@@ -110,7 +110,16 @@ const invoiceQuantity = (row) => Number(row.unbilledCount || 0);
 // Customer-facing Gefen display only. Source activity_no / snapshots stay unchanged
 // until an approved data migration rewrites them. Poratzot keeps the 3604→52279
 // alias; רוקחים עולם is always shown as 46091.
+const HAELA_GREEN_INVOICE_IDS = new Set([
+  'ACT-868f7688-a8a5-42d3-939f-0523b159dfe1',
+  'ACT-bcedf1c6-d586-452b-8c5a-30283702fae4',
+]);
+export function invoiceCustomerActivityName(line = {}) {
+  if (HAELA_GREEN_INVOICE_IDS.has(text(line.activityRowId || line.activity_row_id))) return 'ביומימיקרי';
+  return text(line.activityName || line.activity_name || line.activity_name_snapshot);
+}
 export function displayGefenProgramNumber(line = {}) {
+  if (HAELA_GREEN_INVOICE_IDS.has(text(line.activityRowId || line.activity_row_id))) return '6089';
   const name = text(line.activityName || line.activity_name);
   if (/רוקחים\s*עולם/u.test(name)) return '46091';
   const gefen = text(line.gefenNumber || line.gefen_number);
@@ -322,7 +331,7 @@ function billingLineHtml(line, data, mode) {
       <div>${slots.map(slot => `<div>${serviceActivity(line) ? 'מועד פעילות' : `מפגש ${escapeHtml(slot.slot)}`} · ${escapeHtml(formatDate(slot.date))}${serviceActivity(line) ? '' : ` · ${compactNumber(slot.remainingHours ?? line.meetingHours ?? TRANSACTION_MEETING_HOURS)} שעות`}</div>`).join('')}</div>
     </details>` : '';
   return `<tr>
-    <td><strong>${escapeHtml(line.activityName || line.activityRowId)}</strong>${line.gefenFunding ? `<small class="ds-fin-transaction-program" style="display:block;color:var(--ds-text-muted,#64748b)">מספר גפ״ן: ${escapeHtml(displayGefenProgramNumber(line))}</small>` : ''}${internalBillingBasis}${school}${line.periods?.length>0?`<small style="display:block;color:var(--ds-text-muted,#64748b)">חודשי ביצוע: ${escapeHtml(line.periods.map(p=>p.slice(0,7)).join(' · '))}</small>`:''}${meetingDetails}${data.financeCanComplete?`<button type="button" class="ds-btn ds-btn--ghost ds-btn--sm" data-finance-complete-open="${escapeHtml(line.activityRowId)}">עריכת נתוני חיוב</button>`:''}</td>
+    <td><strong>${escapeHtml(invoiceCustomerActivityName(line) || line.activityRowId)}</strong>${line.gefenFunding ? `<small class="ds-fin-transaction-program" style="display:block;color:var(--ds-text-muted,#64748b)">מספר גפ״ן: ${escapeHtml(displayGefenProgramNumber(line))}</small>` : ''}${internalBillingBasis}${school}${line.periods?.length>0?`<small style="display:block;color:var(--ds-text-muted,#64748b)">חודשי ביצוע: ${escapeHtml(line.periods.map(p=>p.slice(0,7)).join(' · '))}</small>`:''}${meetingDetails}${data.financeCanComplete?`<button type="button" class="ds-btn ds-btn--ghost ds-btn--sm" data-finance-complete-open="${escapeHtml(line.activityRowId)}">עריכת נתוני חיוב</button>`:''}</td>
     <td>${escapeHtml(formatAmount(line.activityPrice ?? line.fundingAmount))}${line.gefenFunding&&!serviceActivity(line)&&Number(line.hourlyRate)>0?`<small style="display:block;color:var(--ds-text-muted,#64748b)">${escapeHtml(formatAmount(line.hourlyRate))} לשעה</small>`:''}</td>
     <td>${escapeHtml(activityMeetings(line))}</td>
     <td>${escapeHtml(activityHours(line))}</td>
@@ -345,7 +354,7 @@ function billingTableHtml(lines, data, mode) {
   if(mode===TRANSACTION_MODE_AUTOMATIC)return dsTableWrap(`<table class="ds-table ds-fin-gefen-billing-table" dir="rtl"><thead><tr><th>שם הפעילות / קבוצה</th><th>מספר מפגשים</th><th>סה״כ שעות</th><th>מחיר לשעה</th><th>סה״כ לחיוב</th></tr></thead><tbody>${gefenBillingGroups(lines).map(group=>{
     const values=gefenBillingValues(data,group);
     const activity=(data.collectionActivities||[]).find(a=>String(a.row_id)===String(group.activityRowId));
-    const label=[group.activityName,activity?.grade,activity?.class_group].filter(Boolean).join(' · ');
+    const label=[invoiceCustomerActivityName(group),HAELA_GREEN_INVOICE_IDS.has(String(group.activityRowId))?'6089':null,activity?.grade,activity?.class_group].filter(Boolean).join(' · ');
     const input=(field,title,step)=>`<input class="ds-input ds-fin-gefen-billing-input" type="number" inputmode="decimal" min="${field==='meetings'?'1':'0.000001'}" step="${step}" aria-label="${escapeHtml(title+' · '+label)}" data-gefen-billing-key="${escapeHtml(group.key)}" data-gefen-billing-field="${field}" value="${escapeHtml(String(Number(Number(values[field]).toFixed(2))))}" title="${escapeHtml(String(values[field]))}"${data.financeBusy||data.transactionRunning?' disabled':''}>`;
     const dates=group.rows.flatMap(row=>row.unbilledSlots||[]).map(slot=>slot.date).filter(date=>/^\d{4}-\d{2}-\d{2}$/.test(date||'')).sort();
     const period=dates.length?`<details class="ds-fin-transaction-meetings"><summary>תקופת ביצוע: ${escapeHtml(formatDate(dates[0]))}–${escapeHtml(formatDate(dates.at(-1)))}</summary><div>${dates.map(date=>`<div>${escapeHtml(formatDate(date))}</div>`).join('')}</div></details>`:'';
