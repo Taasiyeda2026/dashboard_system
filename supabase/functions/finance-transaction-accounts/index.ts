@@ -271,8 +271,11 @@ function invoiceRenderRows(lines: any[], keepDistinctActivities = false): { cour
     // Preserve the legacy full-funding presentation.
     const gefenPerformance = gefenFunding && !service && line.billing_coverage !== 'full_funding'
       && Number(line.hourly_rate_snapshot) > 0 && (Number(line.billed_hours) > 0 || !!line.billing_override_snapshot);
+    const meetingHours = Number(line.meeting_hours_snapshot ?? line.course_meeting_hours ?? line.meetingHours) > 0
+      ? Number(line.meeting_hours_snapshot ?? line.course_meeting_hours ?? line.meetingHours)
+      : 1.5;
     const hours = gefenPerformance ? Number(line.billed_hours)
-      : gefenFunding && !service ? quantity * 1.5
+      : gefenFunding && !service ? quantity * meetingHours
       : Math.max(0, Number(line.billed_hours || 0));
     // Billing coverage belongs to the accounting record, never to the customer-facing course name.
     // Legacy snapshots may already include internal coverage text. Strip it
@@ -282,14 +285,14 @@ function invoiceRenderRows(lines: any[], keepDistinctActivities = false): { cour
     const authority = clean(line.authority_name_snapshot);
     const unitPrice = Number(line.unit_price_snapshot) > 0
       ? Number(line.unit_price_snapshot) : amount / quantity;
-    // Gefen course hourly must use THIS funder's share / planned meetings / 1.5,
+    // Gefen course hourly must use THIS funder's share / planned meetings / billable hours,
     // never the full course price beside a partial amount on mixed funding.
     const plannedMeetings = Number(line.planned_sessions_from_source ?? line.planned_meeting_count_snapshot);
     const funderAmount = Number(line.funding_amount_snapshot);
     const gefenHourly = (() => {
       if (gefenPerformance) return Number(line.hourly_rate_snapshot);
       if (funderAmount > 0 && Number.isInteger(plannedMeetings) && plannedMeetings > 0) {
-        return funderAmount / (plannedMeetings * 1.5);
+        return funderAmount / (plannedMeetings * meetingHours);
       }
       if (Number(line.hourly_rate_snapshot) > 0) return Number(line.hourly_rate_snapshot);
       return hours > 0 ? amount / hours : 0;

@@ -15,11 +15,19 @@ export function invoiceRevisionDraft(account){return {customer_name_snapshot:acc
  activity_price_snapshot:price,quantity_snapshot:quantity,billed_hours:Number(l.billed_hours),amount,
  meeting_unit_price:service?(quantity>0?Math.round(amount/quantity*100)/100:0):Math.round(price/planned*100)/100};})};}
 export function revisionIsFinancial(original,draft){const old=invoiceRevisionDraft(original);return draft.lines.some(l=>{const prior=old.lines.find(x=>x.id===l.id);return !prior||['activity_price_snapshot','quantity_snapshot','billed_hours','amount'].some(k=>Number(l[k])!==Number(prior[k]));});}
+const revisionMeetingHours=(line={})=>{
+ const hours=Number(line.meeting_hours_snapshot ?? line.course_meeting_hours);
+ if(Number.isFinite(hours)&&hours>0)return hours;
+ const billed=Number(line.billed_hours),qty=Number(line.quantity_snapshot);
+ if(Number.isFinite(billed)&&billed>0&&Number.isFinite(qty)&&qty>0)return billed/qty;
+ return 1.5;
+};
 export function editInvoiceRevision(data,key,value,lineId){
  const d=data.invoiceRevisionDraft;if(!d)return;
  if(lineId){const l=d.lines.find(x=>x.id===lineId);if(!l)return;
   const old=data.invoiceRevisionContext.account.finance_transaction_account_lines.find(x=>x.id===lineId);
   const service=Number(old.billed_hours)===0;
+  const meetingHours=revisionMeetingHours(old);
   if(key==='meeting_unit_price'){
    const unit=Number(value);
    if(!Number.isFinite(unit)||unit<0)return;
@@ -29,15 +37,15 @@ export function editInvoiceRevision(data,key,value,lineId){
     const planned=Number(old.planned_meeting_count_snapshot)||1;
     l.activity_price_snapshot=Math.round(unit*planned*100)/100;
     const factor=l.activity_price_snapshot/Number(old.activity_price_snapshot);
-    l.amount=Math.round((old.billing_coverage==='full_funding'?Number(old.amount)*factor:Number(old.funding_amount_snapshot)*factor*l.billed_hours/(planned*1.5))*100)/100;
+    l.amount=Math.round((old.billing_coverage==='full_funding'?Number(old.amount)*factor:Number(old.funding_amount_snapshot)*factor*l.billed_hours/(planned*meetingHours))*100)/100;
    }
   } else {
    l[key]=['activity_price_snapshot','quantity_snapshot','billed_hours','amount'].includes(key)?Number(value):value;
-   if(!service&&key==='quantity_snapshot')l.billed_hours=l.quantity_snapshot*1.5;
-   if(!service&&key==='billed_hours'&&Number.isInteger(l.billed_hours/1.5))l.quantity_snapshot=l.billed_hours/1.5;
+   if(!service&&key==='quantity_snapshot')l.billed_hours=l.quantity_snapshot*meetingHours;
+   if(!service&&key==='billed_hours'&&Number.isInteger(l.billed_hours/meetingHours))l.quantity_snapshot=l.billed_hours/meetingHours;
    if(['activity_price_snapshot','quantity_snapshot','billed_hours'].includes(key)){
     const factor=l.activity_price_snapshot/Number(old.activity_price_snapshot);
-    l.amount=Math.round((old.billing_coverage==='full_funding'?Number(old.amount)*factor:service?Number(old.unit_price_snapshot||old.amount/Math.max(1,Number(old.quantity_snapshot)))*l.quantity_snapshot*factor:Number(old.funding_amount_snapshot)*factor*l.billed_hours/(Number(old.planned_meeting_count_snapshot)*1.5))*100)/100;
+    l.amount=Math.round((old.billing_coverage==='full_funding'?Number(old.amount)*factor:service?Number(old.unit_price_snapshot||old.amount/Math.max(1,Number(old.quantity_snapshot)))*l.quantity_snapshot*factor:Number(old.funding_amount_snapshot)*factor*l.billed_hours/(Number(old.planned_meeting_count_snapshot)*meetingHours))*100)/100;
    }
   }
   const planned=Number(old.planned_meeting_count_snapshot)||Number(l.quantity_snapshot)||1;
@@ -74,7 +82,7 @@ export function invoiceRevisionEditorHtml(data){
  <form data-invoice-revision-form><div class="ds-fin-manual__grid">${field('customer_name_snapshot',d.customer_name_snapshot)}${field('customer_email_snapshot',d.customer_email_snapshot,'','email')}${field('issue_date',d.issue_date,'','date')}${field('payment_due_date',d.payment_due_date,'','date')}</div>
  ${d.lines.map(l=>{const old=c.account.finance_transaction_account_lines.find(x=>x.id===l.id);return `<details class="ds-fin-payer" open><summary data-invoice-revision-line-summary="${e(l.id)}">${e(old.activity_name_snapshot)} · ${formatManualMoney(l.amount)} ₪</summary><div class="ds-fin-manual__grid">${field('school_name_snapshot',l.school_name_snapshot,l.id)}${field('service_description_snapshot',l.service_description_snapshot,l.id)}</div>
  <div class="ds-fin-manual__grid">${field('activity_price_snapshot',l.activity_price_snapshot,l.id,'number')}${field('meeting_unit_price',l.meeting_unit_price,l.id,'number')}${field('quantity_snapshot',l.quantity_snapshot,l.id,'number')}${Number(old.billed_hours)>0?field('billed_hours',l.billed_hours,l.id,'number'):''}${old.billing_rule==='completion' ? field('amount',l.amount,l.id,'number') : `<label>${e(labels.amount)}<input class="ds-input" readonly value="${e(formatManualMoney(l.amount))}" data-invoice-revision-amount="${e(l.id)}"></label>`}</div>
- ${Number(l.billed_hours)>0?`<small data-invoice-revision-hourly="${e(l.id)}">מחיר שעתי מחושב: ${formatManualMoney(Number(old.funding_amount_snapshot)/Number(old.activity_price_snapshot)*l.activity_price_snapshot/(Number(old.planned_meeting_count_snapshot)*1.5))} ₪</small>`:''}<p class="ds-fin-manual__recalc" data-invoice-revision-recalc="${e(l.id)}">סכום מחושב מחדש: <strong>${formatManualMoney(l.amount)} ₪</strong></p></details>`;}).join('')}
+ ${Number(l.billed_hours)>0?`<small data-invoice-revision-hourly="${e(l.id)}">מחיר שעתי מחושב: ${formatManualMoney(Number(old.funding_amount_snapshot)/Number(old.activity_price_snapshot)*l.activity_price_snapshot/(Number(old.planned_meeting_count_snapshot)*revisionMeetingHours(old)))} ₪</small>`:''}<p class="ds-fin-manual__recalc" data-invoice-revision-recalc="${e(l.id)}">סכום מחושב מחדש: <strong>${formatManualMoney(l.amount)} ₪</strong></p></details>`;}).join('')}
  <div data-invoice-revision-approval-summary>${invoiceRevisionApprovalHtml(data)}</div>
  ${!cancelled&&(!locked||['approved','rendering'].includes(r?.status))?`<button class="ds-btn ds-btn--primary" type="button" data-invoice-revision-preview>תצוגה מקדימה</button>`:''}
  ${locked?'<button class="ds-btn" type="button" data-invoice-revision-withdraw>ביטול הבקשה</button>':''}
@@ -133,7 +141,7 @@ export function bindInvoiceRevisions({root,data,api,refresh,reload}){
    const summary=root.querySelector(`[data-invoice-revision-line-summary="${line.id}"]`);if(summary)summary.textContent=`${old.activity_name_snapshot} · ${formatManualMoney(line.amount)} ₪`;
    const amount=root.querySelector(`[data-invoice-revision-amount="${line.id}"]`);if(amount)amount.value=formatManualMoney(line.amount);
    const recalc=root.querySelector(`[data-invoice-revision-recalc="${line.id}"]`);if(recalc)recalc.innerHTML=`סכום מחושב מחדש: <strong>${formatManualMoney(line.amount)} ₪</strong>`;
-   const hourly=root.querySelector(`[data-invoice-revision-hourly="${line.id}"]`);if(hourly)hourly.textContent=`מחיר שעתי מחושב: ${formatManualMoney(Number(old.funding_amount_snapshot)/Number(old.activity_price_snapshot)*line.activity_price_snapshot/(Number(old.planned_meeting_count_snapshot)*1.5))} ₪`;
+   const hourly=root.querySelector(`[data-invoice-revision-hourly="${line.id}"]`);if(hourly)hourly.textContent=`מחיר שעתי מחושב: ${formatManualMoney(Number(old.funding_amount_snapshot)/Number(old.activity_price_snapshot)*line.activity_price_snapshot/(Number(old.planned_meeting_count_snapshot)*revisionMeetingHours(old)))} ₪`;
   }
  };
  root.addEventListener('click',click);root.addEventListener('change',change);root._invoiceRevisionUnbind=()=>{root.removeEventListener('click',click);root.removeEventListener('change',change);};
