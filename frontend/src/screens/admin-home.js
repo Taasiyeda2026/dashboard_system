@@ -569,8 +569,28 @@ export const adminHomeScreen = {
           frame.referrerPolicy='no-referrer'; frame.allow='clipboard-write; fullscreen';
           const main=root.querySelector('[data-course-results-main]');
           if (!main) return;
-          let disposed=false;
+          let disposed=false, creatingAdoptDraft=false;
           async function receive(event) {
+            if(event.data?.type==='workshops:adopt-class-draft-request'){
+              if(disposed||!frame.isConnected||!canViewAdminOnlyTools()||event.origin!=='https://taasiyeda.work'||event.source!==frame.contentWindow||!/^[a-f0-9]{48}$/.test(event.data.nonce||'')||!['','yael','esraa'].includes(event.data.marketing))return;
+              const nonce=event.data.nonce;
+              const respond=(payload)=>{if(!disposed&&frame.isConnected)event.source.postMessage({type:'workshops:adopt-class-draft-result',nonce,...payload},'https://taasiyeda.work')};
+              if(creatingAdoptDraft){respond({error:'כבר מתבצעת יצירת טיוטה.'});return}
+              const user=state?.user;
+              const owner=user?.auth_user_id;
+              const stillAuthorized=()=>!disposed&&frame.isConnected&&canViewAdminOnlyTools()&&!!owner&&state?.user?.auth_user_id===owner;
+              creatingAdoptDraft=true;
+              try{
+                const session=await supabase.auth.getUser();
+                if(session.error||session.data?.user?.id!==owner||!stillAuthorized())throw Error('נדרשת התחברות מורשית לדשבורד.');
+                const {createAdoptClassOutlookDraft}=await import('../microsoft/adopt-class-draft.js');
+                const loginHint=[user.auth_email,user.email].find(e=>typeof e==='string'&&e.toLowerCase().endsWith('@think.org.il'))||'';
+                const result=await createAdoptClassOutlookDraft({marketing:event.data.marketing,loginHint,stillAuthorized});
+                respond({url:result.url});
+              }catch(error){respond({error:String(error?.message||'לא ניתן ליצור טיוטה ב-Outlook.').slice(0,250)})}
+              finally{creatingAdoptDraft=false}
+              return;
+            }
             if(disposed || !frame.isConnected || !canViewAdminOnlyTools() || event.origin!=='https://taasiyeda.work' || event.source!==frame.contentWindow || event.data?.type!=='workshops:dashboard-session-request' || !/^[a-f0-9]{48}$/.test(event.data?.nonce||''))return;
             const nonce=event.data.nonce;
             let token=null;
