@@ -6,6 +6,8 @@ test('shared Microsoft token acquisition is silent and an unavailable session do
   let request;
   assert.deepEqual(await financeDelegatedHeaders(user,async(...args)=>{request=args;return 'token';}),{'x-microsoft-mail-token':'token'});
   assert.deepEqual(request,[user.email,{interactive:false}]);
+  assert.deepEqual(await financeDelegatedHeaders(user,async(...args)=>{request=args;return 'approved-token';},{interactive:true}),{'x-microsoft-mail-token':'approved-token'});
+  assert.deepEqual(request,[user.email,{interactive:true}]);
   assert.deepEqual(await financeDelegatedHeaders(user,async()=>''),{});
   assert.deepEqual(await financeDelegatedHeaders(user,async()=>{throw Error('signed_out');}),{});
 });
