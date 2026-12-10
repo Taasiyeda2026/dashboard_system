@@ -52,7 +52,7 @@ test('edit request submission uses can_request_edit and its legacy alias, never 
 test('default_view is normalized only to an allowed active route', async () => {
   const src = await readApiSource();
   assert.match(src, /const preferred = flat\.default_view === 'operations' \? 'operations-management' : flat\.default_view;/);
-  assert.match(src, /return allowedRoutes\.includes\(preferred\) \? preferred : \(allowedRoutes\[0\] \|\| 'my-data'\);/);
+  assert.match(src, /return allowedRoutes\.includes\(preferred\) \? preferred : \(allowedRoutes\[0\] \|\| ''\);/);
   assert.doesNotMatch(src, /['"]operations['"]\s*[,\]]/);
 });
 
@@ -68,6 +68,6 @@ test('role permission templates grant catalog and orders but not edit-review to 
 
 test('shell route navigation is delegated so newly rendered operations tabs stay clickable', async () => {
   const mainSource = await readFile(new URL('../frontend/src/main.js', import.meta.url), 'utf8');
-  assert.match(mainSource, /document\.addEventListener\('click', \(event\) => \{\s*const button = event\.target\?\.closest\?\.\('\[data-route\]'\);\s*if \(button\) navigateToRoute\(button\.dataset\.route\);/s);
+  assert.match(mainSource, /document\.addEventListener\('click', \(event\) => \{[^]*?const button = event\.target\?\.closest\?\.\('\[data-route\]'\);\s*if \(button\) navigateToRoute\(button\.dataset\.route\);/s);
   assert.doesNotMatch(mainSource, /document\.querySelectorAll\('\[data-route\]'\)\.forEach\(\(button\) => \{\s*button\.addEventListener\('click',[\s\S]*?navigateToRoute\(button\.dataset\.route\)/);
 });

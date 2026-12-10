@@ -818,3 +818,5 @@ config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-gefen-basket-114-20261205-v1`;
 config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-gefen-question-documents-20261205-v1`;
 config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-gefen-stem-initialization-20261205-v1`;
 config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-gefen-stem-status-20261205-v1`;
+
+config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-verified-dashboard-session-20261210-v1`;

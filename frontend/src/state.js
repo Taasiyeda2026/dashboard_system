@@ -219,6 +219,10 @@ export function setSession(session) {
     sessionStorage.removeItem('ds_session_alive');
     return;
   }
+  state.authSessionReady = false;
+  state.permissionsReady = false;
+  state.routes = [];
+  state.effectiveRoutes = [];
   state.token = session.token;
   const claims = parseTokenPayloadClaims(session.token);
   state.user = {

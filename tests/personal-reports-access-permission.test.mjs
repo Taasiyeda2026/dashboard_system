@@ -56,8 +56,8 @@ test('personal reports screen blocks users without profile personal reports acce
 
 test('main syncs can_access_personal_reports from bootstrap', async () => {
   const source = await readFile(MAIN_FILE, 'utf8');
-  assert.match(source, /state\.user\.can_access_personal_reports = !!bootstrap\.has_personal_reports_access/);
-  assert.match(source, /state\.user\.profile_is_active = bootstrap\.profile_is_active !== false/);
+  assert.match(source, /can_access_personal_reports: !!bootstrap\.has_personal_reports_access/);
+  assert.match(source, /profile_is_active: bootstrap\.profile_is_active !== false/);
 });
 
 test('main waits for Supabase auth session before bootstrap permission sync', async () => {
@@ -94,7 +94,7 @@ test('login and bootstrap expose personal_reports_manager without granting admin
 
 test('main syncs personal_reports_manager from bootstrap', async () => {
   const source = await readFile(MAIN_FILE, 'utf8');
-  assert.match(source, /state\.user\.personal_reports_manager = !!bootstrap\.has_personal_reports_manager/);
+  assert.match(source, /personal_reports_manager: !!bootstrap\.has_personal_reports_manager/);
 });
 
 test('approved matrix stores personal reports manager canonically without granting admin tools', async () => {

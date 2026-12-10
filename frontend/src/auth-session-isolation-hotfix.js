@@ -1,5 +1,5 @@
 import { state } from './state.js';
-import { SCREEN_CACHE_STORAGE_PREFIX } from './cache-persist.js';
+import { SCREEN_CACHE_STORAGE_PREFIX, screenCacheStorageKey } from './cache-persist.js';
 import { supabase } from './supabase-client.js';
 import { applyDashboardAuthEvent } from './session-security-lifecycle.js';
 
@@ -9,6 +9,7 @@ const TOKEN_KEY = 'dashboard_token';
 const SESSION_MARKER_KEY = 'ds_session_alive';
 const SCREEN_CACHE_PREFIXES = [
   SCREEN_CACHE_STORAGE_PREFIX,
+  'ds_screen_cache_v2',
   'dashboard_screen_cache_v1',
   'dashboard_screen_cache:'
 ];
@@ -204,8 +205,8 @@ export function clearUserScopedDashboardCachesIfOwnerUnknown() {
   const snapshot = safeJsonParse(localStorage.getItem(ROUTES_KEY));
   if (!snapshot) return false;
   const storedUser = storedDashboardUser();
-  if (!storedUser) {
-    clearUserScopedDashboardCaches();
+  if (!snapshot.owner || snapshot.owner !== screenCacheStorageKey(storedUser)) {
+    try { localStorage.removeItem(ROUTES_KEY); } catch { /* ignore */ }
     return true;
   }
   return false;

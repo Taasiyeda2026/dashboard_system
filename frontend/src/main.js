@@ -9,7 +9,7 @@ import { config } from './config.js';
 import { ACTIVE_ACTIVITY_SEASON, globalActivityPeriodLabel, globalActivityPeriodFullLabel, globalActivityPeriodOptions, normalizeGlobalActivityPeriod } from './screens/shared/summer-activity.js';
 import { state, setSession, defaultClientSettings, setGlobalActivityPeriod, setArchiveActivityPeriod } from './state.js';
 import { resetDashboardSessionTimeoutState } from './session-security-runtime.js';
-import { SCREEN_CACHE_STORAGE_PREFIX, persistCacheEntry, deletePersistedCacheEntry, deletePersistedCacheByPrefixes } from './cache-persist.js';
+import { SCREEN_CACHE_STORAGE_PREFIX, screenCacheStorageKey, readPersistedScreenCache, writePersistedScreenCache, persistCacheEntry, deletePersistedCacheEntry, deletePersistedCacheByPrefixes } from './cache-persist.js';
 import { escapeHtml } from './screens/shared/html.js';
 import { hebrewRole, translateApiErrorForUser } from './screens/shared/ui-hebrew.js';
 import { createSharedInteractionLayer } from './screens/shared/interactions.js';
@@ -114,6 +114,8 @@ let latestNavigationRoute = '';
 let activeRouteTransitionLabel = null;
 const activeConsoleTimers = new Set();
 let shellEventsBound = false;
+let mountedShellPermissions = '';
+let permissionsRefresh = null;
 /** Timestamp (performance.now()) when the most recent navigation to the activities route began. */
 let activitiesNavStartMs = 0;
 const STABILITY_HOTFIX_DISABLE_BACKGROUND_REFRESH = false;
@@ -121,6 +123,7 @@ const STABILITY_HOTFIX_DISABLE_PERSISTENT_SCREEN_CACHE = false;
 /** Single switch: off = unregister all SW and skip registration (no stale shell risk during incidents). */
 const SERVICE_WORKER_ENABLED = true;
 const ROUTE_LOAD_GUARD_MS = 25000;
+const BOOTSTRAP_GUARD_MS = 15000;
 const ROUTE_LOAD_ERROR_HE = 'טעינת המסך נמשכת זמן רב מדי. נסו לרענן או להיכנס שוב.';
 const SUPABASE_READONLY_CUTOVER = false;
 const SUPABASE_READONLY_ROUTES = ['dashboard', 'activities', 'week', 'month', 'instructors', 'end-dates', 'exceptions', 'archive'];
@@ -155,7 +158,7 @@ function clearStaleBuildStorageIfNeeded() {
       localStorage.removeItem('dashboard_routes');
       localStorage.removeItem('dashboard_screen_cache_v1');
       Object.keys(localStorage)
-        .filter((storageKey) => storageKey.startsWith(SCREEN_CACHE_STORAGE_PREFIX))
+        .filter((key) => key.startsWith(SCREEN_CACHE_STORAGE_PREFIX) || key.startsWith('ds_screen_cache_v2:'))
         .forEach((storageKey) => localStorage.removeItem(storageKey));
       console.info('[build-version-changed]', { previous, current, cleared: ['dashboard_routes', 'screen_cache'] });
     }
@@ -383,17 +386,12 @@ function finishRouteTransition(transitionLabel, requestedRoute, cacheKey, mountS
 }
 
 // ─── LocalStorage screen-data cache ───────────────────────────────────────
-// Keys include a user-id prefix so different users on the same browser don't
+// Keys include the authenticated identity so users on the same browser don't
 // share data. Entries survive page reloads so the first navigation after a
 // refresh shows cached content immediately (stale-while-revalidate handles
 // the async refresh in the background).
 // persistCacheEntry and SCREEN_CACHE_STORAGE_PREFIX are imported from ./cache-persist.js
 const SCREEN_CACHE_MAX_AGE_MS = 8 * 60 * 60 * 1000; // 8 hours — after this ignore stored entry
-
-function _storageKey() {
-  const uid = state.user?.user_id || 'anon';
-  return `${SCREEN_CACHE_STORAGE_PREFIX}:${uid}`;
-}
 
 function persistCacheDelete(key) {
   if (STABILITY_HOTFIX_DISABLE_PERSISTENT_SCREEN_CACHE) return;
@@ -405,9 +403,8 @@ function persistCacheDelete(key) {
 function restoreScreenCacheFromStorage() {
   if (STABILITY_HOTFIX_DISABLE_PERSISTENT_SCREEN_CACHE) return;
   try {
-    const raw = localStorage.getItem(_storageKey());
-    if (!raw) return;
-    const stored = JSON.parse(raw);
+    const stored = readPersistedScreenCache();
+    if (!stored) return;
     const now = Date.now();
     let changed = false;
     Object.entries(stored).forEach(([k, v]) => {
@@ -425,7 +422,7 @@ function restoreScreenCacheFromStorage() {
         state.screenDataCache[k] = { ...v, data, t: 0, storedAt: v.t, restoredFromStorage: true };
       }
     });
-    if (changed) localStorage.setItem(_storageKey(), JSON.stringify(stored));
+    if (changed) writePersistedScreenCache(stored);
   } catch { /* ignore */ }
 }
 
@@ -441,12 +438,18 @@ function isDesktopViewport() {
   return typeof window !== 'undefined' && window.matchMedia('(min-width: 960px)').matches;
 }
 
-function flushPaint() {
-  return new Promise((resolve) => {
-    requestAnimationFrame(() => {
-      requestAnimationFrame(resolve);
-    });
+function withDeadline(operation, delay, code) {
+  let timer;
+  const deadline = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(code)), delay);
   });
+  return Promise.race([operation, deadline]).finally(() => clearTimeout(timer));
+}
+
+function flushPaint() {
+  // A hidden tab can suspend animation frames. The data request still needs to start.
+  const paint = new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  return withDeadline(paint, 120, 'paint_timeout').catch(() => {});
 }
 
 function screenLoadingMarkup() {
@@ -487,28 +490,12 @@ function screenLoadingMarkup() {
 function saveRoutesToStorage(routes, defaultRoute, clientSettings) {
   try {
     localStorage.setItem('dashboard_routes', JSON.stringify({
+      owner: screenCacheStorageKey(),
       routes,
       defaultRoute,
       clientSettings: clientSettings || {}
     }));
   } catch {}
-}
-
-function applyBootstrapFromLoginData(data) {
-  if (!data || !Array.isArray(data.routes) || !data.routes.length) return;
-  try { localStorage.removeItem('dashboard_routes'); } catch { /* ignore */ }
-  if (data.client_settings && typeof data.client_settings === 'object') {
-    state.clientSettings = { ...defaultClientSettings(), ...data.client_settings };
-  }
-  const effectiveRoutes = applySettingsToRoutes(data.routes, state.clientSettings);
-  state.routes = effectiveRoutes;
-  state.effectiveRoutes = effectiveRoutes;
-  enforceProposalsAgreementsRoute();
-  enforceCourseSchedulingRoute();
-  enforceImpactFeedbackRoute();
-  state.route = resolveInitialAuthenticatedRoute(data.default_route, state.effectiveRoutes);
-  saveRoutesToStorage(state.routes, state.route, state.clientSettings);
-  consumePendingRouteFromUrlOrSession();
 }
 
 const screenLabels = {
@@ -793,11 +780,17 @@ function isAdminRole(user = state?.user || {}) {
   return String(user?.role || '').trim().toLowerCase() === 'admin';
 }
 
+const INSTRUCTOR_PERSONAL_ROUTES = new Set([
+  'my-data', 'instructor-dashboard', 'instructor-calendar', 'instructor-work-schedule',
+  'instructor-completion-approvals', 'instructor-guidelines'
+]);
+
 function routeAllowedByRole(route, user = state?.user || {}) {
   if (route === GEFEN_TENDER_ROUTE) return hasPersonalGefenTenderAccess(user);
   if (route === PERSONAL_EDUCATION_ROUTE) return isPersonalEducationViewer(user);
-  // The legacy reports route is not part of the instructor experience, on either viewport.
-  if (route === 'instructor-reports' && String(user?.role || '').trim() === 'instructor') return false;
+  const instructor = String(user?.role || '').trim() === 'instructor';
+  if (route === 'instructor-reports') return false;
+  if (INSTRUCTOR_PERSONAL_ROUTES.has(route)) return instructor;
   if (route === 'impact-feedback') return canViewImpactFeedback(user) || isFeedbackInstructor(user);
   return true;
 }
@@ -873,6 +866,7 @@ function redirectIfDisabledRoute() {
 }
 
 function isAllowedRoute(route) {
+  if (!state.permissionsReady && !SUPABASE_READONLY_CUTOVER) return false;
   if (PERMANENTLY_DISABLED_ROUTES.has(route)) return false;
   if (!routeAllowedByRole(route)) return false;
   if (isAssociationChairViewer(state?.user)) {
@@ -939,7 +933,7 @@ function resolveAllowedDefaultRoute(preferred, routes) {
   }
   const knownRoutes = Array.isArray(routes) ? routes.filter((r) => !!screenLoaders[r] && !PERMANENTLY_DISABLED_ROUTES.has(r) && routeAllowedByRole(r)) : [];
   if (preferred && screenLoaders[preferred] && knownRoutes.includes(preferred)) return preferred;
-  return knownRoutes[0] || 'my-data';
+  return knownRoutes[0] || '';
 }
 
 function resolveInitialAuthenticatedRoute(preferred, routes) {
@@ -1299,11 +1293,19 @@ function shell(content) {
   `;
 }
 
+function shellPermissions() {
+  return JSON.stringify([screenCacheStorageKey(), state.user?.role, state.user?.permissions, effectiveRoutes(), state.clientSettings?.navigation]);
+}
+
+function paintShell(content) {
+  app.innerHTML = shell(content);
+  mountedShellPermissions = shellPermissions();
+}
+
 function renderShellLoadingImmediately() {
   if (!state.token || !effectiveRoutes().length) return;
-  const shellExists = !!document.querySelector('.app-shell #screenRoot');
-  if (shellExists) return;
-  app.innerHTML = shell(screenLoadingMarkup());
+  if (document.querySelector('.app-shell #screenRoot')) return;
+  paintShell(screenLoadingMarkup());
   bindShell();
   bindAccentPickerOnce();
   applyGlobalAccent(accentNameFromStorage(state.clientSettings));
@@ -1588,8 +1590,10 @@ async function loadScreenDataWithCache(screen) {
     return inflight;
   }
 
+  const cache = state.screenDataCache;
   const p = screen.load({ api, state })
     .then((data) => {
+      if (inflightRequests.get(key) !== p || state.screenDataCache !== cache) return data;
       if (routePerfEnabled) {
         const dur = Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - routePerfStart);
         console.info('[route-load]', {
@@ -1612,7 +1616,7 @@ async function loadScreenDataWithCache(screen) {
       return data;
     })
     .catch((err) => {
-      inflightRequests.delete(key);
+      if (inflightRequests.get(key) === p) inflightRequests.delete(key);
       throw err;
     });
   inflightRequests.set(key, p);
@@ -1634,10 +1638,13 @@ async function backgroundRefreshScreen(screen, cacheKey) {
   setRouteRefreshing(true);
   const guardedToken = activeNavigationToken;
   const guardedRoute = state.route;
+  const cache = state.screenDataCache;
+  let p;
   try {
-    const p = screen.load({ api, state, forceRefresh: true });
+    p = screen.load({ api, state, forceRefresh: true });
     inflightRequests.set(cacheKey, p);
     const data = await p;
+    if (inflightRequests.get(cacheKey) !== p || cache !== state.screenDataCache) return;
     inflightRequests.delete(cacheKey);
     const entry = { data, t: Date.now() };
     state.screenDataCache[cacheKey] = entry;
@@ -1877,146 +1884,110 @@ function rerenderActivitiesViewOnly(screen, screenRoot) {
   bindScreen(screen, screenRoot, hit.data);
 }
 
-/**
- * Synchronously restores routes + screen cache from localStorage.
- * Returns true when routes were successfully loaded.
- * Used for instant paint on page refresh — bootstrap then runs in the background.
- */
-function tryRestoreRoutesInstant() {
-  if (!state.token) return false;
-  if (state.routes.length) return true;
+function readOwnedRouteSnapshot() {
   try {
-    const raw = localStorage.getItem('dashboard_routes');
-    if (!raw) return false;
-    const saved = JSON.parse(raw);
-    if (!saved || !Array.isArray(saved.routes) || !saved.routes.length) return false;
-    if (saved.clientSettings && typeof saved.clientSettings === 'object') {
-      state.clientSettings = { ...defaultClientSettings(), ...saved.clientSettings };
-    }
-    const effectiveR = applySettingsToRoutes(saved.routes, state.clientSettings);
-    state.routes = effectiveR;
-    state.effectiveRoutes = effectiveR;
-    enforceProposalsAgreementsRoute();
-    enforceCourseSchedulingRoute();
-    enforceImpactFeedbackRoute();
-    state.route = resolveInitialAuthenticatedRoute(saved.defaultRoute || '', state.effectiveRoutes);
-    restoreScreenCacheFromStorage();
-    return true;
-  } catch { return false; }
+    const saved = JSON.parse(localStorage.getItem('dashboard_routes') || 'null');
+    return saved?.owner === screenCacheStorageKey() ? saved : null;
+  } catch { return null; }
 }
 
-function applyBootstrapUserFlags(bootstrap) {
-  if (!bootstrap?.profile || !state.user) return;
-  const fn = bootstrap.profile.full_name != null ? String(bootstrap.profile.full_name).trim() : '';
-  if (fn) state.user.full_name = fn;
-  const un = bootstrap.profile.username != null ? String(bootstrap.profile.username).trim() : '';
-  if (un) state.user.username = un;
-  state.user.display_role2 =
-    bootstrap.profile.display_role2 != null ? String(bootstrap.profile.display_role2) : '';
-  if (bootstrap.profile.display_role_label != null) {
-    state.user.display_role_label = String(bootstrap.profile.display_role_label);
+function applyAuthenticatedBootstrap(bootstrap, { restore = false, preserveRoute = false } = {}) {
+  const profile = bootstrap.profile;
+  const current = state.user;
+  if (!profile?.auth_user_id || profile.auth_user_id !== current?.auth_user_id
+      || profile.user_id !== current.user_id || !profile.is_active) {
+    throw new Error('unauthorized');
   }
-  if (bootstrap.permission_flags && typeof bootstrap.permission_flags === 'object') {
-    Object.assign(state.user, bootstrap.permission_flags);
-    state.user.permissions = { ...(state.user.permissions || {}), ...bootstrap.permission_flags };
-  }
-  state.user.can_add_activity = permissionEnabled(bootstrap.can_add_activity);
-  state.user.can_edit_direct = permissionEnabled(bootstrap.can_edit_direct);
-  state.user.can_request_edit = permissionEnabled(bootstrap.can_request_edit);
-  state.user.can_review_requests = permissionEnabled(bootstrap.can_review_requests);
-  state.user.can_request_create_activity = permissionEnabled(bootstrap.can_request_create_activity);
-  state.user.finance_access = !!bootstrap.has_finance_access;
-  state.user.profile_is_active = bootstrap.profile_is_active !== false;
-  state.user.can_access_personal_reports = !!bootstrap.has_personal_reports_access;
-  state.user.personal_reports_manager = !!bootstrap.has_personal_reports_manager;
+
+  const snapshot = restore && !preserveRoute ? readOwnedRouteSnapshot() : null;
+  const previousRoute = state.route;
+  const previousPermissions = shellPermissions();
+  const user = { ...current };
+  for (const key of Object.keys(current.permissions || {})) delete user[key];
+  const permissions = bootstrap.permission_flags || {};
+  state.user = {
+    ...user, ...permissions, ...profile,
+    permissions,
+    can_add_activity: permissionEnabled(bootstrap.can_add_activity),
+    can_edit_direct: permissionEnabled(bootstrap.can_edit_direct),
+    can_request_edit: permissionEnabled(bootstrap.can_request_edit),
+    can_review_requests: permissionEnabled(bootstrap.can_review_requests),
+    can_request_create_activity: permissionEnabled(bootstrap.can_request_create_activity),
+    finance_access: !!bootstrap.has_finance_access,
+    profile_is_active: bootstrap.profile_is_active !== false,
+    can_access_personal_reports: !!bootstrap.has_personal_reports_access,
+    personal_reports_manager: !!bootstrap.has_personal_reports_manager
+  };
+  state.clientSettings = { ...defaultClientSettings(), ...bootstrap.client_settings };
+  state.routes = applySettingsToRoutes(bootstrap.routes || [], state.clientSettings);
+  state.effectiveRoutes = state.routes;
+  enforceProposalsAgreementsRoute();
+  enforceCourseSchedulingRoute();
+  enforceImpactFeedbackRoute();
   if (hasActivitiesRouteAccess() && !state.effectiveRoutes.includes('activities')) {
     state.effectiveRoutes = [...state.effectiveRoutes, 'activities'];
     state.routes = state.effectiveRoutes;
   }
+
+  const routes = effectiveRoutes();
+  const preferred = routes.includes(snapshot?.defaultRoute) ? snapshot.defaultRoute : bootstrap.default_route;
+  state.route = preserveRoute && routes.includes(previousRoute)
+    ? previousRoute
+    : resolveInitialAuthenticatedRoute(preferred, routes);
+  if (!state.route) throw new Error('unauthorized');
+  if (previousPermissions !== shellPermissions()) {
+    state.screenDataCache = {};
+    inflightRequests.clear();
+  }
+  state.authSessionReady = true;
+  state.permissionsReady = true;
   localStorage.setItem('dashboard_user', JSON.stringify(state.user));
+  saveRoutesToStorage(state.routes, state.route, state.clientSettings);
+  if (!preserveRoute || previousPermissions !== shellPermissions()) restoreScreenCacheFromStorage();
+  consumePendingRouteFromUrlOrSession();
   logRuntimePermissionSnapshot('bootstrap');
 }
 
-
-async function prepareAuthenticatedSupabaseSession() {
-  if (!state.token) {
-    state.authSessionReady = false;
-    state.permissionsReady = true;
-    return null;
+async function restoreSession({ preserveRoute = false } = {}) {
+  const expectedUser = state.user;
+  const expectedToken = state.token;
+  const session = await withDeadline(waitForSupabaseAuthSession(), BOOTSTRAP_GUARD_MS, 'route_load_timeout');
+  if (!session?.user?.id || session.user.id !== expectedUser?.auth_user_id) {
+    throw new Error('unauthorized');
   }
-  state.permissionsReady = false;
-  const session = await waitForSupabaseAuthSession();
-  state.authSessionReady = !!session?.user?.id;
-  return session;
-}
-
-function applyBootstrapRoutes(bootstrap) {
-  const prevRouteSet = new Set(state.effectiveRoutes || []);
-  if (bootstrap.client_settings && typeof bootstrap.client_settings === 'object') {
-    state.clientSettings = { ...defaultClientSettings(), ...bootstrap.client_settings };
-  }
-  const normalizedRoutes = applySettingsToRoutes(bootstrap.routes || [], state.clientSettings);
-  state.routes = normalizedRoutes;
-  state.effectiveRoutes = normalizedRoutes;
-  enforceProposalsAgreementsRoute();
-  enforceCourseSchedulingRoute();
-  enforceImpactFeedbackRoute();
-  const newDefault = resolveAllowedDefaultRoute(bootstrap.default_route, state.effectiveRoutes);
-  saveRoutesToStorage(state.routes, newDefault, state.clientSettings);
-  applyBootstrapUserFlags(bootstrap);
-  state.permissionsReady = true;
-  const routesChanged = normalizedRoutes.length !== prevRouteSet.size ||
-    normalizedRoutes.some((r) => !prevRouteSet.has(r));
-  return { routesChanged, newDefault };
-}
-
-/**
- * Fetches a fresh bootstrap in the background and silently updates state.
- * Called after instant-restore so permissions/profile stay up to date.
- * If the current route is no longer allowed after the update, re-renders.
- */
-function backgroundSyncBootstrap() {
-  if (!state.token) return;
-  prepareAuthenticatedSupabaseSession()
-    .then(() => api.bootstrap())
-    .then((bootstrap) => {
-      const { routesChanged, newDefault } = applyBootstrapRoutes(bootstrap);
-      if (!isAllowedRoute(state.route)) {
-        state.route = newDefault;
-        render().catch(() => {});
-      } else if (routesChanged) {
-        render().catch(() => {});
-      } else {
-        updateNavActiveClasses();
-        if (state.route === 'personal-reports') render().catch(() => {});
-      }
-      refreshOpenEditRequestsCount().catch(() => {});
-      refreshPendingApprovedProposalsCount().catch(() => {});
-      purgeProposalsRelatedCaches();
-    })
-    .catch(() => {
-      state.permissionsReady = true;
-    });
-}
-
-async function restoreSession() {
-  if (!state.token) return;
-  if (state.routes.length) return;
-
-  restoreScreenCacheFromStorage();
-  await prepareAuthenticatedSupabaseSession();
-  const bootstrap = await api.bootstrap();
-  applyBootstrapRoutes(bootstrap);
-  state.route = resolveInitialAuthenticatedRoute(bootstrap.default_route, state.effectiveRoutes);
-  saveRoutesToStorage(state.routes, state.route, state.clientSettings);
-  consumePendingRouteFromUrlOrSession();
-  clearFinancePrefsIfUserChanged(state.user?.user_id);
+  const bootstrap = await withDeadline(api.bootstrap(), BOOTSTRAP_GUARD_MS, 'route_load_timeout');
+  const { data } = await withDeadline(supabase.auth.getSession(), BOOTSTRAP_GUARD_MS, 'route_load_timeout');
+  if (state.token !== expectedToken || state.user !== expectedUser) throw new Error('session_changed');
+  if (data?.session?.user?.id !== session.user.id) throw new Error('unauthorized');
+  applyAuthenticatedBootstrap(bootstrap, { restore: true, preserveRoute });
+  clearFinancePrefsIfUserChanged(state.user.user_id);
   refreshOpenEditRequestsCount().catch(() => {});
   refreshPendingApprovedProposalsCount().catch(() => {});
-  purgeProposalsRelatedCaches();
+  if (!preserveRoute) purgeProposalsRelatedCaches();
+}
+
+function renderRouteLoadError(screenRoot, err) {
+  const isRouteTimeout = String(err?.message || '').includes('route_load_timeout');
+  const msg = isRouteTimeout
+    ? ROUTE_LOAD_ERROR_HE
+    : (translateApiErrorForUser(err?.message) || 'אירעה שגיאה בטעינת הדף');
+  const rawErrCode = String(err?.message || '').trim();
+  const debugLine = rawErrCode && rawErrCode !== msg
+    ? `<p style="font-size:0.78rem;color:#888;margin-top:4px;direction:ltr;text-align:start;">[${escapeHtml(rawErrCode)}]</p>`
+    : '';
+  screenRoot.innerHTML = `<div class="ds-loading-card" dir="rtl" role="alert">
+    <p style="color:var(--ds-color-danger,#c0392b);font-weight:600;">⚠ שגיאה בטעינת הדף</p>
+    <p>${escapeHtml(msg)}</p>
+    ${debugLine}
+    <button type="button" class="ds-btn ds-btn--sm" style="margin-top:8px" data-route-load-retry>נסה שוב</button>
+  </div>`;
+  screenRoot.querySelector('[data-route-load-retry]')?.addEventListener('click', () => { void render(); }, { once: true });
 }
 
 async function mountScreen() {
+  if (!state.permissionsReady && !SUPABASE_READONLY_CUTOVER) {
+    await restoreSession();
+  }
   if (await resumeInspirationBridge({ client: supabase, location: window.location, storage: window.sessionStorage })) return;
   if (await resumeSpinOffBridge({ client: supabase, location: window.location, storage: window.sessionStorage })) return;
   const centralPosterPolicy = posterBridgePolicy();
@@ -2039,15 +2010,8 @@ async function mountScreen() {
     isMobileNavOpen = false;
     document.body.classList.remove('is-shell-nav-open');
   }
-  if (!effectiveRoutes().length) {
-    if (tryRestoreRoutesInstant()) {
-      backgroundSyncBootstrap();
-    } else {
-      await restoreSession();
-    }
-  }
   consumePendingRouteFromUrlOrSession();
-  if (!isAllowedRoute(state.route)) state.route = resolveAuthenticatedRoute(state.route, state.routes);
+  if (!isAllowedRoute(state.route)) state.route = resolveAuthenticatedRoute(state.route);
 
   if (requestedRoute !== state.route) {
     const previousRequestedRoute = requestedRoute;
@@ -2074,14 +2038,18 @@ async function mountScreen() {
     closeMobileNav();
   }
 
-  let screen = await getScreen(state.route);
+  let screen = await withDeadline(getScreen(state.route), ROUTE_LOAD_GUARD_MS, 'route_load_timeout');
+  if (transitionToken !== activeNavigationToken || requestedRoute !== state.route) {
+    finishRouteTransition(transitionLabel, requestedRoute, screenDataCacheKey(), mountStartMs, transitionToken);
+    return;
+  }
   if (!screen) {
-    const fallback = effectiveRoutes().find((r) => !!screenLoaders[r]);
+    const fallback = effectiveRoutes().find((r) => !!screenLoaders[r] && isAllowedRoute(r));
     if (fallback) {
       state.route = fallback;
       requestedRoute = fallback;
       latestNavigationRoute = fallback;
-      screen = await getScreen(fallback);
+      screen = await withDeadline(getScreen(fallback), ROUTE_LOAD_GUARD_MS, 'route_load_timeout');
     }
   }
   if (!screen) throw new Error('מסך לא זמין');
@@ -2093,7 +2061,8 @@ async function mountScreen() {
   const rawEntry = !screen.load ? null : state.screenDataCache[cacheKey];
   const isStale = rawEntry && (Date.now() - rawEntry.t >= screenCacheTtl() || rawEntry.data?._is_stale === true);
 
-  const shellExists = !!(state.token && document.querySelector('.app-shell #screenRoot'));
+  const shellExists = !!(state.token && document.querySelector('.app-shell #screenRoot')
+    && mountedShellPermissions === shellPermissions());
   const firstAuthenticatedMount = !!(state.token && !hasMountedAuthenticatedShell);
   if (firstAuthenticatedMount && !firstAuthenticatedRenderTimerStarted) {
     firstAuthenticatedRenderTimerStarted = true;
@@ -2104,7 +2073,7 @@ async function mountScreen() {
     // First mount: build shell HTML.
     // Use any available entry (fresh or stale) to paint immediately.
     const shellBody = rawEntry ? screen.render(rawEntry.data, { state }) : screenLoadingMarkup();
-    app.innerHTML = shell(shellBody);
+    paintShell(shellBody);
     bindShell();
     bindAccentPickerOnce();
     applyGlobalAccent(accentNameFromStorage(state.clientSettings));
@@ -2168,15 +2137,14 @@ async function mountScreen() {
       firstDashboardSnapshotTimerStarted = true;
       beginPerfTimer('dashboardSheet:firstLoad');
     }
-    let routeLoadGuardTimer = null;
-    const routeLoadGuard = new Promise((_, reject) => {
-      routeLoadGuardTimer = setTimeout(() => reject(new Error('route_load_timeout')), ROUTE_LOAD_GUARD_MS);
-    });
+    const screenLoad = loadScreenDataWithCache(screen);
+    const pending = inflightRequests.get(cacheKey);
     let data;
     try {
-      data = await Promise.race([loadScreenDataWithCache(screen), routeLoadGuard]);
-    } finally {
-      clearTimeout(routeLoadGuardTimer);
+      data = await withDeadline(screenLoad, ROUTE_LOAD_GUARD_MS, 'route_load_timeout');
+    } catch (error) {
+      if (inflightRequests.get(cacheKey) === pending) inflightRequests.delete(cacheKey);
+      throw error;
     }
     endPerfTimer('route:loadData');
     // eslint-disable-next-line no-console
@@ -2223,23 +2191,7 @@ async function mountScreen() {
       endPerfTimer('dashboardSheet:firstLoad');
     }
     const screenRoot = document.getElementById('screenRoot');
-    if (screenRoot) {
-      const isRouteTimeout = String(err?.message || '').includes('route_load_timeout');
-      const msg = isRouteTimeout
-        ? ROUTE_LOAD_ERROR_HE
-        : (translateApiErrorForUser(err?.message) || 'אירעה שגיאה בטעינת הדף');
-      const rawErrCode = String(err?.message || '').trim();
-      const debugLine = rawErrCode && rawErrCode !== msg
-        ? `<p style="font-size:0.78rem;color:#888;margin-top:4px;direction:ltr;text-align:start;">[${escapeHtml(rawErrCode)}]</p>`
-        : '';
-      screenRoot.innerHTML = `<div class="ds-loading-card" dir="rtl" role="alert">
-        <p style="color:var(--ds-color-danger,#c0392b);font-weight:600;">⚠ שגיאה בטעינת הדף</p>
-        <p>${escapeHtml(msg)}</p>
-        ${debugLine}
-        <button type="button" class="ds-btn ds-btn--sm" style="margin-top:8px" data-route-load-retry>נסה שוב</button>
-      </div>`;
-      screenRoot.querySelector('[data-route-load-retry]')?.addEventListener('click', () => { void render(); }, { once: true });
-    }
+    if (screenRoot) renderRouteLoadError(screenRoot, err);
     // eslint-disable-next-line no-console
     console.warn('[route-load:failed]', {
       route: requestedRoute,
@@ -2300,8 +2252,19 @@ function bindShell() {
       refreshOpenEditRequestsCount().catch(() => {});
   }, 60000);
   document.addEventListener('visibilitychange', () => {
-    if (state.token && document.visibilityState === 'visible')
-      refreshOpenEditRequestsCount().catch(() => {});
+    if (!state.token || !state.permissionsReady || document.visibilityState !== 'visible' || permissionsRefresh) return;
+    const owner = screenCacheStorageKey();
+    const current = shellPermissions();
+    permissionsRefresh = restoreSession({ preserveRoute: true })
+      .then(() => {
+        if (current !== shellPermissions()) return render();
+      })
+      .catch((error) => {
+        if (error?.message !== 'unauthorized' || owner !== screenCacheStorageKey()) return;
+        setSession(null);
+        return render();
+      })
+      .finally(() => { permissionsRefresh = null; });
   });
 
   document.addEventListener('app:proposals-pending-updated', (e) => {
@@ -2325,33 +2288,30 @@ function bindShell() {
       }
       return;
     }
+    if (event.target?.closest?.('.app-shell #logoutBtn, .shell-logout-btn--mobile')) {
+      handleLogout();
+      return;
+    }
+    if (event.target?.closest?.('#mobileMenuBtn')) {
+      setMobileNavOpen(!isMobileNavOpen);
+      return;
+    }
+    if (event.target?.closest?.('[data-mobile-close]')) {
+      closeMobileNav();
+      return;
+    }
+    const external = event.target?.closest?.('.app-shell [data-external-url], .app-shell [data-external-url-blank]');
+    if (external?.dataset.externalUrlBlank) {
+      window.open(external.dataset.externalUrlBlank, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    if (external?.dataset.externalUrl) {
+      window.location.href = external.dataset.externalUrl;
+      return;
+    }
     const button = event.target?.closest?.('[data-route]');
     if (button) navigateToRoute(button.dataset.route);
   });
-
-  document.querySelectorAll('[data-external-url]').forEach((button) => {
-    button.addEventListener('click', () => {
-      window.location.href = button.dataset.externalUrl;
-    });
-  });
-
-  document.querySelectorAll('[data-external-url-blank]').forEach((button) => {
-    button.addEventListener('click', () => {
-      window.open(button.dataset.externalUrlBlank, '_blank', 'noopener,noreferrer');
-    });
-  });
-
-  document.getElementById('mobileMenuBtn')?.addEventListener('click', () => {
-    setMobileNavOpen(!isMobileNavOpen);
-  });
-
-  document.querySelectorAll('[data-mobile-close]').forEach((button) => {
-    button.addEventListener('click', closeMobileNav);
-  });
-
-
-  applyGlobalAccent(accentNameFromStorage(state.clientSettings));
-  bindAccentPickerOnce();
 
   const handleLogout = () => {
     ui.closeAll();
@@ -2403,10 +2363,7 @@ function bindShell() {
     }
     if (!wrap) setPeriodMenuOpen(false);
   });
-  document.getElementById('logoutBtn')?.addEventListener('click', handleLogout);
-  document.querySelectorAll('.shell-logout-btn--mobile').forEach((btn) => {
-    btn.addEventListener('click', handleLogout);
-  });
+
 }
 
 let _isRendering = false;
@@ -2438,7 +2395,8 @@ async function render() {
     if (!state.token) {
       lastRenderedRoute = null;
       isMobileNavOpen = false;
-      shellEventsBound = false;
+      mountedShellPermissions = '';
+      inflightRequests.clear();
       document.body.classList.remove('is-shell-nav-open');
       ui.closeAll();
       app.innerHTML = loginScreen.render(escapeHtml(loginInlineError), escapeHtml(systemNameDisplay()));
@@ -2460,7 +2418,9 @@ async function render() {
             beginPerfTimer('login:api.login');
             const loginApiStartMs = performance.now();
             console.info('[login username]', { username: userId });
-            const data = await api.login(userId, code);
+            const data = await withDeadline(api.login(userId, code), BOOTSTRAP_GUARD_MS, 'route_load_timeout');
+            const { data: auth } = await withDeadline(supabase.auth.getSession(), BOOTSTRAP_GUARD_MS, 'route_load_timeout');
+            if (auth?.session?.user?.id !== data?.user?.auth_user_id) throw new Error('unauthorized');
             loginApiDurationMs = performance.now() - loginApiStartMs;
             endPerfTimer('login:api.login');
             console.info('[login user]', {
@@ -2480,8 +2440,6 @@ async function render() {
               user: { id: data.user?.auth_user_id, last_sign_in_at: new Date().toISOString() }
             });
             setSession({ token: data.token, user: data.user });
-            state.authSessionReady = true;
-            state.permissionsReady = true;
             // A classroom activity opened this login in a popup. Complete its
             // secure SSO return before rendering the ordinary dashboard or
             // allowing a post-login service-worker refresh to race navigation.
@@ -2491,15 +2449,10 @@ async function render() {
               return 'inspiration-redirect';
             }
             clearFinancePrefsIfUserChanged(data.user?.user_id);
-            // Restore this user's persisted screen cache so the first navigation
-            // (e.g. activities) can show stale-while-revalidate data immediately
-            // instead of waiting for a full Supabase fetch.
-            // Must run after setSession() so _storageKey() resolves to <user_id>.
-            restoreScreenCacheFromStorage();
             endPerfTimer('login:setSession');
             beginPerfTimer('login:applyBootstrap');
             const bootstrapApplyStartMs = performance.now();
-            applyBootstrapFromLoginData(data);
+            applyAuthenticatedBootstrap(data);
             console.info('[effectiveRoutes after applySettingsToRoutes]', {
               effectiveRoutes: effectiveRoutes(),
               default_route: state.route
@@ -2516,7 +2469,7 @@ async function render() {
             console.info('[first-route-render:start]', { route: state.route });
             loginInlineError = '';
             endPerfTimer('login:applyBootstrap');
-            mountScreen().then(() => {
+            render().then(() => {
               // eslint-disable-next-line no-console
               console.info('[first-route-render:success]', { route: state.route });
               if (loginPerfStartMs > 0 && !initialRoutePerfReported) {
@@ -2562,7 +2515,9 @@ async function render() {
             endPerfTimer('login:setSession');
             endPerfTimer('login:applyBootstrap');
             endPerfTimer('login:scheduleRender');
-            const msg = translateApiErrorForUser(error?.message);
+            const msg = error?.message === 'route_load_timeout'
+              ? ROUTE_LOAD_ERROR_HE
+              : translateApiErrorForUser(error?.message);
             if (errorNode) errorNode.textContent = msg;
             rollbackToLogin(msg);
             throw error;
@@ -2578,7 +2533,10 @@ async function render() {
     if (!state.token) {
       _pendingRender = true;
     } else {
-      throw err;
+      const screenRoot = document.getElementById('screenRoot');
+      if (!state.permissionsReady || !screenRoot) throw err;
+      setShellNavBusy(false);
+      renderRouteLoadError(screenRoot, err);
     }
   } finally {
     _isRendering = false;
@@ -2631,7 +2589,9 @@ if (!globalThis.__DASHBOARD_SKIP_AUTO_RENDER__) {
   }
 
   render().catch((error) => {
-    loginInlineError = translateApiErrorForUser(error?.message);
+    loginInlineError = error?.message === 'route_load_timeout'
+      ? ROUTE_LOAD_ERROR_HE
+      : translateApiErrorForUser(error?.message);
     setSession(null);
     render().catch(() => {});
   });
