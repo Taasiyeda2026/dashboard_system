@@ -14,11 +14,11 @@ const cachePersistSource = await readFile(
 test('logout cleanup includes the current persisted screen-cache prefix', () => {
   assert.match(
     cachePersistSource,
-    /export const SCREEN_CACHE_STORAGE_PREFIX = 'ds_screen_cache_v2';/
+    /export const SCREEN_CACHE_STORAGE_PREFIX = 'ds_screen_cache_v3';/
   );
   assert.match(
     isolationSource,
-    /import \{ SCREEN_CACHE_STORAGE_PREFIX \} from '\.\/cache-persist\.js';/
+    /import \{ SCREEN_CACHE_STORAGE_PREFIX, screenCacheStorageKey \} from '\.\/cache-persist\.js';/
   );
   assert.match(
     isolationSource,

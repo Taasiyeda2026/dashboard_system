@@ -33,13 +33,6 @@ function syncSelector(period) {
   });
 }
 
-function refreshCurrentRoute() {
-  if (!state.token || !state.route || state.route === 'login') return;
-  const route = state.route;
-  state.route = '__period_switch__';
-  document.dispatchEvent(new CustomEvent('app:navigate', { detail: { route } }));
-}
-
 const { period: initialPeriod, didCutover } = storedOrDefaultPeriod();
 const effectiveInitialPeriod = String(state?.user?.role || '').trim() === 'instructor'
   ? ACTIVE_ACTIVITY_SEASON
@@ -48,11 +41,7 @@ setGlobalActivityPeriod(effectiveInitialPeriod, { persist: false });
 if (didCutover) clearPeriodScreenCache();
 state.archiveActivityPeriod = null;
 
-// Run after the authenticated shell has had a chance to bind its navigation listener.
-setTimeout(() => {
-  syncSelector(state.activityPeriodTab);
-  refreshCurrentRoute();
-}, 250);
+syncSelector(state.activityPeriodTab);
 
 /**
  * Immediately close any open manager summary panel (e.g. "לוח מנהל פעילות").
@@ -105,16 +94,8 @@ document.addEventListener('click', (event) => {
   if (menu) menu.hidden = true;
   if (toggle) toggle.setAttribute('aria-expanded', 'false');
 
-  // Navigate to the dashboard. If the router's same-route guard would block it
-  // (user already on dashboard), temporarily set route to '__period_switch__'
-  // so the guard detects a change and re-renders fresh data.
   queueMicrotask(() => {
     if (!state.token || !state.route || state.route === 'login') return;
-    if (state.route === 'dashboard') {
-      // Force re-render even when already on dashboard so the period change
-      // is reflected and any stale screen state is reset.
-      state.route = '__period_switch__';
-    }
-    document.dispatchEvent(new CustomEvent('app:navigate', { detail: { route: 'dashboard' } }));
+    document.dispatchEvent(new CustomEvent('app:navigate', { detail: { route: 'dashboard', force: true } }));
   });
 }, true);

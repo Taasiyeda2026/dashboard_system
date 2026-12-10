@@ -4967,13 +4967,19 @@ function buildBootstrapFromUser(userRow, profileRow = null) {
     routes: [...allowedRoutes],
     default_route: (() => {
       const preferred = flat.default_view === 'operations' ? 'operations-management' : flat.default_view;
-      return allowedRoutes.includes(preferred) ? preferred : (allowedRoutes[0] || 'my-data');
+      return allowedRoutes.includes(preferred) ? preferred : (allowedRoutes[0] || '');
     })(),
     has_finance_access: hasFinanceAccess,
     has_personal_reports_access: hasPersonalReportsAccess,
     has_personal_reports_manager: hasPersonalReportsManager,
     profile_is_active: profileRow?.is_active !== false,
     profile: {
+      user_id: flat.user_id,
+      auth_user_id: flat.auth_user_id,
+      role,
+      is_active: userRow.is_active === true,
+      display_role: flat.display_role,
+      emp_id: flat.emp_id,
       full_name: flat.full_name,
       username: flat.username,
       display_role2: flat.display_role2 || '',
