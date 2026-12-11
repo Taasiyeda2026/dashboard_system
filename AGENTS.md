@@ -102,3 +102,10 @@ Reporting:
 - Do not introduce per-minute cron jobs or idle frontend network polling by default. Document frequency, business need, estimated daily requests, and timezone; require explicit owner approval for high-frequency jobs.
 - Prefer event-driven refresh, single-flight requests, bounded retries, and visibility-aware fallback polling. Preserve authentication, lease heartbeats and delivery idempotency; do not disable necessary security or reliability checks to save requests.
 - Keep expired campaigns accessible for historical reporting without automatic polling. Verify production cron schedules and cache releases after deployment.
+
+## CI efficiency and safety (2026-12-11)
+
+- Follow the existing minimum relevant validation policy. Batch related edits before requesting CI; do not push a new commit just to rerun a passing check.
+- Existing required check names, branch protection and security guards must remain intact. Treat workflow, dependency, shared code, authentication, RLS, migration, finance, attendance and scheduling changes as non-cosmetic unless proven otherwise.
+- The database job may omit its business/DB regression commands only for verified modifications to existing allowlisted CSS or documentation files; unknown ancestry, mixed changes, renamed/new/deleted files and executable changes retain full coverage. Keep the required job itself and its audit output.
+- Never claim measured speed gains without comparing real runs. Report the final commit's CI status and any unexecuted checks; do not bypass a failing or pending required check.
