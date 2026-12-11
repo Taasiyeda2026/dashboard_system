@@ -56,6 +56,9 @@ jobs:
 
           echo "Checked ${js_count} changed JavaScript files and ${json_count} changed JSON files."
 
+      - name: Install SQL parser once
+        run: python3 -m pip install --quiet pglast
+
       - name: Validate quarantined route SQL and Edge TypeScript
         env:
           BASE_REF: ${{ github.base_ref }}
@@ -65,7 +68,6 @@ jobs:
           set -euo pipefail
           BASE_SHA="$(git rev-parse "origin/${BASE_REF}")"
           if git diff --name-only "$BASE_SHA" "$HEAD_SHA" | grep -Eq '^supabase/(migrations/20261016223000_route_location_identity_audit[.]sql|functions/scheduling-route/index[.]ts)$'; then
-            python3 -m pip install --quiet pglast
             python3 -c "from pglast import parse_sql; from pathlib import Path; parse_sql(Path('supabase/migrations/20261016223000_route_location_identity_audit.sql').read_text(encoding='utf-8')); print('SQL parsed')"
             # The legacy Edge module has unrelated pre-existing Supabase generic typing
             # errors; SQL syntax, focused runtime tests and deployment validate this patch.
@@ -75,14 +77,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 -m pip install --quiet pglast
           python3 -c "from pglast import parse_sql; from pathlib import Path; p=Path('supabase/migrations/20261016235000_manual_school_route_location_review.sql'); parse_sql(p.read_text(encoding='utf-8')); print('Manual school route review SQL: valid')"
 
       - name: Validate mixed location review migrations
         shell: bash
         run: |
           set -euo pipefail
-          python3 -m pip install --quiet pglast
           python3 -c "from pglast import parse_sql; from pathlib import Path; paths=['supabase/migrations/20261016235800_route_review_instructor_endpoints.sql','supabase/migrations/20261016235820_route_review_mixed_completion.sql','supabase/migrations/20261016235840_school_review_endpoint_type.sql']; [parse_sql(Path(x).read_text(encoding='utf-8')) for x in paths]; print('Mixed route migrations syntax: OK')"
 
       - name: Protect production Supabase Auth configuration
@@ -97,7 +97,10 @@ jobs:
           set -euo pipefail
           BASE_SHA="$(git rev-parse "origin/${BASE_REF}")"
           if git diff --name-only "$BASE_SHA" "$HEAD_SHA" | grep -Eq '^(frontend/src/(screens/proposals-agreements[.]js|proposal-(program-display|next-year-pricing-display|workflow-completion)[.]js)|tests/(proposal-program-display[.]test[.]mjs|fixtures/proposal-program-display[.]mjs))$'; then
-            npm ci --ignore-scripts --no-audit --no-fund
+            if [[ ! -f "$RUNNER_TEMP/basic-pr-npm-ready" ]]; then
+              npm ci --ignore-scripts --no-audit --no-fund
+              touch "$RUNNER_TEMP/basic-pr-npm-ready"
+            fi
             node --test tests/proposal-program-display.test.mjs
             npx playwright install --with-deps chromium
             CHROMIUM_PATH="$(node -e 'process.stdout.write(require("@playwright/test").chromium.executablePath())')" RUN_PROPOSAL_DISPLAY_BROWSER=1 node --test tests/proposal-program-display-browser.test.mjs
@@ -128,7 +131,10 @@ jobs:
           set -euo pipefail
           BASE_SHA="$(git rev-parse "origin/${BASE_REF}")"
           if git diff --name-only "$BASE_SHA" "$HEAD_SHA" | grep -Eq '^(frontend/src/screens/activities[.]js|tests/activities-screen[.]test[.]mjs)$'; then
-            npm ci --ignore-scripts --no-audit --no-fund
+            if [[ ! -f "$RUNNER_TEMP/basic-pr-npm-ready" ]]; then
+              npm ci --ignore-scripts --no-audit --no-fund
+              touch "$RUNNER_TEMP/basic-pr-npm-ready"
+            fi
             node --test --test-name-pattern="activity add form refreshes activity_name options" tests/activities-screen.test.mjs
           else
             echo "No new-activity tour-location changes."
@@ -158,7 +164,10 @@ jobs:
           BASE_SHA="$(git rev-parse "origin/${BASE_REF}")"
           if git diff --name-only "$BASE_SHA" "$HEAD_SHA" | grep -Eq '^(frontend/src/(screens/impact-feedback\\.js|impact-feedback/)|supabase/(migrations/.*feedback|functions/feedback-staff-automation/)|tests/(impact-feedback-|feedback-staff-automation-|feedback-staff-delivery))'; then
             # This suite always includes instructor-review tests, which require jsdom.
-            npm ci --ignore-scripts --no-audit --no-fund
+            if [[ ! -f "$RUNNER_TEMP/basic-pr-npm-ready" ]]; then
+              npm ci --ignore-scripts --no-audit --no-fund
+              touch "$RUNNER_TEMP/basic-pr-npm-ready"
+            fi
             node --test tests/impact-feedback-domain.test.mjs tests/impact-feedback-analysis.test.mjs tests/impact-feedback-ui-contract.test.mjs tests/impact-feedback-instructor-review.test.mjs tests/impact-feedback-conditional-questions.test.mjs tests/feedback-staff-automation-dryrun.test.mjs tests/feedback-staff-delivery.test.mjs tests/impact-feedback-instructor-portal-dates-pdf.test.mjs tests/impact-feedback-instructor-access.test.mjs tests/impact-feedback-elementary-pdf-only.test.mjs tests/instructor-reports-hidden-cache-and-pdf.test.mjs tests/instructor-portal.test.mjs tests/instructor-responsive-ux.test.mjs tests/attendance-mobile-contract.test.mjs
           else
             echo "No feedback files changed; focused tests skipped."
@@ -189,7 +198,10 @@ jobs:
           set -euo pipefail
           BASE_SHA="$(git rev-parse "origin/${BASE_REF}")"
           if git diff --name-only "$BASE_SHA" "$HEAD_SHA" | grep -Eq '^(attendance/(index\.html|sw\.js|src/(training-report-ui-runtime|course-dashboard-choice-runtime)\.js|src/components/searchable-select\.js|src/services/(activities|activities-report\.helpers)\.service\.js|src/services/activities-report\.helpers\.js)|supabase/migrations/.*attendance_dashboard_course_choice|tests/attendance-(new-report-activities|activity-type-behavior|time-cancellation-online-training|travel-compensation)\.test\.mjs)$'; then
-            npm ci --ignore-scripts --no-audit --no-fund
+            if [[ ! -f "$RUNNER_TEMP/basic-pr-npm-ready" ]]; then
+              npm ci --ignore-scripts --no-audit --no-fund
+              touch "$RUNNER_TEMP/basic-pr-npm-ready"
+            fi
             node --test \
               tests/attendance-new-report-activities.test.mjs \
               tests/attendance-activity-type-behavior.test.mjs \
@@ -226,7 +238,10 @@ jobs:
           set -euo pipefail
           BASE_SHA="$(git rev-parse "origin/${BASE_REF}")"
           if git diff --name-only "$BASE_SHA" "$HEAD_SHA" | grep -Eq '^(frontend/src/api\.js|tests/activity-status-only-save\.test\.mjs)$'; then
-            npm ci --ignore-scripts --no-audit --no-fund
+            if [[ ! -f "$RUNNER_TEMP/basic-pr-npm-ready" ]]; then
+              npm ci --ignore-scripts --no-audit --no-fund
+              touch "$RUNNER_TEMP/basic-pr-npm-ready"
+            fi
             node --test tests/activity-status-only-save.test.mjs
           else
             echo "No activity status-save contract files changed; focused test skipped."
@@ -241,7 +256,10 @@ jobs:
           set -euo pipefail
           BASE_SHA="$(git rev-parse "origin/${BASE_REF}")"
           if git diff --name-only "$BASE_SHA" "$HEAD_SHA" | grep -Eq '^(frontend/src/screens/(course-scheduling|instructor-matching-engine|scheduling-core/)|frontend/src/screens/shared/(activity-scheduling-eligibility|course-scheduling-manual-picker-access|scheduling-weekend-policy)|supabase/migrations/.*schedul|tests/(course-scheduling|scheduling-new-core|scheduling-point-worker-regression|scheduling-v37-course-only-validator))'; then
-            npm ci --ignore-scripts --no-audit --no-fund
+            if [[ ! -f "$RUNNER_TEMP/basic-pr-npm-ready" ]]; then
+              npm ci --ignore-scripts --no-audit --no-fund
+              touch "$RUNNER_TEMP/basic-pr-npm-ready"
+            fi
             node --test \
               tests/scheduling-new-core.test.mjs \
               tests/scheduling-undated-week-lead.test.mjs \
@@ -289,7 +307,10 @@ jobs:
           set -euo pipefail
           BASE_SHA="$(git rev-parse "origin/${BASE_REF}")"
           if git diff --name-only "$BASE_SHA" "$HEAD_SHA" | grep -Eq '^(frontend/src/(api[.]js|screens/attendance-control[.]js|manager-board-workspace-runtime[.]js|manager-attendance-priority[.]js|manager-attendance-handoff[.]js|attendance-self-submit-reopen-runtime[.]js|payroll-attendance-v2-bridge[.]js|styles/manager-board-workspace[.]css)|supabase/migrations/20261125060000_manager_attendance_postapproval_audit[.]sql|tests/manager-attendance-(fail-closed|postapproval-audit|priority-dashboard|return-reason|final-handoff)[.]test[.]mjs|attendance/src/(components/month-return-notice[.]js|screens/(home-screen|my-reports-screen)[.]js|styles/month-return-notice[.]css)|supabase/migrations/(20261125134500_manager_attendance_return_with_reason|20261125213000_manager_month_signature_server_identity|20261125214500_manager_handoff_scoped_status)[.]sql)$'; then
-            npm ci --ignore-scripts --no-audit --no-fund
+            if [[ ! -f "$RUNNER_TEMP/basic-pr-npm-ready" ]]; then
+              npm ci --ignore-scripts --no-audit --no-fund
+              touch "$RUNNER_TEMP/basic-pr-npm-ready"
+            fi
             node --test tests/manager-attendance-fail-closed.test.mjs tests/manager-attendance-postapproval-audit.test.mjs tests/manager-attendance-priority-dashboard.test.mjs tests/manager-attendance-return-reason.test.mjs tests/manager-attendance-final-handoff.test.mjs
           else
             echo "No manager attendance review changes; focused regressions skipped."
@@ -315,7 +336,37 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - name: Classify strictly cosmetic changes
+        id: db-scope
+        shell: bash
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          # Only existing CSS or documentation edits may omit DB/business suites.
+          # Missing merge ancestry, renames, new/deleted files, shared JS and
+          # mixed changes always retain all regression coverage.
+          cosmetic=false
+          if [[ "$(git rev-parse --verify HEAD^2 2>/dev/null || true)" == "$HEAD_SHA" ]]; then
+            git diff --name-status --no-renames -z HEAD^1 HEAD > "$RUNNER_TEMP/db-scope"
+            count=0
+            eligible=true
+            while IFS= read -r -d '' status && IFS= read -r -d '' file; do
+              count=$((count + 1))
+              if [[ "$status" != M ]]; then eligible=false; fi
+              case "$file" in
+                frontend/src/styles/*.css|attendance/src/styles/*.css|docs/*.md|AGENTS.md) ;;
+                *) eligible=false ;;
+              esac
+            done < "$RUNNER_TEMP/db-scope"
+            if [[ "$count" -gt 0 && "$eligible" == true ]]; then cosmetic=true; fi
+          fi
+          echo "cosmetic_only=$cosmetic" >> "$GITHUB_OUTPUT"
+          echo "Cosmetic-only change: $cosmetic"
       - name: Run planning invalidation against PostgreSQL
+        if: steps.db-scope.outputs.cosmetic_only != 'true'
         env:
           PLANNING_INVALIDATION_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/dashboard_test
         run: |
@@ -323,6 +374,7 @@ jobs:
           node --test tests/course-scheduling-planning-invalidation-postgres.test.mjs
       # Runs after the step above, never in parallel: both rebuild the public schema.
       - name: Run precise planning invalidation against PostgreSQL 16
+        if: steps.db-scope.outputs.cosmetic_only != 'true'
         env:
           PLANNING_INVALIDATION_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/dashboard_test
           PLANNING_INVALIDATION_REQUIRE_DB: '1'
@@ -330,20 +382,24 @@ jobs:
       # Execute the production commit function on disposable PostgreSQL,
       # never on the user's actual Supabase database.
       - name: Exercise validated planning checkpoint commit against PostgreSQL 16
+        if: steps.db-scope.outputs.cosmetic_only != 'true'
         env:
           PLANNING_INVALIDATION_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/dashboard_test
           PLANNING_INVALIDATION_REQUIRE_DB: '1'
         run: node --test tests/course-scheduling-checkpoint-commit-postgres.test.mjs
 
       - name: Verify two-course incremental planning canary with protected assignments
+        if: steps.db-scope.outputs.cosmetic_only != 'true'
         run: node --test tests/scheduling-agent-small-safe-canary.test.mjs
       # Admission has its own disposable database; never tests against production.
       - name: Verify safe automatic scheduling admission against isolated PostgreSQL
+        if: steps.db-scope.outputs.cosmetic_only != 'true'
         env:
           SCHEDULING_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/dashboard_test
         run: node --test tests/scheduling-agent-durable-postgres.test.mjs
 
       - name: Verify fourteen-day scheduling guard in isolated PostgreSQL
+        if: steps.db-scope.outputs.cosmetic_only != 'true'
         env:
           SCHEDULING_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/dashboard_test
         run: node --test tests/scheduling-undated-fortnight-postgres.test.mjs
@@ -351,12 +407,16 @@ jobs:
       # Staff-feedback tests rebuild their own disposable Postgres schema.
       # Run after the planning checks, never in parallel on the same database.
       - name: Test staff feedback 20 November completion against PostgreSQL 16
+        if: steps.db-scope.outputs.cosmetic_only != 'true'
         env:
           STAFF_DELIVERY_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/dashboard_test
         run: node --test tests/feedback-staff-delivery-postgres.test.mjs
       - name: Verify finance PDF dispatch and read-only grants
+        if: steps.db-scope.outputs.cosmetic_only != 'true'
         run: node --test tests/finance-billing-edge.test.mjs tests/finance-pdf-dispatch-grants.test.mjs
       - name: Verify invoice recipient mapping and email privacy
+        if: steps.db-scope.outputs.cosmetic_only != 'true'
         run: node --test tests/finance-invoice-recipients.test.mjs tests/finance-transaction-issuance.test.mjs
       - name: Verify billing administrator role in client file
+        if: steps.db-scope.outputs.cosmetic_only != 'true'
         run: node --test tests/client-file-invoice-recipient.test.mjs
