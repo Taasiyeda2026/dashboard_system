@@ -14,9 +14,12 @@ const verifyScript = join(root, 'scripts/ci/verify-finance-transaction-accounts-
 
 const index = readFileSync(indexPath, 'utf8');
 const revision = readFileSync(revisionPath, 'utf8');
+const split = readFileSync(join(fnDir, 'gefen-split.ts'), 'utf8');
 const workflow = readFileSync(workflowPath, 'utf8');
 
-test('finance-transaction-accounts ships both source files for CLI deploy', () => {
+test('finance-transaction-accounts ships all source files for CLI deploy', () => {
+  assert.match(index, /handleGefenSplit.*gefen-split/);
+  assert.match(split, /export async function handleGefenSplit/);
   assert.equal(existsSync(indexPath), true);
   assert.equal(existsSync(revisionPath), true);
   assert.match(index, /from '\.\/revision-dispatch\.ts'/);
@@ -25,7 +28,7 @@ test('finance-transaction-accounts ships both source files for CLI deploy', () =
 });
 
 test('sources are full implementations without CDN or temporary deploy wrappers', () => {
-  for (const [name, source] of [['index.ts', index], ['revision-dispatch.ts', revision]]) {
+  for (const [name, source] of [['index.ts', index], ['revision-dispatch.ts', revision], ['gefen-split.ts', split]]) {
     assert.doesNotMatch(source, /(?:from|import)\s+['"][^'"]*cdn\.jsdelivr\.net/i, name);
     assert.doesNotMatch(source, /(?:from|import)\s+['"][^'"]*raw\.githubusercontent\.com/i, name);
     assert.doesNotMatch(source, /\$file:/, name);
@@ -116,6 +119,7 @@ test('post-download verifier accepts CLI-formatted arrays and module quotes', ()
     .replace("from './revision-dispatch.ts'", 'from "./revision-dispatch.ts"');
   writeFileSync(join(tmp, 'index.ts'), formatted);
   writeFileSync(join(tmp, 'revision-dispatch.ts'), revision);
+  writeFileSync(join(tmp, 'gefen-split.ts'), split);
   try {
     const result = spawnSync(process.execPath, [verifyScript, tmp], { encoding: 'utf8' });
     assert.equal(result.status, 0, result.stderr || result.stdout);
