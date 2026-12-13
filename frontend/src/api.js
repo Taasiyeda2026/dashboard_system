@@ -4992,6 +4992,7 @@ function buildBootstrapFromUser(userRow, profileRow = null) {
     can_review_requests: canReviewRequests,
     permission_flags: Object.fromEntries(Object.entries(flat).filter(([key]) =>
       ALL_PERMISSION_KEYS.includes(key)
+      || key === 'delete_finance_transaction_accounts' // Employee-scoped flag outside the editable role templates.
       || ['view_proposals', 'view_finance', 'view_inventory', 'can_request_edit_2', 'can_review_requests_2', 'manage_photo_consents'].includes(key)
     )),
     client_settings: {}

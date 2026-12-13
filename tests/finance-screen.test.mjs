@@ -1258,3 +1258,37 @@ test('administrator sees itemized allocations and can still access the released 
   host._financeUnbind?.();
   window.close();
 });
+
+test('scoped finance deletion survives sign-in and session refresh through the confirmation click', async () => {
+  const dom = new JSDOM('', { url:'https://example.test/' });
+  globalThis.localStorage ??= dom.window.localStorage;
+  globalThis.sessionStorage ??= dom.window.sessionStorage;
+  const {buildBootstrapFromUser,mergeBootstrapPermissionsIntoUser}=await import('../frontend/src/api.js');
+  const {canDeleteFinanceTransactionAccounts}=await import('../frontend/src/permission-policy.js');
+  const row={role:'finance',emp_id:7000,is_active:true,permissions:{
+    finance_access:'yes',manage_finance_transactions:'yes',finance_manager:'yes',delete_finance_transaction_accounts:'yes'
+  }};
+  const bootstrap=buildBootstrapFromUser(row);
+  const user=mergeBootstrapPermissionsIntoUser(bootstrap.profile,bootstrap);
+  assert.equal(canDeleteFinanceTransactionAccounts(user),true);
+  assert.equal(canDeleteFinanceTransactionAccounts({...user,emp_id:7001}),false);
+  const account={id:'fixture',transaction_account_number:'Pl180',document_status:'issued',finance_transaction_account_lines:[]};
+  const data={...createFinanceVisitState(),view:'transactions',transactionTab:'history',
+    transactionContext:{accounts:[account]},paymentContext:{balances:[],receipts:[],allocations:[]}};
+  const api=mockApi({activities:[],accounts:[]});
+  const calls=[];
+  api.deleteFinanceTransactionAccount=async id=>{calls.push(id);return {deleted:true};};
+  const {host,window}=mount(data,{api,user});
+  const button=host.querySelector('[data-finance-account-delete]');
+  assert.ok(button);
+  window.confirm=()=>false;
+  button.click();
+  assert.deepEqual(calls,[]);
+  window.confirm=()=>true;
+  button.click();
+  await flush();
+  assert.deepEqual(calls,['fixture']);
+  host._financeUnbind?.();
+  window.close();
+  dom.window.close();
+});
