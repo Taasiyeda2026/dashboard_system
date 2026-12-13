@@ -820,3 +820,4 @@ config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-gefen-stem-initialization-2026
 config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-gefen-stem-status-20261205-v1`;
 
 config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-verified-dashboard-session-20261210-v1`;
+config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-finance-gefen-split-manager-20261213-v1`;

@@ -560,3 +560,120 @@ check('issued edited Gefen rate is reused for remaining real slots and not for o
   await db.query("insert into finance_audit_events(event_type,occurred_at,details) values('billing_completion_saved',public.finance_test_now(),jsonb_build_object('activity_row_id','a','before',jsonb_build_object('rate',475),'after',jsonb_build_object('rate',600)))");
   assert.equal((await db.query('select finance_private.gefen_prior_edited_rate($1,$2,null,public.finance_test_now()) rate',['a',gefen])).rows[0].rate,null,'new explicit finance contract change supersedes previous invoice rate');
 });
+
+check('Gefen historical workflow with a scoped finance manager and isolated services', async()=>{
+  const actor='44444444-4444-4444-8444-444444444444';
+  await db.query(await read('../supabase/migrations/20261129193000_finance_donation_account_kind_numbering.sql'));
+  await db.query(`
+    update public.users set role='finance',emp_id=7000,permissions='{"manage_finance_transactions":"yes","finance_access":"yes"}',email='finance@think.org.il';
+    update auth.users set email='finance@think.org.il';
+    set test.app_role='finance';
+    create or replace function app_has_permission(text) returns boolean language sql stable as $$
+      select coalesce((select permissions->>$1='yes' from public.users where auth_user_id=auth.uid()),false)
+    $$;
+    update activities set activity_no='100';
+    insert into activities(id,row_id,activity_name,activity_no,school_id) values(2,'b','B','200',1);
+    insert into finance_transaction_accounts(id,idempotency_key,transaction_account_number,cutoff_date,institution_symbol,
+      customer_name_snapshot,total_amount,document_status,issue_mode,payment_due_date,generated_filename,payer_key_snapshot,collection_status)
+    select gen_random_uuid(),gen_random_uuid(),'old'||i,'2026-10-01','123','School',300,'issued','automatic','2026-11-30','old.pdf','school:1',
+      case i when 1 then 'paid' when 2 then 'partially_paid' else 'awaiting_payment' end from generate_series(1,4)i;
+    insert into finance_transaction_account_lines(account_id,activity_row_id,activity_name_snapshot,gefen_number_snapshot,
+      activity_price_snapshot,planned_meeting_count_snapshot,hourly_rate_snapshot,billed_hours,amount,funding_snapshot,funding_source_id)
+    select h.id,a.row_id,a.row_id,a.activity_no,300,2,100,1.5,a.activity_no::numeric,case when h.transaction_account_number='old4' then 'other' else 'גפן' end,'${gefen}'
+    from finance_transaction_accounts h cross join activities a;
+    insert into finance_transaction_account_meetings(account_line_id,activity_row_id,meeting_slot,meeting_date)
+    select id,activity_row_id,1,'2026-10-01' from finance_transaction_account_lines;
+    insert into finance_receipts(idempotency_key,payer_name,amount,received_date,created_by)
+    values(gen_random_uuid(),'School',350,'2026-10-01',auth.uid());
+    insert into finance_receipt_allocations(receipt_id,account_id,activity_row_id,funding_source_id,amount)
+    select r.id,h.id,l.activity_row_id,l.funding_source_id,case when h.transaction_account_number='old1' then l.amount else 50 end
+    from finance_transaction_account_lines l join finance_transaction_accounts h on h.id=l.account_id cross join finance_receipts r
+    where h.transaction_account_number='old1' or h.transaction_account_number='old2' and l.activity_row_id='a';
+    create or replace function public.finance_transaction_recipients(p_account_id uuid) returns jsonb language sql as $$
+      select '{"recipients":["recipient@example.test"]}'::jsonb $$;
+  `);
+  const guard=await read('../supabase/migrations/20261213173000_finance_gefen_single_program_account.sql');
+  await db.query(guard.split('-- Reject an invalid')[0]+'commit;');
+  await db.query(await read('../supabase/migrations/20261213183000_finance_gefen_history_split.sql'));
+  assert.equal((await db.query('select finance_is_manager() ok')).rows[0].ok,true);
+  const candidates=async()=>(await db.query('select finance_gefen_candidates() p')).rows.map(r=>r.p);
+  const plans=await candidates();
+  assert.equal(plans.length,3);
+  assert.deepEqual(plans.map(p=>p.paid),[300,50,0]);
+  await db.query("set test.role='service_role'");
+  const {executeGefenBatch}=await import('../frontend/src/screens/finance-gefen-dialog.js');
+  const {handleGefenSplit}=await import('../supabase/functions/finance-transaction-accounts/gefen-split.ts');
+  const {stripTypeScriptTypes}=await import('node:module');
+  const {PDFDocument,rgb}=await import('pdf-lib');
+  const source=await read('../supabase/functions/finance-transaction-accounts/index.ts');
+  const pdfFns=new Function('fetch','PDFDocument','rgb','fontkit','bidiFactory',
+    stripTypeScriptTypes(source.split('Deno.serve(')[0].replace(/^import .*;\n/gm,''),{mode:'transform'})+';return {buildPdf,pdfHash,base64,invoiceSubject}')(
+    async url=>new Response(await readFile(new URL('../'+(url.endsWith('.ttf')?'frontend/assets/fonts/Alef-'+url.split('-').at(-1):'frontend/assets/logo1.png'),import.meta.url))),
+    PDFDocument,rgb,(await import('@pdf-lib/fontkit')).default,(await import('bidi-js')).default);
+  const admin={rpc:async(name,args)=>{
+    const sql=Object.keys(args).map((k,i)=>k+'=> $'+(i+1)).join(',');
+    const values=Object.entries(args).map(([k,v])=>k==='p_files'&&v?JSON.stringify(v):v);
+    return {data:(await db.query('select '+name+'('+sql+') r',values)).rows[0].r};
+  }};
+  let failPdf=true,lost=true,posts=0;
+  const storage=new Map(),drafts=new Map();
+  const deps={...pdfFns,target:{drive:'drive',folder:'folder'},graphToken:async()=>'access',
+    validateTransactionFolder:async()=>{},attachActivityTypes:async()=>{},
+    fetch:async(url,opts)=>{
+      if(opts.method==='PUT'){
+        if(failPdf)throw Error('pdf');
+        assert.equal(Buffer.from(opts.body).subarray(0,4).toString(),'%PDF');
+        const id=crypto.randomUUID();storage.set(id,opts.body);
+        return Response.json({id,webUrl:'https://example.test/'+id});
+      }
+      return new Response(storage.get(url.split('/').at(-2)));
+    },
+    graph:async(token,path,opts)=>{
+      if(path.includes('mailFolders'))return {id:'owner'};
+      if(path.includes('?$filter='))return {value:[...drafts.values()].filter(d=>path.includes(d.id))};
+      if(path==='/me/messages'&&opts.method==='POST'){
+        posts++;
+        const d=JSON.parse(opts.body);d.id=d.singleValueExtendedProperties[0].value;d.isDraft=true;drafts.set(d.id,d);
+        if(lost)throw Error('lost_response');
+        return d;
+      }
+      const d=drafts.get(path.split('/')[3].split('?')[0]);
+      return path.endsWith('/attachments')?{value:d.attachments}:d;
+    }};
+  const invoke=input=>handleGefenSplit(deps,admin,{auth:{getUser:async()=>({data:{user:{id:actor}}})}},'delegated',input);
+  const [one,two,three]=plans;
+  await assert.rejects(invoke({plan:one}),/pdf/);
+  assert.equal((await candidates()).length,3);
+  failPdf=false;
+  assert.deepEqual(await invoke({plan:one}),{documents:2});
+  await assert.rejects(invoke({plan:one}),/unavailable/);
+  await assert.rejects(invoke({ids:[one.id]}),/lost_response/);
+  lost=false;
+  assert.deepEqual(await invoke({ids:[one.id]}),{drafts:1});
+  assert.equal(posts,1);
+  const firstDraft=[...drafts.values()][0];
+  assert.ok(firstDraft.subject.endsWith(' | מס׳ '+firstDraft.attachments.map(a=>a.name.split(' ')[2]).join(', ')));
+  const result=await executeGefenBatch([two,three],invoke,()=>{});
+  assert.deepEqual(result,{accounts:2,documents:4,drafts:1,exceptions:[]});
+  assert.equal([...drafts.values()][1].attachments.length,4);
+  assert.equal((await candidates()).length,0);
+  assert.deepEqual((await db.query(`select count(distinct transaction_account_number)::int n,sum(total_amount)::int total,
+    sum(finance_private.account_paid(id))::int paid,count(*) filter(where collection_status='paid')::int full,
+    count(*) filter(where collection_status='partially_paid')::int partial
+    from finance_transaction_accounts where gefen_source_id is not null`)).rows[0],{n:6,total:900,paid:350,full:2,partial:1});
+  assert.equal((await db.query('select count(*)::int n from finance_transaction_account_meetings')).rows[0].n,14);
+  await db.query("set test.role='authenticated'");
+  await assert.rejects(db.query('select begin_finance_account_deletion($1)',[one.id]),/preserve_split_original/);
+  const other=(await db.query("select id from finance_transaction_accounts where transaction_account_number='old4'")).rows[0].id;
+  await db.query("select finance_cancel_issued_account($1,'reason')",[other]);
+  const op=(await db.query('select begin_finance_account_deletion($1) d',[other])).rows[0].d;
+  assert.equal(op.retainDocument,true);
+  await db.query("set test.role='service_role'");
+  await db.query('select finish_finance_account_deletion($1,$2)',[other,op.operationId]);
+  await db.query("set test.role='authenticated'");
+  const audit=(await db.query("select finance_operations_history($1) h",[other])).rows[0].h;
+  assert.ok(audit.some(x=>x.event==='account_deleted'));
+  await db.query("update public.users set permissions=permissions-'finance_manager'");
+  assert.equal((await db.query('select finance_is_manager() ok')).rows[0].ok,false);
+  await assert.rejects(db.query("select finance_cancel_issued_account($1,'reason')",[one.id]),/requires_admin/);
+});

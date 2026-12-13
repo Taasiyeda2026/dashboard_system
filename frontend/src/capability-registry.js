@@ -59,6 +59,7 @@ export const CAPABILITY_REGISTRY = Object.freeze([
   { id: 'finance.attendance', parent: 'finance', label: 'נוכחות ושכר', type: 'tool', permission: 'view_finance_payroll' },
   { id: 'finance.collection', parent: 'finance', label: 'מעקב גבייה', type: 'tool', permission: 'view_finance_collection' },
   { id: 'finance.transactions', parent: 'finance', label: 'חשבונות עסקה', type: 'tool', permission: 'manage_finance_transactions' },
+  { id: 'finance.manager', parent: 'finance.transactions', label: 'ניהול כספים', type: 'tool', permission: 'finance_manager' },
   { id: 'finance.yael_commissions', parent: 'finance', label: 'עמלות יעל', type: 'tool', permission: 'view_finance_yael_commissions' },
   { id: 'finance.israa_commissions', parent: 'finance', label: 'עמלות איסראא', type: 'tool', permission: 'view_finance_israa_commissions' },
   { id: 'reports', label: 'דוחות אישיים', type: 'page', permission: 'can_access_personal_reports', route: 'personal-reports' },

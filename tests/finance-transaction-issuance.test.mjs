@@ -483,3 +483,14 @@ test('account history exposes deletion to admin and the scoped finance employee 
     assert.equal(visit.financeAdmin, user.role === 'admin');
   }
 });
+
+test('finance manager can refresh own ready draft and access audit and split controls',()=>{
+  const d=data([],{transactionTab:'history',financeAdmin:true,financeAuthUserId:'owner'});
+  d.transactionContext.accounts=['owner','other'].map(id=>({id,transaction_account_number:'Pl1',document_status:'mail_draft_ready',outlook_owner_id:id,outlook_status:'draft_ready'}));
+  const view=html(d);
+  assert.match(view,/data-finance-account-draft="owner"/);
+  assert.doesNotMatch(view,/data-finance-account-draft="other"/);
+  assert.match(view,/data-finance-account-cancel="owner"/);
+  assert.match(view,/data-finance-audit="owner"/);
+  assert.match(view,/data-gefen-split/);
+});
