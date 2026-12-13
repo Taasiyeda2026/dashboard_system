@@ -12,7 +12,7 @@ const runTransactionIssuance=(data,api,...args)=>issueTransactions(data,{
       const source=data.transactionContext.billingRows.find(r=>r.activityRowId===g.activity&&r.fundingSourceId===g.funder&&r.period===period.month);
       return {activity_row_id:g.activity,funding_source_id:g.funder,performance_month:period.month,billing_range_end:g.periods.at(-1).month,expected_amount:source.issuableAmount,meeting_slots:source.unbilledSlots.map(s=>s.slot),issue_mode:'automatic'};
     }))}):undefined,...api},...args);
-const row=(extra={})=>({activityRowId:'a',activityName:'קורס א',fundingSourceId:'g',funding:'גפ״ן',gefenFunding:true,
+const row=(extra={})=>({activityRowId:'a',activityName:'קורס א',gefenNumber:'6089',fundingSourceId:'g',funding:'גפ״ן',gefenFunding:true,
   period:'2026-10-01',customerName:'בית ספר א',institutionSymbol:'123',payerName:'בית ספר א',customerEmail:'school@example.test',
   plannedCount:4,completedCount:2,billedCount:0,unbilledCount:2,unbilledHours:3,unbilledSlots:[{slot:1,date:'2026-10-01'},{slot:2,date:'2026-10-02'}],
   fundingAmount:5000,issuableAmount:2500,unbilledAmount:2500,eligible:true,blockedReason:'',...extra});
