@@ -55,7 +55,7 @@ test('old edited meeting counts are ignored and dates and period stay read-only'
 });
 
 test('billing display rounds only presentation, preserving exact quote values',()=>{
- const d=data();d.transactionContext.billingRows=[row({unbilledHours:3.000000001,unbilledCount:2,issuableAmount:1636.36})];
+ const d=data();d.transactionContext.billingRows=[row({hourlyRate:null,unbilledHours:3.000000001,unbilledCount:2,issuableAmount:1636.36})];
  const p=transactionPreviewForVisit(d);const doc=new JSDOM(transactionAccountsViewHtml(d,()=>'' )).window.document;
  assert.equal(doc.querySelector('[data-gefen-billing-field="hours"]').value,'3');
  assert.equal(doc.querySelector('[data-gefen-billing-field="rate"]').value,'545.45');
@@ -77,10 +77,40 @@ test('Gefen splits different program numbers at the same school, retaining all g
  const api={quoteFinanceGefenBillingAccount:async p=>{requests.push(p);return{revision:'q'};},reserveFinanceGefenBillingAccount:async p=>({id:p.idempotencyKey}),dispatchFinanceTransactionAccount:async()=>({outlookStatus:'draft_ready'})};
  const result=await runTransactionIssuance(d,api,'automatic');
  assert.equal(result.length,2);assert.equal(requests.length,2);
- assert.deepEqual(requests.map(p=>p.groups.map(g=>g.activity)),[['a','b'],['c']]);
+ assert.deepEqual(requests.map(p=>p.groups.map(g=>g.activity)),[['c'],['a','b']]);
 });
 test('non-Gefen still combines different programs for the same payer and month',()=>{
  const d=data();d.transactionMonths.manual='2026-10';
  d.transactionContext.billingRows=[row({gefenFunding:false}),row({gefenFunding:false,activityRowId:'b',gefenNumber:'57651'})];
  assert.equal(transactionPreviewForVisit(d,'manual').accounts.length,1);
+});
+
+test('later split claims never dilute the source rate in preview, quote or reservation',async()=>{
+ const d=data();
+ d.transactionContext.billingRows=[
+   row({hourlyRate:500,issuableAmount:750}),
+   row({period:'2026-11-01',billingSourceRevision:'rev2',hourlyRate:500,issuableAmount:750,unbilledCount:1,unbilledHours:1.5,unbilledSlots:[{slot:4}]})
+ ];
+ const preview=transactionPreviewForVisit(d);
+ assert.deepEqual([preview.totals.meetings,preview.totals.hours,preview.totals.amount],[4,6,3000]);
+ const dom=new JSDOM(transactionAccountsViewHtml(d,()=>''));
+ assert.equal(dom.window.document.querySelector('[data-gefen-billing-field="rate"]').value,'500');
+ dom.window.close();
+ const calls=[];
+ const api={
+   previewFinanceGefenBillingAccount:async p=>{calls.push(p.groups);return {pdfBase64:'pdf'};},
+   quoteFinanceGefenBillingAccount:async p=>{calls.push(p.groups);return {revision:'verified'};},
+   reserveFinanceGefenBillingAccount:async p=>{calls.push(p.groups);return {id:'test'};},
+   dispatchFinanceTransactionAccount:async()=>({outlookStatus:'draft_ready'})
+ };
+ const key=transactionAccountPreviewKey(preview.accounts[0]);
+ await previewTransactionAccountGroup(d,api,'automatic',key);
+ await runTransactionIssuance(d,api,'automatic','2026-11',key);
+ assert.equal(calls.length,3);
+ for(const [g] of calls)assert.deepEqual([g.rate,g.hours,g.meetings],[500,6,4]);
+});
+test('distinct funders keep independent defaults and inconsistent period rates fail closed',()=>{
+ const lines=[row({hourlyRate:500}),row({fundingSourceId:'other',hourlyRate:325})];
+ assert.deepEqual(gefenBillingGroups(lines).map(g=>g.rate),[500,325]);
+ assert.throws(()=>gefenBillingRequest({}, {lines:[...lines,row({hourlyRate:400})]},'2026-11-30'),/תעריפים שונים/);
 });
