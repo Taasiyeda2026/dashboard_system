@@ -11,7 +11,7 @@ test('finance manual confirmation obtains Microsoft mail token before reserving 
 });
 test('finance monthly billing obtains Microsoft token before reserving or dispatching',()=>{
   const execution = finance.slice(finance.indexOf("const executeTransactionRun ="),finance.indexOf("const executeTransactionRun =")+2500);
-  assert.match(execution,/financeDelegatedHeaders\([\s\S]*?interactive: true[\s\S]*?runTransactionIssuance\(visit, api, mode, month, accountKey, mailHeaders\)/);
+  assert.match(execution,/financeMailBatch\([\s\S]*?await nextHeaders\(true, false\)[\s\S]*?nextHeaders\(false, false\)[\s\S]*?runTransactionIssuance\(visit, api, mode, month, accountKey, mailHeaders\)/);
   const approve = finance.slice(finance.indexOf("const approveTransaction ="),finance.indexOf("const transactionRun ="));
   assert.match(approve,/await executeTransactionRun\('automatic', approved.month, approved.accountKey\)/);
 });

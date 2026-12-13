@@ -111,7 +111,11 @@ export async function prepareCoordinationDrafts(items, { loginHint = '', onProgr
     delegatedMailToken(loginHint),
     photographyApprovalAttachment()
   ]);
-  return runSequentialGroups(groups, (group) => prepareCoordinationDraftGroup(group, { token }), onProgress);
+  return runSequentialGroups(groups, async (group, index) => {
+    const current = index ? await delegatedMailToken(loginHint, { interactive: false }) : token;
+    if (!current) throw Error('נדרש חיבור Microsoft כדי להמשיך.');
+    return prepareCoordinationDraftGroup(group, { token: current });
+  }, onProgress);
 }
 
 /**
@@ -156,7 +160,11 @@ export async function sendCoordinationDispatchGroup(group, { token } = {}) {
 export async function sendCoordinationDispatches(items, { loginHint = '', onProgress = () => {} } = {}) {
   const groups = dispatchGroups(items);
   const token = await delegatedMailToken(loginHint);
-  return runSequentialGroups(groups, (group) => sendCoordinationDispatchGroup(group, { token }), onProgress);
+  return runSequentialGroups(groups, async (group, index) => {
+    const current = index ? await delegatedMailToken(loginHint, { interactive: false }) : token;
+    if (!current) throw Error('נדרש חיבור Microsoft כדי להמשיך.');
+    return sendCoordinationDispatchGroup(group, { token: current });
+  }, onProgress);
 }
 
 export async function runSequentialGroups(groups, worker, onProgress = () => {}) {

@@ -674,7 +674,7 @@ export const financeScreen = {
       try {
         const { microsoftMailConnectionState } = await import('../microsoft/graph-mail.js');
         visit.microsoftMailStatus = await microsoftMailConnectionState(state?.user?.auth_email || state?.user?.email || '');
-      } catch { visit.microsoftMailStatus = 'disconnected'; }
+      } catch { visit.microsoftMailStatus = 'temporary'; }
     };
     const executeTransactionRun = async (mode, month, accountKey = null) => {
       if (visit.financeBusy || visit.transactionRunning) return;
@@ -684,8 +684,10 @@ export const financeScreen = {
       try {
         // Reuse the issuer's Microsoft session; prompt only on this explicit
         // approval/run click if silent acquisition fails. PDF still issues without mail.
-        const { financeDelegatedHeaders } = await import('../microsoft/finance-invoice-mail.js');
-        const mailHeaders = await financeDelegatedHeaders(state?.user, undefined, { interactive: true });
+        const { financeMailBatch } = await import('../microsoft/finance-invoice-mail.js');
+        const nextHeaders = financeMailBatch(state.user, undefined, () => state.user);
+        await nextHeaders(true, false);
+        const mailHeaders = () => nextHeaders(false, false);
         const results = await runTransactionIssuance(visit, api, mode, month, accountKey, mailHeaders);
         const issued = results.some(result => !result.error || result.dispatched?.documentPreserved);
         visit.transactionActionMessage = transactionIssuanceResultMessage(results);
@@ -710,7 +712,11 @@ export const financeScreen = {
       if(ev.target.closest('[data-gefen-split]')){
         if(visit.financeBusy||visit.transactionRunning||!visit.financeCanComplete)return;
         const {openGefenDialog}=await import('./finance-gefen-dialog.js');
-        await openGefenDialog(api,async()=>{await ensureCollectionLoaded(visit,api,{force:true});refresh();});
+        await openGefenDialog(api,async()=>{
+          visit.transactionHistorySearch=visit.transactionHistoryMonth=visit.transactionHistoryStatus='';
+          await ensureCollectionLoaded(visit,api,{force:true,onAccountsReady:refresh});
+          refresh();
+        });
         return;
       }
       const selectAllButton=ev.target.closest('[data-finance-manual-select-all-button]');
@@ -802,9 +808,9 @@ export const financeScreen = {
           visit.transactionActionMessage = pendingCount
             ? `Microsoft מחובר. יש ${pendingCount} טיוטות ממתינות — לחצו על «השלם טיוטות ממתינות».`
             : 'Microsoft מחובר.';
-        } catch {
-          visit.microsoftMailStatus = 'disconnected';
-          visit.transactionActionMessage = 'החיבור ל־Microsoft לא הושלם. החשבונות והמסמכים נשמרו.';
+        } catch (error) {
+          visit.microsoftMailStatus = error.mailStatus || 'temporary';
+          visit.transactionActionMessage = error.mailStatus ? error.message : 'החיבור ל־Microsoft אינו זמין כרגע.';
         }
         finally { visit.financeBusy = false; refresh(); }
         return;
@@ -817,13 +823,16 @@ export const financeScreen = {
         refresh();
         try {
           const { completePendingInvoiceDrafts, invoiceDraftProgressMessage } = await import('../microsoft/finance-invoice-mail.js');
-          const outcome = await completePendingInvoiceDrafts({ user: state?.user, api, interactive: true });
+          const outcome = await completePendingInvoiceDrafts({ user: state?.user, getUser: () => state.user, api, interactive: true });
           visit.microsoftMailStatus = outcome.connected ? 'connected' : (visit.microsoftMailStatus === 'connected' ? 'reconnect_required' : 'disconnected');
           visit.draftCompletionProgress = outcome.summary;
           visit.transactionActionMessage = invoiceDraftProgressMessage(outcome.summary, { connected: outcome.connected });
           await ensureCollectionLoaded(visit, api, { force: true });
           await refreshMicrosoftMailStatus();
-        } catch (error) { visit.transactionActionMessage = financeError(error); }
+        } catch (error) {
+          if(error.mailStatus) visit.microsoftMailStatus=error.mailStatus;
+          visit.transactionActionMessage = error.mailStatus ? error.message : financeError(error);
+        }
         finally { visit.financeBusy = false; refresh(); }
         return;
       }
@@ -837,13 +846,16 @@ export const financeScreen = {
         refresh();
         try {
           const { completePendingInvoiceDrafts, invoiceDraftProgressMessage } = await import('../microsoft/finance-invoice-mail.js');
-          const outcome = await completePendingInvoiceDrafts({ user: state?.user, api, interactive: true, accountIds: failedIds });
+          const outcome = await completePendingInvoiceDrafts({ user: state?.user, getUser: () => state.user, api, interactive: true, accountIds: failedIds });
           visit.microsoftMailStatus = outcome.connected ? 'connected' : (visit.microsoftMailStatus === 'connected' ? 'reconnect_required' : 'disconnected');
           visit.draftCompletionProgress = outcome.summary;
           visit.transactionActionMessage = invoiceDraftProgressMessage(outcome.summary, { connected: outcome.connected });
           await ensureCollectionLoaded(visit, api, { force: true });
           await refreshMicrosoftMailStatus();
-        } catch (error) { visit.transactionActionMessage = financeError(error); }
+        } catch (error) {
+          if(error.mailStatus) visit.microsoftMailStatus=error.mailStatus;
+          visit.transactionActionMessage = error.mailStatus ? error.message : financeError(error);
+        }
         finally { visit.financeBusy = false; refresh(); }
         return;
       }

@@ -275,7 +275,7 @@ function invoiceProposalProgramDisplay(line: any, service: boolean, gefenFunding
   return {name: 'אופק פרימיום (פורצות דרך)', gefen: '52279'};
 }
 
-function invoiceRenderRows(lines: any[], keepDistinctActivities = false): { courses: InvoiceRenderRow[]; services: InvoiceRenderRow[] } {
+function invoiceRenderRows(lines: any[], keepDistinctActivities = false, preserveLines = false): { courses: InvoiceRenderRow[]; services: InvoiceRenderRow[] } {
   const courses = new Map<string, InvoiceRenderRow>();
   const services = new Map<string, InvoiceRenderRow>();
   for (const line of lines || []) {
@@ -323,7 +323,7 @@ function invoiceRenderRows(lines: any[], keepDistinctActivities = false): { cour
     // Workshops/tours: identical items at the same unit price + school
     // combine into one quantity row, even across separate activity records.
     // Courses: one line per actual course ID, combining all billed meetings.
-    const key = service
+    const key = preserveLines ? JSON.stringify(['line',line.id,group.size]) : service
       ? (keepDistinctActivities && clean(line.activity_row_id)
         ? JSON.stringify(['activity', clean(line.activity_row_id), authority, gefenFunding, clean(line.funding_source_id) || clean(line.funding_snapshot)])
         : JSON.stringify([category, name, school, authority, gefenFunding, Number(unitPrice.toFixed(6))]))
@@ -341,7 +341,7 @@ function invoiceRenderRows(lines: any[], keepDistinctActivities = false): { cour
       }
     } else {
       group.set(key, {
-        category: service ? 'service' : 'course', name, school, authority, gefen, gefenFunding, dates: [...new Set<string>(dates)].sort(),
+        category: service ? 'service' : 'course', name: preserveLines && line.performance_month ? name+' · '+clean(line.performance_month).slice(0,7) : name, school, authority, gefen, gefenFunding, dates: [...new Set<string>(dates)].sort(),
         quantity, hours, amount, unitPrice,
         hourlyPrice: gefenFunding && !service
           ? gefenHourly
@@ -494,7 +494,7 @@ async function buildPdf(account: any) {
   let y = drawInvoiceHeader(page);
 
   const lines = account.finance_transaction_account_lines || [];
-  const { courses, services } = invoiceRenderRows(lines.filter(isGefenInvoiceLine), true);
+  const { courses, services } = invoiceRenderRows(lines.filter(isGefenInvoiceLine), true, Boolean(account.gefen_source_id));
   const sponsors = sponsorInvoiceRows(lines);
   // Each section uses the appropriate, minimal accounting columns. Both
   // sections may appear on one invoice for the same payer.
@@ -699,7 +699,7 @@ Deno.serve(async (req) => {
         return Response.json(result,{headers:cors});
       } catch(error) {
         const code=String((error as Error).message);
-        const safe=['allocation','owner','connection','pdf','old_draft','uncertain','size','stale_plan','no_recipients','mail_group_conflict','dispatch_in_progress'];
+        const safe=['numbers_changed','allocation','owner','connection','pdf','old_draft','uncertain','size','stale_plan','no_recipients','mail_group_conflict','dispatch_in_progress'];
         return Response.json({error:safe.includes(code)?code:'split_failed'},{headers:cors});
       }
     }

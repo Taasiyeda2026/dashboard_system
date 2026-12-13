@@ -2,12 +2,35 @@ import { hasPermission } from '../permission-policy.js';
 
 // Use the same delegated MSAL session as coordination and onboarding. Tokens
 // remain transient and are sent only to the authenticated invoice endpoint.
-export async function financeDelegatedHeaders(user, tokenProvider, { interactive = false } = {}) {
+export async function financeDelegatedHeaders(user, tokenProvider, { interactive = false, required = false } = {}) {
   try {
     const provider = tokenProvider || (await import('./graph-mail.js')).delegatedMailToken;
     const token = await provider(user?.auth_email || user?.email || '', { interactive });
+    if (!token && required) throw Object.assign(Error('נדרש חיבור Microsoft.'),{mailStatus:'reconnect_required'});
     return token ? { 'x-microsoft-mail-token': token } : {};
-  } catch { return {}; } // PDF issuance must survive an unavailable Microsoft session.
+  } catch (error) {
+    if (required) throw error;
+    return {};
+  } // PDF issuance must survive an unavailable Microsoft session.
+}
+
+// Call before each item. MSAL renews expiring tokens silently, and only the
+// initial user gesture is allowed to launch an interactive prompt.
+export function financeMailBatch(user, tokenProvider, getUser = () => user) {
+  const owner = user?.auth_user_id;
+  const address = user?.auth_email || user?.email;
+  const sameOwner = () => {
+    const current=getUser();
+    if (!owner || current?.auth_user_id!==owner || (current.auth_email || current.email)!==address) {
+      throw Object.assign(Error('משתמש הכספים התחלף. הפעולה נעצרה.'),{mailStatus:'account_mismatch'});
+    }
+  };
+  return async (interactive=false, required=true)=>{
+    sameOwner();
+    const headers=await financeDelegatedHeaders(user,tokenProvider,{interactive,required});
+    sameOwner();
+    return headers;
+  };
 }
 
 export function summarizeInvoiceDraftResults(results = []) {
@@ -28,15 +51,17 @@ export function invoiceDraftProgressMessage(summary, { connected = true } = {}) 
   return `הושלמו ${summary.ready} טיוטות · ממתינות ${summary.waiting} · נכשלו ${summary.failed}${summary.missing ? ` · חסר נמען ${summary.missing}` : ''}.`;
 }
 
-export async function resumeFinanceInvoiceDrafts({ user, api, tokenProvider, reconnected = false, mailHeaders }) {
+export async function resumeFinanceInvoiceDrafts({ user, api, tokenProvider, reconnected = false, mailHeaders, nextHeaders }) {
   if (!user?.auth_user_id || !hasPermission(user, 'manage_finance_transactions')) return [];
   const pending = await api.pendingFinanceDelegatedAccounts({ reconnected });
   if (!pending.length) return [];
-  const headers = mailHeaders || await financeDelegatedHeaders(user, tokenProvider);
+  const headers = mailHeaders || (nextHeaders ? await nextHeaders() : await financeDelegatedHeaders(user, tokenProvider));
   if (!headers['x-microsoft-mail-token']) return [];
   const results = [];
   for (const account of pending) {
-    try { results.push({ accountId: account.id, ...(await api.dispatchFinanceTransactionAccount({ accountId: account.id }, { mailHeaders: headers })) }); }
+    const current=results.length ? await (nextHeaders ? nextHeaders() : financeDelegatedHeaders(user,tokenProvider)) : headers;
+    if(!current['x-microsoft-mail-token']) break;
+    try { results.push({ accountId: account.id, ...(await api.dispatchFinanceTransactionAccount({ accountId: account.id }, { mailHeaders: current })) }); }
     catch (error) { results.push({ accountId: account.id, error: String(error?.message || error), outlookStatus: 'failed' }); }
   }
   return results;
@@ -45,12 +70,13 @@ export async function resumeFinanceInvoiceDrafts({ user, api, tokenProvider, rec
 // Explicit operator-driven completion: connect once, then drain pending batches
 // without creating a second mail path. Server locks still prevent duplicates.
 export async function completePendingInvoiceDrafts({
-  user, api, tokenProvider, interactive = true, accountIds = null, maxBatches = 8
+  user, api, tokenProvider, interactive = true, accountIds = null, maxBatches = 8, getUser
 } = {}) {
   if (!user?.auth_user_id || !hasPermission(user, 'manage_finance_transactions')) {
     return { connected: false, results: [], summary: summarizeInvoiceDraftResults([]) };
   }
-  const headers = await financeDelegatedHeaders(user, tokenProvider, { interactive });
+  const nextHeaders=financeMailBatch(user,tokenProvider,getUser);
+  const headers=await nextHeaders(interactive);
   if (!headers['x-microsoft-mail-token']) {
     return { connected: false, results: [], summary: summarizeInvoiceDraftResults([]) };
   }
@@ -58,7 +84,8 @@ export async function completePendingInvoiceDrafts({
   if (selected) {
     const results = [];
     for (const accountId of selected) {
-      try { results.push({ accountId, ...(await api.dispatchFinanceTransactionAccount({ accountId }, { mailHeaders: headers })) }); }
+      const current=results.length ? await nextHeaders() : headers;
+      try { results.push({ accountId, ...(await api.dispatchFinanceTransactionAccount({ accountId }, { mailHeaders: current })) }); }
       catch (error) { results.push({ accountId, error: String(error?.message || error), outlookStatus: 'failed' }); }
     }
     return { connected: true, results, summary: summarizeInvoiceDraftResults(results) };
@@ -66,7 +93,7 @@ export async function completePendingInvoiceDrafts({
   const results = [];
   for (let batch = 0; batch < maxBatches; batch += 1) {
     const more = await resumeFinanceInvoiceDrafts({
-      user, api, tokenProvider, reconnected: batch === 0, mailHeaders: headers
+      user, api, tokenProvider, reconnected: batch === 0, mailHeaders: batch===0 ? headers : undefined, nextHeaders
     });
     if (!more.length) break;
     results.push(...more);

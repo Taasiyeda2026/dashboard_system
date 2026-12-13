@@ -494,3 +494,15 @@ test('finance manager can refresh own ready draft and access audit and split con
   assert.match(view,/data-finance-audit="owner"/);
   assert.match(view,/data-gefen-split/);
 });
+
+test('cancelled split originals appear only in audit history, never in active or unpaid filters',()=>{
+  const d=data([],{transactionTab:'history'});
+  d.transactionContext.accounts=[{id:'source',transaction_account_number:'Pl111',document_status:'cancelled',collection_status:'awaiting_payment'},
+    {id:'part',transaction_account_number:'Pl112',document_status:'issued',collection_status:'awaiting_payment'}];
+  for(const status of ['','awaiting_payment']){
+    d.transactionHistoryStatus=status;
+    assert.doesNotMatch(html(d),/Pl111/);assert.match(html(d),/Pl112/);
+  }
+  d.transactionHistoryStatus='cancelled';
+  assert.match(html(d),/Pl111/);assert.doesNotMatch(html(d),/Pl112/);
+});
