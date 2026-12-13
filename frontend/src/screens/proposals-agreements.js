@@ -140,6 +140,10 @@ export function canManageProposalsAgreements(state) {
   return hasPermission(state.user, 'manage_proposals_agreements');
 }
 
+export function canManageClientContacts(state) {
+  return ['8000', '7000'].includes(String(state?.user?.user_id ?? ''));
+}
+
 function canApproveProposalsAgreements(state) {
   return hasPermission(state?.user, 'approve_proposals_agreements');
 }
@@ -5874,7 +5878,7 @@ function clientContactsHtml(file = {}, canManage = false) {
     return `<article class="ds-client-contact"${contact.invoice_recipient ? ' data-pa-invoice-recipient' : ''}>
     <div class="ds-client-contact__identity"><strong>${escapeHtml(name)}</strong><span>${escapeHtml(role)}</span></div>
     <div class="ds-client-contact__channels">${phone.value ? `<span>${escapeHtml(phone.label)}: <a href="tel:${escapeHtml(phone.value)}">${escapeHtml(phone.value)}</a></span>` : '<span>אין טלפון</span>'}${email ? `<a href="mailto:${escapeHtml(email)}">${escapeHtml(email)}</a>` : '<span>אין דוא״ל</span>'}${additionalBillingEmail ? `<span>דוא״ל לחשבון עסקה: <a href="mailto:${escapeHtml(billingEmail)}">${escapeHtml(billingEmail)}</a></span>` : ''}</div>
-    ${canManage && !contact.invoice_recipient_virtual ? `<div class="ds-client-contact__actions"><button type="button" data-pa-client-edit-contact="${index}" title="עריכת איש קשר" aria-label="עריכת איש קשר">✎</button><button type="button" data-pa-client-delete-contact="${index}" title="הסרת איש קשר" aria-label="הסרת איש קשר">🗑</button></div>` : ''}
+    ${canManage ? `<div class="ds-client-contact__actions"><button type="button" data-pa-client-edit-contact="${index}" title="עריכת איש קשר" aria-label="עריכת איש קשר">✎</button><button type="button" data-pa-client-delete-contact="${index}" title="הסרת איש קשר" aria-label="הסרת איש קשר">🗑</button></div>` : ''}
   </article>`;
   }).join('');
 }
@@ -5897,8 +5901,8 @@ function selectedClientFileHtml(file, state = {}) {
       <p><span>תחום</span><strong>${escapeHtml(file.domain || 'לא הוגדר')}</strong></p>
       ${file.school ? `<p><span>בית ספר</span><strong>${escapeHtml(file.school)}</strong></p>` : ''}
       ${identifier ? `<p><span>${identifier.label}</span><strong>${escapeHtml(identifier.value)}</strong></p>` : ''}
-      <div class="ds-client-file__contacts-head"><h3>אנשי קשר</h3>${canManage ? '<button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-pa-client-add-contact>＋ איש קשר</button>' : ''}</div>
-      <div class="ds-client-contacts">${clientContactsHtml(file, canManage)}</div>
+      <div class="ds-client-file__contacts-head"><h3>אנשי קשר</h3>${canManageClientContacts(state) ? '<button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-pa-client-add-contact>＋ איש קשר</button>' : ''}</div>
+      <div class="ds-client-contacts">${clientContactsHtml(file, canManageClientContacts(state))}</div>
       </section>
       ${externalClientDocumentsHtml(canManage)}
     </div>
@@ -8571,6 +8575,7 @@ export const proposalsAgreementsScreen = {
       const contactForm = event.target.closest?.('[data-pa-client-contact-form]');
       if (!contactForm) return;
       event.preventDefault();
+      if (!canManageClientContacts(state)) return;
       const file = currentClientFile();
       if (!file) return;
       const formData = new FormData(contactForm);
@@ -8627,7 +8632,16 @@ export const proposalsAgreementsScreen = {
       contactForm.dataset.paContactSaving = 'yes';
       if (submitBtn) submitBtn.disabled = true;
       try {
-        if (!original) {
+        if (original?.invoice_recipient_virtual) {
+          const {data: saved, error} = await supabase.rpc('manage_client_invoice_recipient', {
+            p_school_id: file.school_id, p_action: 'update',
+            p_name: contactFields.contact_name, p_mobile: contactFields.mobile,
+            p_email: contactFields.email
+          });
+          if (error || !saved) throw error || new Error('recipient_update_failed');
+          invoiceRecipientCache.set(String(file.school_id), saved);
+          showToast('פרטי מקבל חשבון העסקה עודכנו', 'success', 1800);
+        } else if (!original) {
           const savedContact = await persistNewClientContact(api, contactFields);
           newlyInsertedContacts.set(text(savedContact.id), savedContact);
           contactOptions = [...contactOptions.filter((contact) => text(contact.source_id ?? contact.id) !== text(savedContact.id)), savedContact];
@@ -9696,7 +9710,7 @@ export const proposalsAgreementsScreen = {
       const addClientContactBtn = event.target.closest?.('[data-pa-client-add-contact]');
       if (addClientContactBtn) {
         const file = currentClientFile();
-        if (!canManage || !file || !clientWorkspace) return;
+        if (!canManageClientContacts(state) || !file || !clientWorkspace) return;
         const openAddContact = () => {
           clientWorkspace.insertAdjacentHTML('beforeend', clientContactEditorHtml(currentClientFile() || file));
           clientWorkspace.querySelector('[data-pa-client-contact-form] input')?.focus?.();
@@ -9720,7 +9734,7 @@ export const proposalsAgreementsScreen = {
           const file = currentClientFile();
           const index = Number(editClientContactBtn.dataset.paClientEditContact);
           const contact = file?.contacts[index];
-          if (!canManage || !file || !contact || !clientWorkspace) return;
+          if (!canManageClientContacts(state) || !file || !contact || !clientWorkspace) return;
           clientWorkspace.insertAdjacentHTML('beforeend', clientContactEditorHtml(file, contact, index));
           clientWorkspace.querySelector('[data-pa-client-contact-form] input')?.focus?.();
         };
@@ -9742,7 +9756,24 @@ export const proposalsAgreementsScreen = {
         const file = currentClientFile();
         const index = Number(deleteClientContactBtn.dataset.paClientDeleteContact);
         const contact = file?.contacts[index];
-        if (!canManage || !file || !contact) return;
+        if (!canManageClientContacts(state) || !file || !contact) return;
+        if (contact.invoice_recipient_virtual) {
+          if (!window.confirm?.('האם להסיר את מקבל חשבון העסקה מתיק הלקוח?')) return;
+          deleteClientContactBtn.disabled = true;
+          try {
+            const {data: removed, error} = await supabase.rpc('manage_client_invoice_recipient', {
+              p_school_id: file.school_id, p_action: 'delete'
+            });
+            if (error || !removed) throw error || new Error('recipient_delete_failed');
+            invoiceRecipientCache.set(String(file.school_id), null);
+            renderClientWorkspace();
+            showToast('מקבל חשבון העסקה הוסר', 'success');
+          } catch (error) {
+            deleteClientContactBtn.disabled = false;
+            showToast('לא ניתן להסיר את מקבל חשבון העסקה', 'error');
+          }
+          return;
+        }
         const contactId = contact.source_id ?? contact.id;
         if (contactId == null || text(contactId) === '') {
           showToast('לא ניתן לזהות את רשומת איש הקשר להסרה. יש לרענן את תיק הלקוח ולנסות שוב.', 'error');
