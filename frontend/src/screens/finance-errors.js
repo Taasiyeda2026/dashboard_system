@@ -1,5 +1,6 @@
 export function financeError(error) {
   const message=String(error?.message||'');
+  if(error?.code==="42702" || message.includes('column reference "a.row_id" is ambiguous')) return "בדיקת החיוב נכשלה בשרת עקב הפניה לא חד־משמעית לעמודה (42702). יש לפנות לתמיכה.";
   if(error?.code==='23505'||/unique constraint|duplicate key|finance_billing_claims_settled_slot_unique/.test(message))
     return 'המפגש או הרשומה כבר חויבו. יש לרענן את הרשימה לפני ניסיון נוסף.';
   if(/^נתוני החיוב השתנו/.test(message)) return message;
@@ -7,6 +8,14 @@ export function financeError(error) {
     return 'נתוני החיוב השתנו (מחיר, מפגשים, מממן או סכום). יש לרענן את התצוגה המקדימה ולחשב מחדש לפני ההפקה.';
   const labels={payment_payer_or_activity_mismatch:'התקבול אינו תואם לגורם המשלם או לפעילות.',receipt_already_allocated:'התקבול כבר שויך.',payment_exceeds_account_balance:'הסכום חורג מיתרת החשבון.',receipt_already_voided:'התקבול כבר בוטל.',dispatch_in_progress:'הפקת החשבון כבר מתבצעת.',stale_billing_reservation:'נתוני החיוב השתנו (מחיר, מפגשים, מממן או סכום). יש לרענן את התצוגה המקדימה ולחשב מחדש לפני ההפקה.',stale_billing_preview:'נתוני החיוב השתנו (מחיר, מפגשים, מממן או סכום). יש לרענן את התצוגה ולחשב מחדש לפני ההפקה.',advance_payment_changed:'נתוני התקבולים השתנו. יש לעדכן את התצוגה המקדימה.',finance_collection_permission_denied:'אין הרשאה לביצוע הפעולה.',finance_transactions_permission_denied:'אין הרשאה לביצוע הפעולה.',cancellation_requires_admin_and_reason:'ביטול חשבון דורש הרשאת מנהל וסיבה.',payment_correction_permission_denied:'תיקון התקבול דורש את רושם התקבול או מנהל.'};
   Object.assign(labels, {
+    missing_gefen_program:"חסר מספר תוכנית גפ״ן באחת הפעילויות שנבחרו. יש להשלים אותו בכרטיס הפעילות.",
+    mixed_gefen_programs:"נבחרו מספרי תוכנית גפ״ן שונים. יש להפיק חשבון נפרד לכל תוכנית.",
+    mixed_payers:"נבחרו משלמים או סמלי מוסד שונים. יש להפריד את החשבונות לפי משלם ומוסד.",
+    invalid_cutoff:"מועד החיתוך לחיוב השתנה. יש לרענן את רשימת החיובים.",
+    invalid_gefen_billing_periods:"חודשי הביצוע אינם תקינים או שאין בהם מפגשים זמינים לחיוב.",
+    invalid_gefen_billing_groups:"יש לבחור בין קבוצת חיוב אחת ל־100 קבוצות.",
+    duplicate_billing_group:"אותה פעילות נבחרה פעמיים לאותו מממן.",
+    activity_not_found:"הפעילות לא נמצאה בשנת הפעילות הנוכחית.",
     gefen_billing_meetings_read_only:'מספר המפגשים נקבע לפי מועדי הפעילות ואינו ניתן לעריכה. יש לרענן את תצוגת החשבון.',
     gefen_billing_periods_read_only:'תקופת הביצוע ומועדי הפעילות אינם ניתנים לעריכה בהפקה. יש לרענן את תצוגת החשבון.',
     invalid_gefen_billing_values:'יש להזין שעות ותעריף חיוביים, עם עד שש ספרות אחרי הנקודה.',
