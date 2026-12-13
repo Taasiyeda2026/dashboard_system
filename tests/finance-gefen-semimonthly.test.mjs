@@ -5,7 +5,7 @@ import {financeGefenCycle} from '../frontend/src/screens/finance-transaction-acc
 import {transactionMonth, transactionPreviewForVisit, transactionAccountsViewHtml, runTransactionIssuance} from '../frontend/src/screens/finance-transaction-issuance.js';
 import {financeScreen} from '../frontend/src/screens/finance.js';
 
-const row=(period,extra={})=>({activityRowId:'a',activityName:'קורס',fundingSourceId:'g',funding:'גפן',gefenFunding:true,
+const row=(period,extra={})=>({activityRowId:'a',activityName:'קורס',gefenNumber:'6089',fundingSourceId:'g',funding:'גפן',gefenFunding:true,
   payerKey:'school:1',payerName:'בית ספר',customerName:'בית ספר',institutionSymbol:'123',period,
   plannedCount:6,unbilledCount:3,unbilledHours:4.5,unbilledSlots:[{slot:1,date:period}],
   issuableAmount:3000,eligible:true,blockedReason:'',...extra});
