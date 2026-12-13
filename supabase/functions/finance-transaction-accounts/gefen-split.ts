@@ -47,6 +47,25 @@ export async function handleGefenSplit(
   }
   const access = await d.graphToken();
   await d.validateTransactionFolder(access, drive, folder);
+  if (input.confirm) {
+    // Check the delegated mailbox before reserving numbers. Only the server
+    // determines the recipient set for each document.
+    const owner = await admin
+      .from("finance_transaction_accounts")
+      .select("outlook_owner_mailbox")
+      .eq("id", input.confirm[0].id)
+      .eq("outlook_owner_id", actor)
+      .single();
+    if (owner.error || !owner.data?.outlook_owner_mailbox) throw Error("owner");
+    await verifyOwner(owner.data.outlook_owner_mailbox, [
+      owner.data.outlook_owner_mailbox,
+    ]);
+    const confirmed = await rpc("finance_gefen_confirm", {
+      p_plans: input.confirm,
+      p_numbers: input.numbers,
+    });
+    return { confirmed };
+  }
   const headers = { Authorization: "Bearer " + access };
   async function download(item: string, hash: string) {
     const response = await d.fetch(
@@ -62,7 +81,7 @@ export async function handleGefenSplit(
     if ((await d.pdfHash(pdf)) !== hash) throw Error("pdf");
     return pdf;
   }
-  async function retire(a: any) {
+  async function retire(a: any, siblings: any[]) {
     let id = a.outlook_message_id;
     if (!id) {
       const filter =
@@ -83,15 +102,22 @@ export async function handleGefenSplit(
     if (current.isDraft === false) return;
     const marker = "פיצול גפ״ן — אין לשלוח " + a.transaction_account_number;
     const list = await graph(path + "/attachments");
-    if (!current.isDraft || list["@odata.nextLink"] || list.value.length > 1)
+    const expected = new Set(
+      siblings
+        .filter((x) => x.outlook_message_id === a.outlook_message_id)
+        .map((x) => x.pdf_sha256),
+    );
+    if (!current.isDraft || list["@odata.nextLink"]) throw Error("old_draft");
+    if (current.subject !== marker && list.value.length !== expected.size)
       throw Error("old_draft");
-    const old = list.value[0];
-    if (!old && current.subject === marker) return;
-    if (
-      !old?.contentBytes ||
-      (await d.pdfHash(bytes(old.contentBytes))) !== a.pdf_sha256
-    )
-      throw Error("old_draft");
+    for (const file of list.value) {
+      if (
+        !file.contentBytes ||
+        !expected.delete(await d.pdfHash(bytes(file.contentBytes)))
+      )
+        throw Error("old_draft");
+    }
+    if (!list.value.length && current.subject === marker) return;
     await graph(path, {
       method: "PATCH",
       body: JSON.stringify({
@@ -102,7 +128,8 @@ export async function handleGefenSplit(
         body: { contentType: "Text", content: marker },
       }),
     });
-    await graph(path + "/attachments/" + enc(old.id), { method: "DELETE" });
+    for (const old of list.value)
+      await graph(path + "/attachments/" + enc(old.id), { method: "DELETE" });
     if ((await graph(path + "/attachments")).value.length)
       throw Error("old_draft");
   }
@@ -114,7 +141,14 @@ export async function handleGefenSplit(
         p_plan: plan,
         p_files: files,
       });
-    const { account, parts, recipients } = await replace(null);
+    const { account, parts, recipients, previous } = await rpc(
+      "finance_gefen_resume",
+      {
+        p_id: plan.id,
+        p_plan: plan,
+        p_numbers: input.numbers || [],
+      },
+    );
     try {
       await verifyOwner(account.outlook_owner_mailbox, recipients);
       const files = [];
@@ -123,6 +157,7 @@ export async function handleGefenSplit(
         const child = {
           ...account,
           id: part.id,
+          gefen_source_id: plan.id,
           total_amount: group.amount,
           transaction_account_number: part.number,
           finance_transaction_account_lines:
@@ -130,18 +165,26 @@ export async function handleGefenSplit(
               group.lines.includes(l.id),
             ),
         };
+        if (
+          child.finance_transaction_account_lines.length !== group.lines.length
+        )
+          throw Error("stale_plan");
         await d.attachActivityTypes(child, admin);
+        for (const line of child.finance_transaction_account_lines)
+          line.gefen_number_snapshot = group.program;
         const pdf = await d.buildPdf(child),
           hash = await d.pdfHash(pdf);
         const filename =
           "חשבון עסקה " + part.number + " - גפן " + group.program + ".pdf";
+        const storageName =
+          filename.slice(0, -4) + " - " + part.id + "-" + hash + ".pdf";
         const path =
           "/drives/" +
           enc(drive) +
           "/items/" +
           enc(folder) +
           ":/" +
-          enc(part.id + "-" + hash + ".pdf");
+          enc(storageName);
         const upload = await d.fetch(
           "https://graph.microsoft.com/v1.0" +
             path +
@@ -156,7 +199,8 @@ export async function handleGefenSplit(
         const item = upload.ok
           ? await upload.json()
           : await d.graph(access, path);
-        if (!item.id || !item.webUrl) throw Error("pdf");
+        if (!item.id || !item.webUrl || item.name !== storageName)
+          throw Error("pdf");
         await download(item.id, hash);
         files.push({
           id: part.id,
@@ -168,7 +212,17 @@ export async function handleGefenSplit(
           url: item.webUrl,
         });
       }
-      await retire(account);
+      const originals = previous || [account];
+      const handled = new Set();
+      for (const original of originals) {
+        if (
+          original.outlook_message_id &&
+          handled.has(original.outlook_message_id)
+        )
+          continue;
+        await retire(original, originals);
+        handled.add(original.outlook_message_id);
+      }
       await replace(files);
       return { documents: files.length };
     } finally {
@@ -203,7 +257,10 @@ export async function handleGefenSplit(
     const toRecipients = group.recipients.map((address: string) => ({
       emailAddress: { address },
     }));
-    const subject=d.invoiceSubject("תעשיידע | חשבונות עסקה גפ״ן — " + group.docs[0].customer,group.docs.map((doc:any)=>doc.number));
+    const subject = d.invoiceSubject(
+      "תעשיידע | חשבונות עסקה גפ״ן — " + group.docs[0].customer,
+      group.docs.map((doc: any) => doc.number),
+    );
     if (!id) {
       if (group.started) throw Error("uncertain");
       const attachments = [];
@@ -281,7 +338,8 @@ export async function handleGefenSplit(
       )
         throw Error("uncertain");
     }
-    if(msg.subject!==subject)await graph(path,{method:"PATCH",body:JSON.stringify({subject})});
+    if (msg.subject !== subject)
+      await graph(path, { method: "PATCH", body: JSON.stringify({ subject }) });
     await mail("done", id);
     return { drafts: 1 };
   } catch (error) {

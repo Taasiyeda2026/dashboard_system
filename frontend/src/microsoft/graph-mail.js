@@ -18,7 +18,7 @@ async function ensureMsalClient() {
   if (!msalClient) {
     msalClient = new PublicClientApplication({
       auth: { clientId: config.clientId, authority: `https://login.microsoftonline.com/${config.tenantId}`, redirectUri: config.redirectUri },
-      cache: { cacheLocation: 'sessionStorage', storeAuthStateInCookie: false }
+      cache: { cacheLocation: 'localStorage', storeAuthStateInCookie: false }
     });
     const client = msalClient;
     msalInitialization = (async () => {
@@ -34,45 +34,94 @@ async function ensureMsalClient() {
   return msalClient;
 }
 
-function msalAccountForHint(loginHint = '') {
-  const accounts = msalClient?.getAllAccounts?.() || [];
-  const normalizedLoginHint = String(loginHint || '').trim().toLowerCase();
-  return normalizedLoginHint
-    ? accounts.find((candidate) => String(candidate?.username || '').trim().toLowerCase() === normalizedLoginHint)
-    : accounts[0];
+const mailbox = value => String(value || '').trim().toLowerCase();
+function msalAccountForHint(loginHint) {
+  const accounts = msalClient.getAllAccounts().filter(a => mailbox(a.username) === mailbox(loginHint));
+  if (accounts.length < 2) return accounts[0];
+  const tenant = mailbox(microsoftConfig().tenantId);
+  const matches = accounts.filter(a => mailbox(a.tenantId) === tenant);
+  if (matches.length === 1) return matches[0];
+  throw mailError('account_mismatch', 'נמצאו מספר חשבונות Microsoft עבור כתובת זו.');
 }
 
-export async function delegatedMailToken(loginHint = '', { interactive = true, requireMatchingAccount = false } = {}) {
-  if (requireMatchingAccount && !String(loginHint).trim()) throw new Error('לא נמצאה כתובת Microsoft 365 מאומתת למשתמש.');
-  await ensureMsalClient();
-  const request = { scopes: ['Mail.ReadWrite'], loginHint: loginHint || undefined };
-  const account = msalAccountForHint(loginHint);
-  if (account) {
-    try { return (await msalClient.acquireTokenSilent({ ...request, account })).accessToken; }
-    catch (error) {
-      if (!(error instanceof InteractionRequiredAuthError)) throw error;
-      if (!interactive) return '';
-    }
+function mailError(code, message) {
+  return Object.assign(new Error(message), {mailStatus:code});
+}
+
+function requiresInteraction(error) {
+  return error instanceof InteractionRequiredAuthError ||
+    ['interaction_required','consent_required','login_required','no_account_error'].includes(error?.errorCode);
+}
+
+function verifiedToken(result, hint, account) {
+  const identity = result?.account || account;
+  if (!identity || mailbox(identity.username) !== hint ||
+      (account?.homeAccountId && identity.homeAccountId !== account.homeAccountId)) {
+    throw mailError('account_mismatch','יש להתחבר לחשבון Microsoft 365 של המשתמש המחובר בדשבורד.');
   }
-  if (!interactive) return '';
-  const result = await msalClient.acquireTokenPopup(request);
-  if (requireMatchingAccount && String(result.account?.username || '').trim().toLowerCase() !== String(loginHint).trim().toLowerCase()) {
-    throw new Error('יש להתחבר לחשבון Microsoft 365 של המשתמש המחובר בדשבורד.');
+  if (!result.accessToken || (result.expiresOn && +result.expiresOn <= Date.now())) {
+    throw mailError('temporary','Microsoft לא החזירה אסימון תקף. יש לנסות שוב.');
   }
-  globalThis.window?.dispatchEvent(new Event('microsoft-mail-connected'));
   return result.accessToken;
 }
 
-// Silent status for finance operators. Never returns or logs tokens.
-export async function microsoftMailConnectionState(loginHint = '') {
+// Let MSAL own persistent storage, token expiry and refresh. Only in-flight
+// acquisitions are shared here, never a token from another dashboard mailbox.
+const acquisitions = new Map();
+export async function delegatedMailToken(loginHint = '', { interactive = true, forceRefresh = false } = {}) {
+  const hint = mailbox(loginHint);
+  if (!hint) {
+    if (!interactive) return '';
+    throw mailError('account_mismatch','לא נמצאה כתובת Microsoft 365 מאומתת למשתמש.');
+  }
+  await ensureMsalClient();
+  const key = JSON.stringify([hint,interactive,forceRefresh]);
+  if (!acquisitions.has(key)) {
+    const operation = acquireMailToken(hint,interactive,forceRefresh).finally(()=>acquisitions.delete(key));
+    acquisitions.set(key,operation);
+  }
+  return acquisitions.get(key);
+}
+
+async function acquireMailToken(hint, interactive, forceRefresh) {
+  const request = { scopes: ['Mail.ReadWrite'], loginHint: hint };
+  const account = msalAccountForHint(hint);
   try {
-    await ensureMsalClient();
-    const account = msalAccountForHint(loginHint);
-    const token = await delegatedMailToken(loginHint, { interactive: false });
+    if (account) {
+      const response = await msalClient.acquireTokenSilent({...request,account,forceRefresh});
+      return verifiedToken(response,hint,account);
+    }
+    // An expired local cache can still have a valid Microsoft SSO cookie.
+    if (msalClient.ssoSilent) return verifiedToken(await msalClient.ssoSilent(request),hint);
+  } catch (error) {
+    if (error.mailStatus) throw error;
+    if (!requiresInteraction(error)) {
+      throw mailError('temporary','החיבור ל־Microsoft אינו זמין כרגע. יש לנסות שוב.');
+    }
+  }
+  if (!interactive) return '';
+  try {
+    const result = await msalClient.acquireTokenPopup(request);
+    const token = verifiedToken(result,hint,account);
+    globalThis.window?.dispatchEvent(new Event('microsoft-mail-connected'));
+    return token;
+  } catch (error) {
+    if (error.mailStatus) throw error;
+    if (requiresInteraction(error) || error.errorCode==='user_cancelled') {
+      throw mailError('reconnect_required','Microsoft דורשת השלמת התחברות.');
+    }
+    throw mailError('temporary','לא ניתן להשלים את החיבור ל־Microsoft כרגע. יש לנסות שוב.');
+  }
+}
+
+export async function microsoftMailConnectionState(loginHint = '') {
+  if (!mailbox(loginHint)) return 'account_mismatch';
+  try {
+    const token = await delegatedMailToken(loginHint,{interactive:false});
     if (token) return 'connected';
-    return account ? 'reconnect_required' : 'disconnected';
-  } catch {
-    return 'disconnected';
+    return msalAccountForHint(loginHint) ? 'reconnect_required' : 'disconnected';
+  } catch (error) {
+    return error.mailStatus || 'temporary';
   }
 }
 

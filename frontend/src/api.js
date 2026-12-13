@@ -7671,12 +7671,20 @@ export const api = {
     if(error)throw error;
     return data;
   },
+  financeGefenNumbers: async ids=>{
+    assertPermission('manage_finance_transactions','finance_transactions_forbidden');
+    const {data,error}=await supabase.rpc('finance_gefen_numbers',{p_ids:ids});
+    if(error)throw Error(error.message);
+    return data;
+  },
   financeGefenSession: async () => {
     assertPermission('manage_finance_transactions','finance_transactions_forbidden');
-    const {financeDelegatedHeaders}=await import('./microsoft/finance-invoice-mail.js');
-    const headers=await financeDelegatedHeaders(state.user,undefined,{interactive:true});
-    if(!headers['x-microsoft-mail-token'])throw Error('connection');
+    const {financeMailBatch}=await import('./microsoft/finance-invoice-mail.js');
+    const nextHeaders=financeMailBatch(state.user,undefined,()=>state.user);
+    let interactive=true;
     return async gefenSplit=>{
+      const headers=await nextHeaders(interactive);
+      interactive=false;
       const {data,error}=await supabase.functions.invoke('finance-transaction-accounts',{body:{gefenSplit},headers});
       if(error||data?.error)throw Error(data?.error||'split_failed');
       return data;

@@ -54,6 +54,8 @@ export function microsoftMailStatusLabel(status) {
     connected: 'מחובר',
     disconnected: 'לא מחובר',
     reconnect_required: 'נדרש חיבור מחדש',
+    temporary: 'תקלה זמנית בחיבור ל־Microsoft',
+    account_mismatch: 'חשבון Microsoft אינו תואם למשתמש',
     unknown: 'לא נבדק'
   })[text(status)] || 'לא נבדק';
 }
@@ -63,7 +65,7 @@ export function issuerOutlookDraftOpsHtml(data) {
   const pending = issuerOwnedOutlookAccounts(data);
   const failed = issuerOwnedOutlookAccounts(data, OUTLOOK_DRAFT_RETRY_STATUSES);
   const mailStatus = text(data.microsoftMailStatus) || 'unknown';
-  const connectLabel = mailStatus === 'connected' ? 'חיבור מחדש ל־Microsoft' : 'חיבור ל־Microsoft';
+  const connectLabel = mailStatus === 'connected' || mailStatus === 'temporary' ? 'בדיקת חיבור Microsoft' : 'חיבור ל־Microsoft';
   const progress = data.draftCompletionProgress;
   const progressHtml = progress
     ? `<p role="status">הושלמו ${Number(progress.ready || 0)} · ממתינות ${Number(progress.waiting || 0)} · נכשלו ${Number(progress.failed || 0)}${progress.missing ? ` · חסר נמען ${Number(progress.missing)}` : ''}</p>`
@@ -456,6 +458,7 @@ function historyView(data) {
   };
   const accounts = (data.transactionContext?.accounts || []).filter(account => {
     if ((account.deleted_at && !data.financeAdmin) || (month && !text(account.issue_date).startsWith(month))) return false;
+    if ((account.document_status==='cancelled') !== (status==='cancelled')) return false;
     if (status && account.document_status !== status && collectionStatus(account) !== status) return false;
     const names = (account.finance_transaction_account_lines || []).flatMap(line => [line.school_name_snapshot,line.funding_snapshot]);
     return !search || [account.transaction_account_number,account.customer_name_snapshot,account.payer_identity_snapshot,...names]
@@ -464,9 +467,9 @@ function historyView(data) {
   const filters = `${data.financeTransactionsReadOnly?'':'<button class="ds-btn ds-btn--primary" data-gefen-split>פיצול חשבונות גפ״ן</button>'}<div class="ds-fin-manual__selectors">
     <label>חיפוש חשבון<input class="ds-input" type="search" data-finance-history-search value="${escapeHtml(search)}" placeholder="מספר חשבון, בית ספר או מממן"></label>
     <label>חודש הפקה<input class="ds-input" type="month" data-finance-history-month value="${escapeHtml(month)}"></label>
-    <label>סטטוס<select class="ds-input" data-finance-history-status><option value="">כל הסטטוסים</option>
+    <label>סטטוס<select class="ds-input" data-finance-history-status><option value="">חשבונות פעילים</option>
       ${['issued','mail_draft_ready','sent','cancelled','awaiting_payment','partially_paid','paid'].map(value =>
-        `<option value="${value}"${status===value?' selected':''}>${escapeHtml(statusLabel(value))}</option>`).join('')}
+        `<option value="${value}"${status===value?' selected':''}>${escapeHtml(value==='cancelled'?'היסטוריית חשבונות מבוטלים':statusLabel(value))}</option>`).join('')}
     </select></label>
   </div>`;
   const recovery = !data.financeTransactionsReadOnly && data.pendingPdfUploads?.length
@@ -477,7 +480,7 @@ function historyView(data) {
   if (!accounts.length) return filters+draftOps+recovery+invoiceRevisionAdminHtml(data)+invoiceRevisionEditorHtml(data)+dsEmptyState('אין חשבונות עסקה התואמים לסינון.');
   return filters+draftOps+recovery+invoiceRevisionAdminHtml(data)+invoiceRevisionEditorHtml(data)+accounts.map((account) => {
     const balance = balances.get(account.id);
-    const actualCollectionStatus = collectionStatus(account);
+    const actualCollectionStatus = account.document_status==='cancelled' ? 'cancelled' : collectionStatus(account);
     const lines = (account.finance_transaction_account_lines || []).map((line) => `<tr>
       <td>${escapeHtml(line.activity_name_snapshot || '—')}</td>
       <td>${escapeHtml(line.funding_snapshot || '—')} · ${escapeHtml(line.school_name_snapshot || '')}</td>
@@ -675,7 +678,7 @@ export async function runTransactionIssuance(data, api, mode, month = transactio
     }
     const dispatched = await api.dispatchFinanceTransactionAccount(
       { accountId: reserved.id },
-      mailHeaders === undefined ? undefined : { mailHeaders }
+      mailHeaders === undefined ? undefined : { mailHeaders: typeof mailHeaders === 'function' ? await mailHeaders() : mailHeaders }
     );
     results.push({ reserved, dispatched });
     } catch (error) {

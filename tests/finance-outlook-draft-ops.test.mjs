@@ -68,21 +68,21 @@ test('completePendingInvoiceDrafts drains multiple pending batches with one inte
       return { outlookStatus: 'draft_ready' };
     }
   };
-  let interactive;
+  const interactions=[];
   const outcome = await completePendingInvoiceDrafts({
     user,
     api,
     interactive: true,
     tokenProvider: async (_hint, options) => {
-      interactive = options.interactive;
-      return 'token';
+      interactions.push(options.interactive);
+      return 'token'+interactions.length;
     }
   });
-  assert.equal(interactive, true);
+  assert.deepEqual(interactions,[true,false,false]);
   assert.equal(outcome.connected, true);
   assert.equal(outcome.summary.ready, 3);
   assert.deepEqual(dispatches.map((row) => row.body.accountId), ['a', 'b', 'c']);
-  assert.ok(dispatches.every((row) => row.options.mailHeaders['x-microsoft-mail-token'] === 'token'));
+  assert.deepEqual(dispatches.map(row=>row.options.mailHeaders['x-microsoft-mail-token']),['token1','token2','token3']);
   assert.match(invoiceDraftProgressMessage(outcome.summary), /הושלמו 3/);
 });
 

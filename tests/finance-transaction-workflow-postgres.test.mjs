@@ -596,6 +596,7 @@ check('Gefen historical workflow with a scoped finance manager and isolated serv
   await db.query(guard.split('-- Reject an invalid')[0]+'commit;');
   await db.query(await read('../supabase/migrations/20261213183000_finance_gefen_history_split.sql'));
   assert.equal((await db.query('select finance_is_manager() ok')).rows[0].ok,true);
+  await db.query(await read('../supabase/migrations/20261213203000_finance_gefen_confirmed_numbers.sql'));
   const candidates=async()=>(await db.query('select finance_gefen_candidates() p')).rows.map(r=>r.p);
   const plans=await candidates();
   assert.equal(plans.length,3);
@@ -610,9 +611,9 @@ check('Gefen historical workflow with a scoped finance manager and isolated serv
     stripTypeScriptTypes(source.split('Deno.serve(')[0].replace(/^import .*;\n/gm,''),{mode:'transform'})+';return {buildPdf,pdfHash,base64,invoiceSubject}')(
     async url=>new Response(await readFile(new URL('../'+(url.endsWith('.ttf')?'frontend/assets/fonts/Alef-'+url.split('-').at(-1):'frontend/assets/logo1.png'),import.meta.url))),
     PDFDocument,rgb,(await import('@pdf-lib/fontkit')).default,(await import('bidi-js')).default);
-  const admin={rpc:async(name,args)=>{
+  const admin={from:()=>({select(){return this},eq(){return this},single:async()=>({data:{outlook_owner_mailbox:'finance@think.org.il'}})}),rpc:async(name,args)=>{
     const sql=Object.keys(args).map((k,i)=>k+'=> $'+(i+1)).join(',');
-    const values=Object.entries(args).map(([k,v])=>k==='p_files'&&v?JSON.stringify(v):v);
+    const values=Object.entries(args).map(([k,v])=>['p_files','p_plans','p_numbers'].includes(k)&&v?JSON.stringify(v):v);
     return {data:(await db.query('select '+name+'('+sql+') r',values)).rows[0].r};
   }};
   let failPdf=true,lost=true,posts=0;
@@ -621,10 +622,12 @@ check('Gefen historical workflow with a scoped finance manager and isolated serv
     validateTransactionFolder:async()=>{},attachActivityTypes:async()=>{},
     fetch:async(url,opts)=>{
       if(opts.method==='PUT'){
-        if(failPdf)throw Error('pdf');
+        if(failPdf&&storage.size===1)throw Error('pdf');
         assert.equal(Buffer.from(opts.body).subarray(0,4).toString(),'%PDF');
         const id=crypto.randomUUID();storage.set(id,opts.body);
-        return Response.json({id,webUrl:'https://example.test/'+id});
+        const name=decodeURIComponent(url.split(':/content')[0].split('/').at(-1));
+        assert.match(name,/^חשבון עסקה Pl[0-9]+ /);
+        return Response.json({id,name,webUrl:'https://example.test/'+id});
       }
       return new Response(storage.get(url.split('/').at(-2)));
     },
@@ -642,26 +645,92 @@ check('Gefen historical workflow with a scoped finance manager and isolated serv
     }};
   const invoke=input=>handleGefenSplit(deps,admin,{auth:{getUser:async()=>({data:{user:{id:actor}}})}},'delegated',input);
   const [one,two,three]=plans;
-  await assert.rejects(invoke({plan:one}),/pdf/);
+  const numbersFor=async rows=>(await db.query('select finance_gefen_numbers($1) n',[rows.map(x=>x.id)])).rows[0].n;
+  const stale=await numbersFor(plans);
+  assert.deepEqual(await numbersFor(plans),stale);
+  const parallel=new pg.Client({connectionString:url});
+  await parallel.connect();
+  try{
+    const allocated=(await parallel.query("select finance_private.allocate_account_number('regular') n")).rows[0].n;
+    assert.equal(allocated,stale[one.id][0]);
+  }finally{await parallel.end()}
+  await assert.rejects(invoke({confirm:plans,numbers:stale}),/numbers_changed/);
+  assert.equal((await db.query('select count(*)::int n from finance_private.gefen_splits')).rows[0].n,0);
+  const numbers=await numbersFor(plans);
+  assert.equal(numbers[one.id][0],stale[one.id][1]);
+  assert.deepEqual((await invoke({confirm:plans,numbers})).confirmed,numbers);
+  assert.deepEqual((await invoke({confirm:plans,numbers})).confirmed,numbers);
+  await assert.rejects(invoke({plan:one,numbers:stale[one.id]}),/numbers_changed/);
+  await assert.rejects(invoke({plan:one,numbers:numbers[one.id]}),/pdf/);
+  assert.equal(storage.size,1);
+  assert.equal((await db.query('select count(*)::int n from finance_transaction_accounts where gefen_source_id is not null')).rows[0].n,0);
+  assert.deepEqual(await numbersFor(plans),numbers);
   assert.equal((await candidates()).length,3);
   failPdf=false;
-  assert.deepEqual(await invoke({plan:one}),{documents:2});
-  await assert.rejects(invoke({plan:one}),/unavailable/);
+  assert.deepEqual(await invoke({plan:one,numbers:numbers[one.id]}),{documents:2});
+  await assert.rejects(invoke({plan:one,numbers:numbers[one.id]}),/numbers_changed/);
   await assert.rejects(invoke({ids:[one.id]}),/lost_response/);
   lost=false;
   assert.deepEqual(await invoke({ids:[one.id]}),{drafts:1});
   assert.equal(posts,1);
   const firstDraft=[...drafts.values()][0];
   assert.ok(firstDraft.subject.endsWith(' | מס׳ '+firstDraft.attachments.map(a=>a.name.split(' ')[2]).join(', ')));
-  const result=await executeGefenBatch([two,three],invoke,()=>{});
+  const result=await executeGefenBatch([two,three],invoke,()=>{},numbers);
   assert.deepEqual(result,{accounts:2,documents:4,drafts:1,exceptions:[]});
   assert.equal([...drafts.values()][1].attachments.length,4);
   assert.equal((await candidates()).length,0);
+  const live=(await db.query("select finance_payment_context()->'balances' balances")).rows[0].balances;
+  assert.ok(!live.some(b=>plans.some(p=>p.id===b.accountId)));
+  assert.equal(live.reduce((s,b)=>s+b.balance,0),850);
+  for(const plan of plans){
+    const issued=(await db.query('select transaction_account_number n,generated_filename f from finance_transaction_accounts where gefen_source_id=$1 order by 1',[plan.id])).rows;
+    assert.deepEqual(issued.map(r=>r.n),numbers[plan.id]);
+    assert.ok(issued.every(r=>r.f.includes(r.n)));
+  }
   assert.deepEqual((await db.query(`select count(distinct transaction_account_number)::int n,sum(total_amount)::int total,
     sum(finance_private.account_paid(id))::int paid,count(*) filter(where collection_status='paid')::int full,
     count(*) filter(where collection_status='partially_paid')::int partial
     from finance_transaction_accounts where gefen_source_id is not null`)).rows[0],{n:6,total:900,paid:350,full:2,partial:1});
   assert.equal((await db.query('select count(*)::int n from finance_transaction_account_meetings')).rows[0].n,14);
+  // Four legacy line invoices for two programs. Merely opening the quote
+  // must not modify any of the invoices, the partial payment or the draft.
+  await db.query(`
+    insert into activities(id,row_id,activity_name,activity_no,school_id) values
+    (3,'bio1','bio A','6089',1),(4,'bio2','bio B','6089',1),
+    (5,'space1','space C','57651',1),(6,'space2','space D','57651',1);
+    insert into finance_transaction_accounts(id,idempotency_key,transaction_account_number,cutoff_date,institution_symbol,
+      customer_name_snapshot,total_amount,document_status,issue_mode,payment_due_date,payer_key_snapshot)
+    values(gen_random_uuid(),gen_random_uuid(),'wrong','2026-10-01','123','School',13000,'cancelled','automatic','2026-11-30','school:1');
+    insert into finance_transaction_accounts(id,idempotency_key,transaction_account_number,cutoff_date,institution_symbol,
+      customer_name_snapshot,total_amount,document_status,issue_mode,payment_due_date,payer_key_snapshot,gefen_source_id)
+    select gen_random_uuid(),gen_random_uuid(),x.code,'2026-10-01','123','School',x.amount,'issued','automatic','2026-11-30','school:1',h.id
+    from finance_transaction_accounts h cross join (values('bio1',3000),('bio2',4500),('space1',2000),('space2',3500)) x(code,amount)
+    where h.transaction_account_number='wrong';
+    insert into finance_transaction_account_lines(account_id,activity_row_id,activity_name_snapshot,gefen_number_snapshot,
+      activity_price_snapshot,planned_meeting_count_snapshot,hourly_rate_snapshot,billed_hours,amount,funding_snapshot,funding_source_id,performance_month)
+    select h.id,a.row_id,a.activity_name,a.activity_no,h.total_amount,1,h.total_amount,1,h.total_amount,'גפן','${gefen}','2026-10-01'
+    from finance_transaction_accounts h join activities a on a.row_id=h.transaction_account_number;
+    with receipt as (insert into finance_receipts(idempotency_key,payer_name,amount,received_date,created_by)
+    values(gen_random_uuid(),'School',1000,'2026-10-01',auth.uid()) returning id)
+    insert into finance_receipt_allocations(receipt_id,account_id,activity_row_id,funding_source_id,amount)
+    select receipt.id,h.id,'bio1','${gefen}',1000 from receipt cross join finance_transaction_accounts h where h.transaction_account_number='bio1';
+  `);
+  const [repair]=await candidates();
+  assert.equal(repair.repair.length,4);
+  assert.equal(repair.paid,1000);
+  assert.deepEqual(repair.parts.map(p=>[p.program,p.amount,p.lines.length]),[['57651',5500,2],['6089',7500,2]]);
+  const quote=await numbersFor([repair]);
+  assert.equal(quote[repair.id].length,2);
+  assert.equal((await db.query("select count(*)::int n from finance_transaction_accounts where gefen_source_id=$1 and document_status='issued'",[repair.id])).rows[0].n,4);
+  await assert.rejects(invoke({confirm:[repair],numbers:quote}),/repair_consent_required/);
+  repair.approveRepair=true;
+  await invoke({confirm:[repair],numbers:quote});
+  assert.deepEqual(await executeGefenBatch([repair],invoke,()=>{},quote),{accounts:1,documents:2,drafts:1,exceptions:[]});
+  const repaired=(await db.query(`select a.total_amount::int total,finance_private.account_paid(a.id)::int paid,count(l.id)::int lines
+    from finance_transaction_accounts a join finance_transaction_account_lines l on l.account_id=a.id
+    where gefen_source_id=$1 and document_status='mail_draft_ready' group by a.id order by 1`,[repair.id])).rows;
+  assert.deepEqual(repaired,[{total:5500,paid:0,lines:2},{total:7500,paid:1000,lines:2}]);
+  assert.equal((await candidates()).length,0);
   await db.query("set test.role='authenticated'");
   await assert.rejects(db.query('select begin_finance_account_deletion($1)',[one.id]),/preserve_split_original/);
   const other=(await db.query("select id from finance_transaction_accounts where transaction_account_number='old4'")).rows[0].id;
