@@ -566,7 +566,7 @@ check('Gefen program validation after cancellation respects remaining funding',a
   await db.query(guard.slice(0,guard.lastIndexOf('commit;')));
   try {
     await at('2026-12-13T12:00:00+02:00');
-    await db.query(`update activities set activity_no='57651',price=8000,date_5=null,date_6=null,course_hourly_rate=500;
+    await db.query(`update activities set activity_no='57651',price=8000,course_hourly_rate=500,course_hourly_rate_source='finance_contract';
       update activity_funding_sources set amount=8000;
       insert into finance_transaction_accounts(idempotency_key,transaction_account_number,cutoff_date,institution_symbol,
         customer_name_snapshot,total_amount,document_status,issue_mode,payment_due_date,payer_key_snapshot)
@@ -574,18 +574,38 @@ check('Gefen program validation after cancellation respects remaining funding',a
         from (values (1,3000,'cancelled'),(2,1500,'cancelled'),(3,3000,'cancelled'),(4,1500,'mail_draft_ready')) t(i,amount,status);
       insert into finance_transaction_account_lines(account_id,activity_row_id,activity_name_snapshot,gefen_number_snapshot,
         activity_price_snapshot,planned_meeting_count_snapshot,hourly_rate_snapshot,billed_hours,amount,funding_snapshot,funding_source_id)
-      select id,'a','Test','57651',8000,6,500,total_amount/500,total_amount,'גפן','${gefen}' from finance_transaction_accounts;`);
+      select id,'a','Test','57651',8000,6,500,total_amount/500,total_amount,'גפן','${gefen}' from finance_transaction_accounts;
+      update finance_transaction_accounts set deleted_at=now() where transaction_account_number='split3';
+      insert into finance_billing_claims(activity_row_id,funding_source_id,meeting_slot,account_id,claimed_amount,settles_meeting)
+      select 'a','${gefen}',slot,h.id,750,true from finance_transaction_accounts h cross join generate_series(5,6) slot
+      where h.transaction_account_number='split4';`);
     await addPayerEmail();
+    const before=(await rows()).filter(r=>r.gefenFunding&&r.eligible);
+    assert.deepEqual(before.map(r=>r.issuableAmount),[750,750]);
+    await db.query(await read('../supabase/migrations/20261213233000_finance_gefen_period_rate.sql'));
     const source=(await rows()).filter(r=>r.gefenFunding&&r.eligible);
+    assert.deepEqual(source.map(r=>[r.hourlyRate,r.unbilledHours,r.issuableAmount]),[[500,4.5,2250],[500,1.5,750]]);
     const quote=(hours,rate=500)=>db.query('select finance_gefen_billing_quote($1,$2) q',[source[0].billingCutoff,
       JSON.stringify([{activity:'a',funder:gefen,hours,rate,meetings:4,periods:source.map(r=>({month:r.period,revision:r.billingSourceRevision}))}])]);
     await db.query('savepoint broken');
     await assert.rejects(quote(6),{code:'42702',message:'column reference "a.row_id" is ambiguous'});
     await db.query('rollback to broken');
     await db.query(await read('../supabase/migrations/20261213223000_finance_gefen_quote_alias.sql'));
-    assert.equal((await quote(6)).rows[0].q.total_amount,3000);
+    const q=(await quote(6)).rows[0].q;
+    assert.equal(q.total_amount,3000);
+    assert.deepEqual(q.finance_transaction_account_lines.map(l=>[l.hourly_rate_snapshot,l.billed_hours,l.amount]),[[500,4.5,2250],[500,1.5,750]]);
     assert.equal((await quote(13)).rows[0].q.total_amount,6500);
+    await db.query('savepoint ceiling');
     await assert.rejects(quote(1,6500.01),/billing_funding_cap_exceeded/);
+    await db.query('rollback to ceiling');
+    const {gefenBillingRequest}=await import('../frontend/src/screens/finance-gefen-billing-overrides.js');
+    const request=gefenBillingRequest({}, {lines:source},source[0].billingCutoff);
+    const account=await gefenReserve({cutoff:request.cutoffDate,groups:request.groups,q});
+    assert.equal(Number(account.total_amount),3000);
+    await finish(account.id);
+    const issued=(await db.query('select hourly_rate_snapshot,billed_hours,amount from finance_transaction_account_lines where account_id=$1 order by performance_month',[account.id])).rows;
+    assert.deepEqual(issued.map(l=>Object.values(l).map(Number)),[[500,4.5,2250],[500,1.5,750]]);
+    assert.equal((await rows()).filter(r=>r.gefenFunding&&r.eligible).length,0);
   } finally { await db.query('rollback'); }
 });
 
