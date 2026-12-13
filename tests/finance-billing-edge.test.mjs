@@ -89,7 +89,8 @@ async function harness(options={}) {
       '@odata.type':'#microsoft.graph.fileAttachment',name:account.generated_filename||calls.find(c=>c.name==='finalize_finance_billing')?.args.p_filename,
       contentType:'application/pdf',contentBytes:Buffer.from(pdf||options.storedPdf).toString('base64')
     }]});
-    if(url.includes('/messages/'))return Response.json({id:options.previousDraft?'old-draft':'draft',isDraft:true,toRecipients:[{emailAddress:{address:recipient}}]});
+    if(url.includes('/messages/')&&opts.method==='PATCH')calls.push({patched:JSON.parse(opts.body)});
+    if(url.includes('/messages/'))return Response.json({subject:options.subject||draftPayload?.subject,id:options.previousDraft?'old-draft':'draft',isDraft:true,toRecipients:[{emailAddress:{address:recipient}}]});
     if(url.endsWith('/messages') && opts.method==='POST') {
       if(options.mailFails)return new Response('test',{status:500});
       const payload=JSON.parse(opts.body);draftPayload=payload;assert.equal(payload.attachments.length,1);assert.ok(payload.singleValueExtendedProperties[0].value);
@@ -116,6 +117,7 @@ async function harness(options={}) {
 }
 test('full mocked pipeline renders actual PDF, validates SharePoint, finalizes and creates draft only',async()=>{
   const r=await harness();assert.equal(r.response.status,200,JSON.stringify(r.body));assert.equal(r.body.outlookStatus,'draft_ready');
+  assert.match(r.draftPayload.subject,/תעשיידע .*חשבון עסקה .*מס׳ 8525$/);
   const doc=await PDFDocument.load(r.pdf);assert.ok(doc.getPageCount()>0);
   const names=r.calls.filter(c=>c.type==='rpc').map(c=>c.name);
   assert.ok(names.indexOf('prepare_finance_dispatch')<names.indexOf('finalize_finance_billing'));
@@ -685,4 +687,9 @@ test('edited Gefen billing PDF and Outlook attachment retain independent quantit
   const attached=await getDocument({data:new Uint8Array(Buffer.from(issued.draftPayload.attachments[0].contentBytes,'base64')),useSystemFonts:false}).promise;
   const attachedText=(await(await attached.getPage(1)).getTextContent()).items.map(x=>x.str||'').join(' ');
   for(const value of ['5','4.25','475.00','2,018.75'])assert.ok(attachedText.includes(value),value);
+});
+
+test('an existing draft refreshes only its number suffix from the verified attachment',async()=>{
+  const r=await harness({previousDraft:true,subject:'חשבון עסקה – תעשיידע | מס׳ Pl100'});
+  assert.deepEqual(r.calls.find(x=>x.patched)?.patched,{subject:'חשבון עסקה – תעשיידע | מס׳ 8525'});
 });

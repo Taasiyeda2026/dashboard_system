@@ -1,4 +1,3 @@
-import {historicalGefenSplitHtml} from './finance-gefen-history-split.js';
 import { gefenBillingGroups, gefenBillingValues, gefenBillingAmount, gefenBillingRequest, updateGefenBillingValue } from './finance-gefen-billing-overrides.js';
 import { financeBillingCompletionHtml, financeActivitySchoolIdentity, financeBillingCompletionEditorHtml, financeGefenAccountEditModalHtml } from './finance-billing-completion.js';
 import {invoiceRevisionEditorHtml,invoiceRevisionAdminHtml} from './finance-invoice-revisions.js';
@@ -43,7 +42,7 @@ export function issuerOwnedOutlookAccounts(data, statuses = OUTLOOK_DRAFT_PENDIN
   const owner = text(data.financeAuthUserId);
   if (!owner) return [];
   return (data.transactionContext?.accounts || []).filter((account) =>
-    !account.deleted_at
+    !account.deleted_at && !account.gefen_source_id
     && text(account.outlook_owner_id) === owner
     && ['issued', 'mail_draft_ready'].includes(text(account.document_status))
     && statuses.includes(text(account.outlook_status))
@@ -456,13 +455,13 @@ function historyView(data) {
     return Number(balance.paidAmount) > 0 ? 'partially_paid' : 'awaiting_payment';
   };
   const accounts = (data.transactionContext?.accounts || []).filter(account => {
-    if (account.deleted_at || (month && !text(account.issue_date).startsWith(month))) return false;
+    if ((account.deleted_at && !data.financeAdmin) || (month && !text(account.issue_date).startsWith(month))) return false;
     if (status && account.document_status !== status && collectionStatus(account) !== status) return false;
     const names = (account.finance_transaction_account_lines || []).flatMap(line => [line.school_name_snapshot,line.funding_snapshot]);
     return !search || [account.transaction_account_number,account.customer_name_snapshot,account.payer_identity_snapshot,...names]
       .some(value => text(value).toLocaleLowerCase('he').includes(search));
   }).sort((a,b) => text(b.transaction_account_number).localeCompare(text(a.transaction_account_number),'en',{numeric:true}));
-  const filters = `<div class="ds-fin-manual__selectors">
+  const filters = `${data.financeTransactionsReadOnly?'':'<button class="ds-btn ds-btn--primary" data-gefen-split>פיצול חשבונות גפ״ן</button>'}<div class="ds-fin-manual__selectors">
     <label>חיפוש חשבון<input class="ds-input" type="search" data-finance-history-search value="${escapeHtml(search)}" placeholder="מספר חשבון, בית ספר או מממן"></label>
     <label>חודש הפקה<input class="ds-input" type="month" data-finance-history-month value="${escapeHtml(month)}"></label>
     <label>סטטוס<select class="ds-input" data-finance-history-status><option value="">כל הסטטוסים</option>
@@ -489,7 +488,7 @@ function historyView(data) {
       ? `<a class="ds-btn ds-btn--ghost ds-btn--sm" href="${escapeHtml(account.sharepoint_web_url)}" target="_blank" rel="noopener">מסמך PDF</a>`
       : '';
     return `<details class="ds-fin-payer">
-      <summary><span class="ds-fin-payer__title">חשבון ${escapeHtml(String(account.transaction_account_number))} · ${escapeHtml(account.customer_name_snapshot || '')}${text(account.account_kind)==='donation'?' <span class="ds-fin-account-kind-badge">תרומה</span>':''}</span><span class="ds-fin-payer__meta">${escapeHtml(`${formatDate(account.issue_date)} · ${formatAmount(account.total_amount)}`)}</span></summary>
+      <summary><span class="ds-fin-payer__title">חשבון ${escapeHtml(String(account.transaction_account_number || "בארכיון"))} · ${escapeHtml(account.customer_name_snapshot || '')}${text(account.account_kind)==='donation'?' <span class="ds-fin-account-kind-badge">תרומה</span>':''}</span><span class="ds-fin-payer__meta">${escapeHtml(`${formatDate(account.issue_date)} · ${formatAmount(account.total_amount)}`)}</span></summary>
       <div class="ds-fin-history-meta">
         <span>לתשלום עד: <strong>${escapeHtml(formatDate(account.payment_due_date))}</strong></span>
         <span>מסמך: <strong>${escapeHtml(statusLabel(account.document_status))}</strong></span>
@@ -500,15 +499,18 @@ function historyView(data) {
         <span>גבייה: <strong>${escapeHtml(statusLabel(actualCollectionStatus))}</strong></span>
         ${balance ? `<span>שולם: ${escapeHtml(formatAmount(balance.paidAmount))} · יתרה: ${escapeHtml(formatAmount(balance.balance))}</span>` : ''}
         ${pdf}
-        ${data.financeTransactionsReadOnly ? '' : `<button class="ds-btn ds-btn--ghost" data-invoice-revision-open="${escapeHtml(account.id)}">${['issued','mail_draft_ready','sent'].includes(account.document_status)?'עריכת חשבון':'גרסאות ופרטי התיקון'}</button>`}
+        ${data.financeTransactionsReadOnly || account.deleted_at ? '' : `<button class="ds-btn ds-btn--ghost" data-invoice-revision-open="${escapeHtml(account.id)}">${['issued','mail_draft_ready','sent'].includes(account.document_status)?'עריכת חשבון':'גרסאות ופרטי התיקון'}</button>`}
         ${!data.financeTransactionsReadOnly && account.replaces_account_id?`<button class="ds-btn ds-btn--ghost" data-invoice-revision-open="${escapeHtml(account.replaces_account_id)}">חשבון מקורי שבוטל</button>`:''}
         ${!data.financeTransactionsReadOnly && account.replaced_by_account_id?`<button class="ds-btn ds-btn--ghost" data-invoice-revision-open="${escapeHtml(account.replaced_by_account_id)}">חשבון חלופי</button>`:''}
-        ${!data.financeTransactionsReadOnly && ['issued','mail_draft_ready'].includes(account.document_status) && ['pending','waiting_connection','failed','missing_recipient','needs_review'].includes(account.outlook_status) && (!account.outlook_owner_id || account.outlook_owner_id===data.financeAuthUserId) ? `<button type="button" class="ds-btn ds-btn--ghost ds-btn--sm" data-finance-account-draft="${escapeHtml(account.id)}"${data.financeBusy ? ' disabled' : ''}>השלם טיוטת דוא״ל</button>` : ''}
-        ${data.financeCanDeleteAccount ? `<button class="ds-btn ds-btn--ghost" data-finance-account-delete="${escapeHtml(account.id)}">מחיקת חשבון</button>` : ''}
+        ${!data.financeTransactionsReadOnly && (!account.gefen_source_id || account.outlook_message_id) && ['issued','mail_draft_ready'].includes(account.document_status) && ['pending','waiting_connection','failed','missing_recipient','needs_review','draft_ready'].includes(account.outlook_status) && (!account.outlook_owner_id || account.outlook_owner_id===data.financeAuthUserId) ? `<button type="button" class="ds-btn ds-btn--ghost ds-btn--sm" data-finance-account-draft="${escapeHtml(account.id)}"${data.financeBusy ? ' disabled' : ''}>${account.outlook_status==='draft_ready'?'עדכון טיוטת Outlook':'השלם טיוטת דוא״ל'}</button>` : ''}
+        ${data.financeAdmin && ['issued','mail_draft_ready','sent'].includes(account.document_status) ? `<button class="ds-btn ds-btn--ghost" data-finance-account-cancel="${escapeHtml(account.id)}">ביטול חשבון</button>` : ''}
+        ${account.gefen_source_id ? `<button class="ds-btn ds-btn--ghost" data-invoice-revision-open="${escapeHtml(account.gefen_source_id)}">חשבון מקורי לפני פיצול</button>` : ''}
+        ${data.financeAdmin ? `<button class="ds-btn ds-btn--ghost" data-finance-audit="${escapeHtml(account.id)}">היסטוריית פעולות</button><div role="status" hidden></div>` : ''}
+        ${data.financeCanDeleteAccount && !account.deleted_at && !account.cancellation_reason?.startsWith('פיצול גפ״ן') ? `<button class="ds-btn ds-btn--ghost" data-finance-account-delete="${escapeHtml(account.id)}">מחיקת חשבון</button>` : ''}
         ${account.cancellation_reason ? `<span>${escapeHtml(account.cancellation_reason)}</span>` : ''}
       </div>
       ${dsTableWrap(`<table class="ds-table" dir="rtl"><thead><tr><th>פעילות</th><th>גורם מימון</th><th>שעות</th><th>סכום</th></tr></thead><tbody>${lines}</tbody></table>`)}
-      ${data.financeTransactionsReadOnly ? "" : historicalGefenSplitHtml(account)}
+
     </details>`;
   }).join('');
 }

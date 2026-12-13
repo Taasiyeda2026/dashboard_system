@@ -7658,6 +7658,29 @@ export const api = {
     if (error) throw error;
     return Array.isArray(data) ? data : [];
   },
+  financeOperationsHistory: async accountId=>{
+    assertPermission('manage_finance_transactions','finance_transactions_forbidden');
+    const {data,error}=await supabase.rpc('finance_operations_history',{p_account:accountId});
+    if(error)throw error;
+    return data;
+  },
+  financeGefenCandidates: async () => {
+    assertPermission('manage_finance_transactions','finance_transactions_forbidden');
+    const {data,error}=await supabase.rpc('finance_gefen_candidates');
+    if(error)throw error;
+    return data;
+  },
+  financeGefenSession: async () => {
+    assertPermission('manage_finance_transactions','finance_transactions_forbidden');
+    const {financeDelegatedHeaders}=await import('./microsoft/finance-invoice-mail.js');
+    const headers=await financeDelegatedHeaders(state.user,undefined,{interactive:true});
+    if(!headers['x-microsoft-mail-token'])throw Error('connection');
+    return async gefenSplit=>{
+      const {data,error}=await supabase.functions.invoke('finance-transaction-accounts',{body:{gefenSplit},headers});
+      if(error||data?.error)throw Error(data?.error||'split_failed');
+      return data;
+    };
+  },
   financeInvoiceRevisionContext: async (accountId=null) => {
     assertPermission('manage_finance_transactions','finance_transactions_forbidden');
     const {data,error}=await supabase.rpc('finance_invoice_revision_context',{p_account_id:accountId});if(error)throw error;return data;

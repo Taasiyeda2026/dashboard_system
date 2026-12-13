@@ -622,7 +622,7 @@ export const financeScreen = {
     if (!canAccessFinance(state?.user)) {
       return dsScreenStack(`${dsPageHeader('כספים')} ${dsEmptyState('אין הרשאה לצפייה בעמוד כספים.')}`);
     }
-    data.financeAdmin = state?.user?.role === 'admin';
+    data.financeAdmin = state?.user?.role === 'admin' || (state?.user?.role === 'finance' && hasPermission(state.user,'finance_manager') && hasPermission(state.user,'manage_finance_transactions'));
     data.financeCanDeleteAccount = canDeleteFinanceTransactionAccounts(state?.user);
     data.financeCanComplete = data.financeAdmin || hasPermission(state?.user,'manage_finance_transactions');
     data.financeTransactionsReadOnly = !data.financeCanComplete;
@@ -707,6 +707,12 @@ export const financeScreen = {
       }
     };
     const onClick = async (ev) => {
+      if(ev.target.closest('[data-gefen-split]')){
+        if(visit.financeBusy||visit.transactionRunning||!visit.financeCanComplete)return;
+        const {openGefenDialog}=await import('./finance-gefen-dialog.js');
+        await openGefenDialog(api,async()=>{await ensureCollectionLoaded(visit,api,{force:true});refresh();});
+        return;
+      }
       const selectAllButton=ev.target.closest('[data-finance-manual-select-all-button]');
       if(selectAllButton){ev.preventDefault();const master=root.querySelector('[data-finance-manual-select-all]');toggleAllVisibleManualActivities(visit,!master?.checked);syncManualActivitySelectionUi(root,visit);return;}
       const accountEditOpen=ev.target.closest('[data-finance-account-edit-open]');
@@ -952,6 +958,19 @@ export const financeScreen = {
       }
       const correction = ev.target.closest('[data-finance-receipt-correct]');
       if (correction) { const reason = window.prompt('סיבת תיקון התקבול'); if (reason?.trim()) await financeAction(correction, () => api.voidFinanceReceipt(correction.dataset.financeReceiptCorrect, reason)); return; }
+      const audit=ev.target.closest('[data-finance-audit]');
+      if(audit && visit.financeAdmin){
+        const panel=audit.nextElementSibling;
+        panel.hidden=!panel.hidden;
+        if(panel.hidden)return;
+        panel.textContent='טוען…';
+        try{
+          const events=await api.financeOperationsHistory(audit.dataset.financeAudit);
+          const names={account_issued:'הפקה',account_cancelled:'ביטול',account_deleted:'מחיקה מבוקרת',invoice_revision_requested:'בקשת תיקון',invoice_revision_approved:'אישור תיקון',invoice_revision_applied:'תיקון חשבון',receipt_allocated:'שיוך תקבול'};
+          panel.innerHTML=events.map(item=>`<p>${escapeHtml([new Date(item.at).toLocaleString('he-IL'),names[item.event]||item.event,item.actor,item.reason].filter(Boolean).join(' · '))}</p>`).join('')||'אין פעולות מתועדות';
+        }catch{panel.textContent='טעינת ההיסטוריה נכשלה';}
+        return;
+      }
       const deleteAccount = ev.target.closest('[data-finance-account-delete]');
       if (deleteAccount) {
         if (!canDeleteFinanceTransactionAccounts(state?.user) || visit.financeBusy) return;
@@ -959,7 +978,7 @@ export const financeScreen = {
         const account = visit.transactionContext?.accounts?.find(item => item.id === id);
         const allocations = (visit.paymentContext?.allocations || []).filter(item => item.account_id === id && !item.released_at);
         const allocated = allocations.reduce((sum,item) => sum + Number(item.amount),0);
-        const warning = `למחוק את חשבון ${account?.transaction_account_number || ''} ואת ה־PDF המשויך מ־SharePoint? יתרת החיוב תשוחרר. עותקים שכבר הועברו ללקוח יישארו אצלו.`;
+        const warning = `למחוק את חשבון ${account?.transaction_account_number || ''} מהרשימה? המסמך יישמר בארכיון. יתרת החיוב תשוחרר. עותקים שכבר הועברו ללקוח יישארו אצלו.`;
         const receipts = new Map((visit.paymentContext?.receipts || []).map(item => [item.id,item]));
         const receiptLines = allocations.map(item => {
           const receipt = receipts.get(item.receipt_id);
@@ -978,7 +997,7 @@ export const financeScreen = {
         return;
       }
       const cancelAccount = ev.target.closest('[data-finance-account-cancel]');
-      if (cancelAccount) { const reason = window.prompt('סיבת ביטול החשבון'); if (reason?.trim()) await financeAction(cancelAccount, () => api.cancelIssuedFinanceAccount(cancelAccount.dataset.financeAccountCancel, reason)); return; }
+      if (cancelAccount) { const reason='ביטול מאושר בממשק הכספים'; if (visit.financeAdmin && window.confirm('לבטל את החשבון? התקבולים יישמרו והשיוך לחשבון יוסר.')) await financeAction(cancelAccount, () => api.cancelIssuedFinanceAccount(cancelAccount.dataset.financeAccountCancel, reason)); return; }
       const pdfOpen = ev.target.closest('[data-finance-manual-pdf-open]');
       if (pdfOpen) {
         if (!activateManualPdfPreview(root, pdfOpen.dataset.financeManualPdfOpen, 'open', window)) {

@@ -1,3 +1,4 @@
+import {handleGefenSplit} from './gefen-split.ts';
 import { handleInvoiceRevision, updateInvoiceDraft } from './revision-dispatch.ts';
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -82,26 +83,30 @@ async function pdfHash(bytes: Uint8Array) {
   return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)))
     .map((x) => x.toString(16).padStart(2, '0')).join('');
 }
+function invoiceSubject(base: string, numbers: string[]) {
+  const suffix = [...new Set(numbers.map(clean).filter(Boolean))].join(', ');
+  return base.replace(/\s*\|\s*מס[׳']\s+[^|]*$/u,'') + (suffix ? ' | מס׳ ' + suffix : '');
+}
 function draftContent(account: any) {
   const periods = (account.finance_transaction_account_lines || []).map((l: any) => clean(l.performance_month)).filter(Boolean).sort();
   const period = periods.at(-1) || account.manual_draft?.source?.period || account.issue_date;
   const month = new Intl.DateTimeFormat('he-IL', {month:'long',year:'numeric',timeZone:'Asia/Jerusalem'})
     .format(new Date(`${clean(period).slice(0,7)}-15T12:00:00Z`));
   return {
-    subject: `תעשיידע | חשבון עסקה – ${account.customer_name_snapshot} – ${month}`,
+    subject: invoiceSubject(`תעשיידע | חשבון עסקה – ${account.customer_name_snapshot} – ${month}`,[account.transaction_account_number]),
     body: {contentType:'Text',content:`שלום רב,\n\nמצורף חשבון עסקה עבור הפעילות שבוצעה במסגרת תוכניות תעשיידע.\n\n${account.collection_status==='paid' ? 'יתרת החשבון שולמה במלואה.' : 'נודה להסדרת התשלום בהתאם לפרטי החשבון.'}\n\nבברכה,\nתעשיידע`}
   };
 }
 async function verifyDraft(token: string, mailbox: string, id: string, filename: string, hash: string, recipients: string[]) {
   const path = `/me/messages/${encodeURIComponent(id)}`;
-  let message = await graph(token, `${path}?$select=id,isDraft,toRecipients`);
+  let message = await graph(token, `${path}?$select=id,isDraft,toRecipients,subject`);
   if (message.isDraft === false) return {id:message.id, isDraft:false};
   if (message.isDraft !== true) throw new Error('draft_state_verification_failed');
   const actual = recipientAddresses((message.toRecipients || []).map((r: any) => r.emailAddress?.address).join(';')).map(x=>x.toLowerCase()).sort();
   const expected = recipients.map(x=>x.toLowerCase()).sort();
   if (JSON.stringify(actual)!==JSON.stringify(expected)) {
     await graph(token,path,{method:'PATCH',body:JSON.stringify({toRecipients:recipients.map(address=>({emailAddress:{address}}))})});
-    message = await graph(token, `${path}?$select=id,isDraft,toRecipients`);
+    message = await graph(token, `${path}?$select=id,isDraft,toRecipients,subject`);
     if (message.isDraft !== true || JSON.stringify(recipientAddresses((message.toRecipients||[]).map((r:any)=>r.emailAddress?.address).join(';')).map(x=>x.toLowerCase()).sort())!==JSON.stringify(expected)) {
       throw new Error('draft_recipient_verification_failed');
     }
@@ -114,6 +119,15 @@ async function verifyDraft(token: string, mailbox: string, id: string, filename:
     if (await pdfHash(bytes)===hash) verified=true;
   }
   if (!verified) throw new Error('draft_pdf_verification_failed');
+  const numbers = (attachments.value || []).flatMap((file:any) => {
+    if(file.isInline || file.contentType!=='application/pdf') return [];
+    const match = /^חשבון עסקה\s+([A-Za-z]*\d+)(?=\s|\.pdf$)/iu.exec(clean(file.name));
+    return match ? [match[1]] : [];
+  });
+  if(numbers.length && message.subject) {
+    const subject=invoiceSubject(message.subject,numbers);
+    if(subject!==message.subject) await graph(token,path,{method:'PATCH',body:JSON.stringify({subject})});
+  }
   return {id:message.id,isDraft:true};
 }
 
@@ -650,7 +664,7 @@ Deno.serve(async (req) => {
       if (started.error) throw started.error;
       const deletion = started.data;
       if (deletion.completed) return Response.json({ deleted: true }, { headers: cors });
-      if (deletion.itemId) {
+      if (deletion.itemId && !deletion.retainDocument) {
         const token = await graphToken();
         const path = `/drives/${encodeURIComponent(deletion.driveId)}/items/${encodeURIComponent(deletion.itemId)}`;
         if (target.mailbox) {
@@ -675,6 +689,16 @@ Deno.serve(async (req) => {
     const { data: allowed, error: allowError } = await userClient.rpc("finance_transaction_can_issue");
     if (allowError || !allowed) throw new Error("not_authorized");
 
+    if(body.gefenSplit){
+      try {
+        const result=await handleGefenSplit({invoiceSubject,target,graph,graphToken,validateTransactionFolder,fetch,buildPdf,attachActivityTypes,pdfHash,base64},admin,userClient,clean(req.headers.get('x-microsoft-mail-token')),body.gefenSplit);
+        return Response.json(result,{headers:cors});
+      } catch(error) {
+        const code=String((error as Error).message);
+        const safe=['allocation','owner','connection','pdf','old_draft','uncertain','size','stale_plan','no_recipients','mail_group_conflict','dispatch_in_progress'];
+        return Response.json({error:safe.includes(code)?code:'split_failed'},{headers:cors});
+      }
+    }
     if(body.revisionId){
       try {
         const result=await handleInvoiceRevision({buildPdf,attachActivityTypes,pdfHash,base64,graph,graphToken,validateTransactionFolder:(token: string)=>validateTransactionFolder(token,target.drive,target.folder),fetch,drive:target.drive,folder:target.folder},userClient,admin,body);
@@ -707,6 +731,7 @@ Deno.serve(async (req) => {
       .eq("id", accountId)
       .single();
     if (error) throw error;
+    if (account.gefen_source_id && !account.outlook_message_id) throw Error('gefen_group_pending');
     if (account.document_status==='sent' || account.outlook_status==='already_sent') return Response.json({accountId,outlookStatus:'already_sent'},{headers:cors});
     if (!["generating", "issued", "mail_draft_ready"].includes(account.document_status)) throw new Error("account_not_dispatchable");
 

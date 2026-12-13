@@ -16,7 +16,7 @@ const targetDir = process.argv[2]
   ? process.argv[2]
   : join(root, 'supabase/functions/finance-transaction-accounts');
 
-const requiredFiles = ['index.ts', 'revision-dispatch.ts'];
+const requiredFiles = ['index.ts', 'revision-dispatch.ts', 'gefen-split.ts'];
 
 // Ban deploy wrappers / remote code loaders — not asset fetch URLs used by PDF rendering.
 const bannedPatterns = [
@@ -28,6 +28,7 @@ const bannedPatterns = [
 ];
 
 const requiredMarkers = {
+  'gefen-split.ts': ['handleGefenSplit', 'finance_gefen_replace', 'finance_gefen_mail', 'invoiceSubject'],
   'index.ts': [
     'async function buildPdf',
     'Always address the paying party',
@@ -49,6 +50,7 @@ const requiredMarkers = {
 };
 
 const minBytes = {
+  'gefen-split.ts': 4000,
   'index.ts': 20_000,
   'revision-dispatch.ts': 2_000,
 };

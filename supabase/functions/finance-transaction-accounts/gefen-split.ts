@@ -1,0 +1,291 @@
+// One Edge invocation per source, then one per payer. No Graph send endpoint.
+const enc = encodeURIComponent;
+const property =
+  "String {fe840b5e-3427-421b-a522-224fbb1c2c65} Name FinanceGefenGroup";
+const bytes = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+
+export async function handleGefenSplit(
+  d: any,
+  admin: any,
+  user: any,
+  token: string,
+  input: any,
+) {
+  const { data, error } = await user.auth.getUser();
+  if (error || !data.user || !token) throw Error("connection");
+  const actor = data.user.id,
+    lease = crypto.randomUUID();
+  const rpc = async (name: string, args: any) => {
+    const r = await admin.rpc(name, {
+      p_actor: actor,
+      p_token: lease,
+      ...args,
+    });
+    if (r.error) throw Error(r.error.message);
+    return r.data;
+  };
+  const graph = (path: string, opts?: any) => d.graph(token, path, opts);
+  const { drive, folder, mailbox } = d.target;
+  async function verifyOwner(box: string, recipients: string[]) {
+    if (
+      !/^[^@\s]+@think\.org\.il$/i.test(box) ||
+      !recipients.length ||
+      recipients.some((x) => !/^\S+@[^@\s]+\.\S+$/.test(x)) ||
+      (mailbox &&
+        (box.toLowerCase() !== mailbox ||
+          recipients.some((x) => x.toLowerCase() !== mailbox)))
+    )
+      throw Error("owner");
+    const own = await graph("/me/mailFolders/drafts?$select=id");
+    if (
+      !own.id ||
+      own.id !==
+        (await graph("/users/" + enc(box) + "/mailFolders/drafts?$select=id"))
+          .id
+    )
+      throw Error("owner");
+  }
+  const access = await d.graphToken();
+  await d.validateTransactionFolder(access, drive, folder);
+  const headers = { Authorization: "Bearer " + access };
+  async function download(item: string, hash: string) {
+    const response = await d.fetch(
+      "https://graph.microsoft.com/v1.0/drives/" +
+        enc(drive) +
+        "/items/" +
+        enc(item) +
+        "/content",
+      { headers },
+    );
+    if (!response.ok) throw Error("pdf");
+    const pdf = new Uint8Array(await response.arrayBuffer());
+    if ((await d.pdfHash(pdf)) !== hash) throw Error("pdf");
+    return pdf;
+  }
+  async function retire(a: any) {
+    let id = a.outlook_message_id;
+    if (!id) {
+      const filter =
+        "singleValueExtendedProperties/Any(ep: ep/id eq 'String {fe840b5e-3427-421b-a522-224fbb1c2c65} Name FinanceAccountId' and ep/value eq '" +
+        a.id +
+        "')";
+      const found = await graph(
+        "/me/messages?$filter=" + enc(filter) + "&$select=id&$top=2",
+      );
+      if (found.value.length > 1 || found["@odata.nextLink"])
+        throw Error("old_draft");
+      id = found.value[0]?.id;
+      if (!id && a.outlook_creation_started_at) throw Error("old_draft");
+      if (!id) return;
+    }
+    const path = "/me/messages/" + enc(id);
+    const current = await graph(path + "?$select=isDraft,subject");
+    if (current.isDraft === false) return;
+    const marker = "פיצול גפ״ן — אין לשלוח " + a.transaction_account_number;
+    const list = await graph(path + "/attachments");
+    if (!current.isDraft || list["@odata.nextLink"] || list.value.length > 1)
+      throw Error("old_draft");
+    const old = list.value[0];
+    if (!old && current.subject === marker) return;
+    if (
+      !old?.contentBytes ||
+      (await d.pdfHash(bytes(old.contentBytes))) !== a.pdf_sha256
+    )
+      throw Error("old_draft");
+    await graph(path, {
+      method: "PATCH",
+      body: JSON.stringify({
+        subject: marker,
+        toRecipients: [],
+        ccRecipients: [],
+        bccRecipients: [],
+        body: { contentType: "Text", content: marker },
+      }),
+    });
+    await graph(path + "/attachments/" + enc(old.id), { method: "DELETE" });
+    if ((await graph(path + "/attachments")).value.length)
+      throw Error("old_draft");
+  }
+  if (input.plan) {
+    const plan = input.plan;
+    const replace = (files: any) =>
+      rpc("finance_gefen_replace", {
+        p_id: plan.id,
+        p_plan: plan,
+        p_files: files,
+      });
+    const { account, parts, recipients } = await replace(null);
+    try {
+      await verifyOwner(account.outlook_owner_mailbox, recipients);
+      const files = [];
+      for (const [i, part] of parts.entries()) {
+        const group = plan.parts[i];
+        const child = {
+          ...account,
+          id: part.id,
+          total_amount: group.amount,
+          transaction_account_number: part.number,
+          finance_transaction_account_lines:
+            account.finance_transaction_account_lines.filter((l: any) =>
+              group.lines.includes(l.id),
+            ),
+        };
+        await d.attachActivityTypes(child, admin);
+        const pdf = await d.buildPdf(child),
+          hash = await d.pdfHash(pdf);
+        const filename =
+          "חשבון עסקה " + part.number + " - גפן " + group.program + ".pdf";
+        const path =
+          "/drives/" +
+          enc(drive) +
+          "/items/" +
+          enc(folder) +
+          ":/" +
+          enc(part.id + "-" + hash + ".pdf");
+        const upload = await d.fetch(
+          "https://graph.microsoft.com/v1.0" +
+            path +
+            ":/content?@microsoft.graph.conflictBehavior=fail",
+          {
+            method: "PUT",
+            headers: { ...headers, "Content-Type": "application/pdf" },
+            body: pdf,
+          },
+        );
+        if (!upload.ok && upload.status !== 409) throw Error("pdf");
+        const item = upload.ok
+          ? await upload.json()
+          : await d.graph(access, path);
+        if (!item.id || !item.webUrl) throw Error("pdf");
+        await download(item.id, hash);
+        files.push({
+          id: part.id,
+          filename,
+          drive,
+          folder,
+          hash,
+          item: item.id,
+          url: item.webUrl,
+        });
+      }
+      await retire(account);
+      await replace(files);
+      return { documents: files.length };
+    } finally {
+      await admin.rpc("release_finance_dispatch", {
+        p_account_id: plan.id,
+        p_token: lease,
+      });
+    }
+  }
+  const mail = (action: string, message: string | null = null) =>
+    rpc("finance_gefen_mail", {
+      p_ids: input.ids,
+      p_action: action,
+      p_message: message,
+    });
+  const group = await mail("claim");
+  let release = "release";
+  try {
+    await verifyOwner(group.mailbox, group.recipients);
+    const filter =
+      "singleValueExtendedProperties/Any(ep: ep/id eq '" +
+      property +
+      "' and ep/value eq '" +
+      group.id +
+      "')";
+    const found = await graph(
+      "/me/messages?$filter=" + enc(filter) + "&$select=id,isDraft&$top=2",
+    );
+    if (found.value.length > 1 || found["@odata.nextLink"])
+      throw Error("uncertain");
+    let id = found.value[0]?.id;
+    const toRecipients = group.recipients.map((address: string) => ({
+      emailAddress: { address },
+    }));
+    const subject=d.invoiceSubject("תעשיידע | חשבונות עסקה גפ״ן — " + group.docs[0].customer,group.docs.map((doc:any)=>doc.number));
+    if (!id) {
+      if (group.started) throw Error("uncertain");
+      const attachments = [];
+      for (const doc of group.docs) {
+        if (doc.drive !== drive) throw Error("pdf");
+        attachments.push({
+          "@odata.type": "#microsoft.graph.fileAttachment",
+          name: doc.name,
+          contentType: "application/pdf",
+          contentBytes: d.base64(await download(doc.item, doc.hash)),
+        });
+      }
+      const body = JSON.stringify({
+        subject,
+        body: {
+          contentType: "Text",
+          content:
+            "שלום רב,\nמצורפים חשבונות העסקה לפי תוכניות גפ״ן במקום החשבונות הקודמים.\n" +
+            group.docs
+              .map(
+                (x: any) =>
+                  x.number +
+                  " — " +
+                  (
+                    {
+                      paid: "שולם",
+                      partially_paid: "שולם חלקית",
+                      awaiting_payment: "ממתין לתשלום",
+                    } as any
+                  )[x.status],
+              )
+              .join("\n") +
+            "\nבברכה,\nתעשיידע",
+        },
+        singleValueExtendedProperties: [{ id: property, value: group.id }],
+        toRecipients,
+        attachments,
+      });
+      if (new TextEncoder().encode(body).length >= 4 * 1024 * 1024)
+        throw Error("size");
+      await mail("intent");
+      try {
+        id = (await graph("/me/messages", { method: "POST", body })).id;
+      } catch (e: any) {
+        if (e.status >= 400 && e.status < 500 && ![408, 429].includes(e.status))
+          release = "rejected";
+        throw e;
+      }
+    }
+    if (!id) throw Error("uncertain");
+    const path = "/me/messages/" + enc(id);
+    const msg = await graph(
+      path + "?$select=isDraft,toRecipients,ccRecipients,bccRecipients,subject",
+    );
+    const normalized = (items: any[]) =>
+      items
+        .map((x) => x.emailAddress.address.toLowerCase())
+        .sort()
+        .join(";");
+    if (
+      !msg.isDraft ||
+      normalized(msg.toRecipients) !== normalized(toRecipients) ||
+      msg.ccRecipients?.length ||
+      msg.bccRecipients?.length
+    )
+      throw Error("uncertain");
+    const files = await graph(path + "/attachments");
+    if (files["@odata.nextLink"] || files.value.length !== group.docs.length)
+      throw Error("uncertain");
+    for (const doc of group.docs) {
+      const file = files.value.find((f: any) => f.name === doc.name);
+      if (
+        !file?.contentBytes ||
+        (await d.pdfHash(bytes(file.contentBytes))) !== doc.hash
+      )
+        throw Error("uncertain");
+    }
+    if(msg.subject!==subject)await graph(path,{method:"PATCH",body:JSON.stringify({subject})});
+    await mail("done", id);
+    return { drafts: 1 };
+  } catch (error) {
+    await mail(release);
+    throw error;
+  }
+}
