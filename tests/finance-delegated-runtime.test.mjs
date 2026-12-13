@@ -39,3 +39,15 @@ test('concurrent reconnect and focus callbacks cannot start overlapping resume b
   }});
   runtime.sync();await runtime.tick();await runtime.tick();release();await new Promise(r=>setTimeout(r,5));runtime.stop();assert.equal(calls,1);
 });
+test('draft copy cleanup retries independently until checked for this owner',async()=>{
+  let attempts=0,resumes=0;
+  const runtime=createFinanceInvoiceResumeRuntime({getUser:()=>user,target:new EventTarget(),api:{
+    cleanFinanceDrafts:async owner=>{assert.equal(owner,user.auth_user_id);if(++attempts===1)throw Error('offline');},
+    pendingFinanceDelegatedAccounts:async()=>{resumes++;return[];}
+  }});
+  try {
+    runtime.sync();await new Promise(resolve=>setImmediate(resolve));
+    await runtime.tick();await runtime.tick();
+    assert.equal(attempts,2);assert.equal(resumes,3);
+  } finally {runtime.stop();}
+});

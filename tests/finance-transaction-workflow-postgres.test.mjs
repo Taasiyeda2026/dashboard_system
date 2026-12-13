@@ -616,7 +616,7 @@ check('Gefen historical workflow with a scoped finance manager and isolated serv
     const values=Object.entries(args).map(([k,v])=>['p_files','p_plans','p_numbers'].includes(k)&&v?JSON.stringify(v):v);
     return {data:(await db.query('select '+name+'('+sql+') r',values)).rows[0].r};
   }};
-  let failPdf=true,lost=true,posts=0;
+  let failPdf=true,lost=true,posts=0,patches=0;
   const storage=new Map(),drafts=new Map();
   const deps={...pdfFns,target:{drive:'drive',folder:'folder'},graphToken:async()=>'access',
     validateTransactionFolder:async()=>{},attachActivityTypes:async()=>{},
@@ -641,6 +641,12 @@ check('Gefen historical workflow with a scoped finance manager and isolated serv
         return d;
       }
       const d=drafts.get(path.split('/')[3].split('?')[0]);
+      if(opts?.method==='PATCH'){
+        assert.equal(opts.headers['If-Match'],'W/"1"');
+        const patch=JSON.parse(opts.body);
+        assert.deepEqual(Object.keys(patch),['body']);
+        Object.assign(d,patch);patches++;
+      }
       return path.endsWith('/attachments')?{value:d.attachments}:d;
     }};
   const invoke=input=>handleGefenSplit(deps,admin,{auth:{getUser:async()=>({data:{user:{id:actor}}})}},'delegated',input);
@@ -678,6 +684,28 @@ check('Gefen historical workflow with a scoped finance manager and isolated serv
   const result=await executeGefenBatch([two,three],invoke,()=>{},numbers);
   assert.deepEqual(result,{accounts:2,documents:4,drafts:1,exceptions:[]});
   assert.equal([...drafts.values()][1].attachments.length,4);
+  for(const draft of drafts.values()){
+    assert.doesNotMatch(draft.subject+draft.body.content,/פיצול|החלפ|ביטול|במקום|קודמ/);
+    for(const file of draft.attachments){
+      const number=file.name.split(' ')[2];
+      assert.ok(draft.subject.includes(number)&&draft.body.content.includes(number));
+      assert.equal((await PDFDocument.load(Buffer.from(file.contentBytes,'base64'))).getTitle().split(' ')[2],number);
+    }
+  }
+  await db.query(await read('../supabase/migrations/20261213220000_finance_gefen_clean_copy.sql'));
+  const pending=async()=> (await db.query('select finance_gefen_copy_pending() ok')).rows[0].ok;
+  assert.equal(await pending(),true);
+  assert.deepEqual((await db.query('select finance_gefen_copy_jobs(gen_random_uuid()) jobs')).rows[0].jobs,[]);
+  const second=[...drafts.values()][1];
+  second.isDraft=false;
+  firstDraft.body={contentType:'html',content:'<p>מצורפים חשבונות העסקה לפי תוכניות גפ״ן&nbsp;במקום החשבונות הקודמים.</p><b>signature</b>'};
+  assert.deepEqual(await invoke({cleanDrafts:true}),{remaining:1});
+  firstDraft['@odata.etag']='W/"1"';
+  assert.deepEqual(await invoke({cleanDrafts:true}),{remaining:0});
+  assert.equal(await pending(),false);
+  assert.deepEqual(await invoke({cleanDrafts:true}),{remaining:0});
+  assert.equal(patches,1);assert.equal(posts,2);
+  assert.equal(firstDraft.body.content,'<p>מצורפים חשבונות עסקה עבור הפעילות שבוצעה במסגרת תוכניות תעשיידע.</p><b>signature</b>');
   assert.equal((await candidates()).length,0);
   const live=(await db.query("select finance_payment_context()->'balances' balances")).rows[0].balances;
   assert.ok(!live.some(b=>plans.some(p=>p.id===b.accountId)));
