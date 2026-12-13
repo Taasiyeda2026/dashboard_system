@@ -248,9 +248,9 @@ export function transactionPreviewForVisit(data, mode = TRANSACTION_MODE_AUTOMAT
   const rows=[...new Map(candidates.map(row=>[JSON.stringify([transactionSelectionKey(row),row.institutionSymbol,row.payerKey || row.payerName]),row])).values()];
   const accounts = new Map();
   if (!data.collectionError) for (const row of rows.filter((row) => row.eligible && !row.blockedReason && !row.payerEmailMissing)) {
-    // Gefen remains per school. Every other payer gets one account across schools.
+    // Gefen is per school, payer and customer-facing program. Other payers are unchanged.
     const key = mode === TRANSACTION_MODE_AUTOMATIC
-      ? [row.institutionSymbol, row.fundingSourceId, row.payerKey || row.payerName].join(':')
+      ? JSON.stringify([row.institutionSymbol, row.fundingSourceId, row.payerKey || row.payerName, displayGefenProgramNumber(row) === 'לא הוגדר' ? `missing:${row.activityRowId}` : displayGefenProgramNumber(row)])
       : [row.fundingSourceId, row.payerKey || row.payerName, row.period || 'completion'].join(':');
     if (!accounts.has(key)) accounts.set(key, { institutionSymbol: mode === TRANSACTION_MODE_AUTOMATIC ? row.institutionSymbol : '', customerName: row.payerName,
       schoolName: row.customerName, funding: row.funding, period: row.period, customerEmails: [], lines: [], totalAmount: 0 });
@@ -372,7 +372,7 @@ function issueButtonLabel(mode, data) {
 }
 
 export function accountPreviewKey(account) {
-  return [account.institutionSymbol || '', account.customerName || '', account.period || '', account.lines.map((l) => l.activityRowId).join(',')].join('|');
+  return [account.institutionSymbol || '', account.customerName || '', account.period || '', account.lines.map((l) => l.activityRowId).join(','), ...(account.lines.some(l=>l.gefenFunding) ? [displayGefenProgramNumber(account.lines[0]),account.lines[0].fundingSourceId,account.lines[0].payerKey] : [])].join('|');
 }
 
 function pendingGroupHtml(rows, data, mode) {
@@ -416,7 +416,7 @@ function billingView(data, mode) {
     const previous = mode===TRANSACTION_MODE_AUTOMATIC ? [] : preview.accounts.filter(account => account.period?.slice(0,7) < selectedMonth);
     const editOpen=Boolean(data.billingAccountEdit||data.billingCompletion);
     const groupsHtml = (accounts, older = false) => accounts.map(account => {
-      const heading=mode===TRANSACTION_MODE_AUTOMATIC ? [account.lines.map(line=>financeActivitySchoolIdentity(data,line).authority).find(authority=>authority&&authority!=='—'),account.schoolName,account.institutionSymbol].filter(Boolean).join(' · ') : account.customerName;
+      const heading=mode===TRANSACTION_MODE_AUTOMATIC ? [account.lines.map(line=>financeActivitySchoolIdentity(data,line).authority).find(authority=>authority&&authority!=='—'),account.schoolName,account.institutionSymbol,[...new Set(account.lines.map(invoiceCustomerActivityName))].join(' / '),`גפ״ן ${displayGefenProgramNumber(account.lines[0])}`].filter(Boolean).join(' · ') : account.customerName;
       const accountKey=accountPreviewKey(account);
       return `<details class="ds-fin-payer" data-finance-transaction-group${mode===TRANSACTION_MODE_AUTOMATIC&&(preview.accounts.length===1||String(data.billingAccountEdit?.accountKey)===accountKey)?' open':''}>
       <summary><span class="ds-fin-gefen-arrow" aria-hidden="true">▸</span><span class="ds-fin-payer__title">${escapeHtml(heading)}${older ? ` · ${escapeHtml(account.period.slice(0,7))}` : ''}</span>
