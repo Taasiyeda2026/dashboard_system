@@ -1,3 +1,4 @@
+import { canManageClientContacts } from '../client-contact-owner.js';
 import { bindCourseFormPricing, courseFormPricing } from '../course-hourly-pricing.js';
 import { ensureActivityManagement, cachedManagement, managementFilterMatches } from './shared/activity-management-data.js';
 import { activityManagementPanelHtml, activityManagementIndicatorsHtml, activityPlanningFactsHtml } from './shared/activity-management-summary.js';
@@ -2728,6 +2729,7 @@ export const activitiesScreen = {
       const select       = section.querySelector('[data-contact-2027-select]');
       const preview      = section.querySelector('[data-contact-2027-preview]');
       const addBtn       = section.querySelector('[data-contact-2027-add-btn]');
+      if (!canManageClientContacts(state)) addBtn?.remove();
       const addForm      = section.querySelector('[data-contact-2027-add-form]');
       const saveNewBtn   = section.querySelector('[data-contact-2027-save-new]');
       const cancelNewBtn = section.querySelector('[data-contact-2027-cancel-new]');
@@ -2821,7 +2823,7 @@ export const activitiesScreen = {
       });
 
       saveNewBtn?.addEventListener('click', async () => {
-        if (!addForm) return;
+        if (!canManageClientContacts(state) || !addForm) return;
         const nameVal  = (addForm.querySelector('[data-new-contact-name]')?.value  || '').trim();
         const roleVal  = (addForm.querySelector('[data-new-contact-role]')?.value  || '').trim();
         const phoneVal = (addForm.querySelector('[data-new-contact-phone]')?.value || '').trim();

@@ -146,15 +146,15 @@ test('missing database identity rejects contact creation', async () => {
 
 test('client-file submit keeps invalid form data, focuses mobile, and prevents duplicate inserts', () => {
   assert.match(screenSource, /if \(contactForm\.dataset\.paContactSaving === 'yes'\) return/);
-  assert.match(screenSource, /if \(!contactFields\.mobile\)[\s\S]*יש להזין מספר נייד[\s\S]*querySelector\('\[name="mobile"\]'\)\?\.focus/);
+  assert.match(screenSource, /if \(!original && !contactFields\.mobile\)[\s\S]*יש להזין מספר נייד[\s\S]*querySelector\('\[name="mobile"\]'\)\?\.focus/);
   assert.match(screenSource, /יש להזין מספר נייד ישראלי תקין/);
   assert.match(screenSource, /contactForm\.dataset\.paContactSaving = 'yes'/);
   assert.match(screenSource, /data\.contactOptions = contactOptions;[\s\S]*renderClientWorkspace\(\)/);
-  assert.match(screenSource, /filter\(\(contact\) => text\(contact\.source_id \?\? contact\.id\) !== text\(savedContact\.id\)\)[\s\S]*savedContact/);
-  assert.match(screenSource, /savedContact\.already_existed \? 'איש הקשר כבר קיים ונבחר\.'/);
+  assert.match(screenSource, /await afterContactWrite\(file\)/);
+  assert.match(screenSource, /saved\.already_existed/);
 });
 
-test('existing-contact update path remains routed through the existing APIs', () => {
-  assert.match(screenSource, /await api\.saveContact\(\{ kind: 'school', row: updateRow, _supabase_orig: original \}\)/);
-  assert.match(screenSource, /api\.updateUnifiedContactRecord/);
+test('existing contacts always use a typed source and refresh after write', () => {
+  assert.match(screenSource, /await changeContact\(file,'edit',original.ref,contactFields\)/);
+  assert.doesNotMatch(screenSource, /legacyMatches|api.deleteSchoolContact/);
 });

@@ -1416,8 +1416,10 @@ function buildProposalClientSearchOptions(contactRows, authorityLookup, schoolLo
     });
   }
 
+  const principals = new Map(contactRows.filter(c=>c.source_table==='schools').map(c=>[String(c.school_id),c]));
   for (const school of schoolLookup.list) {
     if (!isCatalogActive(school.active) || !school.school_name) continue;
+    const principal = principals.get(String(school.id));
     const authorityMeta = resolveAuthorityCatalogEntry(authorityLookup, {
       authority_id: school.authority_id,
       authority: school.authority
@@ -1436,12 +1438,12 @@ function buildProposalClientSearchOptions(contactRows, authorityLookup, schoolLo
       authority_code: authorityMeta?.authority_code || '',
       district: school.district || authorityMeta?.district || '',
       city: school.city || '',
-      principal_name: school.principal_name || '',
-      school_phone: school.school_phone || '',
+      principal_name: principal?.contact_name || '',
+      school_phone: principal?.phone || '',
       school_address: school.institution_address || '',
-      contact_name: school.principal_name || '',
-      contact_role: school.principal_name ? 'מנהל/ת' : '',
-      phone: school.school_phone || '',
+      contact_name: principal?.contact_name || '',
+      contact_role: principal?.contact_name ? 'מנהל/ת' : '',
+      phone: principal?.phone || '',
       email: '',
       mobile: '',
       _catalog_source: 'schools'
@@ -3184,47 +3186,7 @@ async function syncContactToSupabase(kind, row, origIdentity) {
         // eslint-disable-next-line no-console
         console.error('[supabase] contacts_instructors upsert failed:', error);
       }
-    } else if (kind === 'school') {
-      if (!row.authority || !row.school || !row.contact_name) return;
-      const { _row_index: _ri, _supabase_orig: _so, role: formRole, ...cleanRow } = row;
-      if (formRole !== undefined && cleanRow.contact_role === undefined) {
-        cleanRow.contact_role = formRole;
-      }
-
-      const orig = origIdentity && typeof origIdentity === 'object' ? origIdentity : null;
-      const keyChanged = orig && (
-        orig.authority !== row.authority ||
-        orig.school !== row.school ||
-        orig.contact_name !== row.contact_name
-      );
-
-      if (keyChanged) {
-        const { error: delErr } = await supabase
-          .from('contacts_schools')
-          .delete()
-          .eq('authority', orig.authority)
-          .eq('school', orig.school)
-          .eq('contact_name', orig.contact_name);
-        if (delErr) {
-          // eslint-disable-next-line no-console
-          console.error('[supabase] contacts_schools delete (key-change) failed:', delErr);
-        }
-        const { error: insErr } = await supabase
-          .from('contacts_schools')
-          .insert(cleanRow);
-        if (insErr) {
-          // eslint-disable-next-line no-console
-          console.error('[supabase] contacts_schools insert (after key-change) failed:', insErr);
-        }
-      } else {
-        const { error } = await supabase
-          .from('contacts_schools')
-          .upsert(cleanRow, { onConflict: 'authority,school,contact_name' });
-        if (error) {
-          // eslint-disable-next-line no-console
-          console.error('[supabase] contacts_schools upsert failed:', error);
-        }
-      }
+    // School contacts are written once through their typed source.
     }
   } catch (err) {
     // eslint-disable-next-line no-console
@@ -8577,6 +8539,8 @@ export const api = {
   },
   proposalsAgreements: async (params = {}) => readProposalsAgreementsFromSupabase(params || {}),
   proposalsAgreementsEditorDeps: async () => readProposalsAgreementsEditorDepsFromSupabase(),
+  clientFileContacts: async params => supabase.rpc('client_file_contacts',params),
+  manageClientContact: async params => supabase.rpc('manage_client_contact',params),
   proposalsAgreementsContacts: async () => readContactsSchoolsForProposals(),
   proposalAgreementDetail: async (proposalId) => {
     const row = await readProposalAgreementDetailFromSupabase(proposalId);
@@ -9392,7 +9356,7 @@ export const api = {
   deleteSchoolContact: async (contactId) => {
     const id = cleanProposalAgreementText(contactId);
     if (!id) throw new Error('missing_school_contact_id');
-    const { error } = await supabase.from('contacts_schools').delete().eq('id', id);
+    const { error } = await supabase.rpc('manage_client_contact',{p_action:'archive',p_ref:'contacts_schools:'+id});
     if (error) throw new Error(error.message || 'delete_school_contact_failed');
     return { ok: true, id };
   },

@@ -206,95 +206,73 @@ test('client file labels an 08 landline as phone and displays the duplicated pri
   });
 });
 
-test('client-file contact editing updates by exact source id and never inserts a duplicate', async () => {
-  const state = stateFor({ manage: true, role: 'admin' });
-  for (const contact of [
-    { id: '81', source_id: '81', source_table: 'contacts_schools' },
-    { id: '82' }
-  ]) {
-    const data = {
-      rows: [],
-      contactOptions: [{
-        ...contact,
-        client_type: 'school', authority_id: '5', school_id: '9', authority: 'נתניה', school: 'ריגלר',
-        contact_name: 'אורי אהרון כהן', contact_role: 'מנהל', mobile: '050-1111111'
-      }]
+const owner = {user_id:'7000',auth_user_id:'aa746ea4-d93e-4df6-bee8-28a87241b68b'};
+async function withContactScreen(user,fn) {
+  const state=stateFor({ manage:true,role:'admin' });
+  Object.assign(state.user,user);
+  const data={rows:[{id:'p',client_type:'school',school_framework:'ריגלר',client_authority:'נתניה',school_id:9,authority_id:5}],contactOptions:[]};
+  await withJSDOM(proposalsAgreementsScreen.render(data,{state}),async(root,dom)=>{
+    const changes=[];
+    const contacts=[{ref:'schools:9',contact_name:'Principal'},{ref:'contacts_schools:9',contact_name:'Test',mobile:'0501111111'},
+      {ref:'finance_school_invoice_recipients:9',contact_name:'Billing',email:'test@example.test'}];
+    const api={
+      clientFileContacts:async()=>({data:structuredClone(contacts)}),
+      manageClientContact:async params=>{
+        changes.push(params);
+        const c=contacts.find(c=>c.ref===params.p_ref);
+        Object.assign(c,params.p_fields,{archived:params.p_action==='archive'});
+        if(params.p_duplicate)contacts.find(c=>c.ref===params.p_duplicate).archived=true;
+        return {data:c};
+      },
+      addContact:async ({row})=>{
+        assert.equal(row.id,undefined);assert.equal(row.source_table,undefined);
+        contacts.push({...row,ref:'contacts_schools:91'});return {ok:true,row:{...row,id:91}};
+      }
     };
-    await withJSDOM(proposalsAgreementsScreen.render(data, { state }), async (root, dom) => {
-      const saved = [];
-      const added = [];
-      proposalsAgreementsScreen.bind({
-        root, data, state,
-        api: {
-          saveContact: async (payload) => { saved.push(payload); return { ok: true }; },
-          addContact: async (payload) => { added.push(payload); return { ok: true, row: { id: 'new' } }; }
-        }
-      });
-      const search = root.querySelector('[data-pa-client-search]');
-      search.value = 'ריגלר';
-      search.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
-      await new Promise((resolve) => setTimeout(resolve, 300));
-      root.querySelector('[data-pa-open-client]')?.click();
-      root.querySelector('[data-pa-client-edit-contact]')?.click();
-      const form = root.querySelector('[data-pa-client-contact-form]');
-      form.querySelector('[name="contact_role"]').value = 'רכז';
-      form.dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }));
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      assert.equal(saved.length, 1);
-      assert.equal(added.length, 0);
-      assert.equal(String(saved[0].row.id), String(contact.source_id || contact.id));
-      assert.equal(data.contactOptions.length, 1);
-      assert.equal(data.contactOptions[0].contact_role, 'רכז');
-      assert.equal(data.contactOptions[0].source_table, 'contacts_schools');
-    });
-  }
-});
-
-test('client-file edit without an unambiguous id does not insert and hides database errors', async () => {
-  const state = stateFor({ manage: true, role: 'admin' });
-  const data = { rows: [], contactOptions: [{ client_type: 'school', authority: 'נתניה', school: 'ריגלר', contact_name: 'אורי אהרון כהן', mobile: '050-1111111' }] };
-  await withJSDOM(proposalsAgreementsScreen.render(data, { state }), async (root, dom) => {
-    let addCalls = 0;
-    proposalsAgreementsScreen.bind({ root, data, state, api: { addContact: async () => { addCalls += 1; } } });
-    const search = root.querySelector('[data-pa-client-search]');
-    search.value = 'ריגלר';
-    search.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    root.querySelector('[data-pa-open-client]')?.click();
-    root.querySelector('[data-pa-client-edit-contact]')?.click();
-    const form = root.querySelector('[data-pa-client-contact-form]');
-    form.dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }));
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    assert.equal(addCalls, 0);
-    const message = form.querySelector('[data-pa-client-contact-error]').textContent;
-    assert.match(message, /לא ניתן לזהות/);
-    assert.doesNotMatch(message, /contacts_schools|not-null|PostgreSQL|Supabase/i);
+    dom.window.confirm=()=>true;
+    proposalsAgreementsScreen.bind({root,data,state,api});
+    const search=root.querySelector('[data-pa-client-search]');
+    search.value='ריגלר';search.dispatchEvent(new dom.window.Event('input',{bubbles:true}));
+    await new Promise(r=>setTimeout(r,320));
+    root.querySelector('[data-pa-open-client]').click();
+    const tick=()=>new Promise(r=>setTimeout(r,15));
+    await tick();
+    const submit=async form=>{form.dispatchEvent(new dom.window.Event('submit',{bubbles:true,cancelable:true}));await tick();};
+    await fn(root,changes,submit,tick);
+  });
+}
+test('owner edits exact source, refreshes, archives, restores and explicitly merges',async()=>{
+  await withContactScreen(owner,async(root,changes,submit,tick)=>{
+    root.querySelector('[data-pa-client-edit-contact="contacts_schools:9"]').click();
+    const form=root.querySelector('[data-pa-client-contact-form]');
+    form.elements.contact_name.value='Updated';
+    await submit(form);
+    assert.equal(changes[0].p_ref,'contacts_schools:9');
+    assert.match(root.textContent,/Updated/);
+    root.querySelector('[data-pa-client-delete-contact="schools:9"]').click();await tick();
+    root.querySelector('[data-contact-restore="schools:9"]').click();await tick();
+    root.querySelector('[data-contact-primary="contacts_schools:9"]').click();
+    const merge=root.querySelector('[data-merge-contact]');
+    assert.equal(changes.length,3);
+    await submit(merge);
+    assert.equal(changes[3].p_duplicate,'schools:9');
+    assert.equal(changes[3].p_ref,'contacts_schools:9');
   });
 });
-
-test('new client-file contact inserts without identity metadata and uses returned id', async () => {
-  const state = stateFor({ manage: true, role: 'admin' });
-  const data = { rows: [{ id: 'p1', client_type: 'school', client_authority: 'נתניה', school_framework: 'ריגלר', authority_id: '5', school_id: '9' }], contactOptions: [] };
-  await withJSDOM(proposalsAgreementsScreen.render(data, { state }), async (root, dom) => {
-    let inserted;
-    proposalsAgreementsScreen.bind({ root, data, state, api: { addContact: async (payload) => { inserted = payload; return { ok: true, row: { id: 91 } }; } } });
-    const search = root.querySelector('[data-pa-client-search]');
-    search.value = 'ריגלר';
-    search.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    root.querySelector('[data-pa-open-client]')?.click();
-    root.querySelector('[data-pa-client-add-contact]')?.click();
-    const form = root.querySelector('[data-pa-client-contact-form]');
-    form.querySelector('[name="contact_name"]').value = 'איש חדש';
-    form.querySelector('[name="mobile"]').value = '050-1234567';
-    form.dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }));
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    assert.ok(inserted);
-    assert.equal(Object.hasOwn(inserted.row, 'id'), false);
-    assert.equal(Object.hasOwn(inserted.row, 'source_id'), false);
-    assert.equal(Object.hasOwn(inserted.row, 'source_table'), false);
-    assert.equal(data.contactOptions[0].id, 91);
-    assert.equal(data.contactOptions[0].source_id, 91);
+test('other admins and mismatched identities see no contact actions',async()=>{
+  await withContactScreen({...owner,user_id:'8000'},async(root)=>{
+    assert.match(root.textContent,/Billing/);
+    assert.equal(root.querySelector('[data-pa-client-add-contact],[data-pa-client-edit-contact],[data-pa-client-delete-contact],[data-contact-primary]'),null);
+  });
+});
+test('new client-file contact uses server identity and refreshed catalog',async()=>{
+  await withContactScreen({user_id:'8000',auth_user_id:'e9ca304a-4e66-4774-830e-14f1318c4908'},async(root,changes,submit)=>{
+    root.querySelector('[data-pa-client-add-contact]').click();
+    const form=root.querySelector('[data-pa-client-contact-form]');
+    form.elements.contact_name.value='New';form.elements.mobile.value='0501234567';
+    await submit(form);
+    assert.ok(root.querySelector('[data-pa-client-edit-contact="contacts_schools:91"]'));
+    assert.equal(changes.length,0);
   });
 });
 
@@ -394,7 +372,7 @@ test('view-only users do not see management actions; managers do', async () => {
     await new Promise((r) => setTimeout(r, 20));
     assert.ok(root.querySelector('[data-pa-client-file]'), 'manager can open client file');
     assert.ok(root.querySelector('[data-pa-client-add-proposal]'));
-    assert.ok(root.querySelector('[data-pa-client-add-contact]'));
+    assert.equal(root.querySelector('[data-pa-client-add-contact]'),null);
     assert.ok(root.querySelector('[data-pa-clone-row]'));
   });
 });
@@ -698,9 +676,9 @@ test('contact deletion and PDF flow use exact ids without a manual file picker',
     readFile(new URL('../frontend/src/api.js', import.meta.url), 'utf8')
   ]);
   assert.match(screenSource, /data-pa-client-delete-contact/);
-  assert.match(screenSource, /api\.deleteSchoolContact\(contactId\)/);
+  assert.match(screenSource, /contactRestore\?'restore':'archive',ref/);
   assert.match(apiSource, /deleteSchoolContact:\s*async \(contactId\)/);
-  assert.match(apiSource, /\.delete\(\)\.eq\('id', id\)/);
+  assert.match(apiSource, /p_action:'archive',p_ref:'contacts_schools:'/);
   assert.doesNotMatch(screenSource, /data-pa-legacy-pdf-input|העלאת PDF סופי להצעה ישנה/);
   assert.match(screenSource, /ds-pa-proposal-info-grid/);
   assert.match(apiSource, /upsert:\s*false/);

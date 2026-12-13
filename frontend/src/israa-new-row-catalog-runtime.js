@@ -11,7 +11,7 @@ let timer = null;
 let schools = [];
 let courses = [];
 let catalogsPromise = null;
-const contactsCache = new Map();
+
 
 function clean(value) {
   return String(value == null ? '' : value).replace(/\s+/g, ' ').trim();
@@ -167,8 +167,7 @@ function fillCourseOptions(select, selected = '') {
 }
 
 async function contactsForSchool(school) {
-  const key = String(school.id || school.semel_mosad || '');
-  if (contactsCache.has(key)) return contactsCache.get(key);
+
 
   let { data, error } = await supabase
     .from('contacts_schools')
@@ -192,7 +191,12 @@ async function contactsForSchool(school) {
   }
 
   const contacts = (data || []).filter((contact) => clean(contact.contact_name));
-  contactsCache.set(key, contacts);
+  if (!contacts.length && school.principal_name) {
+    const {data: principal,error} = await supabase.from('contacts_unified_view')
+      .select('contact_name,phone').eq('source_table','schools').eq('source_id',String(school.id)).maybeSingle();
+    if (error) throw error;
+    if (principal) contacts.push(principal);
+  }
   return contacts;
 }
 
@@ -232,7 +236,7 @@ function configureContactInput(detail, contacts, school) {
   if (contacts.length) {
     applyContact(contacts[0], detail);
   } else {
-    applyContact({ contact_name: school.principal_name, phone: school.school_phone, email: '' }, detail);
+    applyContact({ contact_name: '', phone: '', email: '' }, detail);
   }
 }
 
