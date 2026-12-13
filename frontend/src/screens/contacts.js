@@ -1,3 +1,5 @@
+import { state as contactSession } from '../state.js';
+import { canManageClientContacts } from '../client-contact-owner.js';
 import { escapeHtml } from './shared/html.js';
 import { hebrewColumn, hebrewEmploymentType } from './shared/ui-hebrew.js';
 import { dsScreenStack, dsEmptyState, dsStatusChip } from './shared/layout.js';
@@ -309,12 +311,12 @@ function schoolPersonHtml(row) {
   const notes = textValue(row.notes);
   if (!isValidContact(row)) return '';
 
-  const editBtn = actionBtn('edit-unified', editPayload(row), '✎');
+  const editBtn = canManageClientContacts(contactSession) && actionBtn('edit-unified', editPayload(row), '✎');
 
   return `<article class="sc-person sc-person--compact">
     <div class="sc-person__top">
       ${name ? `<div class="sc-person__name">${escapeHtml(name)}</div>` : ''}
-      <span class="sc-person__actions">${editBtn}</span>
+      <span class="sc-person__actions">${editBtn || ''}</span>
     </div>
     ${role ? `<div class="sc-person__role">${escapeHtml(role)}</div>` : ''}
     ${fieldLine('טלפון', phone, { dir: 'ltr' })}
@@ -327,7 +329,7 @@ function schoolPersonHtml(row) {
 
 function schoolProfileHtml(row) {
   if (!isSchoolProfileRow(row) || !isValidContact(row)) return '';
-  const editBtn = actionBtn('edit-unified', editPayload(row), '✎');
+  const editBtn = canManageClientContacts(contactSession) && actionBtn('edit-unified', editPayload(row), '✎');
   const name = textValue(row.contact_name);
   const role = textValue(row.contact_role);
   const phone = textValue(row.phone);
@@ -339,7 +341,7 @@ function schoolProfileHtml(row) {
   return `<article class="sc-person sc-person--compact sc-person--school-profile">
     <div class="sc-person__top">
       ${name ? `<div class="sc-person__name">${escapeHtml(name)}</div>` : '<div class="sc-person__name">פרטי בית ספר</div>'}
-      <span class="sc-person__actions">${editBtn}</span>
+      <span class="sc-person__actions">${editBtn || ''}</span>
     </div>
     ${role ? `<div class="sc-person__role">${escapeHtml(role)}</div>` : ''}
     ${fieldLine('טלפון', phone, { dir: 'ltr' })}
@@ -647,7 +649,7 @@ export const contactsScreen = {
       <div class="ds-chip-group contacts-tab-bar" dir="rtl">${tabBtns}</div>
       <div class="ds-screen-top-row contacts-toolbar-row">
         ${searchInput}
-        <button type="button" class="ds-btn ds-btn--primary ds-btn--sm ds-btn--contact-add" data-contact-action="add-${tab === 'instr' ? 'instr' : 'school'}">+ הוסף</button>
+        ${tab==='instr' || canManageClientContacts(state) ? `<button type="button" class="ds-btn ds-btn--primary ds-btn--sm ds-btn--contact-add"  data-contact-action="add-${tab === 'instr' ? 'instr' : 'school'}">+ הוסף</button>` : ''}
       </div>
       <div class="contacts-list-wrap" dir="rtl">${listHtml}</div>
     `);
@@ -1008,6 +1010,7 @@ export const contactsScreen = {
         ev.stopPropagation();
         const ctx = root._contactsActionContext || {};
         const action = btn.dataset.contactAction;
+        if (!action.endsWith('-instr') && !canManageClientContacts(state)) return;
         if (action === 'add-instr') {
           ctx.openInstructorEditor?.({}, true);
           return;

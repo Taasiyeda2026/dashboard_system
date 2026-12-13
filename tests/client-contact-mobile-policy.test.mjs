@@ -23,7 +23,7 @@ test('client contacts require a valid Israeli mobile number', async () => {
   assert.match(source, /mobileInput\.required = true/);
   assert.match(source, /\^05\[0-9\]\{8\}\$/);
   assert.match(source, /\^9725\[0-9\]\{8\}\$/);
-  assert.match(source, /יש להזין מספר נייד ישראלי תקין/);
+  assert.match(await readFile(new URL('../frontend/src/screens/proposals-agreements.js',import.meta.url),'utf8'), /יש להזין מספר נייד ישראלי תקין/);
 });
 
 test('proposal approval is blocked when the contact has no valid mobile', async () => {
@@ -36,7 +36,9 @@ test('proposal approval is blocked when the contact has no valid mobile', async 
 
 test('existing contacts persist phone and mobile to separate database fields', async () => {
   const source = await readFile(HOTFIX_FILE, 'utf8');
-  assert.match(source, /p_phone: fields\.phone \|\| null/);
-  assert.match(source, /p_mobile: fields\.mobile \|\| null/);
-  assert.match(source, /samePhoneNumber\(fields\.mobile, fields\.phone\)/);
+  assert.doesNotMatch(source,/readPossibleSources|contactSourceScore/);
+  const sql=await readFile(new URL('../supabase/migrations/20261213200500_client_contact_owner_access.sql',import.meta.url),'utf8');
+  assert.match(sql,/mobile=m,phone=ph,email=e/);
+  assert.match(sql,/ph:=nullif\(btrim\(f->>'phone'/);
+  assert.match(sql,/m:=nullif\(btrim\(f->>'mobile'/);
 });

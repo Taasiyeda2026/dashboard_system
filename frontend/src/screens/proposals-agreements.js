@@ -1,7 +1,9 @@
+import { clearScreenDataCache } from '../state.js';
+import { deletePersistedCacheByPrefixes } from '../cache-persist.js';
 import { consumeNotificationTarget } from '../notifications/target.js';
 import { proposalProgramDisplay, PROPOSAL_PROGRAM_DISPLAY_VERSION } from '../proposal-program-display.js';
 import { escapeHtml } from './shared/html.js';
-import { mergeFetchedContactsWithInserted, persistNewClientContact } from '../client-contact-persistence.js';
+import { persistNewClientContact } from '../client-contact-persistence.js';
 import { dsCard, dsEmptyState, dsPageHeader, dsScreenStack, dsTableWrap } from './shared/layout.js';
 import { showToast } from './shared/toast.js';
 import { countPendingApprovedProposals, isProposalApprovedPendingSend } from './shared/proposals-pending-count.js';
@@ -10,8 +12,7 @@ import { hasPermission } from '../permission-policy.js';
 import { ProposalEditorController } from '../proposal-editor-controller.js';
 import { ensureFeature } from '../feature-loaders.js';
 import { externalClientDocumentsHtml, mountClientExternalDocuments } from '../client-file-external-documents.js';
-import { supabase } from '../supabase-client.js';
-import { clientFileWithInvoiceRecipient, clientInvoiceRecipientRole } from '../client-file-invoice-recipient.js';
+import { clientInvoiceRecipientRole } from '../client-file-invoice-recipient.js';
 
 export { countPendingApprovedProposals, isProposalApprovedPendingSend };
 
@@ -140,9 +141,8 @@ export function canManageProposalsAgreements(state) {
   return hasPermission(state.user, 'manage_proposals_agreements');
 }
 
-export function canManageClientContacts(state) {
-  return ['8000', '7000'].includes(String(state?.user?.user_id ?? ''));
-}
+import { canManageClientContacts, contactDirectory, sourceLabels, mergeFields, allChannels } from '../client-contact-owner.js';
+export { canManageClientContacts };
 
 function canApproveProposalsAgreements(state) {
   return hasPermission(state?.user, 'approve_proposals_agreements');
@@ -4789,6 +4789,7 @@ function buildContactSourceFromRow(row = {}) {
   const school = text(row.school_framework) !== text(row.client_authority) ? text(row.school_framework) : '';
   return {
     id:           text(row.contact_school_id) || null,
+    source_table: row.contact_school_id ? 'contacts_schools' : '',
     authority_id: row.authority_id,
     school_id:    row.school_id || null,
     semel_mosad:  text(row.semel_mosad),
@@ -5131,7 +5132,7 @@ function formHtml(mode, row = {}, activityNameOptions = [], contactOptions = [],
   const initialTemplateSections = resolveDocumentSections(row, filterTemplateSectionsForGroup(proposalTemplateSectionsLookup, normalizedActivityGroup));
   const initialPreviewHtml = proposalPreviewBodyHtml(initialPreviewRow, items, initialTemplateSections);
 
-  return `<form class="ds-pa-form ds-pa-form--compact pa-editor" data-pa-form data-pa-mode="${escapeHtml(mode)}" data-pa-id="${escapeHtml(row.id || '')}" data-pa-original-type="${escapeHtml(normalizedActivityGroup)}" data-pa-allow-manual-course="${allowManualCourse ? 'yes' : 'no'}" dir="rtl">
+  return `<form class="ds-pa-form ds-pa-form--compact pa-editor" data-pa-form data-contact-owner="${canManageClientContacts(state) ? 'yes' : 'no'}" data-pa-mode="${escapeHtml(mode)}" data-pa-id="${escapeHtml(row.id || '')}" data-pa-original-type="${escapeHtml(normalizedActivityGroup)}" data-pa-allow-manual-course="${allowManualCourse ? 'yes' : 'no'}" dir="rtl">
     <div class="pa-editor-workspace">
       <section class="pa-sidebar" aria-label="עריכת פרטי הצעת מחיר" data-pa-editor-fields>
         <div class="pa-sidebar-heading">
@@ -5183,7 +5184,7 @@ function formHtml(mode, row = {}, activityNameOptions = [], contactOptions = [],
           </div>
           <div data-pa-add-contact-row hidden>
             <p class="ds-pa-add-contact-note" data-pa-no-contact-note hidden>לא נבחר איש קשר</p>
-            <button type="button" class="ds-btn ds-btn--xs ds-btn--ghost" data-pa-add-contact-toggle>הוסף איש קשר ידנית</button>
+            <button type="button" class="ds-btn ds-btn--xs ds-btn--ghost" data-pa-add-contact-toggle>${canManageClientContacts(state) ? 'הוסף איש קשר ידנית' : 'פרטים להצעה בלבד'}</button>
           </div>
         </div>
       </div>
@@ -5353,8 +5354,8 @@ function drawerHtml(row, activityNameOptions = [], state = null) {
     `<span class="ds-pa-drawer-meta-item ds-pa-drawer-meta-item--status"><span class="ds-pa-drawer-status-text">${escapeHtml(statusText)}</span></span>`
   ].join(metaSep);
 
-  const sourceId = text(row.contact_school_id || row.contact_source_id);
-  const contactCanUpdate = Boolean(sourceId) && canManageProposalsAgreements(state);
+  const sourceId = text(row.contact_school_id);
+  const contactCanUpdate = Boolean(sourceId) && canManageClientContacts(state);
   const contactCard = `<form class="ds-pa-info-card ds-pa-contact-update-card" data-pa-drawer-contact-form data-pa-contact-source-id="${escapeHtml(sourceId)}" data-pa-contact-source-table="contacts_schools">
     <h4 class="ds-pa-card-title">איש קשר</h4>
     <div class="ds-pa-info-grid ds-pa-contact-view-grid">
@@ -5867,6 +5868,7 @@ function filterClientFilesLocally(files, query) {
 }
 
 function clientContactsHtml(file = {}, canManage = false) {
+  if (file.pendingDirectory) return '<p>רשימת אנשי הקשר אינה זמינה כרגע.</p>';
   if (!file.contacts.length) return '<p class="ds-client-empty">לא הוגדרו אנשי קשר לתיק זה.</p>';
   return file.contacts.map((contact, index) => {
     const name = text(contact.contact_name) || 'איש קשר';
@@ -5875,11 +5877,15 @@ function clientContactsHtml(file = {}, canManage = false) {
     const email = text(contact.email);
     const billingEmail = text(contact.invoice_recipient_email);
     const additionalBillingEmail = contact.invoice_recipient && billingEmail && billingEmail.toLowerCase() !== email.toLowerCase();
-    return `<article class="ds-client-contact"${contact.invoice_recipient ? ' data-pa-invoice-recipient' : ''}>
-    <div class="ds-client-contact__identity"><strong>${escapeHtml(name)}</strong><span>${escapeHtml(role)}</span></div>
+    const linked = contact.linked_id && file.contacts.some(c=>c.ref==='contacts_schools:'+contact.linked_id);
+    return `${linked?'<details><summary>פרטי מקבל חשבון עסקה מקושר</summary>':''}<article data-pa-mobile-policy-decorated="yes" class="ds-client-contact"${contact.invoice_recipient ? ' data-pa-invoice-recipient' : ''}>
+    <div class="ds-client-contact__identity"><strong>${escapeHtml(name)}</strong><span>${escapeHtml(role)}</span>
+    <small>${escapeHtml(sourceLabels[contact.source_table])} · ${escapeHtml(contact.source_id)}</small></div>
     <div class="ds-client-contact__channels">${phone.value ? `<span>${escapeHtml(phone.label)}: <a href="tel:${escapeHtml(phone.value)}">${escapeHtml(phone.value)}</a></span>` : '<span>אין טלפון</span>'}${email ? `<a href="mailto:${escapeHtml(email)}">${escapeHtml(email)}</a>` : '<span>אין דוא״ל</span>'}${additionalBillingEmail ? `<span>דוא״ל לחשבון עסקה: <a href="mailto:${escapeHtml(billingEmail)}">${escapeHtml(billingEmail)}</a></span>` : ''}</div>
-    ${canManage ? `<div class="ds-client-contact__actions"><button type="button" data-pa-client-edit-contact="${index}" title="עריכת איש קשר" aria-label="עריכת איש קשר">✎</button><button type="button" data-pa-client-delete-contact="${index}" title="הסרת איש קשר" aria-label="הסרת איש קשר">🗑</button></div>` : ''}
-  </article>`;
+    ${allChannels(contact).filter(x=>x!==phone.value && x!==email).map(x=>`<span dir="ltr">${escapeHtml(x)}</span>`).join('')}
+    ${canManage ? `<div class="ds-client-contact__actions">
+    ${file.contacts.length > 1 ? `<button type="button" data-contact-primary="${escapeHtml(contact.ref)}">איחוד</button>` : ''}<button type="button" data-pa-client-edit-contact="${escapeHtml(contact.ref)}" title="עריכת איש קשר" aria-label="עריכת איש קשר">✎</button><button type="button" data-pa-client-delete-contact="${escapeHtml(contact.ref)}" title="הסרת איש קשר" aria-label="הסרת איש קשר">🗑</button></div>` : ''}
+  </article>${linked?'</details>':''}`;
   }).join('');
 }
 
@@ -5904,6 +5910,8 @@ function selectedClientFileHtml(file, state = {}) {
       <div class="ds-client-file__contacts-head"><h3>אנשי קשר</h3>${canManageClientContacts(state) ? '<button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-pa-client-add-contact>＋ איש קשר</button>' : ''}</div>
       <div class="ds-client-contacts">${clientContactsHtml(file, canManageClientContacts(state))}</div>
       </section>
+      ${canManageClientContacts(state) && file.archive?.length ? `<details><summary>ארכיון אנשי קשר (${file.archive.length})</summary>
+      ${file.archive.map(c=>`<p>${escapeHtml(c.contact_name)} · ${escapeHtml(sourceLabels[c.source_table])} <button type="button" data-contact-restore="${escapeHtml(c.ref)}">שחזור</button></p>`).join('')}</details>` : ''}
       ${externalClientDocumentsHtml(canManage)}
     </div>
     <aside class="ds-client-file__proposals">
@@ -5918,12 +5926,12 @@ function selectedClientFileHtml(file, state = {}) {
 function clientContactEditorHtml(file, contact = {}, index = -1) {
   const contactId = contact.source_id ?? contact.id ?? '';
   return `<div class="ds-client-contact-modal" data-pa-client-contact-modal role="dialog" aria-modal="true" aria-label="${index >= 0 ? 'עריכת' : 'הוספת'} איש קשר">
-    <form class="ds-client-contact-form" data-pa-client-contact-form data-pa-contact-index="${index}" data-pa-contact-id="${escapeHtml(contactId)}">
+    <form class="ds-client-contact-form" data-pa-client-contact-form data-source-ref="${escapeHtml(contact.ref || '')}" data-pa-contact-index="${index}" data-pa-contact-id="${escapeHtml(contactId)}">
       <button type="button" class="ds-client-file__close" data-pa-client-contact-close aria-label="סגירה">✕</button>
       <h3>${index >= 0 ? 'עריכת' : 'הוספת'} איש קשר</h3>
       <label>שם מלא<input class="ds-input" name="contact_name" required value="${escapeHtml(contact.contact_name || '')}"></label>
       <label>תפקיד<input class="ds-input" name="contact_role" value="${escapeHtml(contact.contact_role || '')}"></label>
-      <label>טלפון / נייד<input class="ds-input" name="mobile" value="${escapeHtml(contact.mobile || contact.phone || '')}"></label>
+      <label>טלפון / נייד<input class="ds-input" name="mobile" value="${escapeHtml(contact.mobile || '')}"></label>
       <label>טלפון נוסף<input class="ds-input" name="phone" value="${escapeHtml(contact.phone || '')}"></label>
       <label>מייל<input class="ds-input" type="email" name="email" value="${escapeHtml(contact.email || '')}"></label>
       <p data-pa-client-contact-error role="alert"></p>
@@ -6108,11 +6116,13 @@ function payloadFromForm(form) {
     payload._school_required = schoolRequired === 'no' ? 'no' : 'yes';
     const isAuthorityOnlyPayload = payload.client_type === 'authority' || payload.client_type === 'other';
     payload.school_id = isAuthorityOnlyPayload ? null : (text(formData.get('contact_source_school_id')) || null);
-    payload.contact_school_id = text(formData.get('contact_source_id')) || null;
+    payload.contact_school_id = text(formData.get('contact_source_table')) === 'contacts_schools'
+      ? text(formData.get('contact_source_id')) || null : null;
   }
   payload._contact_selection_mode = text(formData.get('contact_selection_mode'));
   payload._contact_original = {
     id:           text(formData.get('contact_source_id')),
+    source_table: text(formData.get('contact_source_table')),
     client_type:  payload.client_type,
     authority_id: text(formData.get('contact_source_authority_id')) || null,
     school_id:    text(formData.get('contact_source_school_id')) || null,
@@ -6567,7 +6577,7 @@ export const proposalsAgreementsScreen = {
     setProposalPricingLookup(proposalActivityPricing);
     const proposalTemplateSections = normalizeTemplateSections(Array.isArray(data?.proposalTemplateSections) ? data.proposalTemplateSections : []);
     let contactOptions = Array.isArray(data?.contactOptions) ? data.contactOptions : [];
-    const newlyInsertedContacts = new Map();
+
     let contactOptionsError = text(data?.contactOptionsError || '');
     // Contacts provided with the screen payload (editor/tests) are already available.
     if (contactOptions.length) data._contactsLoaded = true;
@@ -6575,7 +6585,7 @@ export const proposalsAgreementsScreen = {
       return row;
     };
     const syncContactOptions = (nextOptions = [], error = null) => {
-      contactOptions = mergeFetchedContactsWithInserted(nextOptions, Array.from(newlyInsertedContacts.values()));
+      contactOptions = nextOptions;
       contactOptionsError = text(error || '');
       data.contactOptions = contactOptions;
       data.contactOptionsError = contactOptionsError;
@@ -6835,27 +6845,49 @@ export const proposalsAgreementsScreen = {
       rows: [...clientHomeSnapshot.rows, ...clientSearchServerRows],
       contactOptions
     });
-    const invoiceRecipientCache = new Map();
-    const loadClientInvoiceRecipient = async (file) => {
-      const schoolId = String(file?.school_id ?? '').trim();
-      if (!schoolId || invoiceRecipientCache.has(schoolId) || !supabase) return;
-      const { data: recipient, error } = await supabase
-        .from('finance_school_invoice_recipients')
-        .select('school_id,recipient_name,recipient_email,recipient_mobile,contact_id')
-        .eq('school_id', schoolId)
-        .maybeSingle();
+    const directories = new Map();
+    const fileIdentities = new Map();
+    const refreshDirectory = async file => {
+      if (!file || !api.clientFileContacts) return;
+      fileIdentities.set(file.key, file);
+      const { data: rows, error } = await api.clientFileContacts({
+        p_label: file.school || file.authority,
+        p_school: file.school_id || null,
+        p_authority: file.authority_id || null,
+        p_proposals: file.proposals.map(p => p.id).filter(id => /^[0-9a-f-]{36}$/i.test(id))
+      });
       if (error) throw error;
-      invoiceRecipientCache.set(schoolId, recipient || null);
+      directories.set(file.key, contactDirectory(rows));
+    };
+    const afterContactWrite = async file => {
+      clearScreenDataCache();
+      deletePersistedCacheByPrefixes(['contacts','proposals-agreements']);
+      contactOptions = data.contactOptions = [];
+      data._contactsLoaded = false;
+      directories.delete(file.key);
+      try { await refreshDirectory(file); }
+      catch { showToast('השינוי נשמר. טעינת הרשימה נכשלה, יש לפתוח את התיק מחדש.', 'error'); }
+      if (selectedClientKey === file.key) renderClientWorkspace();
+    };
+    const changeContact = async (file, action, ref, fields = {}, duplicate = null) => {
+      if (!canManageClientContacts(state) || !ref) throw Error('contact_forbidden');
+      const {error} = await api.manageClientContact({
+        p_action: action, p_ref: ref, p_fields: fields, p_duplicate: duplicate
+      });
+      if (error) throw error;
+      await afterContactWrite(file);
     };
     const currentClientFile = () => {
       const file = buildClientFiles({
         ...data,
         rows: [...(Array.isArray(data.rows) ? data.rows : []), ...clientSearchServerRows],
         contactOptions
-      }).find((candidate) => candidate.key === selectedClientKey) || null;
+      }).find((candidate) => candidate.key === selectedClientKey) || fileIdentities.get(selectedClientKey) || null;
       if (!file) return null;
-      const billingRecipient = invoiceRecipientCache.get(String(file.school_id || ''));
-      return clientFileWithInvoiceRecipient(file, billingRecipient);
+      if (!api.clientFileContacts) return {...file,contacts:file.contacts.filter(c=>c.source_table && c.source_id!=null)
+        .map(c=>({...c,ref:c.source_table+':'+c.source_id})),archive:[]};
+      const directory = directories.get(file.key);
+      return directory ? {...file,...directory} : {...file,contacts:[],pendingDirectory:true};
     };
     const fillProposalDetailItems = async (row) => {
       const id = text(row?.id);
@@ -7073,10 +7105,9 @@ export const proposalsAgreementsScreen = {
       if (typeof api.proposalsAgreements === 'function') {
         await loadSelectedClientProposals(selectedFile);
       }
-      if (selectedFile?.school_id) {
-        try { await loadClientInvoiceRecipient(selectedFile); }
-        catch (error) { console.warn('[client-file] invoice recipient lookup failed', error); }
-      }
+      directories.delete(selectedClientKey);
+      try { if (api.clientFileContacts) await refreshDirectory(currentClientFile()); }
+      catch { showToast('טעינת אנשי הקשר נכשלה. יש לפתוח את התיק מחדש.', 'error'); }
       if (signal.aborted || !root.isConnected) return;
       proposalDetailContext = null;
       setProposalDetailMode(false);
@@ -7595,12 +7626,10 @@ export const proposalsAgreementsScreen = {
 
     const syncContactChannelsToSource = async (form) => {
       renderContactChannelsStatus(form);
+      if (!canManageClientContacts(state)) return;
       const sourceId = text(form?.querySelector('input[name="contact_source_id"]')?.value);
-      // A saved proposal only ever gets a non-empty contact_school_id from picking a
-      // real directory contact (never from the school-principal default or a manual
-      // "other" entry), so contacts_schools is a safe default when re-opening it for
-      // edit without a freshly-known source table.
-      const sourceTable = text(form?.querySelector('input[name="contact_source_table"]')?.value) || (sourceId ? 'contacts_schools' : '');
+      const sourceTable = text(form?.querySelector('input[name="contact_source_table"]')?.value);
+      if (sourceTable !== 'contacts_schools') return;
       if (!sourceId || !sourceTable || typeof api.updateUnifiedContactRecord !== 'function') return;
       const emailVal = text(form.querySelector('input[name="email"]')?.value);
       const mobileVal = text(form.querySelector('input[name="phone"]')?.value);
@@ -8581,7 +8610,8 @@ export const proposalsAgreementsScreen = {
       const formData = new FormData(contactForm);
       const get = (name) => text(formData.get(name));
       const index = Number(contactForm.dataset.paContactIndex);
-      const original = index >= 0 ? file.contacts[index] : null;
+      const original = file.contacts.find(c=>c.ref===contactForm.dataset.sourceRef);
+      if (index >= 0 && !original) return;
       const contactFields = {
         client_type: file.client_type || (file.school_id ? 'school' : 'authority'),
         client_name: file.school || file.authority,
@@ -8596,20 +8626,6 @@ export const proposalsAgreementsScreen = {
         phone: get('phone'),
         email: get('email')
       };
-      const directExistingIdValue = original && (text(original.source_table) === 'contacts_schools' || !text(original.source_table))
-        ? (original.source_id ?? original.id ?? contactForm.dataset.paContactId)
-        : null;
-      const directExistingId = text(directExistingIdValue) ? directExistingIdValue : null;
-      const legacyMatches = original && directExistingId == null
-        ? contactOptions.filter((contact) => (
-          text(contact.source_table) === 'contacts_schools'
-          && normalizedClientPart(contact.authority_id || contact.authority) === normalizedClientPart(original.authority_id || original.authority || file.authority)
-          && normalizedClientPart(contact.school_id || contact.school) === normalizedClientPart(original.school_id || original.school || file.school)
-          && normalizedClientPart(contact.contact_name) === normalizedClientPart(original.contact_name)
-          && (contact.source_id ?? contact.id) != null
-        ))
-        : [];
-      const existingId = directExistingId ?? (legacyMatches.length === 1 ? (legacyMatches[0].source_id ?? legacyMatches[0].id) : null);
       const errorEl = contactForm.querySelector('[data-pa-client-contact-error]');
       const submitBtn = contactForm.querySelector('[type="submit"]');
       if (contactForm.dataset.paContactSaving === 'yes') return;
@@ -8618,13 +8634,17 @@ export const proposalsAgreementsScreen = {
         contactForm.querySelector('[name="contact_name"]')?.focus?.();
         return;
       }
+      if (original?.invoice_recipient && !contactFields.email) {
+        if (errorEl) errorEl.textContent = 'מקבל חשבון עסקה חייב בכתובת דוא״ל תקינה.';
+        return;
+      }
       const mobileDigits = contactFields.mobile.replace(/[^0-9]/g, '');
-      if (!contactFields.mobile) {
+      if (!original && !contactFields.mobile) {
         if (errorEl) errorEl.textContent = 'יש להזין מספר נייד';
         contactForm.querySelector('[name="mobile"]')?.focus?.();
         return;
       }
-      if (!/^05[0-9]{8}$/.test(mobileDigits) && !/^9725[0-9]{8}$/.test(mobileDigits)) {
+      if (contactFields.mobile && !/^05[0-9]{8}$/.test(mobileDigits) && !/^9725[0-9]{8}$/.test(mobileDigits)) {
         if (errorEl) errorEl.textContent = 'יש להזין מספר נייד ישראלי תקין';
         contactForm.querySelector('[name="mobile"]')?.focus?.();
         return;
@@ -8632,39 +8652,14 @@ export const proposalsAgreementsScreen = {
       contactForm.dataset.paContactSaving = 'yes';
       if (submitBtn) submitBtn.disabled = true;
       try {
-        if (original?.invoice_recipient_virtual) {
-          const {data: saved, error} = await supabase.rpc('manage_client_invoice_recipient', {
-            p_school_id: file.school_id, p_action: 'update',
-            p_name: contactFields.contact_name, p_mobile: contactFields.mobile,
-            p_email: contactFields.email
-          });
-          if (error || !saved) throw error || new Error('recipient_update_failed');
-          invoiceRecipientCache.set(String(file.school_id), saved);
-          showToast('פרטי מקבל חשבון העסקה עודכנו', 'success', 1800);
-        } else if (!original) {
-          const savedContact = await persistNewClientContact(api, contactFields);
-          newlyInsertedContacts.set(text(savedContact.id), savedContact);
-          contactOptions = [...contactOptions.filter((contact) => text(contact.source_id ?? contact.id) !== text(savedContact.id)), savedContact];
-          showToast(savedContact.already_existed ? 'איש הקשר כבר קיים ונבחר.' : 'איש הקשר נוסף בהצלחה', 'success', 1800);
-        } else if (existingId != null && existingId !== '') {
-          const updateRow = { ...contactFields, id: existingId };
-          await api.saveContact({ kind: 'school', row: updateRow, _supabase_orig: original });
-          contactOptions = contactOptions.map((contact) => (
-            (text(contact.source_table) === 'contacts_schools' || !text(contact.source_table))
-            && text(contact.source_id ?? contact.id) === text(existingId)
-          ) ? { ...contact, ...contactFields, id: existingId, source_id: existingId, source_table: 'contacts_schools' } : contact);
-          showToast('פרטי איש הקשר עודכנו בהצלחה', 'success', 1800);
-        } else if (typeof api.updateUnifiedContactRecord === 'function' && original.source_table && original.source_id != null) {
-          await api.updateUnifiedContactRecord({ source_table: original.source_table, source_id: original.source_id, fields: contactFields });
-          contactOptions = contactOptions.map((contact) => text(contact.source_table) === text(original.source_table) && text(contact.source_id) === text(original.source_id) ? { ...contact, ...contactFields } : contact);
-          showToast('פרטי איש הקשר עודכנו בהצלחה', 'success', 1800);
+        if (original) {
+          await changeContact(file,'edit',original.ref,contactFields);
         } else {
-          const identityError = new Error('client_contact_update_identity_missing');
-          console.error('[client-file contact identity missing]', { original, file, legacyMatches });
-          throw identityError;
+          const saved = await persistNewClientContact(api,contactFields);
+          if (saved.already_existed) showToast('איש הקשר כבר קיים. אם הועבר לארכיון ניתן לשחזר אותו.', 'info');
+          await afterContactWrite(file);
         }
-        data.contactOptions = contactOptions;
-        renderClientWorkspace();
+        showToast('פרטי איש הקשר נשמרו','success');
       } catch (err) {
         console.error('[client-file contact save failed]', err);
         if (errorEl) errorEl.textContent = err?.message === 'client_contact_update_identity_missing'
@@ -9574,6 +9569,7 @@ export const proposalsAgreementsScreen = {
 
       const drawerContactForm = event.target.closest?.('[data-pa-drawer-contact-form]');
       if (drawerContactForm && event.type === 'submit') {
+        if (!canManageClientContacts(state)) { event.preventDefault(); return; }
         event.preventDefault();
         const msg = drawerContactForm.querySelector('[data-pa-contact-update-msg]');
         const sourceId = text(drawerContactForm.dataset.paContactSourceId);
@@ -9730,69 +9726,55 @@ export const proposalsAgreementsScreen = {
 
       const editClientContactBtn = event.target.closest?.('[data-pa-client-edit-contact]');
       if (editClientContactBtn) {
-        const openEditContact = () => {
-          const file = currentClientFile();
-          const index = Number(editClientContactBtn.dataset.paClientEditContact);
-          const contact = file?.contacts[index];
-          if (!canManageClientContacts(state) || !file || !contact || !clientWorkspace) return;
-          clientWorkspace.insertAdjacentHTML('beforeend', clientContactEditorHtml(file, contact, index));
-          clientWorkspace.querySelector('[data-pa-client-contact-form] input')?.focus?.();
-        };
-        const contactsApiMissing = typeof api.proposalsAgreementsContacts !== 'function'
-          && typeof api.proposalsAgreementsEditorDeps !== 'function';
-        if (data._contactsLoaded || contactsApiMissing) {
-          data._contactsLoaded = true;
-          openEditContact();
-          return;
-        }
-        await ensureContacts('edit-contact');
-        if (signal.aborted || !root.isConnected) return;
-        openEditContact();
+        const file = currentClientFile();
+        const index = file?.contacts.findIndex(c => c.ref===editClientContactBtn.dataset.paClientEditContact);
+        if (!canManageClientContacts(state) || !file || index<0) return;
+        clientWorkspace.insertAdjacentHTML('beforeend',clientContactEditorHtml(file,file.contacts[index],index));
+        clientWorkspace.querySelector('[data-pa-client-contact-form] input')?.focus();
         return;
       }
 
-      const deleteClientContactBtn = event.target.closest?.('[data-pa-client-delete-contact]');
-      if (deleteClientContactBtn) {
+      const control = event.target.closest?.('[data-pa-client-delete-contact],[data-contact-restore],[data-contact-primary]');
+      if (control && canManageClientContacts(state)) {
         const file = currentClientFile();
-        const index = Number(deleteClientContactBtn.dataset.paClientDeleteContact);
-        const contact = file?.contacts[index];
-        if (!canManageClientContacts(state) || !file || !contact) return;
-        if (contact.invoice_recipient_virtual) {
-          if (!window.confirm?.('האם להסיר את מקבל חשבון העסקה מתיק הלקוח?')) return;
-          deleteClientContactBtn.disabled = true;
-          try {
-            const {data: removed, error} = await supabase.rpc('manage_client_invoice_recipient', {
-              p_school_id: file.school_id, p_action: 'delete'
-            });
-            if (error || !removed) throw error || new Error('recipient_delete_failed');
-            invoiceRecipientCache.set(String(file.school_id), null);
-            renderClientWorkspace();
-            showToast('מקבל חשבון העסקה הוסר', 'success');
-          } catch (error) {
-            deleteClientContactBtn.disabled = false;
-            showToast('לא ניתן להסיר את מקבל חשבון העסקה', 'error');
-          }
+        if (!file) return;
+        const {paClientDeleteContact,contactRestore,contactPrimary} = control.dataset;
+        const ref = paClientDeleteContact || contactRestore || contactPrimary;
+        const item = [...file.contacts,...file.archive].find(c=>c.ref===ref);
+        if (!item) return;
+        if (contactPrimary) {
+          const choices = file.contacts.filter(c=>c.ref!==ref);
+          clientWorkspace.insertAdjacentHTML('beforeend',`<div class="ds-client-contact-modal" data-pa-client-contact-modal role="dialog" aria-modal="true">
+            <form class="ds-client-contact-form" data-merge-contact>
+              <h3>איחוד לתוך ${escapeHtml(item.contact_name)}</h3>
+              <label>הרשומה שתועבר לארכיון<select class="ds-input" name="duplicate">${choices.map(c=>`<option value="${escapeHtml(c.ref)}">${escapeHtml(c.contact_name)} · ${escapeHtml(sourceLabels[c.source_table])} · ${escapeHtml(c.source_id)}</option>`).join('')}</select></label>
+              <div data-merge-fields></div><p>פרטי הקשר הנוספים יישמרו. שיוכים היסטוריים יישארו ברשומת המקור.</p>
+              <button type="submit" class="ds-btn ds-btn--primary">אישור איחוד</button>
+              <button type="button" data-pa-client-contact-close>ביטול</button>
+            </form></div>`);
+          const form = clientWorkspace.querySelector('[data-merge-contact]');
+          const renderFields = () => {
+            const other = choices.find(c=>c.ref===form.elements.duplicate.value);
+            form.querySelector('[data-merge-fields]').innerHTML = Object.entries(mergeFields).map(([key,label])=>
+              `<label>${label}<select name="${key}" class="ds-input">${[...new Set([item[key],other[key]].filter(Boolean))].map(v=>`<option>${escapeHtml(v)}</option>`).join('')}</select></label>`).join('');
+          };
+          renderFields();
+          form.elements.duplicate.onchange = renderFields;
+          form.onsubmit = async e => {
+            e.preventDefault(); e.stopPropagation();
+            const {duplicate,...fields}=Object.fromEntries(new FormData(form));
+            if (!window.confirm('לאחד את הרשומות ולהעביר את הכפילות לארכיון?')) return;
+            const button=form.querySelector('[type=submit]');
+            button.disabled=true;
+            try { await changeContact(file,'merge',ref,fields,duplicate); }
+            catch { button.disabled=false; showToast('האיחוד לא נשמר. יש לבדוק את פרטי הרשומות ולרענן את התיק.','error'); }
+          };
           return;
         }
-        const contactId = contact.source_id ?? contact.id;
-        if (contactId == null || text(contactId) === '') {
-          showToast('לא ניתן לזהות את רשומת איש הקשר להסרה. יש לרענן את תיק הלקוח ולנסות שוב.', 'error');
-          return;
-        }
-        const approved = window.confirm?.(`הסרת איש קשר\n\nהאם להסיר את ${text(contact.contact_name) || 'איש הקשר'} מתיק הלקוח?`);
-        if (!approved) return;
-        deleteClientContactBtn.disabled = true;
-        try {
-          await api.deleteSchoolContact(contactId);
-          contactOptions = contactOptions.filter((item) => text(item.source_id ?? item.id) !== text(contactId));
-          data.contactOptions = contactOptions;
-          renderClientWorkspace();
-          showToast('איש הקשר הוסר בהצלחה', 'success', 1800);
-        } catch (err) {
-          console.error('[client-file contact delete failed]', err);
-          deleteClientContactBtn.disabled = false;
-          showToast('לא ניתן היה להסיר את איש הקשר. ניתן לנסות שוב.', 'error');
-        }
+        if (!window.confirm(`${contactRestore?'לשחזר את':'להעביר לארכיון את'} ${item.contact_name}?`)) return;
+        control.disabled=true;
+        try { await changeContact(file,contactRestore?'restore':'archive',ref); }
+        catch { control.disabled=false; showToast('השינוי לא נשמר. יש לרענן את התיק.','error'); }
         return;
       }
 

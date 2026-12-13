@@ -46,8 +46,8 @@ function proposalContactClientType(form) {
 function selectedExistingProposalContactSource(form, { hydrate = false } = {}) {
   const directId = namedValue(form, 'contact_source_id');
   const directTable = namedValue(form, 'contact_source_table');
-  if (directId) {
-    return { source_id: directId, source_table: directTable || 'contacts_schools' };
+  if (directId && directTable === 'contacts_schools') {
+    return { source_id: directId, source_table: directTable };
   }
 
   const payload = readContactOption(selectedContactOption(form));
@@ -298,7 +298,7 @@ export function ensureProposalManualContactSave(form) {
   const fields = form?.querySelector?.('[data-pa-contact-channels-fields]');
   if (!fields) return null;
   let button = fields.querySelector('[data-pa-manual-contact-save]');
-  if (!isManualProposalContact(form)) {
+  if (form.dataset.contactOwner !== 'yes' || !isManualProposalContact(form)) {
     button?.remove();
     return null;
   }
@@ -314,7 +314,7 @@ export function ensureProposalExistingContactUpdate(form) {
   if (!fields) return null;
   let button = fields.querySelector('[data-pa-existing-contact-save]');
   const source = selectedExistingProposalContactSource(form, { hydrate: true });
-  if (!source) {
+  if (form.dataset.contactOwner !== 'yes' || !source) {
     button?.remove();
     return null;
   }
@@ -385,6 +385,7 @@ if (typeof document !== 'undefined' && !globalThis.__proposalManualContactSaveBo
   }, true);
 
   document.addEventListener('click', async (event) => {
+    if (event.target?.closest?.('[data-pa-form]')?.dataset.contactOwner !== 'yes') return;
     const contactToggle = event.target?.closest?.('[data-pa-contact-channels-toggle]');
     if (contactToggle) {
       const form = contactToggle.closest?.('[data-pa-form]');

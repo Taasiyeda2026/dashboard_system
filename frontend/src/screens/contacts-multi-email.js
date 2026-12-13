@@ -1,3 +1,5 @@
+import { state as contactSession } from '../state.js';
+import { canManageClientContacts } from '../client-contact-owner.js';
 import { supabase, waitForSupabaseAuthSession } from '../supabase-client.js';
 import { escapeHtml } from './shared/html.js';
 
@@ -114,7 +116,7 @@ function pickerHtml(record) {
   const options = record.emails.map((item) => {
     const control = item.isPrimary
       ? '<span class="cme-primary">ראשי</span>'
-      : item.id
+      : item.id && canManageClientContacts(contactSession)
         ? `<button type="button" class="cme-set-primary" data-cme-primary="${escapeHtml(item.id)}">הגדר כראשי</button>`
         : '';
     return `<label class="cme-option">
@@ -180,7 +182,7 @@ document.addEventListener('click', async (event) => {
   }
 
   const primaryButton = event.target?.closest?.('[data-cme-primary]');
-  if (!primaryButton) return;
+  if (!primaryButton || !canManageClientContacts(contactSession)) return;
   event.preventDefault();
   event.stopPropagation();
   const picker = primaryButton.closest('[data-cme-picker]');

@@ -1,3 +1,5 @@
+import { state as contactSession } from './state.js';
+import { canManageClientContacts } from './client-contact-owner.js';
 import { api } from './api.js';
 import { persistNewClientContact } from './client-contact-persistence.js';
 
@@ -12,7 +14,7 @@ function originalContactSnapshot(payload = {}) {
 
 export function newProposalContactCandidate(payload = {}) {
   const original = originalContactSnapshot(payload);
-  if (!original) return null;
+  if (!original || (original.source_table && original.source_table !== 'contacts_schools')) return null;
   if (clean(payload.supersedes_proposal_id)) return null;
   if (clean(payload.client_type) !== 'school') return null;
   if (clean(payload.contact_school_id)) return null;
@@ -79,6 +81,7 @@ export function installNewProposalContactLink(targetApi = api, dependencies = {}
   const originalAddProposalAgreement = targetApi.addProposalAgreement.bind(targetApi);
   const persistContact = dependencies.persistContact || persistNewClientContact;
   targetApi.addProposalAgreement = async (payload = {}) => {
+    if (targetApi === api && !canManageClientContacts(contactSession)) return originalAddProposalAgreement(payload);
     const linkedPayload = await linkNewProposalContact(targetApi, payload, { persistContact });
     return originalAddProposalAgreement(linkedPayload);
   };

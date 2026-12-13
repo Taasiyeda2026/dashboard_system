@@ -45,14 +45,15 @@ test('existing name match avoids duplicate card if contact source id is unavaila
   const result=clientFileWithInvoiceRecipient({...file, contacts:[{...file.contacts[0],source_id:null,source_table:'proposal_row'}]},recipient);
   assert.equal(result.contacts.length,1);
 });
-test('client file opens role with on-demand authorized school lookup and protects virtual contacts from edit/delete',()=>{
+test('client file uses source-specific, owner-only actions for invoice recipients',()=>{
   const src=readFileSync(new URL('../frontend/src/screens/proposals-agreements.js',import.meta.url),'utf8');
-  assert.match(src,/\.from\('finance_school_invoice_recipients'\)/);
-  assert.match(src,/await loadClientInvoiceRecipient\(selectedFile\)/);
-  assert.match(src,/clientFileWithInvoiceRecipient\(file, billingRecipient\)/);
+  assert.match(src,/api\.clientFileContacts/);
+  assert.match(src,/api\.manageClientContact/);
+  assert.match(src,/canManageClientContacts\(state\)/);
   assert.match(src,/clientInvoiceRecipientRole\(contact.contact_role, contact.invoice_recipient\)/);
-  assert.match(src,/canManage && !contact\.invoice_recipient_virtual/);
-  assert.match(src,/דוא״ל לחשבון עסקה:/);
+  const migration=readFileSync(new URL('../supabase/migrations/20261213200500_client_contact_owner_access.sql',import.meta.url),'utf8');
+  assert.match(migration,/update public.finance_school_invoice_recipients set recipient_name/);
+  assert.doesNotMatch(migration,/delete from public.finance_school_invoice_recipients/i);
   const sql=readFileSync(new URL('../supabase/migrations/20261030171000_invoice_recipients_visible_in_client_file.sql',import.meta.url),'utf8');
   assert.match(sql,/app_has_permission\('view_proposals_agreements'\)/);
   assert.doesNotMatch(sql,/\bgrant\s+update\b|\bgrant\s+insert\b/i);
