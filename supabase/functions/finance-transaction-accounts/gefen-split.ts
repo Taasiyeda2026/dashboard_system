@@ -4,6 +4,10 @@ const property =
   "String {fe840b5e-3427-421b-a522-224fbb1c2c65} Name FinanceGefenGroup";
 const bytes = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 
+const introduction = "מצורפים חשבונות עסקה עבור הפעילות שבוצעה במסגרת תוכניות תעשיידע.";
+// Match only the former system sentence, including Outlook's HTML space encoding.
+const previous = /מצורפים(?:\s|&nbsp;)+חשבונות(?:\s|&nbsp;)+העסקה(?:\s|&nbsp;)+לפי(?:\s|&nbsp;)+תוכניות(?:\s|&nbsp;)+גפ(?:״|&#1524;|&quot;|")ן(?:\s|&nbsp;)+במקום(?:\s|&nbsp;)+החשבונות(?:\s|&nbsp;)+הקודמים\./gu;
+
 export async function handleGefenSplit(
   d: any,
   admin: any,
@@ -44,6 +48,66 @@ export async function handleGefenSplit(
           .id
     )
       throw Error("owner");
+  }
+  async function verifyFiles(path: string, docs: any[]) {
+    const files = await graph(path + "/attachments");
+    if (files["@odata.nextLink"] || files.value.length !== docs.length)
+      throw Error("uncertain");
+    for (const doc of docs) {
+      const file = files.value.find((f: any) => f.name === doc.name);
+      if (
+        !file?.contentBytes ||
+        (await d.pdfHash(bytes(file.contentBytes))) !== doc.hash
+      )
+        throw Error("uncertain");
+    }
+  }
+  async function cleanCopy(path: string, msg: any, subject: string) {
+    const content = msg.body?.content;
+    if (typeof content !== "string") throw Error("uncertain");
+    const clean = content.replace(previous, introduction);
+    const changed = content !== clean;
+    if (!changed && subject === msg.subject) return;
+    if (!msg["@odata.etag"]) throw Error("uncertain");
+    await graph(path, {
+      method: "PATCH",
+      headers: { "If-Match": msg["@odata.etag"] },
+      body: JSON.stringify({
+        ...(subject !== msg.subject ? { subject } : {}),
+        ...(changed ? { body: { contentType: msg.body.contentType, content: clean } } : {}),
+      }),
+    });
+    const saved = await graph(path + "?$select=isDraft,subject,body");
+    if (!saved.isDraft || saved.subject !== subject ||
+        (changed && !saved.body?.content?.includes(introduction)))
+      throw Error("uncertain");
+  }
+  if (input.cleanDrafts === true) {
+    const jobs = async (done: string | null) => {
+      const result = await admin.rpc("finance_gefen_copy_jobs", {
+        p_actor: actor, p_done: done,
+      });
+      if (result.error) throw Error("uncertain");
+      return result.data;
+    };
+    const pending = await jobs(null);
+    let remaining = pending.length;
+    for (const job of pending) {
+      try {
+        await verifyOwner(job.mailbox, [job.mailbox]);
+        const path = "/me/messages/" + enc(job.id);
+        const msg = await graph(path + "?$select=isDraft,subject,body");
+        if (msg.isDraft === true) {
+          await verifyFiles(path, job.docs);
+          if (!job.docs.every((doc: any) => msg.subject.includes(doc.number)))
+            throw Error("uncertain");
+          await cleanCopy(path, msg, msg.subject);
+        } else if (msg.isDraft !== false) throw Error("uncertain");
+        await jobs(job.id);
+        remaining--;
+      } catch { /* Keep failures pending without blocking other customers. */ }
+    }
+    return { remaining };
   }
   const access = await d.graphToken();
   await d.validateTransactionFolder(access, drive, folder);
@@ -100,7 +164,9 @@ export async function handleGefenSplit(
     const path = "/me/messages/" + enc(id);
     const current = await graph(path + "?$select=isDraft,subject");
     if (current.isDraft === false) return;
-    const marker = "פיצול גפ״ן — אין לשלוח " + a.transaction_account_number;
+    const marker = "טיוטה ריקה — אין לשלוח";
+    const retired = current.subject === marker ||
+      current.subject === "פיצול גפ״ן — אין לשלוח " + a.transaction_account_number;
     const list = await graph(path + "/attachments");
     const expected = new Set(
       siblings
@@ -108,7 +174,7 @@ export async function handleGefenSplit(
         .map((x) => x.pdf_sha256),
     );
     if (!current.isDraft || list["@odata.nextLink"]) throw Error("old_draft");
-    if (current.subject !== marker && list.value.length !== expected.size)
+    if (!retired && list.value.length !== expected.size)
       throw Error("old_draft");
     for (const file of list.value) {
       if (
@@ -117,7 +183,7 @@ export async function handleGefenSplit(
       )
         throw Error("old_draft");
     }
-    if (!list.value.length && current.subject === marker) return;
+    if (!list.value.length && retired) return;
     await graph(path, {
       method: "PATCH",
       body: JSON.stringify({
@@ -278,7 +344,7 @@ export async function handleGefenSplit(
         body: {
           contentType: "Text",
           content:
-            "שלום רב,\nמצורפים חשבונות העסקה לפי תוכניות גפ״ן במקום החשבונות הקודמים.\n" +
+            "שלום רב,\n" + introduction + "\n" +
             group.docs
               .map(
                 (x: any) =>
@@ -313,7 +379,7 @@ export async function handleGefenSplit(
     if (!id) throw Error("uncertain");
     const path = "/me/messages/" + enc(id);
     const msg = await graph(
-      path + "?$select=isDraft,toRecipients,ccRecipients,bccRecipients,subject",
+      path + "?$select=isDraft,toRecipients,ccRecipients,bccRecipients,subject,body",
     );
     const normalized = (items: any[]) =>
       items
@@ -327,19 +393,8 @@ export async function handleGefenSplit(
       msg.bccRecipients?.length
     )
       throw Error("uncertain");
-    const files = await graph(path + "/attachments");
-    if (files["@odata.nextLink"] || files.value.length !== group.docs.length)
-      throw Error("uncertain");
-    for (const doc of group.docs) {
-      const file = files.value.find((f: any) => f.name === doc.name);
-      if (
-        !file?.contentBytes ||
-        (await d.pdfHash(bytes(file.contentBytes))) !== doc.hash
-      )
-        throw Error("uncertain");
-    }
-    if (msg.subject !== subject)
-      await graph(path, { method: "PATCH", body: JSON.stringify({ subject }) });
+    await verifyFiles(path, group.docs);
+    await cleanCopy(path, msg, subject);
     await mail("done", id);
     return { drafts: 1 };
   } catch (error) {

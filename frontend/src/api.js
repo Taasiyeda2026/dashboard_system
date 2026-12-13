@@ -7677,11 +7677,21 @@ export const api = {
     if(error)throw Error(error.message);
     return data;
   },
-  financeGefenSession: async () => {
+  cleanFinanceDrafts: async owner => {
+    assertPermission('manage_finance_transactions','finance_transactions_forbidden');
+    const {data:pending,error}=await supabase.rpc('finance_gefen_copy_pending');
+    if(error)throw error;
+    if(!pending)return;
+    if(state.user?.auth_user_id!==owner)throw Error('invoice_original_issuer_required');
+    const invoke=await api.financeGefenSession(false);
+    const {remaining}=await invoke({cleanDrafts:true});
+    if(remaining!==0)throw Error('draft_copy_pending');
+  },
+  financeGefenSession: async (interactive=true) => {
+    const issuer=state.user;
     assertPermission('manage_finance_transactions','finance_transactions_forbidden');
     const {financeMailBatch}=await import('./microsoft/finance-invoice-mail.js');
-    const nextHeaders=financeMailBatch(state.user,undefined,()=>state.user);
-    let interactive=true;
+    const nextHeaders=financeMailBatch(issuer,undefined,()=>state.user);
     return async gefenSplit=>{
       const headers=await nextHeaders(interactive);
       interactive=false;

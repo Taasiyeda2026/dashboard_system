@@ -102,13 +102,20 @@ export async function completePendingInvoiceDrafts({
 }
 
 export function createFinanceInvoiceResumeRuntime({ getUser, api, target = globalThis.window, tokenProvider, onChanged = () => {} }) {
-  let userId = '', timer = null, busy = false;
+  let userId = '', timer = null, busy = false, checkedOwner = '';
   const tick = async (event) => {
     const user = getUser();
     if (busy || !userId || user?.auth_user_id !== userId) return;
     busy = true;
     try {
       const owner = userId;
+      if (api.cleanFinanceDrafts && checkedOwner !== owner) {
+        try {
+          await api.cleanFinanceDrafts(owner);
+          checkedOwner = owner;
+        } catch { /* Retry silently on the next tick. */ }
+        if (getUser()?.auth_user_id !== owner) return;
+      }
       // Recheck the session before every network dispatch, including mid-batch logout.
       const guardedApi = {
         pendingFinanceDelegatedAccounts: options => api.pendingFinanceDelegatedAccounts(options),
