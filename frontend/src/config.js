@@ -824,3 +824,4 @@ config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-finance-gefen-split-manager-20
 config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-finance-delete-session-20261213-v1`;
 config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-gefen-confirmed-numbers-20261213-v1`;
 config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-finance-clean-copy-20261213-v1`;
+config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-finance-gefen-quote-20261213-v1`;

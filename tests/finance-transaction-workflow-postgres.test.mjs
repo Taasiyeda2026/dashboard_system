@@ -561,6 +561,34 @@ check('issued edited Gefen rate is reused for remaining real slots and not for o
   assert.equal((await db.query('select finance_private.gefen_prior_edited_rate($1,$2,null,public.finance_test_now()) rate',['a',gefen])).rows[0].rate,null,'new explicit finance contract change supersedes previous invoice rate');
 });
 
+check('Gefen program validation after cancellation respects remaining funding',async()=>{
+  const guard=await read('../supabase/migrations/20261213173000_finance_gefen_single_program_account.sql');
+  await db.query(guard.slice(0,guard.lastIndexOf('commit;')));
+  try {
+    await at('2026-12-13T12:00:00+02:00');
+    await db.query(`update activities set activity_no='57651',price=8000,date_5=null,date_6=null,course_hourly_rate=500;
+      update activity_funding_sources set amount=8000;
+      insert into finance_transaction_accounts(idempotency_key,transaction_account_number,cutoff_date,institution_symbol,
+        customer_name_snapshot,total_amount,document_status,issue_mode,payment_due_date,payer_key_snapshot)
+      select gen_random_uuid(),'split'||i,'2026-11-30','123','School',amount,status,'automatic','2026-12-31','school:1'
+        from (values (1,3000,'cancelled'),(2,1500,'cancelled'),(3,3000,'cancelled'),(4,1500,'mail_draft_ready')) t(i,amount,status);
+      insert into finance_transaction_account_lines(account_id,activity_row_id,activity_name_snapshot,gefen_number_snapshot,
+        activity_price_snapshot,planned_meeting_count_snapshot,hourly_rate_snapshot,billed_hours,amount,funding_snapshot,funding_source_id)
+      select id,'a','Test','57651',8000,6,500,total_amount/500,total_amount,'גפן','${gefen}' from finance_transaction_accounts;`);
+    await addPayerEmail();
+    const source=(await rows()).filter(r=>r.gefenFunding&&r.eligible);
+    const quote=(hours,rate=500)=>db.query('select finance_gefen_billing_quote($1,$2) q',[source[0].billingCutoff,
+      JSON.stringify([{activity:'a',funder:gefen,hours,rate,meetings:4,periods:source.map(r=>({month:r.period,revision:r.billingSourceRevision}))}])]);
+    await db.query('savepoint broken');
+    await assert.rejects(quote(6),{code:'42702',message:'column reference "a.row_id" is ambiguous'});
+    await db.query('rollback to broken');
+    await db.query(await read('../supabase/migrations/20261213223000_finance_gefen_quote_alias.sql'));
+    assert.equal((await quote(6)).rows[0].q.total_amount,3000);
+    assert.equal((await quote(13)).rows[0].q.total_amount,6500);
+    await assert.rejects(quote(1,6500.01),/billing_funding_cap_exceeded/);
+  } finally { await db.query('rollback'); }
+});
+
 check('Gefen historical workflow with a scoped finance manager and isolated services', async()=>{
   const actor='44444444-4444-4444-8444-444444444444';
   await db.query(await read('../supabase/migrations/20261129193000_finance_donation_account_kind_numbering.sql'));
