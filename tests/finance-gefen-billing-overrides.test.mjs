@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {JSDOM} from 'jsdom';
 import {gefenBillingGroups,gefenBillingValues,gefenBillingRequest,updateGefenBillingValue} from '../frontend/src/screens/finance-gefen-billing-overrides.js';
 import {transactionAccountsViewHtml,transactionPreviewForVisit,syncGefenBillingInput,runTransactionIssuance,previewTransactionAccountGroup,transactionAccountPreviewKey} from '../frontend/src/screens/finance-transaction-issuance.js';
-const row=(x={})=>({activityRowId:'a',fundingSourceId:'g',activityName:'ביומימיקרי',gefenFunding:true,eligible:true,period:'2026-10-01',institutionSymbol:'123',customerName:'בית הספר',payerName:'בית הספר',payerKey:'school:1',customerEmail:'test@example.test',unbilledCount:3,unbilledHours:4.5,issuableAmount:2137.5,hourlyRate:475,unbilledSlots:[{slot:1},{slot:2},{slot:3}],billingCutoff:'2026-11-14',nextBillingUpdate:'2026-12-01',billingSourceRevision:'revision-1',...x});
+const row=(x={})=>({activityRowId:'a',fundingSourceId:'g',activityName:'ביומימיקרי',gefenNumber:'6089',gefenFunding:true,eligible:true,period:'2026-10-01',institutionSymbol:'123',customerName:'בית הספר',payerName:'בית הספר',payerKey:'school:1',customerEmail:'test@example.test',unbilledCount:3,unbilledHours:4.5,issuableAmount:2137.5,hourlyRate:475,unbilledSlots:[{slot:1},{slot:2},{slot:3}],billingCutoff:'2026-11-14',nextBillingUpdate:'2026-12-01',billingSourceRevision:'revision-1',...x});
 const data=()=>({collectionPeriod:'school_2027',transactionMonths:{automatic:'2026-11'},transactionContext:{billingRows:[row(),row({period:'2026-11-01',billingSourceRevision:'revision-2',unbilledCount:2,unbilledHours:3,issuableAmount:1425,unbilledSlots:[{slot:4},{slot:5}]})]},financeCanComplete:true,billingCompletion:{row_id:'a'},collectionActivities:[{row_id:'a',class_group:'קבוצה 1'}]});
 test('Gefen edits are independent, account-scoped, immediate, and leave source immutable',()=>{
  const d=data(),source=structuredClone(d.transactionContext);const group=gefenBillingGroups(source.billingRows)[0];
@@ -61,4 +61,26 @@ test('billing display rounds only presentation, preserving exact quote values',(
  assert.equal(doc.querySelector('[data-gefen-billing-field="rate"]').value,'545.45');
  assert.equal(p.totals.hours,3.000000001);assert.equal(p.totals.amount,1636.36);
  const request=gefenBillingRequest(d,p.accounts[0],'2026-11-14');assert.equal(request.groups[0].hours,3.000000001);
+});
+
+test('Gefen splits different program numbers at the same school, retaining all groups and periods',async()=>{
+ const d=data();
+ d.transactionContext.billingRows.push(row({activityRowId:'b'}),row({activityRowId:'c',activityName:'טכנולוגיות החלל',gefenNumber:'57651'}));
+ const p=transactionPreviewForVisit(d);
+ assert.equal(p.accounts.length,2);
+ assert.equal(p.totals.schools,1);
+ assert.equal(p.totals.activities,3);
+ assert.equal(p.totals.amount,7837.5);
+ assert.deepEqual([...new Set(p.accounts[0].lines.map(l=>l.activityRowId))],['a','b']);
+ assert.equal(p.accounts[1].lines[0].activityRowId,'c');
+ const requests=[];
+ const api={quoteFinanceGefenBillingAccount:async p=>{requests.push(p);return{revision:'q'};},reserveFinanceGefenBillingAccount:async p=>({id:p.idempotencyKey}),dispatchFinanceTransactionAccount:async()=>({outlookStatus:'draft_ready'})};
+ const result=await runTransactionIssuance(d,api,'automatic');
+ assert.equal(result.length,2);assert.equal(requests.length,2);
+ assert.deepEqual(requests.map(p=>p.groups.map(g=>g.activity)),[['a','b'],['c']]);
+});
+test('non-Gefen still combines different programs for the same payer and month',()=>{
+ const d=data();d.transactionMonths.manual='2026-10';
+ d.transactionContext.billingRows=[row({gefenFunding:false}),row({gefenFunding:false,activityRowId:'b',gefenNumber:'57651'})];
+ assert.equal(transactionPreviewForVisit(d,'manual').accounts.length,1);
 });
