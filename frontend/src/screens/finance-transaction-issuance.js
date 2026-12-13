@@ -1,3 +1,4 @@
+import {historicalGefenSplitHtml} from './finance-gefen-history-split.js';
 import { gefenBillingGroups, gefenBillingValues, gefenBillingAmount, gefenBillingRequest, updateGefenBillingValue } from './finance-gefen-billing-overrides.js';
 import { financeBillingCompletionHtml, financeActivitySchoolIdentity, financeBillingCompletionEditorHtml, financeGefenAccountEditModalHtml } from './finance-billing-completion.js';
 import {invoiceRevisionEditorHtml,invoiceRevisionAdminHtml} from './finance-invoice-revisions.js';
@@ -507,6 +508,7 @@ function historyView(data) {
         ${account.cancellation_reason ? `<span>${escapeHtml(account.cancellation_reason)}</span>` : ''}
       </div>
       ${dsTableWrap(`<table class="ds-table" dir="rtl"><thead><tr><th>פעילות</th><th>גורם מימון</th><th>שעות</th><th>סכום</th></tr></thead><tbody>${lines}</tbody></table>`)}
+      ${data.financeTransactionsReadOnly ? "" : historicalGefenSplitHtml(account)}
     </details>`;
   }).join('');
 }
