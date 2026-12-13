@@ -867,7 +867,7 @@ export const financeScreen = {
         visit.financeBusy = true; accountDraft.disabled = true;
         visit.transactionActionMessage = 'יוצר טיוטת מייל…'; refresh();
         try {
-          const result = await api.dispatchFinanceTransactionAccount({ accountId });
+          const result = await api.dispatchFinanceTransactionAccount({ accountId, refreshDraft: account.outlook_status==='draft_ready' });
           if (result.outlookStatus === 'draft_ready') visit.transactionActionMessage = 'טיוטת המייל נוצרה עם חשבון העסקה המצורף.';
           else if (result.outlookStatus === 'waiting_connection') visit.transactionActionMessage = 'החשבון נשמר. הטיוטה ממתינה לחיבור Microsoft של המפיק המקורי.';
           else if (result.outlookStatus === 'missing_recipient') visit.transactionActionMessage = 'לא נוצרה טיוטה: חסרה כתובת מייל של איש הקשר בחשבון.';

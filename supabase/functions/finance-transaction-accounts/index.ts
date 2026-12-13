@@ -689,6 +689,10 @@ Deno.serve(async (req) => {
     const { data: allowed, error: allowError } = await userClient.rpc("finance_transaction_can_issue");
     if (allowError || !allowed) throw new Error("not_authorized");
 
+    if(body.refreshDraft===true){
+      const manager=await userClient.rpc('finance_is_manager');
+      if(manager.error || manager.data!==true)throw Error('not_authorized');
+    }
     if(body.gefenSplit){
       try {
         const result=await handleGefenSplit({invoiceSubject,target,graph,graphToken,validateTransactionFolder,fetch,buildPdf,attachActivityTypes,pdfHash,base64},admin,userClient,clean(req.headers.get('x-microsoft-mail-token')),body.gefenSplit);
@@ -905,6 +909,18 @@ Deno.serve(async (req) => {
         // timeout and server errors keep the intent and cannot create duplicates.
         creationRejected = error instanceof GraphRequestError && error.status>=400 && error.status<500 && ![408,429].includes(error.status);
         throw error;
+      }
+    }
+    if (body.refreshDraft===true && knownMessageId && !account.document_revision && !account.replaces_account_id) {
+      const path='/me/messages/'+encodeURIComponent(knownMessageId);
+      const current=await graph(delegatedAccessToken,path+'?$select=isDraft');
+      if(current.isDraft===true){
+        const attachments=await graph(delegatedAccessToken,path+'/attachments');
+        if(!attachments['@odata.nextLink'] && !attachments.value.some((file:any)=>file.name===filename)){
+          await graph(delegatedAccessToken,path+'/attachments',{method:'POST',body:JSON.stringify({
+            '@odata.type':'#microsoft.graph.fileAttachment',name:filename,contentType:'application/pdf',contentBytes:base64(bytes)
+          })});
+        }
       }
     }
     if(knownMessageId && (account.document_revision>0 || account.replaces_account_id)){

@@ -40,6 +40,7 @@ async function harness(options={}) {
     if(name==='finance_manual_account_quote')return{data:options.quote||fixture()};
     if(name==='finance_invoice_revision_quote')return options.revisionNotApproved?{error:Error('revision_not_approved')}:{data:options.quote||fixture()};
     if(name==='finance_delegated_account_owner')return {data:options.ownerAllowed!==false};
+    if(name==='finance_is_manager')return {data:options.manager===true};
     if(name==='finance_transaction_can_issue')return{data:options.allowed!==false};
     if(name==='resolve_finance_outlook_mailbox')return{data:'idann@think.org.il'};
     if(name==='finance_transaction_recipients')return{data:{recipients:[recipient],invalidCount:0}};
@@ -111,7 +112,7 @@ async function harness(options={}) {
       'access-control-request-method':'POST',
       'access-control-request-headers':'authorization, x-client-info, apikey, content-type'
     } })
-    : new Request('https://function.test',{method:'POST',headers:{authorization:'Bearer mock','x-microsoft-mail-token':'delegated-token'},body:JSON.stringify(options.revisionPreview?{revisionId:'revision',revisionPreview:true}:options.gefenBilling?{preview:true,gefenBilling:options.gefenBilling}:options.preview?{preview:true,manual:{activity:'a',funder:'g',month:'2026-09-01',draft:{}}} :{accountId:'account',createDraft:true,deleteAccount:options.deleteAccount})});
+    : new Request('https://function.test',{method:'POST',headers:{authorization:'Bearer mock','x-microsoft-mail-token':'delegated-token'},body:JSON.stringify(options.revisionPreview?{revisionId:'revision',revisionPreview:true}:options.gefenBilling?{preview:true,gefenBilling:options.gefenBilling}:options.preview?{preview:true,manual:{activity:'a',funder:'g',month:'2026-09-01',draft:{}}} :{accountId:'account',createDraft:true,deleteAccount:options.deleteAccount,refreshDraft:options.refreshDraft})});
   const response=await handler(request);
   return{response,body:options.preflight?await response.text():await response.json(),calls,pdf,account,draftPayload};
 }
@@ -692,4 +693,17 @@ test('edited Gefen billing PDF and Outlook attachment retain independent quantit
 test('an existing draft refreshes only its number suffix from the verified attachment',async()=>{
   const r=await harness({previousDraft:true,subject:'חשבון עסקה – תעשיידע | מס׳ Pl100'});
   assert.deepEqual(r.calls.find(x=>x.patched)?.patched,{subject:'חשבון עסקה – תעשיידע | מס׳ 8525'});
+});
+
+test('refresh of an issued draft checks the finance manager grant before Graph',async()=>{
+  const denied=await harness({refreshDraft:true});
+  assert.equal(denied.body.error,'not_authorized');
+  assert.ok(!denied.calls.some(c=>c.type==='fetch'));
+  const doc=await PDFDocument.create();doc.addPage();const bytes=await doc.save();
+  const hash=Buffer.from(await crypto.subtle.digest('SHA-256',bytes)).toString('hex');
+  const r=await harness({manager:true,refreshDraft:true,subject:'טיוטה | מס׳ Pl1',storedPdf:bytes,
+    account:{document_status:'mail_draft_ready',outlook_message_id:'draft',pdf_sha256:hash,sharepoint_drive_id:'drive',sharepoint_item_id:'item',generated_filename:'חשבון עסקה Pl450.pdf'}});
+  assert.equal(r.body.outlookStatus,'draft_ready');
+  assert.equal(r.calls.find(c=>c.patched)?.patched.subject,'טיוטה | מס׳ Pl450');
+  assert.ok(!r.calls.some(c=>c.method==='POST'&&c.url.includes('/messages')));
 });
