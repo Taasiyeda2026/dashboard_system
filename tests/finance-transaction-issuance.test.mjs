@@ -428,7 +428,7 @@ test('read-only history filters by school, payer, number, period and status with
 test('Gefen account heading includes authority, school and institution symbol',()=>{
   const d=data([row({schoolName:'בכור לוי',customerName:'בכור לוי',institutionSymbol:'413351'})],{collectionActivities:[{row_id:'a',school:'בכור לוי',authority:'רחובות'}]});
   const dom=new JSDOM(html(d));
-  assert.equal(dom.window.document.querySelector('.ds-fin-payer__title').textContent,'רחובות · בכור לוי · 413351');
+  assert.equal(dom.window.document.querySelector('.ds-fin-payer__title').textContent,'רחובות · בכור לוי · 413351 · קורס א · גפ״ן 6089');
   dom.window.close();
 });
 
