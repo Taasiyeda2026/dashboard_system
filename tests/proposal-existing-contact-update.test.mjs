@@ -17,7 +17,7 @@ function existingContactFormHtml({ hiddenSourceId = '654', payloadHasId = true }
     mobile: '0500000000',
     email: 'old@example.com'
   }));
-  return `<main id="app"><form data-pa-form data-contact-owner="yes">
+  return `<main id="app"><form data-pa-form data-contact-owner="no" data-contact-editor="yes">
     <input type="hidden" name="contact_selection_mode" value="">
     <input type="hidden" name="contact_source_table" value="${hiddenSourceId ? 'contacts_schools' : ''}">
     <input type="hidden" name="contact_source_id" value="${hiddenSourceId}">

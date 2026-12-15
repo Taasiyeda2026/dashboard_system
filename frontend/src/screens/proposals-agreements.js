@@ -141,7 +141,7 @@ export function canManageProposalsAgreements(state) {
   return hasPermission(state.user, 'manage_proposals_agreements');
 }
 
-import { canManageClientContacts, contactDirectory, sourceLabels, mergeFields, allChannels } from '../client-contact-owner.js';
+import { canUpdateClientContacts, canManageClientContacts, contactDirectory, sourceLabels, mergeFields, allChannels } from '../client-contact-owner.js';
 export { canManageClientContacts };
 
 function canApproveProposalsAgreements(state) {
@@ -5132,7 +5132,7 @@ function formHtml(mode, row = {}, activityNameOptions = [], contactOptions = [],
   const initialTemplateSections = resolveDocumentSections(row, filterTemplateSectionsForGroup(proposalTemplateSectionsLookup, normalizedActivityGroup));
   const initialPreviewHtml = proposalPreviewBodyHtml(initialPreviewRow, items, initialTemplateSections);
 
-  return `<form class="ds-pa-form ds-pa-form--compact pa-editor" data-pa-form data-contact-owner="${canManageClientContacts(state) ? 'yes' : 'no'}" data-pa-mode="${escapeHtml(mode)}" data-pa-id="${escapeHtml(row.id || '')}" data-pa-original-type="${escapeHtml(normalizedActivityGroup)}" data-pa-allow-manual-course="${allowManualCourse ? 'yes' : 'no'}" dir="rtl">
+  return `<form class="ds-pa-form ds-pa-form--compact pa-editor" data-pa-form data-contact-editor="${canUpdateClientContacts(state) ? 'yes' : 'no'}" data-contact-owner="${canManageClientContacts(state) ? 'yes' : 'no'}" data-pa-mode="${escapeHtml(mode)}" data-pa-id="${escapeHtml(row.id || '')}" data-pa-original-type="${escapeHtml(normalizedActivityGroup)}" data-pa-allow-manual-course="${allowManualCourse ? 'yes' : 'no'}" dir="rtl">
     <div class="pa-editor-workspace">
       <section class="pa-sidebar" aria-label="עריכת פרטי הצעת מחיר" data-pa-editor-fields>
         <div class="pa-sidebar-heading">
@@ -5355,7 +5355,7 @@ function drawerHtml(row, activityNameOptions = [], state = null) {
   ].join(metaSep);
 
   const sourceId = text(row.contact_school_id);
-  const contactCanUpdate = Boolean(sourceId) && canManageClientContacts(state);
+  const contactCanUpdate = Boolean(sourceId) && !row.contactUnavailable && canUpdateClientContacts(state);
   const contactCard = `<form class="ds-pa-info-card ds-pa-contact-update-card" data-pa-drawer-contact-form data-pa-contact-source-id="${escapeHtml(sourceId)}" data-pa-contact-source-table="contacts_schools">
     <h4 class="ds-pa-card-title">איש קשר</h4>
     <div class="ds-pa-info-grid ds-pa-contact-view-grid">
@@ -5363,6 +5363,7 @@ function drawerHtml(row, activityNameOptions = [], state = null) {
       ${infoCell('תפקיד', text(row.contact_role), false, { showEmpty: true })}
       <div class="ds-pa-info-cell"><span class="ds-pa-info-label">מייל</span><span class="ds-pa-info-value">${text(row.email) ? `<a href="mailto:${escapeHtml(text(row.email))}">${escapeHtml(text(row.email))}</a>` : 'לא הוזן'}</span></div>
       <div class="ds-pa-info-cell"><span class="ds-pa-info-label">${isMobilePhoneNumber(row.phone) ? 'נייד' : 'טלפון'}</span><span class="ds-pa-info-value">${text(row.phone) ? `<a href="tel:${escapeHtml(text(row.phone))}">${escapeHtml(text(row.phone))}</a>` : 'לא הוזן'}</span></div>
+      ${row.mobile && row.mobile !== row.phone ? infoCell('נייד', text(row.mobile)) : ''}
     </div>
     ${contactCanUpdate ? `<details class="ds-pa-contact-edit-details"><summary>עדכון פרטי איש קשר</summary>
       <div class="ds-pa-contact-edit-grid">
@@ -5370,6 +5371,7 @@ function drawerHtml(row, activityNameOptions = [], state = null) {
         <label class="ds-pa-form-field"><span>תפקיד</span><input class="ds-input ds-input--sm" name="contact_role" value="${escapeHtml(text(row.contact_role))}"></label>
         <label class="ds-pa-form-field"><span>מייל</span><input class="ds-input ds-input--sm" name="email" value="${escapeHtml(text(row.email))}"></label>
         <label class="ds-pa-form-field"><span>טלפון</span><input class="ds-input ds-input--sm" name="phone" value="${escapeHtml(text(row.phone))}"></label>
+        <label class="ds-pa-form-field"><span>נייד</span><input class="ds-input ds-input--sm" name="mobile" value="${escapeHtml(text(row.mobile))}"></label>
       </div>
       <button type="submit" class="ds-btn ds-btn--sm ds-btn--primary">שמור פרטי קשר</button>
       <p class="ds-pa-contact-update-msg" data-pa-contact-update-msg></p>
@@ -5867,7 +5869,7 @@ function filterClientFilesLocally(files, query) {
   return (Array.isArray(files) ? files : []).filter((file) => clientFileSearchText(file).includes(needle));
 }
 
-function clientContactsHtml(file = {}, canManage = false) {
+function clientContactsHtml(file = {}, canManage = false, canEdit = false) {
   if (file.pendingDirectory) return '<p>רשימת אנשי הקשר אינה זמינה כרגע.</p>';
   if (!file.contacts.length) return '<p class="ds-client-empty">לא הוגדרו אנשי קשר לתיק זה.</p>';
   return file.contacts.map((contact, index) => {
@@ -5883,8 +5885,9 @@ function clientContactsHtml(file = {}, canManage = false) {
     <small>${escapeHtml(sourceLabels[contact.source_table])} · ${escapeHtml(contact.source_id)}</small></div>
     <div class="ds-client-contact__channels">${phone.value ? `<span>${escapeHtml(phone.label)}: <a href="tel:${escapeHtml(phone.value)}">${escapeHtml(phone.value)}</a></span>` : '<span>אין טלפון</span>'}${email ? `<a href="mailto:${escapeHtml(email)}">${escapeHtml(email)}</a>` : '<span>אין דוא״ל</span>'}${additionalBillingEmail ? `<span>דוא״ל לחשבון עסקה: <a href="mailto:${escapeHtml(billingEmail)}">${escapeHtml(billingEmail)}</a></span>` : ''}</div>
     ${allChannels(contact).filter(x=>x!==phone.value && x!==email).map(x=>`<span dir="ltr">${escapeHtml(x)}</span>`).join('')}
-    ${canManage ? `<div class="ds-client-contact__actions">
-    ${file.contacts.length > 1 ? `<button type="button" data-contact-primary="${escapeHtml(contact.ref)}">איחוד</button>` : ''}<button type="button" data-pa-client-edit-contact="${escapeHtml(contact.ref)}" title="עריכת איש קשר" aria-label="עריכת איש קשר">✎</button><button type="button" data-pa-client-delete-contact="${escapeHtml(contact.ref)}" title="הסרת איש קשר" aria-label="הסרת איש קשר">🗑</button></div>` : ''}
+    ${canManage || canEdit ? `<div class="ds-client-contact__actions">
+    ${canManage && file.contacts.length > 1 ? `<button type="button" data-contact-primary="${escapeHtml(contact.ref)}">איחוד</button>` : ''}${canEdit ? `<button type="button" data-pa-client-edit-contact="${escapeHtml(contact.ref)}" title="עריכת איש קשר" aria-label="עריכת איש קשר">✎</button>` : ''}
+    ${canManage ? `<button type="button" data-pa-client-delete-contact="${escapeHtml(contact.ref)}" title="הסרת איש קשר" aria-label="הסרת איש קשר">🗑</button>` : ''}</div>` : ''}
   </article>${linked?'</details>':''}`;
   }).join('');
 }
@@ -5908,7 +5911,7 @@ function selectedClientFileHtml(file, state = {}) {
       ${file.school ? `<p><span>בית ספר</span><strong>${escapeHtml(file.school)}</strong></p>` : ''}
       ${identifier ? `<p><span>${identifier.label}</span><strong>${escapeHtml(identifier.value)}</strong></p>` : ''}
       <div class="ds-client-file__contacts-head"><h3>אנשי קשר</h3>${canManageClientContacts(state) ? '<button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-pa-client-add-contact>＋ איש קשר</button>' : ''}</div>
-      <div class="ds-client-contacts">${clientContactsHtml(file, canManageClientContacts(state))}</div>
+      <div class="ds-client-contacts">${clientContactsHtml(file, canManageClientContacts(state), canUpdateClientContacts(state))}</div>
       </section>
       ${canManageClientContacts(state) && file.archive?.length ? `<details><summary>ארכיון אנשי קשר (${file.archive.length})</summary>
       ${file.archive.map(c=>`<p>${escapeHtml(c.contact_name)} · ${escapeHtml(sourceLabels[c.source_table])} <button type="button" data-contact-restore="${escapeHtml(c.ref)}">שחזור</button></p>`).join('')}</details>` : ''}
@@ -5933,7 +5936,8 @@ function clientContactEditorHtml(file, contact = {}, index = -1) {
       <label>תפקיד<input class="ds-input" name="contact_role" value="${escapeHtml(contact.contact_role || '')}"></label>
       <label>טלפון / נייד<input class="ds-input" name="mobile" value="${escapeHtml(contact.mobile || '')}"></label>
       <label>טלפון נוסף<input class="ds-input" name="phone" value="${escapeHtml(contact.phone || '')}"></label>
-      <label>מייל<input class="ds-input" type="email" name="email" value="${escapeHtml(contact.email || '')}"></label>
+      <label>מייל ראשי<input class="ds-input" type="email" name="email" value="${escapeHtml(contact.email || '')}"></label>
+      ${contact.source_table === 'contacts_schools' ? '<label>הוספת כתובות מייל (מופרדות בפסיקים)<input class="ds-input" type="email" multiple name="additional_emails"></label>' : ''}
       <p data-pa-client-contact-error role="alert"></p>
       <div><button type="submit" class="ds-btn ds-btn--primary">שמירה</button><button type="button" class="ds-btn" data-pa-client-contact-close>ביטול</button></div>
     </form>
@@ -6870,7 +6874,7 @@ export const proposalsAgreementsScreen = {
       if (selectedClientKey === file.key) renderClientWorkspace();
     };
     const changeContact = async (file, action, ref, fields = {}, duplicate = null) => {
-      if (!canManageClientContacts(state) || !ref) throw Error('contact_forbidden');
+      if (!ref || !(action === 'edit' ? canUpdateClientContacts(state) : canManageClientContacts(state))) throw Error('contact_forbidden');
       const {error} = await api.manageClientContact({
         p_action: action, p_ref: ref, p_fields: fields, p_duplicate: duplicate
       });
@@ -6918,7 +6922,17 @@ export const proposalsAgreementsScreen = {
       setViewMode('proposal-details');
       setProposalDetailMode(true);
       clientWorkspace.hidden = false;
-      clientWorkspace.innerHTML = proposalDetailViewHtml(row, activityNameOptions, state, { returnTo });
+      // Only project the live directory into the detail view. Leave the
+      // proposal document and its historical contact snapshot intact.
+      let displayRow = row;
+      if (row.contact_school_id && api.currentSchoolContact) {
+        let contact;
+        try { contact = await api.currentSchoolContact(row.contact_school_id); }
+        catch { showToast('טעינת איש הקשר נכשלה', 'error'); }
+        if (text(proposalDetailContext?.proposalId) !== text(row.id)) return;
+        displayRow = contact ? { ...row, ...contact } : { ...row, contactUnavailable: true };
+      }
+      clientWorkspace.innerHTML = proposalDetailViewHtml(displayRow, activityNameOptions, state, { returnTo });
     };
     const showClientFileHome = () => {
       proposalDetailContext = null;
@@ -7626,7 +7640,7 @@ export const proposalsAgreementsScreen = {
 
     const syncContactChannelsToSource = async (form) => {
       renderContactChannelsStatus(form);
-      if (!canManageClientContacts(state)) return;
+      if (!canUpdateClientContacts(state)) return;
       const sourceId = text(form?.querySelector('input[name="contact_source_id"]')?.value);
       const sourceTable = text(form?.querySelector('input[name="contact_source_table"]')?.value);
       if (sourceTable !== 'contacts_schools') return;
@@ -8604,7 +8618,6 @@ export const proposalsAgreementsScreen = {
       const contactForm = event.target.closest?.('[data-pa-client-contact-form]');
       if (!contactForm) return;
       event.preventDefault();
-      if (!canManageClientContacts(state)) return;
       const file = currentClientFile();
       if (!file) return;
       const formData = new FormData(contactForm);
@@ -8612,6 +8625,7 @@ export const proposalsAgreementsScreen = {
       const index = Number(contactForm.dataset.paContactIndex);
       const original = file.contacts.find(c=>c.ref===contactForm.dataset.sourceRef);
       if (index >= 0 && !original) return;
+      if (!(original ? canUpdateClientContacts(state) : canManageClientContacts(state))) return;
       const contactFields = {
         client_type: file.client_type || (file.school_id ? 'school' : 'authority'),
         client_name: file.school || file.authority,
@@ -8653,6 +8667,7 @@ export const proposalsAgreementsScreen = {
       if (submitBtn) submitBtn.disabled = true;
       try {
         if (original) {
+          if (get('additional_emails')) contactFields.additional_emails = get('additional_emails').split(',').map(x => x.trim());
           await changeContact(file,'edit',original.ref,contactFields);
         } else {
           const saved = await persistNewClientContact(api,contactFields);
@@ -9569,7 +9584,7 @@ export const proposalsAgreementsScreen = {
 
       const drawerContactForm = event.target.closest?.('[data-pa-drawer-contact-form]');
       if (drawerContactForm && event.type === 'submit') {
-        if (!canManageClientContacts(state)) { event.preventDefault(); return; }
+        if (!canUpdateClientContacts(state)) { event.preventDefault(); return; }
         event.preventDefault();
         const msg = drawerContactForm.querySelector('[data-pa-contact-update-msg]');
         const sourceId = text(drawerContactForm.dataset.paContactSourceId);
@@ -9583,30 +9598,22 @@ export const proposalsAgreementsScreen = {
           contact_role: text(drawerContactForm.querySelector('[name="contact_role"]')?.value),
           email: text(drawerContactForm.querySelector('[name="email"]')?.value),
           phone: text(drawerContactForm.querySelector('[name="phone"]')?.value),
-          mobile: text(drawerContactForm.querySelector('[name="phone"]')?.value)
+          mobile: text(drawerContactForm.querySelector('[name="mobile"]')?.value)
         };
         try {
           if (msg) msg.textContent = 'שומר...';
-          await api.updateUnifiedContactRecord({ source_table: sourceTable, source_id: sourceId, fields });
-          const openId = text(drawerContactForm.closest('[data-pa-drawer]')?.dataset?.paDrawerId);
-          const existing = data.rows.find((item) => text(item.id) === openId);
-          if (existing) {
-            existing.contact_name = fields.contact_name;
-            existing.contact_role = fields.contact_role;
-            existing.email = fields.email;
-            existing.phone = fields.phone;
+          const saved = await api.updateUnifiedContactRecord({ source_table: sourceTable, source_id: sourceId, fields });
+          const drawer = drawerContactForm.closest('[data-pa-drawer]');
+          const existing = data.rows.find(item => text(item.id) === text(drawer?.dataset.paDrawerId));
+          const contactMatch = contactOptions.find(c => text(c.id || c.source_id) === sourceId && c.source_table === sourceTable);
+          if (contactMatch) Object.assign(contactMatch, fields);
+          directories.clear();
+          if (existing && drawer?.isConnected) {
+            const projected = { ...existing, ...fields, email: saved?.row?.email ?? fields.email };
+            const template = document.createElement('template');
+            template.innerHTML = drawerHtml(projected, activityNameOptions, state);
+            drawerContactForm.replaceWith(template.content.querySelector('[data-pa-drawer-contact-form]'));
           }
-          const contactMatch = contactOptions.find((c) => text(c.id) === sourceId && text(c.source_table || 'contacts_schools') === sourceTable);
-          if (contactMatch) {
-            contactMatch.contact_name = fields.contact_name;
-            contactMatch.contact_role = fields.contact_role;
-            contactMatch.email = fields.email;
-            contactMatch.phone = fields.phone;
-            contactMatch.mobile = fields.mobile;
-          }
-          if (msg) msg.textContent = 'פרטי איש הקשר עודכנו.';
-          if (existing) drawerContactForm.closest('[data-pa-drawer]').outerHTML = drawerHtml(normalizeProposalAgreementRow(existing), activityNameOptions, state);
-          refreshTable();
           showToast('פרטי איש הקשר עודכנו', 'success', 1800);
         } catch (err) {
           console.error('[proposal contact update failed]', err);
@@ -9728,7 +9735,7 @@ export const proposalsAgreementsScreen = {
       if (editClientContactBtn) {
         const file = currentClientFile();
         const index = file?.contacts.findIndex(c => c.ref===editClientContactBtn.dataset.paClientEditContact);
-        if (!canManageClientContacts(state) || !file || index<0) return;
+        if (!canUpdateClientContacts(state) || !file || index<0) return;
         clientWorkspace.insertAdjacentHTML('beforeend',clientContactEditorHtml(file,file.contacts[index],index));
         clientWorkspace.querySelector('[data-pa-client-contact-form] input')?.focus();
         return;

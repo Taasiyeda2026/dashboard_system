@@ -259,8 +259,25 @@ test('owner edits exact source, refreshes, archives, restores and explicitly mer
     assert.equal(changes[3].p_ref,'contacts_schools:9');
   });
 });
-test('other admins and mismatched identities see no contact actions',async()=>{
-  await withContactScreen({...owner,user_id:'8000'},async(root)=>{
+for (const role of ['admin','finance','operation_manager','business_development_manager','activities_manager']) {
+  test('contact editor saves and reloads without advanced controls: '+role, async()=>{
+    await withContactScreen({role,user_id:'123'},async(root,changes,submit)=>{
+      assert.equal(root.querySelector('[data-pa-client-add-contact],[data-pa-client-delete-contact],[data-contact-primary],[data-contact-restore]'),null);
+      root.querySelector('[data-pa-client-edit-contact="contacts_schools:9"]').click();
+      const form=root.querySelector('[data-pa-client-contact-form]');
+      form.elements.contact_name.value='Edited '+role;
+      form.elements.email.value='primary@example.test';
+      form.elements.additional_emails.value='a@example.test,b@example.test';
+      await submit(form);
+      assert.equal(changes[0].p_action,'edit');
+      assert.deepEqual(changes[0].p_fields.additional_emails,['a@example.test','b@example.test']);
+      assert.ok(root.textContent.includes('Edited '+role));
+      assert.ok(root.querySelector('a[href="mailto:primary@example.test"]'));
+    });
+  });
+}
+test('unauthorized role with mismatched identity sees no contact actions',async()=>{
+  await withContactScreen({...owner,user_id:'8000',role:'domain_manager'},async(root)=>{
     assert.match(root.textContent,/Billing/);
     assert.equal(root.querySelector('[data-pa-client-add-contact],[data-pa-client-edit-contact],[data-pa-client-delete-contact],[data-contact-primary]'),null);
   });
@@ -868,4 +885,38 @@ test('routine debug console dumps are removed while relied-on load diagnostics a
   assert.doesNotMatch(screenSource, /\[proposal-authorities-debug\]/);
   // Real error handling must remain untouched.
   assert.match(screenSource, /console\.warn\('\[client-file\] unknown proposal type value', raw\)/);
+});
+
+test('linked proposal drawer reloads live contact without changing historical snapshot', async () => {
+  const state = stateFor({ manage: true, role: 'finance' });
+  const row = {id:'linked', client_authority:'A', school_framework:'School', school_id:7,
+    activity_type_group:'next_year', status:'approved', proposal_date:'2026-06-28',
+    total_amount:85000, final_pdf_path:'x.pdf', version_number:1, contact_school_id:12,
+    contact_name:'Historical', email:'old@example.test'};
+  const data = {rows:[row],contactOptions:[]};
+  await withJSDOM(proposalsAgreementsScreen.render(data,{state}), async(root,dom)=>{
+    const live = {contact_name:'Current', email:'live@example.test', phone:'02', mobile:'0501234567'};
+    const api = {
+      readProposalAgreementItems: async()=>sampleItems(),
+      currentSchoolContact: async id=>{ assert.equal(String(id),'12'); return {...live}; },
+      updateUnifiedContactRecord: async ({fields})=>{ Object.assign(live,fields); return {row:live}; }
+    };
+    proposalsAgreementsScreen.bind({root,data,state,api});
+    const open = async()=>{
+      root.querySelector('[data-pa-open-proposal-id="linked"]').click();
+      await new Promise(r=>setTimeout(r,80));
+      return root.querySelector('[data-pa-drawer-contact-form]');
+    };
+    const form=await open();
+    assert.equal(form.elements.email.value,live.email);
+    form.elements.email.value='changed@example.test';
+    form.dispatchEvent(new dom.window.Event('submit',{bubbles:true,cancelable:true}));
+    await new Promise(r=>setTimeout(r,25));
+    assert.equal(live.email,'changed@example.test');
+    assert.equal(live.mobile,'0501234567');
+    assert.equal(live.phone,'02');
+    assert.equal(row.email,'old@example.test');
+    root.querySelector('[data-pa-proposal-detail-back]').click();
+    assert.equal((await open()).elements.email.value,'changed@example.test');
+  });
 });

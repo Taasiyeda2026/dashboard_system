@@ -1,3 +1,5 @@
+import { state } from '../state.js';
+import { canUpdateClientContacts } from '../client-contact-owner.js';
 import { supabase, waitForSupabaseAuthSession } from '../supabase-client.js';
 import { escapeHtml } from './shared/html.js';
 
@@ -260,8 +262,12 @@ function contactHtml(contact, search) {
   const roleHtml = text(contact.contact_role) ? `<div class="cfd-contact__muted">${highlight(contact.contact_role, search)}</div>` : '';
   const addressHtml = text(contact.address) ? `<div class="cfd-contact__muted">${highlight([contact.address, contact.city, contact.district].filter(Boolean).join(', '), search)}</div>` : '';
   const name = text(contact.contact_name) || (isSchoolProfileRow(contact) ? 'פרטי בית ספר' : '—');
-  return `<article class="cfd-contact">
-    <div class="cfd-contact__name">${highlight(name, search)}</div>
+  const payload = encodeURIComponent(JSON.stringify({ directoryRow: {
+    ...contact._raw, emails: undefined
+  } }));
+  return `<article class="cfd-contact" data-source-table="${escapeHtml(contact.source_table)}" data-source-id="${escapeHtml(contact.source_id)}" data-emails="${escapeHtml(JSON.stringify(contact._raw.emails || []))}">
+    <div class="cfd-contact__name">${highlight(name, search)}
+      ${canUpdateClientContacts(state) ? `<button type="button" data-contact-action="edit-unified" data-contact-payload="${escapeHtml(payload)}" aria-label="עריכת איש קשר">✎</button>` : ''}</div>
     ${roleHtml}
     <div>${phoneHtml}</div>
     <div>${emailHtml || addressHtml}</div>
@@ -446,12 +452,23 @@ function scheduleEnhance() {
   }, 60);
 }
 
-if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+// The versioned entry and the operations lazy loader may both import this module.
+const directoryBound = Symbol.for('dashboard.contacts.directory.bound');
+if (typeof window !== 'undefined' && typeof document !== 'undefined' && !window[directoryBound]) {
+  window[directoryBound] = true;
   const app = document.getElementById('app');
   if (app) {
-    const observer = new MutationObserver(scheduleEnhance);
+    const observer = new MutationObserver(changes => {
+      // Decorating an email picker must not replace the directory underneath it.
+      if (changes.some(change => !change.target.closest?.('.cfd-contact'))) scheduleEnhance();
+    });
     observer.observe(app, { childList: true, subtree: true });
   }
+  window.addEventListener('client-contacts-changed', () => {
+    directoryPromise = cachedDirectoryData = null;
+    suppressEnhance = false;
+    scheduleEnhance();
+  });
   window.addEventListener('hashchange', scheduleEnhance);
   window.addEventListener('popstate', scheduleEnhance);
   document.addEventListener('click', (event) => {
