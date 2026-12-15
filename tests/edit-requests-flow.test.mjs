@@ -10,6 +10,7 @@ function makeStorage(){ const m=new Map(); return {getItem:(k)=>m.has(k)?m.get(k
 function setupDom() {
   const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'https://example.test/' });
   global.window = dom.window;
+  window.prompt = () => 'בדיקה';
   global.document = dom.window.document;
   global.HTMLElement = dom.window.HTMLElement;
   global.Event = dom.window.Event;
@@ -68,6 +69,8 @@ test('user with can_request_edit only calls submitEditRequest and not saveActivi
     clearScreenDataCache: () => calls.push(['clearScreenDataCache'])
   });
 
+  // The catalog picker marks explicit edits to distinguish them from option refreshes.
+  form.dataset.activityCatalogDirty = 'yes';
   form.querySelector('[name="activity_name"]').value = 'שם חדש';
   form.querySelector('[data-action="save-edit"]').click();
   await wait(20);
@@ -75,10 +78,13 @@ test('user with can_request_edit only calls submitEditRequest and not saveActivi
   assert.equal(calls.some(([name]) => name === 'saveActivity'), false);
   const submitCall = calls.find(([name]) => name === 'submitEditRequest');
   assert.ok(submitCall, 'submitEditRequest should be called');
-  assert.deepEqual(submitCall[1], {
+  const { original, note, ...submission } = submitCall[1];
+  assert.equal(original.activity_name, 'שם ישן');
+  assert.equal(note, 'בדיקה');
+  assert.deepEqual(submission, {
     source_sheet: 'activities',
     source_row_id: 'ACT-1',
-    changes: { activity_name: 'שם חדש' }
+    changes: { activity_name: 'שם חדש', activity_name_override: true }
   });
   assert.equal(form.querySelector('[name="activity_name"]').value, 'שם ישן');
   assert.match(form.querySelector('.ds-activity-edit-status').textContent, /הבקשה נשלחה לאישור/);
@@ -100,6 +106,8 @@ test('user with can_edit_direct calls saveActivity and not submitEditRequest', a
     }
   });
 
+  // The catalog picker marks explicit edits to distinguish them from option refreshes.
+  form.dataset.activityCatalogDirty = 'yes';
   form.querySelector('[name="activity_name"]').value = 'שם חדש';
   form.querySelector('[data-action="save-edit"]').click();
   await wait(20);
@@ -110,7 +118,7 @@ test('user with can_edit_direct calls saveActivity and not submitEditRequest', a
   assert.deepEqual(saveCall[1], {
     source_sheet: 'activities',
     source_row_id: 'ACT-1',
-    changes: { activity_name: 'שם חדש' }
+    changes: { activity_name: 'שם חדש', activity_name_override: true }
   });
 });
 
@@ -197,6 +205,8 @@ test('post-save refresh failure does not turn a successful direct save into a se
     }
   });
 
+  // The catalog picker marks explicit edits to distinguish them from option refreshes.
+  form.dataset.activityCatalogDirty = 'yes';
   form.querySelector('[name="activity_name"]').value = 'שם חדש';
   form.querySelector('[data-action="save-edit"]').click();
   await wait(30);
@@ -223,6 +233,8 @@ test('post-save local patch failure also preserves successful save state', async
     }
   });
 
+  // The catalog picker marks explicit edits to distinguish them from option refreshes.
+  form.dataset.activityCatalogDirty = 'yes';
   form.querySelector('[name="activity_name"]').value = 'שם חדש';
   form.querySelector('[data-action="save-edit"]').click();
   await wait(30);
@@ -249,6 +261,8 @@ test('activity edit form blocks duplicate save clicks while first save is in fli
     }
   });
 
+  // The catalog picker marks explicit edits to distinguish them from option refreshes.
+  form.dataset.activityCatalogDirty = 'yes';
   form.querySelector('[name="activity_name"]').value = 'שם חדש';
   const saveBtn = form.querySelector('[data-action="save-edit"]');
   saveBtn.click();
@@ -260,21 +274,31 @@ test('activity edit form blocks duplicate save clicks while first save is in fli
 });
 
 test('approving removes request immediately from pending filter', async () => {
-  const source = await fs.readFile(new URL('../frontend/src/screens/edit-requests.js', import.meta.url), 'utf8');
-  assert.match(source, /const status = action === 'approve' \? 'approved' : 'rejected';/);
-  assert.match(source, /if \(activeFilter === 'pending'\) \{\s*groupEl\.remove\(\);\s*\}/);
+  const { approvalViewBuckets } = await import('../frontend/src/screens/edit-requests.js');
+  const group = { request_type:'edit_activity', status:'pending', fields:[{field_name:'notes'}] };
+  const data = {canReview:true,groups:[group]};
+  assert.equal(approvalViewBuckets(data).incoming.length,1);
+  group.status='approved';
+  assert.equal(approvalViewBuckets(data).incoming.length,0);
 });
 
-test('reviewEditRequest approval updates activities and then edit_requests', async () => {
+test('reviewEditRequest approval and rejection go through one transactional RPC', async () => {
   const source = await fs.readFile(new URL('../frontend/src/api.js', import.meta.url), 'utf8');
-  assert.match(source, /if \(nextStatus === 'approved'\) \{[\s\S]*\.from\('activities'\)[\s\S]*\.update\([\s\S]*\)[\s\S]*\.eq\('row_id', sourceRowId\);[\s\S]*\}[\s\S]*\.from\('edit_requests'\)[\s\S]*status: nextStatus/);
+  const review = source.slice(source.indexOf('reviewEditRequest: async'),source.indexOf('savePermission: async'));
+  assert.match(review, /activityWorkflow\('review_activity_request'/);
+  assert.doesNotMatch(review, /\.from\('(activities|edit_requests)'\)/);
 });
 
-test('reviewEditRequest rejection updates only edit_requests status', async () => {
-  const source = await fs.readFile(new URL('../frontend/src/api.js', import.meta.url), 'utf8');
-  assert.match(source, /if \(nextStatus === 'approved'\) \{/);
-  assert.doesNotMatch(source, /if \(nextStatus === 'rejected'\) \{[\s\S]*\.from\('activities'\)/);
-  assert.match(source, /\.from\('edit_requests'\)[\s\S]*status: nextStatus/);
+test('delete request review is separate from ordinary review', async () => {
+  const { approvalViewBuckets,renderGroup } = await import('../frontend/src/screens/edit-requests.js');
+  const group = {request_id:'R',request_type:'delete_activity',status:'pending',request_note:'reason',can_approve:false};
+  const data = {canReview:true,groups:[group]};
+  assert.equal(approvalViewBuckets(data).incoming.length,0);
+  assert.doesNotMatch(renderGroup(group,true),/data-action="(approve|reject)"/);
+  group.can_approve=true;
+  assert.equal(approvalViewBuckets(data).incoming.length,1);
+  assert.match(renderGroup(group,true),/data-action="approve"/);
+  assert.match(renderGroup(group,true),/reason/);
 });
 
 test('activity rows expose requester-facing edit status labels', async () => {
@@ -286,7 +310,7 @@ test('activity rows expose requester-facing edit status labels', async () => {
 
 test('add activity UI remains gated by can_add_activity', async () => {
   const source = await fs.readFile(new URL('../frontend/src/screens/activities.js', import.meta.url), 'utf8');
-  assert.match(source, /const canAddActivity = !!state\?\.user\?\.can_add_activity;/);
+  assert.match(source, /const canAddActivity = canOpenCreateActivity\(state\);/);
   assert.match(source, /if \(canAddActivity && ui && addBtn\) \{/);
   assert.match(source, /await api\.addActivity\(payload\);/);
 });
@@ -414,8 +438,8 @@ test('direct save shows error when returned row date does not match sent value',
 
 test('submitEditRequest preserves null meeting date deletions', async () => {
   const source = await fs.readFile(new URL('../frontend/src/api.js', import.meta.url), 'utf8');
-  assert.match(source, /isDateField[\s\S]*acc\[key\] = null/);
-  assert.match(source, /mapMeetingDateFieldNamesToSupabase\(reducedChanges\)/);
+  assert.match(source, /mapMeetingDateFieldNamesToSupabase\(activityChanges\)/);
+  assert.match(source, /nextValue = normalizeDateFieldForSupabase\(rawValue\)/);
 });
 
 test('patchDrawerDatesSection refreshes edit inputs and form initial values', async () => {

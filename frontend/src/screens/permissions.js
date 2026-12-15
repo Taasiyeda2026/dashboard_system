@@ -1,3 +1,4 @@
+import { activityGrant, activityKeys } from '../activity-policy.js';
 import { escapeHtml } from './shared/html.js';
 import { hebrewPermissionField, hebrewRole, translateApiErrorForUser, hebrewColumn } from './shared/ui-hebrew.js';
 import { dsPageHeader, dsScreenStack, dsEmptyState, dsStatusChip } from './shared/layout.js';
@@ -94,7 +95,9 @@ function buildRolePreviewHtml(role, roleDefaults) {
 }
 
 function sortedPermissionEditorKeys(row) {
-  const keys = Object.keys(row).filter((k) => {
+  const keys = [...new Set([...Object.keys(row), ...activityKeys])].filter((k) => {
+    if (['can_request_edit_2','can_review_requests_2'].includes(k)) return false;
+    if (activityKeys.includes(k)) return true;
     if (k === 'user_id' || k === 'role' || k === 'display_role') return false;
     if (k === 'view_finance') return false;
     return (
@@ -104,7 +107,7 @@ function sortedPermissionEditorKeys(row) {
       k === 'default_view' ||
       k.startsWith('view_') ||
       k.startsWith('can_') ||
-      k === 'finance_access' || k === 'manage_all_posters'
+      k === 'finance_access' || (k === 'manage_all_posters' || k === 'manage_activity_archive')
     );
   });
   const rank = (k) => {
@@ -121,11 +124,11 @@ function sortedPermissionEditorKeys(row) {
 }
 
 function buildPermFlagGrid(row, keys) {
-  const allFlags = keys.filter((k) => k.startsWith('view_') || k.startsWith('can_') || k === 'manage_all_posters');
+  const allFlags = keys.filter((k) => k.startsWith('view_') || k.startsWith('can_') || (k === 'manage_all_posters' || k === 'manage_activity_archive'));
   if (allFlags.length === 0) return '';
 
   const chips = allFlags.map((k) => {
-    const active = String(row[k] || '').toLowerCase() === 'yes';
+    const active = activityGrant(row,k) ?? (String(row[k] || '').toLowerCase() === 'yes');
     const isKey = KEY_PERM_FLAGS.includes(k);
     return `<span class="ds-perm-flag ${active ? 'ds-perm-flag--on' : 'ds-perm-flag--off'} ${isKey && active ? 'ds-perm-flag--key' : ''}" title="${escapeHtml(hebrewPermissionField(k))}">
       ${active ? '✓' : '✗'} ${escapeHtml(hebrewPermissionField(k))}
@@ -211,7 +214,7 @@ function buildEditDrawerHtml(row, { showEntryCodeReset = false } = {}) {
   const keys = sortedPermissionEditorKeys(row);
 
   const textFields = keys
-    .filter((k) => !k.startsWith('view_') && !k.startsWith('can_') && k !== 'manage_all_posters')
+    .filter((k) => !k.startsWith('view_') && !k.startsWith('can_') && k !== 'manage_all_posters' && k !== 'manage_activity_archive')
     .map((k) => {
       const val = escapeHtml(String(row[k] ?? ''));
       const fieldAttr = `data-perm-field="${escapeHtml(k)}" data-user-id="${uid}"`;
@@ -223,15 +226,15 @@ function buildEditDrawerHtml(row, { showEntryCodeReset = false } = {}) {
     .join('');
 
   const viewFlags = keys.filter((k) => k.startsWith('view_'));
-  const canFlags = keys.filter((k) => k.startsWith('can_') || k === 'manage_all_posters');
+  const canFlags = keys.filter((k) => k.startsWith('can_') || (k === 'manage_all_posters' || k === 'manage_activity_archive'));
 
   function renderBoolGroup(flagKeys, groupTitle) {
     if (flagKeys.length === 0) return '';
     const fields = flagKeys.map((k) => {
-      const checked = String(row[k] || '').toLowerCase() === 'yes';
+      const checked = activityGrant(row,k) ?? (String(row[k] || '').toLowerCase() === 'yes');
       const fieldAttr = `data-perm-field="${escapeHtml(k)}" data-user-id="${uid}"`;
       return `<label class="ds-perm-check">
-        <input type="checkbox" ${fieldAttr} ${checked ? 'checked' : ''} />
+        <input type="checkbox" ${activityGrant(row,k) !== undefined ? 'disabled' : ''} ${fieldAttr} ${checked ? 'checked' : ''} />
         ${escapeHtml(hebrewPermissionField(k))}
       </label>`;
     }).join('');
@@ -313,10 +316,10 @@ function renderUserRow(row, canEdit, isAdmin, currentUserId, adminCount) {
 }
 
 function buildPermissionsDetailsHtml(row) {
-  const keys = sortedPermissionEditorKeys(row).filter((k) => k.startsWith('view_') || k.startsWith('can_') || k === 'manage_all_posters');
+  const keys = sortedPermissionEditorKeys(row).filter((k) => k.startsWith('view_') || k.startsWith('can_') || (k === 'manage_all_posters' || k === 'manage_activity_archive'));
   const groups = [
     { label: 'לוח בקרה', keys: ['view_admin'] },
-    { label: 'פעילויות', keys: ['view_activities', 'can_add_activity', 'can_edit_direct', 'can_request_edit', 'can_request_edit_2', 'can_request_create_activity', 'can_review_requests', 'can_review_requests_2'] },
+    { label: 'פעילויות', keys: activityKeys },
     { label: 'קטלוג', keys: ['view_catalog'] },
     { label: 'הזמנות', keys: ['view_orders'] },
     { label: 'ארכיון', keys: ['view_archive'] },
@@ -338,7 +341,7 @@ function buildPermissionsDetailsHtml(row) {
       const rows = group.keys
         .filter((k) => keys.includes(k))
         .map((k) => {
-          const active = String(row[k] || '').toLowerCase() === 'yes';
+          const active = activityGrant(row,k) ?? (String(row[k] || '').toLowerCase() === 'yes');
           return `<div class="ds-perm-detail-item">
             <span>${escapeHtml(hebrewPermissionField(k))}</span>
             ${dsStatusChip(active ? 'מאופשר' : 'חסום', active ? 'success' : 'neutral')}

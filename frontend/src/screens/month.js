@@ -1,3 +1,4 @@
+import { activityGrant } from '../activity-policy.js';
 import { escapeHtml } from './shared/html.js';
 import { dsScreenStack, dsCard, dsInteractiveCard } from './shared/layout.js';
 import { activityWorkDrawerHtml } from './shared/activity-detail-html.js';
@@ -393,6 +394,7 @@ export const monthScreen = {
               canEdit: canEditActivity,
               canDirectEdit: !!state?.user?.can_edit_direct,
               canRequestEdit: !!state?.user?.can_request_edit,
+              canDeleteActivity: activityGrant(state?.user, 'can_delete_activity'),
               hideEmpIds,
               hideRowId,
               hideActivityNo,

@@ -53,11 +53,9 @@ test('review card displays source names and amounts, including empty selections'
 test('submission and approval paths both split structured funding before activity column mapping', async () => {
   const api = await fs.readFile(new URL('../frontend/src/api.js', import.meta.url), 'utf8');
   const submit = api.slice(api.indexOf('submitEditRequest: async'), api.indexOf('reviewEditRequest: async'));
-  const review = api.slice(api.indexOf('reviewEditRequest: async'), api.indexOf('savePermission: async'));
+  const sql = await fs.readFile(new URL('../supabase/migrations/20261215131500_activity_role_requests.sql', import.meta.url), 'utf8');
   assert.match(submit, /separateFundingSourceChange\(syncedChanges\)/);
-  assert.match(submit, /requested_values: JSON\.stringify\(requestedValuesForApproval\)/);
-  assert.match(submit, /funding_sources: requestFundingSources/);
-  assert.match(review, /separateFundingSourceChange\(syncedRequestedValues\)/);
-  assert.match(review, /saveActivityFundingSources\(appliedRow, \{ funding_sources: fundingSources \}\)/);
-  assert.match(review, /if \(Object\.keys\(sanitizedRequestedValues\)\.length\)/);
+  assert.match(submit, /values.funding_sources = requestFundingSources/);
+  assert.match(sql, /funding_list:=patch->'funding_sources'/);
+  assert.match(sql, /insert into public.activity_funding_sources/);
 });

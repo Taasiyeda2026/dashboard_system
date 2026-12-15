@@ -1,3 +1,4 @@
+import { activityGrant } from './activity-policy.js';
 import { api } from './api.js';
 import { state } from './state.js';
 import { supabase, waitForSupabaseAuthSession } from './supabase-client.js';
@@ -100,6 +101,8 @@ function permissionValue(row, key) {
 }
 
 function effectivePermissionValue(row, key) {
+  const grant = activityGrant(row, key);
+  if (grant !== undefined) return grant;
   if (row && Object.prototype.hasOwnProperty.call(row, key)) return permissionValue(row, key);
   return (LEGACY_PERMISSION_ALIASES[key] || []).some((alias) => permissionValue(row, alias));
 }
@@ -276,13 +279,23 @@ function primaryAccessLabel(row) {
 
 function permissionGroupsHtml(row, role, isNew = false) {
   const defaults = uiState.data?.roleDefaults?.[role] || {};
-  const checked = (key) => role === ADMIN_ROLE || (isNew ? effectivePermissionValue(defaults, key) : effectivePermissionValue(row, key));
+  const checked = (key) => activityGrant({role}, key) ?? (role === ADMIN_ROLE || effectivePermissionValue(isNew ? defaults : row, key));
+  const sections = [
+    ['פעולות ישירות', ['can_edit_direct','can_add_activity','can_delete_activity']],
+    ['הגשת בקשות', ['can_request_edit','can_request_create_activity','can_request_delete_activity']],
+    ['אישור ודחייה', ['can_review_requests','can_approve_delete_activity']],
+    ['ארכיון', ['manage_activity_archive']]
+  ];
   const renderNode = (node, parentPermission = '', depth = 0, ancestorsOn = true) => {
     if (!node.permission) return '';
     const on = checked(node.permission);
     const effectiveOn = ancestorsOn && on;
-    const disabled = role === ADMIN_ROLE || !ancestorsOn;
-    const children = (node.children || []).filter((child) => child.permission).map((child) => renderNode(child, node.permission, depth + 1, effectiveOn)).join('');
+    const disabled = activityGrant({role}, node.permission) !== undefined || role === ADMIN_ROLE || !ancestorsOn;
+    const nested = node.children || [];
+    const renderChild = child => renderNode(child, node.permission, depth + 1, effectiveOn);
+    const grouped = node.permission === 'view_activities' ? sections : [];
+    const children = grouped.map(([label, keys]) => `<fieldset><legend>${label}</legend>${keys.map(key => nested.find(child => child.permission === key)).filter(Boolean).map(renderChild).join('')}</fieldset>`).join('')
+      + nested.filter(child => child.permission && !grouped.some(([,keys]) => keys.includes(child.permission))).map(renderChild).join('');
     const input = `<label class="apm-permission-item"><input type="checkbox" data-apm-permission="${escapeHtml(node.permission)}" data-apm-stored-checked="${on ? 'yes' : 'no'}"${children ? ' data-apm-parent' : ''}${parentPermission ? ` data-apm-child-of="${escapeHtml(parentPermission)}"` : ''}${effectiveOn ? ' checked' : ''}${disabled ? ' disabled' : ''}><span>${escapeHtml(node.label)}</span></label>`;
     return depth === 0
       ? `<details class="apm-permission-group"${on ? ' open' : ''}><summary>${input}</summary>${children ? `<div class="apm-permission-grid">${children}</div>` : ''}</details>`
@@ -437,7 +450,7 @@ function bindPermissionHierarchy(drawer) {
     const updateChildren = (permission, enabled) => {
       drawer.querySelectorAll(`[data-apm-child-of="${CSS.escape(permission)}"]`).forEach((child) => {
         if (!child.disabled) child.dataset.apmStoredChecked = child.checked ? 'yes' : 'no';
-        child.disabled = !enabled;
+        child.disabled = !enabled || activityGrant({role: fieldValue(drawer,'role')},child.dataset.apmPermission) !== undefined;
         child.checked = enabled && child.dataset.apmStoredChecked === 'yes';
         updateChildren(child.dataset.apmPermission, enabled && child.checked);
       });
@@ -676,4 +689,4 @@ if (typeof document !== 'undefined') {
   observer.observe(document.getElementById('app') || document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-current-route'] });
 }
 
-export { isAdmin, fetchData, mergedRows, primaryAccessLabel, permissionPayload };
+export { permissionGroupsHtml, isAdmin, fetchData, mergedRows, primaryAccessLabel, permissionPayload };

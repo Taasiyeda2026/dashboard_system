@@ -1,3 +1,4 @@
+import { activityGrant } from '../activity-policy.js';
 import { escapeHtml } from './shared/html.js';
 import './exception-contact-audit.css';
 import { formatDateHe } from './shared/format-date.js';
@@ -527,7 +528,7 @@ export const exceptionsScreen = {
     const canSeePrivateNotes = String(state?.user?.role || '').trim() === 'operation_manager';
     const canEditActivity = !!(state?.user?.can_edit_direct || state?.user?.can_request_edit);
     const hideEmpIds = !!state?.clientSettings?.hide_emp_id_on_screens;
-    const canDeleteActivity = canEditDirect(state?.user);
+    const canDeleteActivity = activityGrant(state?.user, 'can_delete_activity');
     const hideRowId = !!state?.clientSettings?.hide_row_id_in_ui;
     const hideActivityNo = !!state?.clientSettings?.hide_activity_no_on_screens;
 

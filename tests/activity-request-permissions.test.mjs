@@ -11,10 +11,9 @@ test('activity capabilities use permission helpers and canonical permissions JSO
   const apiSource = await fs.readFile(API_FILE, 'utf8');
   const activitiesSource = await fs.readFile(ACTIVITIES_FILE, 'utf8');
 
-  const parentPermission = { view_activities: 'yes' };
-  assert.equal(canEditDirect({ permissions: { ...parentPermission, can_edit_direct: 'yes' } }), true);
-  assert.equal(canRequestEdit({ permissions: { ...parentPermission, can_request_edit: 'yes' } }), true);
-  assert.equal(canAddActivityDirect({ permissions: { ...parentPermission, can_add_activity: 'yes' } }), true);
+  assert.equal(canEditDirect({ role:'business_development_manager' }), true);
+  assert.equal(canRequestEdit({ role:'finance' }), true);
+  assert.equal(canAddActivityDirect({ role:'operation_manager' }), true);
   assert.equal(canEditDirect({ permissions: { can_edit_direct: 'yes' } }), false);
   assert.equal(canRequestEdit({ permissions: { view_activities: 'yes', can_request_edit: 'no' } }), false);
   assert.equal(canAddActivityDirect({ permissions: { view_activities: 'yes', can_add_activity: 'no' } }), false);
@@ -33,14 +32,9 @@ test('create activity requests use edit_requests request_type and requested_payl
   const editRequestsSource = await fs.readFile(EDIT_REQUESTS_FILE, 'utf8');
 
   assert.match(apiSource, /submitCreateActivityRequest: async/);
-  assert.match(apiSource, /request_type: 'create_activity'/);
-  assert.match(apiSource, /requested_payload: requestedPayload/);
-  assert.match(apiSource, /status: 'pending'/);
-  assert.match(apiSource, /requested_by_user_id/);
-  assert.match(apiSource, /request_type: 'edit_activity'/);
-  assert.match(apiSource, /normalizeEditRequestType/);
-  assert.match(apiSource, /requestType === 'create_activity'/);
-  assert.match(apiSource, /await upsertActivityToSupabase\(\{ activity: requestedPayload \}\)/);
+  assert.match(apiSource, /p_type: 'create_activity'/);
+  assert.match(apiSource, /p_type: 'edit_activity'/);
+  assert.match(apiSource, /activityWorkflow\('review_activity_request'/);
   assert.match(editRequestsSource, /ds-er-card-kicker/);
   assert.match(editRequestsSource, /מה מבוקש לשנות\?/);
   assert.match(editRequestsSource, /פרטי הפעילות המבוקשת/);

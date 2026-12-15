@@ -1,3 +1,4 @@
+import { activityGrant } from './activity-policy.js';
 /** Central permission helpers for activity/edit-request capabilities. */
 export function permissionFlagYes(value) {
   if (value === true || value === 1) return true;
@@ -34,6 +35,8 @@ function isAdmin(user = {}) {
 }
 
 function activityChildPermission(user, canonical, aliases = []) {
+  const grant = activityGrant(user, canonical);
+  if (grant !== undefined) return grant;
   return isAdmin(user) || (
     permissionFlagYes(permissionValue(user, 'view_activities'))
     && permissionFlagYes(permissionValue(user, canonical, aliases))
@@ -77,7 +80,11 @@ export function activityPermissions(user = {}) {
     canAddActivityDirect: canAddActivityDirect(user),
     canRequestEdit: canRequestEdit(user),
     canRequestCreateActivity: canRequestCreateActivity(user),
-    canReviewRequests: canReviewRequests(user)
+    canReviewRequests: canReviewRequests(user),
+    canDeleteActivity: activityGrant(user, 'can_delete_activity'),
+    canRequestDeleteActivity: activityGrant(user, 'can_request_delete_activity'),
+    canApproveDeleteActivity: activityGrant(user, 'can_approve_delete_activity'),
+    manageActivityArchive: activityGrant(user, 'manage_activity_archive')
   };
 }
 
