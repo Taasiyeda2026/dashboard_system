@@ -198,7 +198,7 @@ function ensureContactSaveButton(form) {
   sanitizeContactSchoolSource(form);
   const sourceId = String(form.querySelector('input[name="contact_source_id"]')?.value || '').trim();
   const existing = fieldsBlock.querySelector('[data-pa-contact-channels-save]');
-  if (!sourceId || form.dataset.contactOwner !== 'yes') {
+  if (!sourceId || form.dataset.contactEditor !== 'yes') {
     existing?.remove();
     return;
   }
@@ -219,7 +219,7 @@ function ensureContactSaveButton(form) {
 function triggerContactSave(button) {
   const form = button?.closest?.('[data-pa-form]');
   const fieldsBlock = button?.closest?.('[data-pa-contact-channels-fields]');
-  if (!form || form.dataset.contactOwner !== 'yes' || !fieldsBlock || button.disabled) return;
+  if (!form || form.dataset.contactEditor !== 'yes' || !fieldsBlock || button.disabled) return;
 
   hydrateContactSourceFromPicker(form);
   sanitizeContactSchoolSource(form);

@@ -1,11 +1,9 @@
 import { state as contactSession } from '../state.js';
-import { canManageClientContacts } from '../client-contact-owner.js';
-import { supabase, waitForSupabaseAuthSession } from '../supabase-client.js';
+import { canUpdateClientContacts } from '../client-contact-owner.js';
 import { escapeHtml } from './shared/html.js';
 
 const STYLE_ID = 'contacts-multi-email-style';
-const PAGE_SIZE = 1000;
-let recordsPromise = null;
+const records = new WeakMap();
 let scheduled = false;
 
 function text(value) {
@@ -43,50 +41,6 @@ function parseEmails(row) {
   return emails.sort((a, b) => Number(b.isPrimary) - Number(a.isPrimary));
 }
 
-async function readAll() {
-  const rows = [];
-  for (let from = 0; ; from += PAGE_SIZE) {
-    const { data, error } = await supabase
-      .from('contacts_unified_view')
-      .select('source_table,source_id,contact_name,email,emails')
-      .eq('source_table', 'contacts_schools')
-      .range(from, from + PAGE_SIZE - 1);
-    if (error) throw error;
-    const chunk = Array.isArray(data) ? data : [];
-    rows.push(...chunk);
-    if (chunk.length < PAGE_SIZE) break;
-  }
-  return rows;
-}
-
-async function loadRecords() {
-  if (!supabase) return { byNameAndEmail: new Map(), byEmail: new Map(), bySourceId: new Map() };
-  await waitForSupabaseAuthSession({ timeoutMs: 8000 }).catch(() => null);
-  const rows = await readAll();
-  const byNameAndEmail = new Map();
-  const byEmail = new Map();
-  const bySourceId = new Map();
-
-  rows.forEach((row) => {
-    const emails = parseEmails(row);
-    if (emails.length < 2) return;
-    const record = {
-      sourceId: text(row.source_id),
-      name: text(row.contact_name),
-      emails
-    };
-    bySourceId.set(record.sourceId, record);
-    emails.forEach((item) => {
-      byNameAndEmail.set(`${normalize(record.name)}|${normalize(item.email)}`, record);
-      const emailKey = normalize(item.email);
-      if (!byEmail.has(emailKey)) byEmail.set(emailKey, record);
-      else byEmail.set(emailKey, null);
-    });
-  });
-
-  return { byNameAndEmail, byEmail, bySourceId };
-}
-
 function ensureStyle() {
   if (document.getElementById(STYLE_ID)) return;
   const style = document.createElement('style');
@@ -116,7 +70,7 @@ function pickerHtml(record) {
   const options = record.emails.map((item) => {
     const control = item.isPrimary
       ? '<span class="cme-primary">ראשי</span>'
-      : item.id && canManageClientContacts(contactSession)
+      : item.id && canUpdateClientContacts(contactSession)
         ? `<button type="button" class="cme-set-primary" data-cme-primary="${escapeHtml(item.id)}">הגדר כראשי</button>`
         : '';
     return `<label class="cme-option">
@@ -132,28 +86,20 @@ function pickerHtml(record) {
   </details>`;
 }
 
-function mailAddress(link) {
-  const href = text(link?.getAttribute('href'));
-  if (!href.toLowerCase().startsWith('mailto:')) return '';
-  try { return decodeURIComponent(href.slice(7).split('?')[0]); } catch { return href.slice(7).split('?')[0]; }
-}
-
 async function enhance() {
   scheduled = false;
   const cards = [...document.querySelectorAll('.cfd-contact:not([data-cme-enhanced])')];
   if (!cards.length) return;
   ensureStyle();
-  if (!recordsPromise) recordsPromise = loadRecords();
-  const index = await recordsPromise;
 
   cards.forEach((card) => {
     const link = card.querySelector('a[href^="mailto:"]');
     if (!link) return;
-    const email = mailAddress(link);
-    const name = text(card.querySelector('.cfd-contact__name')?.textContent);
-    const record = index.byNameAndEmail.get(`${normalize(name)}|${normalize(email)}`)
-      || index.byEmail.get(normalize(email));
-    if (!record) return;
+    if (card.dataset.sourceTable !== 'contacts_schools') return;
+    const emails = parseEmails({ emails: card.dataset.emails, email: link.textContent });
+    if (emails.length < 2) return;
+    const record = { sourceId: card.dataset.sourceId, emails };
+    records.set(card, record);
     const cell = link.parentElement;
     if (!cell) return;
     cell.innerHTML = pickerHtml(record);
@@ -182,29 +128,31 @@ document.addEventListener('click', async (event) => {
   }
 
   const primaryButton = event.target?.closest?.('[data-cme-primary]');
-  if (!primaryButton || !canManageClientContacts(contactSession)) return;
+  if (!primaryButton || !canUpdateClientContacts(contactSession)) return;
   event.preventDefault();
   event.stopPropagation();
   const picker = primaryButton.closest('[data-cme-picker]');
   const sourceId = text(picker?.dataset?.sourceId);
   const emailId = text(primaryButton.dataset.cmePrimary);
-  if (!sourceId || !emailId || !supabase) return;
+  if (!sourceId || !emailId) return;
 
   primaryButton.disabled = true;
   primaryButton.textContent = 'מעדכן…';
-  const { error } = await supabase.from('contact_emails').update({ is_primary: true }).eq('id', emailId);
-  if (error) {
+  try {
+    const record = records.get(picker.closest('.cfd-contact'));
+    const selected = record?.emails.find(item => item.id === emailId);
+    if (!selected) throw new Error('contact_email_missing');
+    const { api } = await import('../api.js');
+    await api.updateUnifiedContactRecord({
+      source_table: 'contacts_schools', source_id: sourceId, fields: { email: selected.email }
+    });
+    record.emails.forEach(item => { item.isPrimary = item.id === emailId; });
+    picker.outerHTML = pickerHtml(record);
+  } catch (error) {
     console.error('[contacts-multi-email] primary update failed', error);
     primaryButton.disabled = false;
     primaryButton.textContent = 'הגדר כראשי';
-    return window.alert('לא ניתן היה להגדיר את כתובת המייל כראשית.');
-  }
-
-  const index = await recordsPromise;
-  const record = index.bySourceId.get(sourceId);
-  if (record) {
-    record.emails.forEach((item) => { item.isPrimary = item.id === emailId; });
-    picker.outerHTML = pickerHtml(record);
+    window.alert('לא ניתן היה להגדיר את כתובת המייל כראשית.');
   }
 });
 

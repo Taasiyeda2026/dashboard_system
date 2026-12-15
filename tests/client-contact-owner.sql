@@ -90,4 +90,5 @@ begin
  insert into activities(row_id,school_contact_id) values('new',1);
  assert (select count(*)=2 from activities where school_contact_id=1);
 end $$;
+\ir client-contact-edit-roles.sql
 rollback;

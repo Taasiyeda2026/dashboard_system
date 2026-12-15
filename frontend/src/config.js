@@ -827,3 +827,4 @@ config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-finance-clean-copy-20261213-v1
 config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-finance-gefen-quote-20261213-v1`;
 config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-client-contact-owners-20261213-v1`;
 config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-gefen-period-rate-20261213-v1`;
+config.HOTFIX_VERSION += "-contact-role-edit-20261214-v1";

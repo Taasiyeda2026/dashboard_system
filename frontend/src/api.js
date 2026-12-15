@@ -1,3 +1,4 @@
+import { canUpdateClientContacts, canManageClientContacts } from './client-contact-owner.js';
 import { notifyWorkflowChanged } from './notifications/events.js';
 import { state, setSession, clearScreenDataCache } from './state.js';
 import { deletePersistedCacheByPrefixes } from './cache-persist.js';
@@ -3213,7 +3214,7 @@ function invalidateScreenDataByAction(action) {
     addContact: ['contacts', 'instructor-contacts'],
     saveContact: ['contacts', 'instructor-contacts'],
     deleteSchoolContact: ['contacts', 'instructor-contacts', 'proposals-agreements'],
-    updateUnifiedContactRecord: ['contacts', 'instructor-contacts'],
+    updateUnifiedContactRecord: ['contacts', 'instructor-contacts', 'proposals-agreements', 'activities:', 'activityDetail:'],
     saveSheetMapping: ['adminSettings', 'listSheets', 'dashboard:', 'activities:', 'week:', 'month:'],
     saveClientSetting: ['adminSettings', 'dashboard:', 'activities:', 'week:', 'month:'],
     addProposalAgreement: ['proposals-agreements'],
@@ -8539,8 +8540,24 @@ export const api = {
   },
   proposalsAgreements: async (params = {}) => readProposalsAgreementsFromSupabase(params || {}),
   proposalsAgreementsEditorDeps: async () => readProposalsAgreementsEditorDepsFromSupabase(),
+  currentSchoolContact: async sourceId => {
+    const { data, error } = await supabase.from('contacts_unified_view')
+      .select('contact_name,contact_role,phone,mobile,email')
+      .eq('source_table', 'contacts_schools').eq('source_id', String(sourceId)).maybeSingle();
+    if (error) throw error;
+    return data;
+  },
   clientFileContacts: async params => supabase.rpc('client_file_contacts',params),
-  manageClientContact: async params => supabase.rpc('manage_client_contact',params),
+  manageClientContact: async params => {
+    const allowed = params.p_action === 'edit' ? canUpdateClientContacts(state) : canManageClientContacts(state);
+    if (!allowed) throw new Error('contact_forbidden');
+    const result = await supabase.rpc('manage_client_contact', params);
+    if (!result.error) {
+      invalidateScreenDataByAction('updateUnifiedContactRecord');
+      if (typeof window !== 'undefined') window.dispatchEvent(new window.Event('client-contacts-changed'));
+    }
+    return result;
+  },
   proposalsAgreementsContacts: async () => readContactsSchoolsForProposals(),
   proposalAgreementDetail: async (proposalId) => {
     const row = await readProposalAgreementDetailFromSupabase(proposalId);
@@ -9325,31 +9342,7 @@ export const api = {
     if (kind === 'school') {
       const id = row.id != null ? row.id : null;
       if (id == null) throw new Error('missing_school_key:id');
-      const clientType = String(row.client_type || 'school').trim();
-      const updateBody = {
-        client_type:  clientType,
-        client_name:  String(row.client_name || (clientType === 'authority' ? row.authority : row.school) || '').trim() || null,
-        authority_id: row.authority_id || null,
-        school_id:    clientType === 'school' ? (row.school_id || null) : null,
-        semel_mosad:  clientType === 'school' ? (String(row.semel_mosad || '').trim() || null) : null,
-        authority:    String(row.authority    || '').trim() || null,
-        school:       String(row.school       || '').trim() || null,
-        contact_name: String(row.contact_name || '').trim() || null,
-        contact_role: String(row.contact_role ?? row.role ?? '').trim() || null,
-        phone:        String(row.phone        || '').trim() || null,
-        mobile:       String(row.mobile       || '').trim() || null,
-        email:        String(row.email        || '').trim() || null,
-        address:      String(row.address      || '').trim() || null,
-        notes:        String(row.notes        || '').trim() || null
-      };
-      const { error } = await supabase
-        .from('contacts_schools')
-        .update(updateBody)
-        .eq('id', id)
-        .select()
-        .single();
-      if (error) throw new Error(error.message || 'save_contact_failed');
-      return { ok: true };
+      return api.updateUnifiedContactRecord({ source_table: 'contacts_schools', source_id: id, fields: row });
     }
     throw new Error('invalid_contact_kind');
   },
@@ -9366,50 +9359,20 @@ export const api = {
     const fields = payload?.fields && typeof payload.fields === 'object' ? payload.fields : {};
     if (!sourceTable || !sourceId) throw new Error('missing_unified_contact_source');
 
-    const pickFields = (allowed) => {
-      const body = {};
-      for (const key of allowed) {
-        if (!Object.prototype.hasOwnProperty.call(fields, key)) continue;
-        const value = fields[key];
-        if (value === undefined) continue;
-        body[key] = typeof value === 'string' ? (value.trim() || null) : value;
-      }
-      return body;
-    };
-
-    if (sourceTable === 'contacts_schools') {
-      const updateBody = pickFields([
-        'client_type', 'client_name', 'authority_id', 'school_id', 'semel_mosad',
-        'authority', 'school', 'contact_name', 'contact_role',
-        'phone', 'mobile', 'email', 'address', 'notes'
-      ]);
-      if (!Object.keys(updateBody).length) throw new Error('no_fields_to_update');
-      const { data, error } = await supabase
-        .from('contacts_schools')
-        .update(updateBody)
-        .eq('id', sourceId)
-        .select()
-        .single();
-      if (error) throw new Error(error.message || 'update_unified_contact_failed');
-      return { ok: true, row: data, source_table: sourceTable, source_id: sourceId };
-    }
-
+    if (!['contacts_schools', 'schools'].includes(sourceTable)) throw new Error('invalid_unified_contact_source');
+    const input = { ...fields };
     if (sourceTable === 'schools') {
-      const updateBody = pickFields([
-        'principal_name', 'school_phone', 'institution_address', 'city', 'district'
-      ]);
-      if (!Object.keys(updateBody).length) throw new Error('no_fields_to_update');
-      const { data, error } = await supabase
-        .from('schools')
-        .update(updateBody)
-        .eq('id', sourceId)
-        .select()
-        .single();
-      if (error) throw new Error(error.message || 'update_unified_contact_failed');
-      return { ok: true, row: data, source_table: sourceTable, source_id: sourceId };
+      if ('principal_name' in input) input.contact_name = input.principal_name;
+      if ('school_phone' in input) input.phone = input.school_phone;
     }
-
-    throw new Error('invalid_unified_contact_source');
+    const allowed = ['contact_name', 'contact_role', 'mobile', 'phone', 'email', 'address', 'notes', 'additional_emails'];
+    const patch = Object.fromEntries(allowed.filter(key => input[key] !== undefined).map(key => [key, input[key]]));
+    if (!Object.keys(patch).length) throw new Error('no_fields_to_update');
+    const { data, error } = await api.manageClientContact({
+      p_action: 'edit', p_ref: sourceTable + ':' + sourceId, p_fields: patch
+    });
+    if (error) throw new Error(error.message || 'update_unified_contact_failed');
+    return { ok: true, row: data, source_table: sourceTable, source_id: sourceId };
   },
   addProposalClient: async (payload) => {
     const clientType = String(payload.client_type || 'school').trim();

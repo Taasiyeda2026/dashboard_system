@@ -1,3 +1,12 @@
+const contactEditors = new Set([
+  'admin', 'finance', 'operation_manager', 'business_development_manager', 'activities_manager'
+]);
+
+export function canUpdateClientContacts(state) {
+  const user = state?.user;
+  return user?.is_active !== false && contactEditors.has(user?.role);
+}
+
 const owners = new Map([
   ['8000','e9ca304a-4e66-4774-830e-14f1318c4908'],
   ['7000','aa746ea4-d93e-4df6-bee8-28a87241b68b']

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 
 function proposalFormHtml({ sourceId = '', mode = 'other' } = {}) {
-  return `<main id="app"><form data-pa-form data-contact-owner="yes">
+  return `<main id="app"><form data-pa-form data-contact-owner="yes" data-contact-editor="yes">
     <input type="hidden" name="contact_selection_mode" value="${mode}">
     <input type="hidden" name="contact_source_table" value="">
     <input type="hidden" name="contact_source_id" value="${sourceId}">

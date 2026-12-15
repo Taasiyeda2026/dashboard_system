@@ -1,5 +1,5 @@
 import { state as contactSession } from '../state.js';
-import { canManageClientContacts } from '../client-contact-owner.js';
+import { canManageClientContacts, canUpdateClientContacts } from '../client-contact-owner.js';
 import { escapeHtml } from './shared/html.js';
 import { hebrewColumn, hebrewEmploymentType } from './shared/ui-hebrew.js';
 import { dsScreenStack, dsEmptyState, dsStatusChip } from './shared/layout.js';
@@ -311,7 +311,7 @@ function schoolPersonHtml(row) {
   const notes = textValue(row.notes);
   if (!isValidContact(row)) return '';
 
-  const editBtn = canManageClientContacts(contactSession) && actionBtn('edit-unified', editPayload(row), '✎');
+  const editBtn = canUpdateClientContacts(contactSession) && actionBtn('edit-unified', editPayload(row), '✎');
 
   return `<article class="sc-person sc-person--compact">
     <div class="sc-person__top">
@@ -329,7 +329,7 @@ function schoolPersonHtml(row) {
 
 function schoolProfileHtml(row) {
   if (!isSchoolProfileRow(row) || !isValidContact(row)) return '';
-  const editBtn = canManageClientContacts(contactSession) && actionBtn('edit-unified', editPayload(row), '✎');
+  const editBtn = canUpdateClientContacts(contactSession) && actionBtn('edit-unified', editPayload(row), '✎');
   const name = textValue(row.contact_name);
   const role = textValue(row.contact_role);
   const phone = textValue(row.phone);
@@ -526,7 +526,8 @@ function schoolFormHtml(row = {}) {
       <div class="ds-perm-field"><span class="ds-muted">תפקיד</span><input class="ds-input ds-input--sm" name="contact_role" value="${escapeHtml(String(row.contact_role || ''))}"></div>
       <div class="ds-perm-field"><span class="ds-muted">טלפון</span><input class="ds-input ds-input--sm" name="phone" value="${escapeHtml(String(row.phone || ''))}"></div>
       <div class="ds-perm-field"><span class="ds-muted">נייד</span><input class="ds-input ds-input--sm" name="mobile" value="${escapeHtml(String(row.mobile || ''))}"></div>
-      <div class="ds-perm-field"><span class="ds-muted">אימייל</span><input class="ds-input ds-input--sm" name="email" value="${escapeHtml(String(row.email || ''))}"></div>
+      <div class="ds-perm-field"><span class="ds-muted">מייל ראשי</span><input class="ds-input ds-input--sm" name="email" value="${escapeHtml(String(row.email || ''))}"></div>
+      ${row.source_id ? '<label>הוספת כתובות מייל (מופרדות בפסיקים)<input class="ds-input" type="email" multiple name="additional_emails"></label>' : ''}
       <div class="ds-perm-field"><span class="ds-muted">כתובת</span><input class="ds-input ds-input--sm" name="address" value="${escapeHtml(String(row.address || ''))}"></div>
       <div class="ds-perm-field"><span class="ds-muted">הערות</span><textarea class="ds-input ds-input--sm" name="notes" rows="2">${escapeHtml(String(row.notes || ''))}</textarea></div>
       <p class="ds-muted" data-contact-form-status role="status"></p>
@@ -832,7 +833,7 @@ export const contactsScreen = {
           String(row.source_table || '') === sourceTable &&
           String(row.source_id || '') === sourceId
         );
-        if (hit) return hit;
+        return hit || null;
       }
       return schoolRows.find((row) =>
         String(row.authority || '') === String(payload.authority || '') &&
@@ -853,6 +854,7 @@ export const contactsScreen = {
       const saveBtn = document.querySelector('[data-save-contact="unified"]');
       if (!saveBtn) return;
       const modalEl = document.querySelector('.ds-modal__content');
+      modalEl?.querySelectorAll('[name="client_type"],[name="authority"],[name="school"],[name="institution_address"],[name="city"],[name="district"]').forEach(field => { field.disabled = true; });
       const clientTypeSelectEl = modalEl?.querySelector('[data-school-client-type]');
       const schoolFieldEl = modalEl?.querySelector('[data-school-field]');
       clientTypeSelectEl?.addEventListener('change', () => {
@@ -872,25 +874,10 @@ export const contactsScreen = {
 
         let fields = {};
         if (sourceTable === 'schools') {
-          fields = {
-            principal_name: get('principal_name'),
-            school_phone: get('school_phone'),
-            institution_address: get('institution_address'),
-            city: get('city'),
-            district: get('district')
-          };
+          fields = { contact_name: get('principal_name'), phone: get('school_phone') };
         } else {
-          const clientType = get('client_type') || 'school';
-          const authority = get('authority');
-          const school = clientType === 'authority' ? '' : get('school');
           fields = {
-            client_type: clientType,
-            client_name: clientType === 'school' ? school : (clientType === 'authority' ? authority : (school || authority)),
-            authority_id: get('authority_id') || null,
-            school_id: clientType === 'school' ? (get('school_id') || null) : null,
-            semel_mosad: clientType === 'school' ? (get('semel_mosad') || null) : null,
-            authority,
-            school: school || null,
+            additional_emails: get('additional_emails').split(',').map(x => x.trim()).filter(Boolean),
             contact_name: get('contact_name'),
             contact_role: get('contact_role'),
             phone: get('phone'),
@@ -1010,7 +997,8 @@ export const contactsScreen = {
         ev.stopPropagation();
         const ctx = root._contactsActionContext || {};
         const action = btn.dataset.contactAction;
-        if (!action.endsWith('-instr') && !canManageClientContacts(state)) return;
+        const editing = action === 'edit-unified' || action === 'edit-school';
+        if (!action.endsWith('-instr') && !(editing ? canUpdateClientContacts(state) : canManageClientContacts(state))) return;
         if (action === 'add-instr') {
           ctx.openInstructorEditor?.({}, true);
           return;
@@ -1032,13 +1020,13 @@ export const contactsScreen = {
         }
         if (action === 'edit-unified') {
           const payload = ctx.decodePayload?.(btn) || {};
-          const hit = ctx.findUnifiedRow?.(payload);
+          const hit = payload.directoryRow || ctx.findUnifiedRow?.(payload);
           if (hit) ctx.openUnifiedEditor?.(hit);
           return;
         }
         if (action === 'edit-school') {
           const payload = ctx.decodePayload?.(btn) || {};
-          const hit = ctx.findUnifiedRow?.(payload);
+          const hit = payload.directoryRow || ctx.findUnifiedRow?.(payload);
           if (hit) ctx.openUnifiedEditor?.(hit);
         }
       });

@@ -314,7 +314,7 @@ export function ensureProposalExistingContactUpdate(form) {
   if (!fields) return null;
   let button = fields.querySelector('[data-pa-existing-contact-save]');
   const source = selectedExistingProposalContactSource(form, { hydrate: true });
-  if (form.dataset.contactOwner !== 'yes' || !source) {
+  if (form.dataset.contactEditor !== 'yes' || !source) {
     button?.remove();
     return null;
   }
@@ -385,7 +385,9 @@ if (typeof document !== 'undefined' && !globalThis.__proposalManualContactSaveBo
   }, true);
 
   document.addEventListener('click', async (event) => {
-    if (event.target?.closest?.('[data-pa-form]')?.dataset.contactOwner !== 'yes') return;
+    const permissions = event.target?.closest?.('[data-pa-form]')?.dataset;
+    const creating = event.target?.closest?.('[data-pa-manual-contact-save]');
+    if ((creating ? permissions?.contactOwner : permissions?.contactEditor) !== 'yes') return;
     const contactToggle = event.target?.closest?.('[data-pa-contact-channels-toggle]');
     if (contactToggle) {
       const form = contactToggle.closest?.('[data-pa-form]');
