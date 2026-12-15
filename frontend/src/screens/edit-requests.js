@@ -1,3 +1,4 @@
+import { describeImpact } from '../activity-removal.js';
 import { createNotificationService } from '../notifications/service.js';
 import { bindNotificationInbox } from '../notifications/view.js';
 import { supabase } from '../supabase-client.js';
@@ -54,6 +55,7 @@ const LOCAL_FIELD_LABELS = {
   operations_private_notes: 'הערות תפעול',
   activity_family: 'משפחת פעילות',
   activity_no: 'מספר פעילות',
+  group_number: 'מספר קבוצה',
   gefen_number: 'מספר גפ״ן',
   exists_in_gefen: 'קיים בגפ״ן',
   funding: 'מימון',
@@ -122,19 +124,27 @@ function hasDisplayValue(raw) {
 function fieldLabelHe(field) {
   const f = String(field || '').trim();
   if (!f) return 'שדה';
+  if (/^meeting_note_\d+$/.test(f)) return 'הערה למפגש ' + (Number(f.slice(13)) + 1);
+  if (f === 'course_hourly_rate') return 'תעריף שעתי';
+  if (f === 'required_instructor_gender') return 'מגדר מדריך נדרש';
+  if (f === 'tour_location') return 'מיקום סיור';
   if (f === 'status') return 'סטטוס פעילות';
   if (f === 'scheduling_selected_instructor') return 'מדריך שנבחר';
   if (f === 'scheduling_exception_reason') return 'סיבת החריגה';
   const m = /^date_(\d+)$/.exec(f);
   if (m) return `מפגש ${Number(m[1])}`;
   if (LOCAL_FIELD_LABELS[f]) return LOCAL_FIELD_LABELS[f];
-  return hebrewColumn(f);
+  const label = hebrewColumn(f);
+  return label === f && /[a-z_]/.test(label) ? 'פרט פעילות' : label;
 }
 
 function formatFieldValueForDisplay(fieldName, raw) {
   const s = String(raw ?? '').trim();
   if (!s) return '';
   const fn = String(fieldName || '');
+  if (['price','course_hourly_rate'].includes(fn) && Number.isFinite(Number(s))) return Number(s).toLocaleString('he-IL',{style:'currency',currency:'ILS'});
+  if (fn === 'instruction_language') return ({he:'עברית',ar:'ערבית'})[s] || s;
+  if (fn === 'required_instructor_gender') return ({male:'מדריך',female:'מדריכה',any:'ללא העדפה'})[s] || s;
   if (fn === 'start_date' || fn === 'end_date' || /^date_\d+$/.test(fn)) {
     return formatDateDisplay(s) || s;
   }
@@ -179,6 +189,7 @@ function instructorLine(activity, { includeEmpId = false } = {}) {
 }
 
 function requestTypeLabel(type) {
+  if (type === 'delete_activity') return 'בקשת מחיקת פעילות';
   const requestType = String(type || '');
   if (requestType === 'create_activity') return 'בקשה להוספת פעילות';
   if (requestType === COURSE_ASSIGNMENT_MANAGER_APPROVAL_REQUEST_TYPE) return 'אישור חריגה בשיבוץ';
@@ -228,6 +239,8 @@ export function renderGroup(group, canReview, {readOnly=false}={}) {
   const activity = group.activity || null;
   const requestType = String(group.request_type || '');
   const isCreateRequest = requestType === 'create_activity';
+  const removal = requestType === 'delete_activity';
+  const conflict = requestType === 'edit_activity' && group.status === 'conflict';
   const isSchedulingApproval = requestType === COURSE_ASSIGNMENT_MANAGER_APPROVAL_REQUEST_TYPE;
   const isMeetingSubstituteRequest = requestType === COURSE_MEETING_SUBSTITUTE_REQUEST_TYPE;
   const hasActivity = Boolean(activity);
@@ -248,8 +261,12 @@ export function renderGroup(group, canReview, {readOnly=false}={}) {
 
   const canApprove = !readOnly && ((isSchedulingApproval || isMeetingSubstituteRequest)
     ? group.status === 'pending' && group.can_approve === true
-    : canReview && group.status === 'pending' && group.can_approve !== false);
-  const actionsHtml = canApprove ? `
+    : canReview && group.status === 'pending' && group.can_approve !== false && (!removal || group.can_approve === true));
+  const actionsHtml = removal && group.impact_unavailable && canApprove
+    ? `<p role="alert">לא ניתן לבדוק שיוכים כרגע. יש לרענן לפני אישור.</p><button type="button" data-action="reject" data-request-id="${escapeHtml(group.request_id)}">דחייה</button>`
+    : conflict && canReview && !readOnly
+    ? `<button type="button" class="ds-btn ds-btn--danger" data-action="reject" data-request-id="${escapeHtml(group.request_id)}">דחייה והחזרה להגשה מחדש</button>`
+    : canApprove ? `
     <div class="ds-er-actions">
       <button type="button" class="ds-btn ds-btn--success ds-btn--sm" data-action="approve" data-request-id="${escapeHtml(group.request_id)}">אישור</button>
       <button type="button" class="ds-btn ds-btn--danger ds-btn--sm" data-action="reject" data-request-id="${escapeHtml(group.request_id)}">דחייה</button>
@@ -336,6 +353,7 @@ export function renderGroup(group, canReview, {readOnly=false}={}) {
   );
 
   const metaHtml = [
+    metaItem('מספר פעילות', activity?.activity_no || group.requested_payload?.activity_no),
     metaItem('רשות', authority),
     metaItem('בית ספר', school),
     metaItem('סוג פעילות', activityType),
@@ -359,7 +377,7 @@ export function renderGroup(group, canReview, {readOnly=false}={}) {
     <tr>
       <td class="ds-er-field-name">${escapeHtml(fieldLabelHe(f.field_name))}</td>
       <td class="ds-er-old">${oldHtml}</td>
-      <td class="ds-er-arrow">→</td>
+      ${conflict ? `<td>${displayOldNew(f.field_name,Object.hasOwn(f,'current_value') ? f.current_value : f.old_value,'').oldHtml}</td>` : '<td class="ds-er-arrow">→</td>'}
       <td class="ds-er-new">${newHtml}</td>
     </tr>`;
   }).join('');
@@ -367,6 +385,7 @@ export function renderGroup(group, canReview, {readOnly=false}={}) {
   const sectionTitle = isCreateRequest ? 'פרטי הפעילות המבוקשת' : 'מה מבוקש לשנות?';
   const tableHead = isCreateRequest
     ? '<tr><th>שדה</th><th>ערך</th></tr>'
+    : conflict ? '<tr><th>שדה</th><th>מקורי</th><th>כעת במערכת</th><th>מבוקש</th></tr>'
     : '<tr><th>שדה</th><th>ערך נוכחי</th><th></th><th>ערך מבוקש</th></tr>';
   const requiresLanguageSelection = isCreateRequest
     && String(group?.requested_payload?.activity_season || '').trim() === 'school_2027'
@@ -407,9 +426,11 @@ export function renderGroup(group, canReview, {readOnly=false}={}) {
       ${metaHtml ? `<div class="ds-er-meta-grid" dir="rtl">${metaHtml}</div>` : ''}
       ${warnIncomplete}
       ${languageSelectionHtml}
-      ${fieldsTableHtml}
-      ${reviewerNoteHtml}
       ${requesterFooterHtml(group)}
+      ${group.request_note ? `<p><strong>${removal ? 'סיבת מחיקה' : 'הערה'}</strong> ${escapeHtml(group.request_note)}</p>` : ''}
+      ${group.proposal_conversion_item ? '<p>יצירת קבוצות לפי שורת הצעה</p>' : ''}
+      ${removal ? (group.removal_impact ? `<p>${escapeHtml(describeImpact(group.removal_impact))}</p>` : '') : fieldsTableHtml}
+      ${reviewerNoteHtml}
       ${actionsHtml}
     </article>
   `;
@@ -417,12 +438,13 @@ export function renderGroup(group, canReview, {readOnly=false}={}) {
 
 const OPEN_STATUSES = new Set(['pending','open','awaiting approval','awaiting_approval']);
 function isOpen(group) {
+  if (group?.request_type === 'edit_activity' && group.status === 'conflict') return true;
   return OPEN_STATUSES.has(String(group?.status || '').trim());
 }
 export function approvalViewBuckets(data) {
   const groups=Array.isArray(data?.groups) ? data.groups : [];
   const valid=groups.filter(group=>
-    String(group?.request_type || '')==='create_activity'
+    ['delete_activity','create_activity'].includes(group?.request_type)
     || String(group?.request_type || '')===COURSE_ASSIGNMENT_MANAGER_APPROVAL_REQUEST_TYPE
     || String(group?.request_type || '')===COURSE_MEETING_SUBSTITUTE_REQUEST_TYPE
     || (Array.isArray(group?.fields) && group.fields.length>0)
@@ -432,7 +454,8 @@ export function approvalViewBuckets(data) {
   const own=valid.filter(g=>id && String(g.requested_by_user_id||'').trim()===id)
     .sort((a,b)=>String(b.requested_at||'').localeCompare(String(a.requested_at||'')));
   const incoming=canReview?valid.filter(g=>
-    isOpen(g) && (!id || String(g.requested_by_user_id||'').trim()!==id)
+    isOpen(g) && (g.request_type !== 'delete_activity' || g.can_approve === true)
+    && (!id || String(g.requested_by_user_id||'').trim()!==id || (g.can_approve && ['edit_activity','create_activity','delete_activity'].includes(g.request_type)))
     && (data?.canReview || (String(g.request_type||'')===COURSE_MEETING_SUBSTITUTE_REQUEST_TYPE
         && g.can_approve===true))
   ):[];
@@ -522,7 +545,12 @@ export const editRequestsScreen = {
           languageSelect.focus();
           return;
         }
-        const reviewOptions = languageSelect ? { instruction_language: languageSelect.value } : {};
+        const reviewOptions = { request_type:requestType, instruction_language:languageSelect?.value };
+        if (!isSchedulingApproval && !isMeetingSubstituteRequest && status === 'rejected') {
+          reviewOptions.note = window.prompt('נימוק לדחייה (לא חובה)', '');
+          if (reviewOptions.note === null) return;
+        }
+        if (requestType === 'delete_activity' && status === 'approved' && !window.confirm('לאשר את הבקשה ולהעביר את הפעילות לארכיון?')) return;
         btn.disabled = true;
 
         try {
@@ -535,7 +563,7 @@ export const editRequestsScreen = {
           if (reviewed?.status === 'conflict') {
             groupEl?.remove();
             clearScreenDataCache?.();
-            showToast('הטיוטה השתנתה או בוטלה ולכן הבקשה אינה תקפה עוד', 'error');
+            showToast(requestType === 'edit_activity' ? 'הפעילות השתנתה. יש לבדוק את הערכים ולהחזיר להגשה מחדש.' : 'הטיוטה השתנתה או בוטלה ולכן הבקשה אינה תקפה עוד', 'error');
             rerender?.();
             return;
           }

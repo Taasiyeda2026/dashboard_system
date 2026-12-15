@@ -1,3 +1,4 @@
+import { activityGrant } from '../activity-policy.js';
 import { escapeHtml } from './shared/html.js';
 import { hasPermission } from '../permission-policy.js';
 import { formatDateHe, formatTimeShort } from './shared/format-date.js';
@@ -143,6 +144,7 @@ export const operationsScreen = {
           canEdit: canEditActivity,
           canDirectEdit,
           canRequestEdit: !!state?.user?.can_request_edit,
+          canDeleteActivity: activityGrant(state?.user, 'can_delete_activity'),
           hideEmpIds,
           hideRowId,
           hideActivityNo,

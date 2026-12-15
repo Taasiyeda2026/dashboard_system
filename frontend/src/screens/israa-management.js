@@ -449,7 +449,7 @@ function israaActivityEditor(row, settings) {
   });
 }
 
-function activitiesPanelHtml(settings = {}) {
+function activitiesPanelHtml(settings = {}, user) {
   const cards = [];
   _rows.forEach((tracking) => {
     (Array.isArray(tracking.selected_activity_drafts) ? tracking.selected_activity_drafts : []).forEach((draft) => {
@@ -467,6 +467,7 @@ function activitiesPanelHtml(settings = {}) {
         delete groupDraft.group_overrides;
         const draftRow = {
           ...groupDraft,
+          israa_private_draft: true,
           row_id: `israa-draft|${tracking.id}|${draft.proposal_item_id}|${groupNumber}`,
           source_sheet: 'activities',
           activity_name: groupDraft.activity_name || groupDraft.program_name,
@@ -482,19 +483,19 @@ function activitiesPanelHtml(settings = {}) {
         };
         cards.push(`<section class="israa-activity-card" data-israa-editor-card data-israa-draft="${escapeHtml(draft.proposal_item_id)}" data-tracking-id="${escapeHtml(tracking.id)}" data-israa-group-number="${groupNumber}">
           <header><strong>${escapeHtml(groupDraft.program_name || 'פעילות')}</strong><span>קבוצה ${groupNumber} מתוך ${quantity}</span></header>
-          <div class="israa-existing-card">${israaActivityEditor(draftRow, settings)}</div><div class="israa-activity-actions"><button class="israa-btn israa-btn--primary" type="button" data-israa-share>שתף לפעילויות</button></div></section>`);
+          <div class="israa-existing-card">${israaActivityEditor(draftRow, settings)}</div><div class="israa-activity-actions"><button class="israa-btn israa-btn--primary" type="button" data-israa-share ${user?.can_add_activity || user?.can_request_create_activity ? '' : 'hidden disabled'}>${user?.can_add_activity ? 'שתף לפעילויות' : 'בקשת יצירת פעילות'}</button></div></section>`);
       }
     });
   });
   return `<div class="israa-activities-panel">${cards.join('') || '<div class="israa-empty">טרם נבחרו פעילויות. פתחי הצעה ובחרי „העבר לפעילויות”.</div>'}</div>`;
 }
 
-function fullHtml(activeTab, actNames, settings = {}) {
+function fullHtml(activeTab, actNames, settings = {}, user) {
   if (activeTab === 'simulator') {
     return tabBarHtml(activeTab) +
       `<div class="sim-panel">${simPanelHtml(_simRows, _simEditingId, _simEditData, _simAddingNew, _simNewData, _simError, _simLoading, _simCollab)}</div>`;
   }
-  if (activeTab === 'activities') return tabBarHtml(activeTab) + activitiesPanelHtml(settings);
+  if (activeTab === 'activities') return tabBarHtml(activeTab) + activitiesPanelHtml(settings, user);
 
   return tabBarHtml(activeTab) + progTableHtml(_rows, _editingId, _editData, _addingNew, _newData, _error, _expandedId, actNames);
 }
@@ -1210,7 +1211,7 @@ export const israaManagementScreen = {
       _rows = Array.isArray(data.rows) ? data.rows : _rows;
     }
 
-    return dsScreenStack(ISRAA_CSS + '<div class="israa-mgmt">' + fullHtml(_activeTab, getActivityNames(state), state?.clientSettings || {}) + '</div>');
+    return dsScreenStack(ISRAA_CSS + '<div class="israa-mgmt">' + fullHtml(_activeTab, getActivityNames(state), state?.clientSettings || {}, state?.user) + '</div>');
   },
 
   bind({ root, state, api }) {
@@ -1219,7 +1220,7 @@ export const israaManagementScreen = {
 
     function repaint() {
       if (!root.contains(mgmt)) return;
-      mgmt.innerHTML = fullHtml(_activeTab, getActivityNames(state), state?.clientSettings || {});
+      mgmt.innerHTML = fullHtml(_activeTab, getActivityNames(state), state?.clientSettings || {}, state?.user);
       bindIsraaActivityEditors();
     }
 

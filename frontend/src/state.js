@@ -1,3 +1,4 @@
+import { effectiveActivityUser } from './activity-policy.js';
 import { resetSupabaseAuthSessionWait } from './supabase-client.js';
 import { permissionFlagYes } from './permissions.js';
 import {
@@ -73,7 +74,7 @@ function normalizeBoolPermission(value) {
 
 function normalizeStoredUserFlags(user) {
   if (!user || typeof user !== 'object') return user;
-  return {
+  return effectiveActivityUser({
     ...user,
     can_add_activity: normalizeBoolPermission(user.can_add_activity),
     can_edit_direct: normalizeBoolPermission(user.can_edit_direct),
@@ -83,7 +84,7 @@ function normalizeStoredUserFlags(user) {
     finance_access: normalizeBoolPermission(user.finance_access),
     can_access_personal_reports: normalizeBoolPermission(user.can_access_personal_reports),
     personal_reports_manager: normalizeBoolPermission(user.personal_reports_manager)
-  };
+  });
 }
 
 const DEFAULT_GLOBAL_ACTIVITY_PERIOD = ACTIVE_ACTIVITY_SEASON;
@@ -240,7 +241,7 @@ export function setSession(session) {
     can_request_edit: session.user && session.user.can_request_edit,
     can_request_create_activity: session.user && session.user.can_request_create_activity
   };
-  state.user.can_add_activity = normalizeBoolPermission(state.user.can_add_activity);
+  state.user = effectiveActivityUser(state.user);
   state.user.can_edit_direct = normalizeBoolPermission(state.user.can_edit_direct);
   state.user.can_request_edit = normalizeBoolPermission(state.user.can_request_edit);
   state.user.can_request_create_activity = normalizeBoolPermission(state.user.can_request_create_activity);

@@ -1,3 +1,4 @@
+import { activityGrant } from './activity-policy.js';
 import { permissionFlagYes } from './permissions.js';
 import { CAPABILITY_REGISTRY, tabCapability } from './capability-registry.js';
 import { isAssociationChairViewer } from './association-chair-access.js';
@@ -10,6 +11,8 @@ export const PERMISSION_ALIASES = Object.freeze({
 });
 
 function rawPermission(user = {}, key) {
+  const grant = activityGrant(user, key);
+  if (grant !== undefined) return grant;
   const nested = user?.permissions && typeof user.permissions === 'object' ? user.permissions : {};
   const canonical = nested?.[key] ?? user?.[key];
   if (canonical !== undefined && canonical !== null && String(canonical).trim() !== '') {
@@ -23,6 +26,8 @@ function rawPermission(user = {}, key) {
 }
 
 export function hasPermission(user = {}, key) {
+  const grant = activityGrant(user, key);
+  if (grant !== undefined) return grant;
   if (String(user?.role || user?.display_role || '').trim() === 'admin') return true;
   if (CAPABILITY_REGISTRY.some((item) => item.adminOnly && item.legacyPermission === key)) return false;
   if (!rawPermission(user, key)) return false;

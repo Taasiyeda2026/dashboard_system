@@ -1,3 +1,4 @@
+import { activityGrant, activityKeys, activityUserForPeriod } from './activity-policy.js';
 import { canUpdateClientContacts, canManageClientContacts } from './client-contact-owner.js';
 import { notifyWorkflowChanged } from './notifications/events.js';
 import { state, setSession, clearScreenDataCache } from './state.js';
@@ -62,6 +63,8 @@ const MUTATING_ACTIONS = {
   deleteSchoolContact: true,
   updateUnifiedContactRecord: true,
   submitEditRequest: true,
+  submitDeleteActivityRequest: true,
+  restoreActivity: true,
   submitCreateActivityRequest: true,
   reviewEditRequest: true,
   savePermission: true,
@@ -3203,6 +3206,8 @@ function invalidateScreenDataByAction(action) {
     shareIsraaActivity: ['activities:', 'activityDetail:', 'activityDates:', 'week:', 'month:', 'dashboard:', 'exceptions:', 'end-dates', 'operations-management'],
     shareIsraaActivityGroup: ['activities:', 'activityDetail:', 'activityDates:', 'week:', 'month:', 'dashboard:', 'exceptions:', 'end-dates', 'operations-management'],
     submitEditRequest: ['activities:', 'edit-requests'],
+    submitDeleteActivityRequest: ['activities:', 'edit-requests'],
+    restoreActivity: ['activities:', 'activityDetail:', 'archive', 'dashboard:', 'week:', 'month:'],
     submitCreateActivityRequest: ['activities:', 'edit-requests'],
     reviewEditRequest: ['edit-requests', 'activities:', 'activityDetail:', 'dashboard:', 'exceptions:', 'activityDates:', 'archive', 'archiveDetail:', 'archiveDates:', 'week:', 'month:'],
     addUser: ['permissions', 'dashboard:'],
@@ -5199,8 +5204,8 @@ async function buildActivityMutationAuthContext() {
   try {
     const [{ data: roleData }, { data: canEditData }, { data: canAddData }] = await Promise.all([
       supabase.rpc('app_current_role'),
-      supabase.rpc('app_can_edit_direct'),
-      supabase.rpc('app_can_add_activity')
+      supabase.rpc('activity_allowed', { p_key: 'can_edit_direct' }),
+      supabase.rpc('activity_allowed', { p_key: 'can_add_activity' })
     ]);
     context.role = typeof roleData === 'string' && roleData ? roleData : context.role;
     context.can_edit_direct = typeof canEditData === 'boolean' ? canEditData : context.can_edit_direct;
@@ -5217,15 +5222,9 @@ async function buildActivityMutationAuthContext() {
     const permissions = parsePermissions(userRow?.permissions);
     context.user_id = String(userRow?.user_id || '').trim();
     context.role = String(userRow?.role || context.role || '').trim();
-    context.can_request_edit = permissionFlagYes(permissions.can_request_edit)
-      || permissionFlagYes(permissions.can_request_edit_2)
-      || context.can_request_edit;
-    context.can_edit_direct = permissions.can_edit_direct == null
-      ? context.can_edit_direct
-      : permissionFlagYes(permissions.can_edit_direct);
-    context.can_add_activity = permissions.can_add_activity == null
-      ? context.can_add_activity
-      : permissionFlagYes(permissions.can_add_activity);
+    // Keep old personal flags separate from effective 2027 diagnostics.
+    context.legacy_can_edit_direct = permissionFlagYes(permissions.can_edit_direct);
+    context.can_request_edit = canRequestEdit({ role: context.role });
   } catch {
     /* ignore */
   }
@@ -6463,7 +6462,7 @@ function parseJsonishArray(value, fallback = []) {
 
 function normalizeEditRequestType(value) {
   const type = String(value || '').trim();
-  return type === 'create_activity' ? 'create_activity' : 'edit_activity';
+  return type || 'edit_activity';
 }
 
 function buildEditRequestGroups(rows = [], canReview = false, activityByRowId = {}, fundingNamesById = {}) {
@@ -6473,6 +6472,7 @@ function buildEditRequestGroups(rows = [], canReview = false, activityByRowId = 
     const activityRow = sourceRowId && activityByRowId[sourceRowId] ? activityByRowId[sourceRowId] : null;
 
     const changedFields = parseJsonishArray(row?.changed_fields);
+    const conflicts = parseJsonishObject(row.conflict_values);
     const requestedValues = parseJsonishObject(row?.requested_values);
     const originalValues = parseJsonishObject(row?.original_values);
     const requestedPayload = sanitizeActivityPayloadForSupabase(
@@ -6480,6 +6480,10 @@ function buildEditRequestGroups(rows = [], canReview = false, activityByRowId = 
       { includeRowId: true }
     );
 
+    if (row.group_ref) requestedPayload.group_number = row.group_ref.number;
+    if (row.requested_payload?.funding_sources?.length) {
+      requestedPayload.funding_sources = displayFundingSourcesForApproval(row.requested_payload.funding_sources, fundingNamesById);
+    }
     const fields = requestType === 'create_activity'
       ? Object.keys(requestedPayload).map((fieldName) => ({
           field_name: fieldName,
@@ -6500,6 +6504,8 @@ function buildEditRequestGroups(rows = [], canReview = false, activityByRowId = 
           return {
             field_name: fn,
             old_value: oldFromSnapshot,
+            ...(Object.hasOwn(conflicts, fn) ? {current_value: fn === 'funding_sources'
+              ? displayFundingSourcesForApproval(conflicts[fn], fundingNamesById) : conflicts[fn]} : {}),
             new_value: newVal
           };
         }).filter(Boolean);
@@ -6524,6 +6530,10 @@ function buildEditRequestGroups(rows = [], canReview = false, activityByRowId = 
       requested_by_user_id: String(row?.requested_by_user_id || ''),
       requested_at: String(row?.requested_at || ''),
       review_note: String(row?.review_note || ''),
+      request_note: String(row.request_note || ''),
+      proposal_conversion_item: row.proposal_conversion_item,
+      removal_impact: row.removal_impact,
+      impact_unavailable: row.impact_unavailable,
       source_row_id: sourceRowId,
       source_sheet: String(row?.source_sheet || 'activities'),
       request_type: requestType,
@@ -6532,7 +6542,8 @@ function buildEditRequestGroups(rows = [], canReview = false, activityByRowId = 
       authority,
       school,
       activity: activityRow,
-      can_approve: requestType === 'create_activity' ? Object.keys(requestedPayload).length > 0 : Boolean(activityRow),
+      can_approve: requestType === 'delete_activity' ? activityGrant(state.user,'can_approve_delete_activity')
+        : requestType === 'create_activity' ? Object.keys(requestedPayload).length > 0 : Boolean(activityRow),
       fields
     };
   });
@@ -6833,6 +6844,17 @@ async function readCatalogProgramsFromSupabase() {
     error: (detailsRes?.error || pricingRes?.error || syllabusRes?.error) ? 'לא ניתן לטעון את נתוני הקטלוג. בדקו חיבור והרשאות.' : ''
   };
 }
+async function activityWorkflow(name, args) {
+  const { data, error } = await supabase.rpc(name, args);
+  if (error) throw new Error(error.message || 'activity_workflow_failed');
+  if (!['activity_removal_impact','pending_activity_deletions'].includes(name)) {
+    invalidateAllActivitiesRowsCache();
+    invalidateScreenDataByAction('reviewEditRequest');
+    if (typeof document !== 'undefined') document.dispatchEvent(new CustomEvent('app:edit-requests-updated'));
+  }
+  return data;
+}
+
 export const api = {
   instructorAttendanceDates: async ({ empId = '', fromDate = '', toDate = '' } = {}) => {
     const employeeId = String(empId || '').trim();
@@ -8023,7 +8045,9 @@ export const api = {
   enrichActivitiesContacts: (payload) => enrichSchool2027ActivityContacts(payload),
   activityLayoutStatuses: async (payload = {}) => {
     const role = String(state?.user?.role || '').trim();
-    assertPermission('can_edit_direct', 'activity_layout_forbidden');
+    if (!hasPermission(activityUserForPeriod(state.user, payload.season || 'summer_2026'), 'can_edit_direct')) {
+      throw new Error('activity_layout_forbidden');
+    }
     const season = String(payload?.season || 'summer_2026').trim() || 'summer_2026';
     const { data, error } = await supabase
       .from('activity_layout_statuses')
@@ -8034,7 +8058,9 @@ export const api = {
   },
   saveActivityLayoutStatus: async (payload = {}) => {
     const role = String(state?.user?.role || '').trim();
-    assertPermission('can_edit_direct', 'activity_layout_forbidden');
+    if (!hasPermission(activityUserForPeriod(state.user, payload.season || 'summer_2026'), 'can_edit_direct')) {
+      throw new Error('activity_layout_forbidden');
+    }
     const row = {
       season: String(payload?.season || 'summer_2026').trim() || 'summer_2026',
       authority: String(payload?.authority || '').trim(),
@@ -8470,12 +8496,22 @@ export const api = {
       }
     }
     let fundingNamesById = {};
-    if (rows.some((row) => parseJsonishArray(row?.changed_fields).includes('funding_sources'))) {
+    if (rows.some((row) => row.requested_payload?.funding_sources?.length || parseJsonishArray(row?.changed_fields).includes('funding_sources'))) {
       const { data: sources, error: fundingNamesError } = await supabase.from('funding_sources').select('id,name');
       if (fundingNamesError) {
         console.warn('[edit-requests] funding source labels unavailable', fundingNamesError.message);
       } else {
         fundingNamesById = Object.fromEntries((sources || []).map((item) => [String(item.id), String(item.name || '')]));
+      }
+    }
+    if (activityGrant(state.user, 'can_approve_delete_activity')) {
+      const removals = rows.filter(row => row.request_type === 'delete_activity' && row.status === 'pending');
+      for (const row of removals) {
+        try {
+          row.removal_impact = await api.activityRemovalImpact(row.source_row_id);
+        } catch {
+          row.impact_unavailable = true;
+        }
       }
     }
     return buildEditRequestGroups(rows, canReview, activityByRowId, fundingNamesById);
@@ -8488,7 +8524,7 @@ export const api = {
       && (role === 'admin' || role === 'operation_manager');
     const reviewScheduling = role === 'admin';
     const reviewSubstitute = role === 'admin' || role === 'operation_manager';
-    const openStatuses = ['pending','open','awaiting approval','awaiting_approval'];
+    const openStatuses = ['pending','open','awaiting approval','awaiting_approval','conflict'];
     const { data, error } = await supabase.from('edit_requests')
       .select('request_id,requested_by_user_id,request_type,status')
       .in('status',openStatuses);
@@ -8499,6 +8535,7 @@ export const api = {
     const pending = new Map();
     for (const row of data || []) {
       const id = String(row?.request_id || '').trim();
+      if (row.status === 'conflict' && row.request_type !== 'edit_activity') continue;
       if (id) pending.set(id,row);
     }
     const roles = [
@@ -8525,7 +8562,7 @@ export const api = {
         continue;
       }
       const type=String(row.request_type || '').trim();
-      const canHandle=type==='course_assignment_exception'
+      const canHandle=type==='delete_activity' ? activityGrant(state.user,'can_approve_delete_activity') : type==='course_assignment_exception'
         ? reviewScheduling
         : type==='course_meeting_substitution'
           ? reviewSubstitute
@@ -9415,34 +9452,18 @@ export const api = {
     assertExplicitSchool2027InstructionLanguage(activity || {});
     assertNewActivityHasNoInstructors(activity || {});
     await assertSchoolAuthorityLink(activity || {});
-    const currentUser = state?.user || {};
-    const requestedPayload = sanitizeActivityPayloadForSupabase(
-      synchronizeStartDateAndFirstMeeting(sanitizeActivityPayload(activity || {})),
-      { includeRowId: true }
-    );
-    if (!Object.keys(requestedPayload).length) throw new Error('missing_activity_request_payload');
-    const row = {
-      request_id: `REQ-${Date.now()}`,
-      source_row_id: '',
-      source_sheet: 'activities',
-      request_type: 'create_activity',
-      requested_payload: requestedPayload,
-      activity_name: String(requestedPayload.activity_name || '').trim(),
-      school: String(requestedPayload.school || '').trim(),
-      authority: String(requestedPayload.authority || '').trim(),
-      changed_fields: JSON.stringify([]),
-      original_values: JSON.stringify({}),
-      requested_values: JSON.stringify({}),
-      status: 'pending',
-      active: 'yes',
-      requested_by_user_id: String(currentUser?.user_id || '').trim(),
-      requested_by_name: String(currentUser?.full_name || currentUser?.profile?.full_name || '').trim(),
-      requested_at: new Date().toISOString()
-    };
-    const { error } = await supabase.from('edit_requests').insert(row);
-    if (error) throw buildSupabaseMutationError('submitCreateActivityRequest', error, 'submit_create_activity_request_failed');
-    logActivityMutationDebug('success', 'submitCreateActivityRequest', { source_sheet: 'activities', source_row_id: '', changes: requestedPayload }, { table: 'edit_requests', request_id: row.request_id });
-    return { request_id: row.request_id, status: 'pending', request_type: 'create_activity' };
+    const values = sanitizeActivityPayloadForSupabase(
+      synchronizeStartDateAndFirstMeeting(sanitizeActivityPayload(activity)), { includeRowId: false });
+    if (Array.isArray(activity.school_ids)) values.school_ids = activity.school_ids;
+    if (Array.isArray(activity.funding_sources)) values.funding_sources = activity.funding_sources;
+    return activityWorkflow('submit_activity_request', {
+      p_type: 'create_activity', p_row_id: null, p_values: values, p_note: activity.request_note || null
+    });
+  },
+  requestProposalActivity: async (item, language) => {
+    if (!canSubmitCreateActivityRequestsUser()) throw new Error('forbidden_create_activity_request');
+    return activityWorkflow('submit_activity_request', {p_type:'create_activity',p_row_id:null,
+      p_proposal_item:item,p_values:{instruction_language:language}});
   },
   /** מקבל אובייקט מלא (כולל source_sheet, changes) או חתימה ישנה (id, changes). */
   saveActivity: async (a, b) => {
@@ -9451,15 +9472,6 @@ export const api = {
       : a;
     const userRole = String(state?.user?.role || '').trim();
     const canEditDirect = canDirectManageActivitiesUser();
-    if (!canEditDirect && canSubmitActivityRequestsUser()) {
-      // eslint-disable-next-line no-console
-      console.warn('wrong_flow: request-only user attempted saveActivity; using submitEditRequest instead', {
-        action: 'saveActivity',
-        row_id: String(payload?.source_row_id || payload?.row_id || payload?.RowID || '').trim(),
-        role: userRole
-      });
-      return api.submitEditRequest(payload);
-    }
     if (!canEditDirect) throw new Error('forbidden_save_activity');
     const changes = { ...(payload?.changes || {}) };
     const hasPrivateNote = Object.prototype.hasOwnProperty.call(changes, 'operations_private_notes');
@@ -9473,22 +9485,25 @@ export const api = {
     }
     return result;
   },
-  deleteActivity: async (source_row_id) => {
-    const rowId = String(source_row_id || '').trim();
-    if (!rowId) throw new Error('missing_row_id');
-    const role = String(state?.user?.role || '').trim();
-    assertPermission('can_edit_direct', 'forbidden_delete_activity');
-    assertActivityPeriodEditable({ activity: await activityRowSeasonSnapshot(rowId) });
-    const { data, error } = await supabase
-      .from('activities')
-      .update({ status: DELETED_STATUS })
-      .eq('row_id', rowId)
-      .select('row_id,status')
-      .maybeSingle();
-    if (error) throw new Error(error.message || 'delete_activity_failed');
-    if (!data) throw new Error('activity_not_found_or_forbidden');
-    if (String(data?.status || '').trim() !== DELETED_STATUS) throw new Error('delete_activity_not_confirmed');
-    return { ok: true, row_id: rowId, status: DELETED_STATUS };
+  activityRemovalImpact: async rowId => {
+    if (!activityGrant(state.user,'can_request_delete_activity')) throw new Error('forbidden_delete_activity');
+    return activityWorkflow('activity_removal_impact',{p_row_id:rowId});
+  },
+  pendingActivityDeletions: async () => activityGrant(state.user,'can_request_delete_activity')
+    ? activityWorkflow('pending_activity_deletions',{}) : [],
+  deleteActivity: async (source_row_id, reason) => {
+    if (!activityGrant(state.user,'can_delete_activity')) throw new Error('forbidden_delete_activity');
+    if (!reason?.trim()) throw new Error('removal_reason_required');
+    return activityWorkflow('archive_activity',{p_row_id:source_row_id,p_reason:reason.trim()});
+  },
+  submitDeleteActivityRequest: async (rowId, reason) => {
+    if (!activityGrant(state.user,'can_request_delete_activity')) throw new Error('forbidden_delete_request');
+    if (!reason?.trim()) throw new Error('removal_reason_required');
+    return activityWorkflow('submit_activity_request',{p_type:'delete_activity',p_row_id:rowId,p_note:reason.trim()});
+  },
+  restoreActivity: async rowId => {
+    if (!activityGrant(state.user,'manage_activity_archive')) throw new Error('forbidden_restore');
+    return activityWorkflow('restore_activity',{p_row_id:rowId});
   },
   submitEditRequest: async (source_row_id, changes, source_sheet = 'activities') => {
     const requestPayload = (source_row_id && typeof source_row_id === 'object') ? source_row_id : null;
@@ -9514,235 +9529,32 @@ export const api = {
     assertActivityPeriodEditable({ activity: existingInstructorRow, changes: syncedChanges });
     await validateActivityInstructorBindingsOrThrow({ ...existingInstructorRow, ...syncedChanges });
     const { activityChanges, fundingSources: requestFundingSources } = separateFundingSourceChange(syncedChanges);
-    const reducedChanges = Object.entries(activityChanges).reduce((acc, [key, value]) => {
-      if (value === undefined) return acc;
-      if (key === 'exists_in_gefen' && typeof value === 'boolean') {
-        acc[key] = value;
-        return acc;
-      }
-      const isDateField = key === 'start_date' || key === 'end_date' || /^date_\d+$/.test(key) || /^meeting_date_\d+$/.test(key);
-      if (value === null) {
-        // A non-Gefen catalog selection must be able to clear a previously
-        // saved Gefen number through an edit request, not only direct save.
-        if (isDateField || key === 'gefen_number') acc[key] = null;
-        return acc;
-      }
-      const normalizedValue = String(value).trim();
-      if (!normalizedValue && isDateField) {
-        acc[key] = null;
-        return acc;
-      }
-      acc[key] = normalizedValue;
-      return acc;
-    }, {});
-    const normalizedChanges = sanitizeActivityPayloadForSupabase(
-      synchronizeStartDateAndFirstMeeting(mapMeetingDateFieldNamesToSupabase(reducedChanges)),
+    const values = sanitizeActivityPayloadForSupabase(
+      synchronizeStartDateAndFirstMeeting(mapMeetingDateFieldNamesToSupabase(activityChanges), existingInstructorRow),
       { includeRowId: false }
     );
-    const requestedValuesForApproval = requestFundingSources === undefined
-      ? normalizedChanges
-      : { ...normalizedChanges, funding_sources: requestFundingSources };
-    const debugPayload = { source_sheet: sourceSheet, source_row_id: rowId, changes: requestedValuesForApproval };
-    logActivityMutationDebug('request', 'submitEditRequest', debugPayload, { table: 'edit_requests' });
-    if (!rowId || !Object.keys(requestedValuesForApproval).length) {
-      throw new Error('no_activity_changes_to_request');
+    if (requestFundingSources !== undefined) values.funding_sources = requestFundingSources;
+    for (const [key,value] of Object.entries(activityChanges)) {
+      if (/^meeting_note_\d+$/.test(key)) values[key] = value;
     }
-    const currentUser = state?.user || {};
-    const changedKeys = Object.keys(requestedValuesForApproval);
-    let originalValuesMap = {};
-    let snapshotName = '';
-    let snapshotSchool = '';
-    let snapshotAuthority = '';
-    // Reuse the already-authorized single-row snapshot instead of loading a
-    // full activity detail (meetings, related data and multiple round trips).
-    // A request should never fail or stall because the approval metadata reloads.
-    const liveRow = existingInstructorRow || {};
-    snapshotName = String(liveRow.activity_name || '').trim();
-    snapshotSchool = String(liveRow.school || '').trim();
-    snapshotAuthority = String(liveRow.authority || '').trim();
-    for (const key of changedKeys) {
-      if (key === 'funding_sources') continue;
-      originalValuesMap[key] = String(liveRow[key] ?? '').trim();
+    if (!Object.keys(values).length) throw new Error('no_activity_changes_to_request');
+    const original = {};
+    for (const key of Object.keys(values)) {
+      if (Object.hasOwn(requestPayload?.original || {},key)) original[key] = requestPayload.original[key];
     }
-    if (requestFundingSources !== undefined) {
-      const { data: currentFunding, error: currentFundingError } = await supabase
-        .from('activity_funding_sources')
-        .select('funding_source_id,amount')
-        .eq('activity_id', liveRow.id);
-      if (currentFundingError) {
-        throw buildSupabaseMutationError('submitEditRequest', currentFundingError, 'activity_funding_read_failed');
-      }
-      originalValuesMap.funding_sources = (currentFunding || []).map(({ funding_source_id, amount }) => ({
-        funding_source_id: String(funding_source_id), amount
-      }));
-    }
-    const row = {
-      request_id: `REQ-${Date.now()}`,
-      source_row_id: rowId,
-      source_sheet: sourceSheet,
-      activity_name: snapshotName,
-      school: snapshotSchool,
-      authority: snapshotAuthority,
-      changed_fields: JSON.stringify(changedKeys),
-      original_values: JSON.stringify(originalValuesMap),
-      requested_values: JSON.stringify(requestedValuesForApproval),
-      request_type: 'edit_activity',
-      status: 'pending',
-      active: 'yes',
-      requested_by_user_id: String(currentUser?.user_id || '').trim(),
-      requested_by_name: String(currentUser?.full_name || currentUser?.profile?.full_name || '').trim(),
-      requested_at: new Date().toISOString()
-    };
-    const { error } = await supabase.from('edit_requests').insert(row);
-    if (error) {
-      const authContext = await buildActivityMutationAuthContext();
-      // eslint-disable-next-line no-console
-      console.error('[activity-save-error]', {
-        action: 'submitEditRequest',
-        table: 'edit_requests',
-        row_id: rowId,
-        auth_uid: authContext.auth_uid,
-        state_user_id: authContext.state_user_id,
-        user_id: authContext.user_id,
-        requested_by_user_id: row.requested_by_user_id,
-        role: authContext.role,
-        can_request_edit: authContext.can_request_edit,
-        can_edit_direct: authContext.can_edit_direct,
-        can_add_activity: authContext.can_add_activity,
-        supabase_error_code: error?.code || error?.status || '',
-        supabase_error_message: String(error?.message || 'submit_edit_request_failed'),
-        supabase_error_details: String(error?.details || ''),
-        payload: row,
-        error
-      });
-      // A proxy timeout can occur after INSERT committed. Check the stable
-      // request id before treating the operation as failed; never retry INSERT.
-      if (String(error?.code || '').startsWith('5') ||
-          /timeout|gateway|fetch failed|network/i.test(String(error?.message || ''))) {
-        const { data: confirmed } = await supabase.from('edit_requests')
-          .select('request_id,status')
-          .eq('request_id', row.request_id)
-          .maybeSingle();
-        if (confirmed?.request_id === row.request_id) {
-          logActivityMutationDebug('success-after-timeout', 'submitEditRequest', debugPayload, { table: 'edit_requests', request_id: row.request_id });
-          return { request_id: row.request_id, status: confirmed.status || 'pending' };
-        }
-        throw new Error('save_timeout');
-      }
-      throw buildSupabaseMutationError('submitEditRequest', error, 'submit_edit_request_failed');
-    }
-    logActivityMutationDebug('success', 'submitEditRequest', debugPayload, { table: 'edit_requests', request_id: row.request_id });
-    return { request_id: row.request_id, status: 'pending' };
+    return activityWorkflow('submit_activity_request', {
+      p_type: 'edit_activity', p_row_id: rowId, p_values: values,
+      p_original: original, p_note: requestPayload?.note || null
+    });
   },
   reviewEditRequest: async (request_id, status, reviewOptions = {}) => {
-    const requestId = String(request_id || '').trim();
-    const nextStatus = String(status || '').trim();
-    if (!requestId) throw new Error('missing_request_id');
-    if (!['approved', 'rejected'].includes(nextStatus)) throw new Error('invalid_review_status');
-    if (!canReviewEditRequestsUser()) throw new Error('forbidden_review_edit_request');
-    const reqRes = await supabase
-      .from('edit_requests')
-      .select('*')
-      .eq('request_id', requestId)
-      .single();
-    if (reqRes.error || !reqRes.data) throw new Error(reqRes.error?.message || 'review_edit_request_failed');
-    const reqRow = reqRes.data;
-    if (String(reqRow?.status || '').trim() !== 'pending') throw new Error('edit_request_already_reviewed');
-    let approvedCreatePayload = null;
-    if (nextStatus === 'approved') {
-      const requestType = normalizeEditRequestType(reqRow?.request_type);
-      const sourceRowId = String(reqRow?.source_row_id || '').trim();
-      if (requestType === 'create_activity') {
-        const requestedPayload = sanitizeActivityPayloadForSupabase(
-          synchronizeStartDateAndFirstMeeting(applyInstructorEmpSync(parseJsonishObject(reqRow?.requested_payload))),
-          { includeRowId: true }
-        );
-        if (!Object.keys(requestedPayload).length) throw new Error('missing_create_activity_payload');
-        // Legacy pending requests may predate the mandatory language field.
-        // Only accept an explicit reviewer choice; never infer Hebrew or Arabic.
-        if (normalizeActivitySeason(requestedPayload.activity_season) === ACTIVITY_SEASON_SCHOOL_2027
-          && !['he', 'ar'].includes(String(requestedPayload.instruction_language || '').trim())) {
-          const selectedLanguage = String(reviewOptions?.instruction_language || '').trim();
-          if (['he', 'ar'].includes(selectedLanguage)) {
-            requestedPayload.instruction_language = selectedLanguage;
-            approvedCreatePayload = requestedPayload;
-          }
-        }
-        assertExplicitSchool2027InstructionLanguage(requestedPayload);
-        await upsertActivityToSupabase({ activity: requestedPayload });
-      } else {
-        const requestedValues = { ...parseJsonishObject(reqRow?.requested_values) };
-        if (requestedValues.activity_name_override === false && (
-          catalogText(requestedValues.activity_no) || catalogText(requestedValues.gefen_number)
-        )) {
-          Object.assign(requestedValues, await resolveCatalogActivityChanges(requestedValues));
-        }
-        const syncedRequestedValues = applyInstructorEmpSync(requestedValues);
-        const { activityChanges, fundingSources } = separateFundingSourceChange(syncedRequestedValues);
-        if (!sourceRowId) throw new Error('missing_row_id');
-        if (Object.keys(activityChanges).length || fundingSources !== undefined) {
-          const sanitizedRequestedValues = sanitizeActivityPayloadForSupabase(
-            mapMeetingDateFieldNamesToSupabase(activityChanges),
-            { includeRowId: false }
-          );
-          let appliedRow = null;
-          if (Object.keys(sanitizedRequestedValues).length) {
-            const { data, error: applyErr } = await supabase
-              .from('activities')
-              .update(sanitizedRequestedValues)
-              .eq('row_id', sourceRowId)
-              .select('id,row_id')
-              .maybeSingle();
-            if (applyErr || !data) {
-              const authContext = await buildActivityMutationAuthContext();
-              console.error('[activity-save-error]', {
-                action: 'reviewEditRequest',
-                table: 'activities',
-                row_id: sourceRowId,
-                auth_uid: authContext.auth_uid,
-                user_id: authContext.user_id,
-                role: authContext.role,
-                can_edit_direct: authContext.can_edit_direct,
-                can_add_activity: authContext.can_add_activity,
-                supabase_error_code: applyErr?.code || applyErr?.status || '',
-                supabase_error_message: String(applyErr?.message || 'activity_not_found_or_forbidden'),
-                supabase_error_details: String(applyErr?.details || ''),
-                payload: { request_id: requestId, source_row_id: sourceRowId, requested_values: sanitizedRequestedValues },
-                error: applyErr
-              });
-              throw buildSupabaseMutationError('reviewEditRequest', applyErr || new Error('activity_not_found_or_forbidden'), 'review_edit_request_apply_failed');
-            }
-            appliedRow = data;
-          }
-          if (fundingSources !== undefined) {
-            if (!appliedRow) {
-              const { data, error: lookupErr } = await supabase
-                .from('activities')
-                .select('id,row_id')
-                .eq('row_id', sourceRowId)
-                .maybeSingle();
-              if (lookupErr) throw buildSupabaseMutationError('reviewEditRequest', lookupErr, 'activity_not_found_or_forbidden');
-              if (!data) throw new Error('activity_not_found_or_forbidden');
-              appliedRow = data;
-            }
-            await saveActivityFundingSources(appliedRow, { funding_sources: fundingSources });
-          }
-        }
-      }
-    }
-    const reviewer = state?.user || {};
-    const { error } = await supabase
-      .from('edit_requests')
-      .update({
-        status: nextStatus,
-        ...(approvedCreatePayload ? { requested_payload: approvedCreatePayload } : {}),
-        reviewed_at: new Date().toISOString(),
-        reviewer_user_id: String(reviewer?.user_id || '').trim(),
-        reviewed_by: String(reviewer?.full_name || reviewer?.profile?.full_name || '').trim()
-      })
-      .eq('request_id', requestId);
-    if (error) throw new Error(error.message || 'review_edit_request_failed');
-    return { request_id: requestId, status: nextStatus };
+    if (!canReviewEditRequestsUser() || (reviewOptions.request_type === 'delete_activity'
+      && !activityGrant(state.user,'can_approve_delete_activity'))) throw new Error('forbidden_review_edit_request');
+    if (!['approved','rejected'].includes(status)) throw new Error('invalid_review_status');
+    return activityWorkflow('review_activity_request', {
+      p_id: request_id, p_decision: status, p_note: reviewOptions.note || null,
+      p_language: reviewOptions.instruction_language || null
+    });
   },
   savePermission: async (row) => {
     const userId = String(row?.user_id || '').trim();
@@ -9752,6 +9564,7 @@ export const api = {
     const permissions = { ...(existing.data.permissions || {}) };
     Object.entries(row || {}).forEach(([k, v]) => {
       if (['user_id', 'role', 'display_role', 'default_view', 'active', 'full_name', 'entry_code', 'emp_id', 'display_role2'].includes(k)) return;
+      if (activityKeys.includes(k) || ['can_review_requests_2','can_request_edit_2'].includes(k)) return;
       permissions[k] = v;
     });
     const nextRole = row.role || existing.data.role;
@@ -9767,7 +9580,7 @@ export const api = {
         display_role2: row.display_role2 ?? permissions.display_role2 ?? ''
       }
     };
-    for (const key of ['can_review_requests', 'view_proposals_agreements', 'manage_proposals_agreements', 'approve_proposals_agreements']) {
+    for (const key of ['view_proposals_agreements', 'manage_proposals_agreements', 'approve_proposals_agreements']) {
       if (Object.prototype.hasOwnProperty.call(row || {}, key)) patch[key] = row[key];
     }
     const { error } = await supabase.from('users').update(patch).eq('user_id', userId);
@@ -9913,6 +9726,15 @@ export const api = {
   },
   shareIsraaActivityGroup: async (trackingId, proposalItemId, groupNumber) => {
     await waitForSupabaseAuthSession();
+    if (!canAddActivitiesUser()) {
+      if (!canSubmitCreateActivityRequestsUser()) throw new Error('forbidden_create_activity_request');
+      const result = await activityWorkflow('submit_activity_request', {
+        p_type: 'create_activity', p_row_id: null,
+        p_group: { tracking: trackingId, item: proposalItemId, number: groupNumber }
+      });
+      window.alert('בקשת יצירת הפעילות הועברה לאישור');
+      return result;
+    }
     const { data, error } = await supabase.rpc('share_israa_activity_group', {
       p_tracking_id: trackingId,
       p_proposal_item_id: proposalItemId,

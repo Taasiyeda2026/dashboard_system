@@ -1,3 +1,4 @@
+import { effectiveActivityUser } from './activity-policy.js';
 import { activitiesScreen } from './screens/activities.js';
 import { createSharedInteractionLayer } from './screens/shared/interactions.js';
 import { api } from './api.js';
@@ -115,23 +116,7 @@ function syncWorkspaceState() {
     workspaceState.activitiesInnerTab = 'year_all';
   }
   const sourceUser = state?.user || {};
-  workspaceState.user = {
-    ...sourceUser,
-    permissions: {
-      ...(sourceUser.permissions || {}),
-      view_activities: 'yes',
-      can_edit_direct: 'yes',
-      can_add_activity: 'yes',
-      can_request_edit: 'no',
-      can_request_create_activity: 'no',
-      can_review_requests: 'no'
-    },
-    can_edit_direct: true,
-    can_add_activity: true,
-    can_request_edit: false,
-    can_request_create_activity: false,
-    can_review_requests: false
-  };
+  workspaceState.user = effectiveActivityUser(sourceUser);
 }
 
 async function loadWorkspaceRows() {
@@ -246,7 +231,10 @@ const workspaceApi = new Proxy(api, {
         return api.activityDates(rowId, sourceSheet);
       };
     }
-    if (prop === 'deleteActivity' || prop === 'submitCreateActivityRequest') {
+    if (prop === 'submitCreateActivityRequest') {
+      return (activity) => api.submitCreateActivityRequest({ ...activity, activity_domain: 'E', activity_season: 'school_2027' });
+    }
+    if (prop === 'deleteActivity') {
       return async () => { throw new Error('israa_workspace_action_not_allowed'); };
     }
     return target[prop];
@@ -276,7 +264,7 @@ function injectWorkspaceStyle() {
 function decorateManualAddButton(panel = document.querySelector(PANEL_SELECTOR)) {
   if (!panel) return;
   const button = panel.querySelector('[data-activities-add-btn]');
-  if (!button || button.dataset.israaManualAddDecorated === 'yes') return;
+  if (!workspaceState.user?.can_add_activity || !button || button.dataset.israaManualAddDecorated === 'yes') return;
   button.dataset.israaManualAddDecorated = 'yes';
   if (button.textContent !== '+ הוספת פעילות') button.textContent = '+ הוספת פעילות';
   button.classList.remove('ds-btn--icon-only');
@@ -295,7 +283,7 @@ function decorateDraftDrawer() {
   bar.className = 'israa-draft-special-actions';
   bar.dataset.israaDraftSpecialActions = 'yes';
   bar.innerHTML = `
-    <button type="button" class="ds-btn ds-btn--primary" data-israa-workspace-share>שתף לפעילויות</button>
+    <button type="button" class="ds-btn ds-btn--primary" data-israa-workspace-share ${workspaceState.user.can_add_activity || workspaceState.user.can_request_create_activity ? '' : 'hidden disabled'}>${workspaceState.user.can_add_activity ? 'שתף לפעילויות' : 'בקשת יצירת פעילות'}</button>
     <button type="button" class="ds-btn" data-israa-workspace-remove>הסר מהפעילויות שלי</button>
   `;
   form.prepend(bar);

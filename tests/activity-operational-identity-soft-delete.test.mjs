@@ -17,7 +17,7 @@ test('proposal linkage remains provenance after creation so operational catalog 
   assert.match(migration, /new\.activity_no := v_canonical_no/i, 'creation/re-link must still canonicalize proposal-linked activities');
 });
 
-test('authorized activity deletion is permanent but blocked when operational records already exist', async () => {
+test('reversible archive supersedes the historical permanent delete trigger', async () => {
   const [migration, api] = await Promise.all([
     readFile(permanentDeleteMigrationUrl, 'utf8'),
     readFile(apiUrl, 'utf8')
@@ -45,9 +45,13 @@ test('authorized activity deletion is permanent but blocked when operational rec
   const activityDeleteAt = migration.indexOf('delete from public.activities');
   assert.ok(planningDeleteAt > -1 && activityDeleteAt > planningDeleteAt, 'planning rows must be deleted before the activity row');
 
-  // The client keeps using the existing authorized delete signal. The database
-  // trigger converts only an eligible draft/unfinalized activity into a hard delete.
-  assert.match(api, /deleteActivity:\s*async\s*\(source_row_id\)[\s\S]*\.from\('activities'\)[\s\S]*\.update\(\{ status: DELETED_STATUS \}\)/i);
+  const current = await readFile(new URL('../supabase/migrations/20261215131500_activity_role_requests.sql',import.meta.url),'utf8');
+  assert.doesNotMatch(current,/drop trigger trg_hard_delete_activity_after_deleted_status/);
+  assert.match(current,/activity_season_boundary/);
+  assert.match(current,/activity_physical_delete_disabled/);
+  assert.match(current,/insert into activity_workflow.archives/);
+  assert.doesNotMatch(current,/delete from public\.(activities|activity_meetings|attendance_records|finance_transaction_)/i);
+  assert.match(api,/deleteActivity:[\s\S]*?activityWorkflow\('archive_activity'/);
 });
 
 test('Israa receives only the explicit activity-delete capability', async () => {

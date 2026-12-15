@@ -1,3 +1,4 @@
+import { removeActivity } from '../../activity-removal.js';
 import { bindCourseFormPricing, courseFormPricing } from '../../course-hourly-pricing.js';
 import { translateApiErrorForUser } from './ui-hebrew.js';
 import { showToast } from './toast.js';
@@ -535,6 +536,10 @@ function captureFormInitialValues(form) {
       initialValues[meetingKey] = initialValues[dateKey];
     }
   }
+  const funding = form.querySelector('select[name="funding_sources"][multiple]');
+  form._originalFunding = funding && [...funding.selectedOptions].map(option => ({
+    funding_source_id: option.value, amount: option.dataset.fundingAmount ? Number(option.dataset.fundingAmount) : null
+  })).sort((a,b) => a.funding_source_id.localeCompare(b.funding_source_id));
   form._initialValues = initialValues;
   return initialValues;
 }
@@ -615,7 +620,19 @@ export function bindActivityEditForm(contentRoot, {
 
   applyActivityDrawerLayoutPipeline(contentRoot, appState?.clientSettings || {});
 
-  async function saveActivityForm(form) {
+  const removalButtons = [...contentRoot.querySelectorAll('[data-action="request-delete"]')];
+  if (removalButtons.length && api.pendingActivityDeletions) {
+    api.pendingActivityDeletions().then(rows => {
+      const ids = new Set(rows.map(row => row.source_row_id));
+      for (const button of removalButtons) {
+        if (!ids.has(button.closest('[data-drawer-form]')?.dataset.rowId)) continue;
+        button.disabled = true;
+        button.textContent = 'בקשת מחיקה ממתינה';
+      }
+    }).catch(() => showToast('טעינת מצב בקשות המחיקה נכשלה','error'));
+  }
+
+  async function saveActivityForm(form, request = false) {
     if (blockReadOnlyActivityMutation(form, appState)) return;
     if (form.dataset.saveInFlight === 'yes') {
       // eslint-disable-next-line no-console
@@ -632,7 +649,7 @@ export function bindActivityEditForm(contentRoot, {
     const rawCanDirectEdit = String(form.dataset.canDirectEdit || '') === 'yes';
     const canRequestEdit = String(form.dataset.canRequestEdit || '') === 'yes';
     const sessionRequestOnly = !appState?.user?.can_edit_direct && !!appState?.user?.can_request_edit;
-    const canDirectEdit = rawCanDirectEdit && (forceDirectEdit || !sessionRequestOnly);
+    const canDirectEdit = !request && rawCanDirectEdit && (forceDirectEdit || !sessionRequestOnly);
     const changes = {};
     const initialValues = form._initialValues || {};
     const location = activityEditLocationForSave(form);
@@ -680,10 +697,6 @@ export function bindActivityEditForm(contentRoot, {
     // An empty scheduling language is a real optional value, never an implicit Hebrew default.
     if (Object.prototype.hasOwnProperty.call(changes, 'instruction_language') && changes.instruction_language === '') {
       changes.instruction_language = null;
-    }
-
-    if (String(form.dataset.originalStatus || '').trim() === 'פעיל' && !Object.prototype.hasOwnProperty.call(changes, 'status')) {
-      changes.status = 'פתוח';
     }
 
     if (!validateActivityTypeAndName(form, statusEl)) return;
@@ -897,7 +910,9 @@ export function bindActivityEditForm(contentRoot, {
         }
         verifyMeetingDateChangesApplied(changes, requestResult.row);
       } else if (canRequestEdit) {
-        requestResult = await api.submitEditRequest(debugPayload);
+        const note = window.prompt('הערה לבקשת העדכון (לא חובה)', '');
+        if (note === null) { setStatus(statusEl,'',''); return; }
+        requestResult = await api.submitEditRequest({ ...debugPayload, original: { ...initialValues, funding_sources: form._originalFunding ?? undefined }, note });
       } else {
         throw new Error('insufficient_permissions_for_edit');
       }
@@ -1035,26 +1050,31 @@ export function bindActivityEditForm(contentRoot, {
         return;
       }
 
+      if (ev.target.closest('[data-action="request-edit"]')) {
+        ev.preventDefault();
+        void saveActivityForm(form,true);
+        return;
+      }
       if (ev.target.closest('[data-action="save-edit"]')) {
         ev.preventDefault();
         if (blockReadOnlyActivityMutation(form, appState)) return;
         void saveActivityForm(form);
         return;
       }
-      if (ev.target.closest('[data-action="delete-activity"]')) {
+      const removalButton = ev.target.closest('[data-action="delete-activity"],[data-action="request-delete"]');
+      if (removalButton) {
         ev.preventDefault();
         if (blockReadOnlyActivityMutation(form, appState)) return;
         const rowId = String(form.getAttribute('data-row-id') || '').trim();
         if (!rowId) return;
-        const ok = window.confirm('האם למחוק את הפעילות? הפעילות תוסתר מהמסכים ולא תימחק פיזית מהמערכת.');
-        if (!ok) return;
-        api.deleteActivity(rowId)
-          .then(async () => {
+        removeActivity({api, button:removalButton, rowId, request:removalButton.dataset.action==='request-delete'})
+          .then(async removed => {
+            if (!removed) return;
             showToast('הפעילות הוסרה מהמסכים הפעילים', 'success', 2400);
             clearScreenDataCache?.();
             ui?.closeDrawer?.();
             if (typeof onSaveSuccess === 'function') {
-              await onSaveSuccess({ sourceSheet: form.getAttribute('data-source-sheet') || '', sourceRowId: rowId, changes: { status: 'נמחק' }, form, contentRoot });
+              await onSaveSuccess({ sourceSheet: form.getAttribute('data-source-sheet') || '', sourceRowId: rowId, changes: { status: 'סגור' }, form, contentRoot });
             } else if (typeof rerender === 'function') {
               rerender();
             }

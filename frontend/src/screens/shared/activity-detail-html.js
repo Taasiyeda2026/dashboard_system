@@ -528,7 +528,7 @@ function blockActivityDetails(row, { settings = {} } = {}) {
   const isOneDay = Boolean(normalizeOneDayActivityType(activityType));
   const is2027Row = normalizeActivitySeason(row.activity_season) === ACTIVITY_SEASON_SCHOOL_2027;
   const statusOptions = is2027Row
-    ? ['פתוח', 'בתהליך', 'סגור']
+    ? ['פתוח', 'בתהליך', ...(row.status === 'סגור' ? ['סגור'] : [])]
     : ['פתוח', 'מאושר - ממתין לשיבוץ', 'סגור'];
   const rawStatus = String(row.status || '').trim();
   const status2027Normalized = rawStatus === 'מוכן לשיבוץ' ? 'בתהליך' : rawStatus;
@@ -1147,7 +1147,7 @@ function blockViewFooter({ canEdit = false, canDirectEdit = false } = {}) {
   `;
 }
 
-function blockEditActions({ canEdit = false, canDirectEdit = false, canDeleteActivity = false } = {}) {
+function blockEditActions({ canEdit = false, canDirectEdit = false, canRequestEdit = false, canDeleteActivity = false, canRequestDelete = false } = {}) {
   if (!canEdit && !canDeleteActivity) return '';
   const requestOnlyEdit = canEdit && !canDirectEdit;
   return `
@@ -1155,6 +1155,8 @@ function blockEditActions({ canEdit = false, canDirectEdit = false, canDeleteAct
       <div class="activity-drawer__edit-actions">
         ${canEdit ? `<button type="button" class="activity-drawer__action activity-drawer__action--primary" data-action="save-edit">${requestOnlyEdit ? 'שליחת בקשת עריכה לאישור' : 'שמור'}</button>
         <button type="button" class="activity-drawer__action" data-action="cancel-edit">ביטול</button>` : ''}
+        ${canEdit && canDirectEdit && canRequestEdit ? '<button type="button" class="activity-drawer__action" data-action="request-edit">שליחת בקשת עדכון</button>' : ''}
+        ${canRequestDelete ? '<button type="button" class="activity-drawer__action" data-action="request-delete">בקשת מחיקת פעילות</button>' : ''}
         ${canDeleteActivity ? '<button type="button" class="activity-drawer__action activity-drawer__action--danger" data-action="delete-activity">מחיקת פעילות</button>' : ''}
         <p class="ds-activity-edit-status ds-muted" role="status"></p>
       </div>
@@ -1434,7 +1436,8 @@ function singleForm(row, { settings = {}, privateNote = null, canEdit = false, c
       ${instructorLimited ? '' : blockTeamTimes(row, { settings, schedulingManaged: is2027 })}
       ${instructorLimited ? '' : blockExtraEditInfo(row, { settings })}
       ${is2027 ? blockContact2027(row, { viewOnly: instructorLimited }) : ''}
-      ${blockEditActions({ canEdit, canDirectEdit, canDeleteActivity })}
+      ${blockEditActions({ canEdit, canDirectEdit, canRequestEdit, canDeleteActivity,
+        canRequestDelete: canEdit && !instructorLimited && !row.israa_private_draft && (canRequestEdit || canDirectEdit) })}
       ${blockViewFooter({ canEdit, canDirectEdit })}
     </form>
   `;

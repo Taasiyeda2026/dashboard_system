@@ -1,3 +1,4 @@
+import { effectiveActivityUser } from './activity-policy.js';
 /**
  * Business capability registry. Every user-facing route, workspace tab and
  * management tool must be represented here as managed or admin-only.
@@ -9,12 +10,15 @@ export const CAPABILITY_REGISTRY = Object.freeze([
   { id: 'activities.exceptions', parent: 'activities', label: 'חריגות', type: 'tab', permission: 'view_activity_exceptions', route: 'exceptions' },
   { id: 'activities.end_dates', parent: 'activities', label: 'תאריכי סיום', type: 'tab', permission: 'view_activity_end_dates', route: 'end-dates' },
   { id: 'activities.archive', parent: 'activities', label: 'ארכיון', type: 'tab', permission: 'view_activity_archive', route: 'archive' },
-  { id: 'activities.archive_manage', parent: 'activities.archive', label: 'הערות פרטיות ופתיחה מחדש', type: 'action', permission: 'manage_activity_archive' },
+  { id: 'activities.archive_manage', parent: 'activities', label: 'ניהול ארכיון ושחזור', type: 'action', permission: 'manage_activity_archive' },
   { id: 'activities.add', parent: 'activities', label: 'הוספת פעילות', type: 'action', permission: 'can_add_activity' },
   { id: 'activities.edit', parent: 'activities', label: 'עריכה ישירה', type: 'action', permission: 'can_edit_direct' },
   { id: 'activities.request_edit', parent: 'activities', label: 'בקשת שינוי', type: 'action', permission: 'can_request_edit' },
   { id: 'activities.request_create', parent: 'activities', label: 'בקשת יצירת פעילות', type: 'action', permission: 'can_request_create_activity' },
-  { id: 'activities.review', parent: 'activities', label: 'אישור בקשות', type: 'action', permission: 'can_review_requests', route: 'edit-requests' },
+  { id: 'activities.review', parent: 'activities', label: 'אישור ודחיית בקשות עדכון ויצירה', type: 'action', permission: 'can_review_requests', route: 'edit-requests' },
+  { id: 'activities.delete', parent: 'activities', label: 'מחיקה ישירה', type: 'action', permission: 'can_delete_activity' },
+  { id: 'activities.request_delete', parent: 'activities', label: 'בקשת מחיקת פעילות', type: 'action', permission: 'can_request_delete_activity' },
+  { id: 'activities.review_delete', parent: 'activities', label: 'אישור ודחיית בקשות מחיקה', type: 'action', permission: 'can_approve_delete_activity' },
   { id: 'activities.coordination_send', parent: 'activities', label: 'שליחת אישורי סיכום תיאום', type: 'action', permission: 'send_activity_coordination_approvals' },
   { id: 'contacts', label: 'אנשי קשר', type: 'page', permission: 'view_contacts', route: 'contacts' },
 
@@ -95,7 +99,7 @@ const STAFF_COMMON = [
   'can_access_personal_reports'
 ];
 
-export const ROLE_PERMISSION_TEMPLATES = Object.freeze({
+const templates = {
   admin: yesFlags(...ALL_PERMISSION_KEYS),
   operation_manager: yesFlags(...STAFF_COMMON, 'can_add_activity', 'can_edit_direct', 'can_request_edit',
     'can_request_create_activity', 'can_review_requests', 'manage_activity_archive',
@@ -121,7 +125,10 @@ export const ROLE_PERMISSION_TEMPLATES = Object.freeze({
   authorized_user: yesFlags(...STAFF_COMMON, 'can_add_activity', 'can_request_edit', 'can_request_create_activity'),
   instructor: yesFlags('access_attendance_reporting', 'view_instructor_portal', 'view_instructor_calendar',
     'view_instructor_data', 'view_instructor_completion_approvals', 'view_instructor_guidelines')
-});
+};
+export const ROLE_PERMISSION_TEMPLATES = Object.freeze(Object.fromEntries(
+  Object.entries(templates).map(([role, permissions]) => [role, effectiveActivityUser({ role, permissions }).permissions])
+));
 
 export function capabilityTree() {
   const children = new Map();

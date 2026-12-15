@@ -1,6 +1,6 @@
 import { supabase } from './supabase-client.js';
 import { state, clearScreenDataCache } from './state.js';
-import { canAddActivityDirect } from './permissions.js';
+import { canAddActivityDirect, canRequestCreateActivity } from './permissions.js';
 import { showToast } from './screens/shared/toast.js';
 import { escapeHtml } from './screens/shared/html.js';
 
@@ -24,7 +24,7 @@ function quotedActivityCount(value) {
 }
 
 function canCreateActivitiesFromProposal() {
-  return canAddActivityDirect(state?.user);
+  return canAddActivityDirect(state?.user) || canRequestCreateActivity(state?.user);
 }
 
 function normalizedProposalGroup(value) {
@@ -273,6 +273,13 @@ function bindProposalCreatorHost(root, host) {
         languageSelect?.focus();
         throw new Error('יש לבחור שפת הדרכה: עברית או ערבית');
       }
+      if (!canAddActivityDirect(state.user)) {
+        if (!canRequestCreateActivity(state.user)) throw new Error('forbidden_create_activity_request');
+        const { api } = await import('./api.js');
+        const outcome = await api.requestProposalActivity(proposalItemId, language);
+        toast(outcome.duplicate ? 'כבר קיימת בקשת יצירה' : 'בקשת היצירה נשלחה לאישור');
+        return;
+      }
       const { data: result, error } = await supabase.rpc('create_activity_from_proposal_item_with_language', {
         p_proposal_item_id: proposalItemId,
         p_instruction_language: language
@@ -336,7 +343,7 @@ function renderProposalCreator(root, proposal, data) {
             ${escapeHtml(clean(item.item_name))}
             ${createdMeta ? `<span class="proposal-activity-creator__meta">${escapeHtml(createdMeta)}</span>` : ''}
           </div>
-          <div class="proposal-activity-creator__actions">
+          <div class="proposal-activity-creator__actions"${canCreateActivitiesFromProposal() ? '' : ' hidden'}>
             <select class="proposal-activity-creator__language" data-proposal-item-language aria-label="שפת הדרכה עבור ${escapeHtml(clean(item.item_name))}" ${complete || pending || !canCreateActivitiesFromProposal() ? "disabled" : ""}>
               <option value="">שפת הדרכה</option>
               <option value="he">עברית</option>
@@ -346,7 +353,7 @@ function renderProposalCreator(root, proposal, data) {
             class="proposal-activity-creator__button"
             data-create-activity-from-proposal-item="${proposalItemId}"
             ${complete || pending || !canCreateActivitiesFromProposal() ? 'disabled' : ''}>
-            ${pending ? 'יוצר פעילויות…' : creationButtonText(requiredCount, createdCount)}
+            ${pending ? 'שומר…' : !complete && !canAddActivityDirect(state.user) ? 'בקשת יצירת פעילות' : creationButtonText(requiredCount, createdCount)}
           </button></div>
         </div>
       `;

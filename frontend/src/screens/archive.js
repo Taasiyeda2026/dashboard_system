@@ -616,11 +616,7 @@ export const archiveScreen = {
           confirmBtn.disabled = true;
           confirmBtn.textContent = 'שומר…';
           try {
-            await api.saveActivity({
-              source_sheet: row.source_sheet || 'activities',
-              source_row_id: row.RowID || row.row_id,
-              changes: { status: 'פתוח' }
-            });
+            await api.restoreActivity(row.RowID || row.row_id);
             ui.closeModal?.();
             ui.closeDrawer?.();
             clearArchiveReopenCaches(state);

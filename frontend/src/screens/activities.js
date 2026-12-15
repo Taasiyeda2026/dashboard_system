@@ -1,3 +1,4 @@
+import { activityGrant, activityUserForPeriod } from '../activity-policy.js';
 import { canManageClientContacts } from '../client-contact-owner.js';
 import { bindCourseFormPricing, courseFormPricing } from '../course-hourly-pricing.js';
 import { ensureActivityManagement, cachedManagement, managementFilterMatches } from './shared/activity-management-data.js';
@@ -520,7 +521,7 @@ export function getActivitiesAccessDebug(state = {}) {
   const displayRole = String(currentUser.display_role || '').trim();
   const permissions = currentUser.permissions && typeof currentUser.permissions === 'object' ? currentUser.permissions : {};
   const routes = currentUserRoutes(state);
-  const hasActivitiesAccess = hasPermission(currentUser, 'view_activities');
+  const hasActivitiesAccess = hasPermission(activityUserForPeriod(currentUser, state.activityPeriodTab), 'view_activities');
   const deniedReasons = [];
   if (!hasActivitiesAccess) {
     deniedReasons.push('view_activities is not granted');
@@ -1490,7 +1491,7 @@ function nextMeetingDate(row) {
 }
 
 function canUseActivityLayout(state) {
-  return hasPermission(state?.user, 'can_edit_direct');
+  return hasPermission(activityUserForPeriod(state?.user, 'summer_2026'), 'can_edit_direct');
 }
 
 function cleanText(value) {
@@ -1963,7 +1964,7 @@ export const activitiesScreen = {
     const hideRowId     = !!state?.clientSettings?.hide_row_id_in_ui;
     const hideActivityNo = !!state?.clientSettings?.hide_activity_no_on_screens;
     const role = String(state?.user?.role || '').trim();
-    const canDeleteActivity = canDirectManageActivities(state);
+    const canDeleteActivity = activityGrant(state.user, 'can_delete_activity');
     const canAddActivity = canOpenCreateActivity(state);
     const isCreateRequestOnly = canAddActivity && !canAddActivities(state);
     const isAdmin = isAdminUser(state);
@@ -2533,7 +2534,7 @@ export const activitiesScreen = {
     const hideRowId         = !!state?.clientSettings?.hide_row_id_in_ui;
     const hideActivityNo    = !!state?.clientSettings?.hide_activity_no_on_screens;
     const role = String(state?.user?.role || '').trim();
-    const canDeleteActivity = canDirectManageActivities(state);
+    const canDeleteActivity = activityGrant(state.user, 'can_delete_activity');
     const canAddActivity = canOpenCreateActivity(state);
     const isCreateRequestOnly = canAddActivity && !canAddActivities(state);
     const isAdmin = isAdminUser(state);
@@ -3443,6 +3444,7 @@ export const activitiesScreen = {
     }
 
     async function submitAddActivityForm(form, submitBtn) {
+      const requestMode = isCreateRequestOnly || form.dataset.requestCreate === 'yes';
       const statusEl = form.querySelector('[data-add-activity-status]');
       if (isReadOnlyActivitiesPeriod(state)) {
         setAddActivityStatus(statusEl, READ_ONLY_ACTIVITY_PERIOD_MESSAGE, { isError: true });
@@ -3654,17 +3656,17 @@ export const activitiesScreen = {
         resetAddActivitySavingState(form, submitBtn);
         return;
       }
-      if (!isCreateRequestOnly && !canAddActivities(state)) {
+      if (!requestMode && !canAddActivities(state)) {
         setAddActivityStatus(statusEl, 'לא ניתן לשמור: אין הרשאת הוספה', { isError: true });
         resetAddActivitySavingState(form, submitBtn);
         return;
       }
-      if (isCreateRequestOnly && !canRequestActivityCreate(state)) {
+      if (requestMode && !canRequestActivityCreate(state)) {
         setAddActivityStatus(statusEl, 'לא ניתן לשמור: אין הרשאה לשליחת בקשת הוספה', { isError: true });
         resetAddActivitySavingState(form, submitBtn);
         return;
       }
-      const originalText = submitBtn?.textContent || (isCreateRequestOnly ? 'שליחת בקשה' : 'שמור');
+      const originalText = submitBtn?.textContent || (requestMode ? 'שליחת בקשה' : 'שמור');
       if (submitBtn && !submitBtn.dataset.defaultText) submitBtn.dataset.defaultText = originalText;
       form.dataset.saving = 'yes';
       form.dataset.submitting = 'yes';
@@ -3672,10 +3674,10 @@ export const activitiesScreen = {
         if (submitBtn) {
           submitBtn.disabled = true;
           submitBtn.classList.add('is-loading');
-          submitBtn.textContent = isCreateRequestOnly ? 'שולח בקשה...' : 'שומר...';
+          submitBtn.textContent = requestMode ? 'שולח בקשה...' : 'שומר...';
         }
-        setAddActivityStatus(statusEl, isCreateRequestOnly ? 'שולח בקשה לאישור...' : 'שומר...');
-        if (isCreateRequestOnly) {
+        setAddActivityStatus(statusEl, requestMode ? 'שולח בקשה לאישור...' : 'שומר...');
+        if (requestMode) {
           const rsp = await api.submitCreateActivityRequest(payload);
           clearScreenDataCache?.();
           try { document.dispatchEvent(new CustomEvent('app:edit-requests-updated')); } catch (_) { /* ignore */ }
@@ -3777,6 +3779,18 @@ export const activitiesScreen = {
         });
         const addActivityForm = document.querySelector('.ds-modal__content [data-add-activity-form]');
         const addActivitySubmit = document.querySelector('[data-add-activity-submit]');
+        if (addActivityForm && addActivitySubmit && canAddActivities(state) && canRequestActivityCreate(state)) {
+          const requestButton = document.createElement('button');
+          requestButton.type = 'button';
+          requestButton.className = 'ds-btn ds-btn--ghost';
+          requestButton.textContent = 'שליחת בקשת יצירה';
+          requestButton.onclick = () => {
+            if (addActivitySubmit.disabled) return;
+            addActivityForm.dataset.requestCreate = 'yes';
+            try { addActivityForm.requestSubmit(); } finally { delete addActivityForm.dataset.requestCreate; }
+          };
+          addActivitySubmit.after(requestButton);
+        }
         resetAddActivitySavingState(addActivityForm, addActivitySubmit);
         bindAddActivityForm();
         bindAddActivitySubmit(addActivityForm);
