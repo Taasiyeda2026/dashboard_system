@@ -829,4 +829,4 @@ config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-client-contact-owners-20261213
 config.HOTFIX_VERSION = `${config.HOTFIX_VERSION}-gefen-period-rate-20261213-v1`;
 config.HOTFIX_VERSION += "-contact-role-edit-20261214-v1";
 
-config.HOTFIX_VERSION += "-activity-role-requests-20261215-v1";
+config.HOTFIX_VERSION += "-activity-role-requests-20261215-v2";

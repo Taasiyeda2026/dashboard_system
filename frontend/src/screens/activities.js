@@ -1,4 +1,4 @@
-import { activityGrant } from '../activity-policy.js';
+import { activityGrant, activityUserForPeriod } from '../activity-policy.js';
 import { canManageClientContacts } from '../client-contact-owner.js';
 import { bindCourseFormPricing, courseFormPricing } from '../course-hourly-pricing.js';
 import { ensureActivityManagement, cachedManagement, managementFilterMatches } from './shared/activity-management-data.js';
@@ -521,7 +521,7 @@ export function getActivitiesAccessDebug(state = {}) {
   const displayRole = String(currentUser.display_role || '').trim();
   const permissions = currentUser.permissions && typeof currentUser.permissions === 'object' ? currentUser.permissions : {};
   const routes = currentUserRoutes(state);
-  const hasActivitiesAccess = hasPermission(currentUser, 'view_activities');
+  const hasActivitiesAccess = hasPermission(activityUserForPeriod(currentUser, state.activityPeriodTab), 'view_activities');
   const deniedReasons = [];
   if (!hasActivitiesAccess) {
     deniedReasons.push('view_activities is not granted');
@@ -1491,7 +1491,7 @@ function nextMeetingDate(row) {
 }
 
 function canUseActivityLayout(state) {
-  return hasPermission(state?.user, 'can_edit_direct');
+  return hasPermission(activityUserForPeriod(state?.user, 'summer_2026'), 'can_edit_direct');
 }
 
 function cleanText(value) {

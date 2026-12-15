@@ -209,8 +209,8 @@ begin
     values('GROUP','school_2027',$1,$2,$3);
   return '{"activity":{"row_id":"GROUP"}}';
 end $$;
-create table proposals_agreements(id uuid,status text,school_framework text);
-create table proposal_agreement_items(id uuid,item_name text,proposal_agreement_id uuid);
+create table proposals_agreements(id uuid,status text,school_framework text,proposal_domain text,archived_at timestamptz);
+create table proposal_agreement_items(id uuid,item_name text,proposal_group text,proposal_agreement_id uuid);
 create function app_can_manage_proposals_agreements() returns boolean language sql as $$select true$$;
 create function create_activity_from_proposal_item_with_language(uuid,text) returns jsonb language plpgsql as $$
 begin
@@ -227,9 +227,22 @@ create trigger check_notes before update on activities for each row execute func
 create policy edit_requests_insert_requesters on edit_requests for insert with check(true);
 create policy edit_requests_update_reviewers on edit_requests for update using(true);
 create policy read on edit_requests for select using(true);
+alter table activities enable row level security;
+alter table edit_requests enable row level security;
 create policy rw on activities for all using(true);
 grant select,insert,update,delete on all tables in schema public to authenticated;
 grant usage on all sequences in schema public to authenticated;
+-- Existing data must survive installation, including the pending date-only shape.
+insert into activities(id,row_id,activity_season,status,date_3) values
+  (-3,'legacy-A','regular','פתוח',null),(-2,'legacy-B','summer_2026','פתוח',null),
+  (-1,'existing','school_2027','פתוח','2026-11-04');
+insert into edit_requests(request_id,request_type,source_row_id,status,requested_values,original_values,changed_fields)
+select 'old-'||i,case when i<=31 then 'course_assignment_exception' when i<=42 then 'create_activity' else 'edit_activity' end,
+  case when i between 32 and 42 then '' when i between 43 and 46 then 'missing' else 'existing' end,
+  case when i=256 then 'pending' when i between 28 and 30 then 'conflict' when i=31 or i between 250 and 255 then 'rejected' else 'approved' end,
+  '{"date_3":"2026-11-11"}','{"date_3":"2026-11-04"}','["date_3"]' from generate_series(1,256) i;
+create temp table qa_original as select to_jsonb(r) val from edit_requests r;
+create temp table qa_history as select to_jsonb(a) val from activities a where id in (-2,-3);
 \ir ../../supabase/migrations/20261215131500_activity_role_requests.sql
 insert into users(user_id,role,permissions) select k,k,'{"can_edit_direct":"yes","can_review_requests_2":"yes","can_request_edit_2":"yes"}' from unnest(array['admin','operation_manager','activities_manager','domain_manager','finance','business_development_manager','authorized_user','instructor']) k;
 insert into activities(row_id,activity_season,status,activity_name,notes,school,price) values('A','school_2027','פתוח','Program','first','School',120);
@@ -237,6 +250,34 @@ insert into activity_schools values(1,7);
 create function qa_actor(actor text) returns void language sql as $$
   select set_config('qa.uid',(select auth_user_id::text from users where user_id=actor),true)
 $$;
+set local role authenticated;
+select qa_actor('operation_manager');
+savepoint compatibility;
+select review_activity_request('old-256','approved');
+do $$begin
+  assert (select date_3='2026-11-11' from activities where row_id='existing');
+  assert (select status='approved' from edit_requests where request_id='old-256');
+end$$;
+rollback to compatibility;
+do $$declare target text; begin
+  foreach target in array array['legacy-A','legacy-B'] loop
+    begin
+      perform archive_activity(target,'not in scope');
+      raise exception 'legacy archive';
+    exception when raise_exception then assert sqlerrm='activity_unavailable'; end;
+    begin
+      perform submit_activity_request('delete_activity',target,p_note=>'not in scope');
+      raise exception 'legacy request';
+    exception when raise_exception then assert sqlerrm='activity_unavailable'; end;
+    begin
+      update activities set activity_season='school_2027' where row_id=target;
+      raise exception 'season transfer';
+    exception when insufficient_privilege then null; end;
+  end loop;
+  update edit_requests set status='rejected' where request_id='old-256';
+  assert not found;
+end$$;
+reset role;
 -- The expected bit order is the order in the approved policy.
 set local role authenticated;
 do $$
@@ -252,11 +293,11 @@ begin
     bits:='';
     foreach k in array keys loop
       bits:=bits||case when activity_allowed(k) then '1' else '0' end;
-      if k<>'view_activities' then assert app_has_permission(k)=activity_allowed(k), k; end if;
+      assert activity_allowed(k)=activity_role_allows(r.actor,k), k;
     end loop;
     assert bits=r.expected,r.actor||bits;
-    assert app_has_permission('can_request_edit_2')=activity_allowed('can_request_edit');
-    assert app_has_permission('can_review_requests_2')=activity_allowed('can_review_requests');
+
+
     update activities set notes=r.actor where row_id='A';
     assert found=activity_allowed('can_edit_direct');
     begin
@@ -283,8 +324,8 @@ begin
       raise exception sqlstate 'ZX001';
     exception when sqlstate 'ZX001' then null; when insufficient_privilege then assert not activity_allowed('can_delete_activity'); end;
     begin
-      update edit_requests set status='approved';
-      raise exception 'raw request write';
+      update edit_requests set status='approved' where source_row_id='A';
+      assert not found,'raw request write';
     exception when insufficient_privilege then null; end;
     begin
       delete from activities where row_id='A';
@@ -397,4 +438,10 @@ begin
 end $$;
 reset role;
 do $$begin assert (select count(*)=2 from activity_workflow.archives where restored_at is not null and reason<>'' and restored_by is not null);end$$;
+do $$begin
+  assert (select count(*)=256 from edit_requests where request_id like 'old-%');
+  assert not exists(select val from qa_original except select to_jsonb(r)-
+    array['request_note','conflict_values','activity_submission_key','proposal_conversion_item','group_ref'] from edit_requests r);
+  assert not exists(select val from qa_history except select to_jsonb(a) from activities a where id in (-2,-3));
+end$$;
 rollback;

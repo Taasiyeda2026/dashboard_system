@@ -294,9 +294,10 @@ function permissionGroupsHtml(row, role, isNew = false) {
     const nested = node.children || [];
     const renderChild = child => renderNode(child, node.permission, depth + 1, effectiveOn);
     const grouped = node.permission === 'view_activities' ? sections : [];
+    const label = grouped.length ? node.label + ' · תשפ״ז' : node.label;
     const children = grouped.map(([label, keys]) => `<fieldset><legend>${label}</legend>${keys.map(key => nested.find(child => child.permission === key)).filter(Boolean).map(renderChild).join('')}</fieldset>`).join('')
       + nested.filter(child => child.permission && !grouped.some(([,keys]) => keys.includes(child.permission))).map(renderChild).join('');
-    const input = `<label class="apm-permission-item"><input type="checkbox" data-apm-permission="${escapeHtml(node.permission)}" data-apm-stored-checked="${on ? 'yes' : 'no'}"${children ? ' data-apm-parent' : ''}${parentPermission ? ` data-apm-child-of="${escapeHtml(parentPermission)}"` : ''}${effectiveOn ? ' checked' : ''}${disabled ? ' disabled' : ''}><span>${escapeHtml(node.label)}</span></label>`;
+    const input = `<label class="apm-permission-item"><input type="checkbox" data-apm-permission="${escapeHtml(node.permission)}" data-apm-stored-checked="${on ? 'yes' : 'no'}"${children ? ' data-apm-parent' : ''}${parentPermission ? ` data-apm-child-of="${escapeHtml(parentPermission)}"` : ''}${effectiveOn ? ' checked' : ''}${disabled ? ' disabled' : ''}><span>${escapeHtml(label)}</span></label>`;
     return depth === 0
       ? `<details class="apm-permission-group"${on ? ' open' : ''}><summary>${input}</summary>${children ? `<div class="apm-permission-grid">${children}</div>` : ''}</details>`
       : `<div class="apm-permission-node" style="margin-inline-start:${depth * 12}px">${input}${children}</div>`;

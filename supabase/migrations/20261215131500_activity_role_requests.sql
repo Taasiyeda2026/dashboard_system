@@ -24,48 +24,56 @@ language sql stable security definer set search_path='' as $$
   select auth.uid() is not null and public.activity_role_allows(public.app_current_role(), p_key)
 $$;
 
--- Keep all existing callers, including policies on meetings and school links.
-do $migration$
-declare k text; d text; body text;
-begin
-  foreach k in array array['can_add_activity','can_edit_direct','can_request_edit','can_request_create_activity','can_delete_activity'] loop
-    execute format('create or replace function public.%I() returns boolean language sql stable security definer set search_path='''' as %L',
-      'app_'||k, format('select public.activity_allowed(%L)',k));
-  end loop;
-  -- Wrap the live implementation without modifying non-activity permissions or
-  -- their parent chains. Abort if the expected SQL helper has changed shape.
-  select pg_get_functiondef(oid),prosrc into d,body from pg_proc where oid='public.app_has_permission(text)'::regprocedure;
-  if position('with recursive current_user_permissions' in lower(body))=0 then
-    raise exception 'unexpected app_has_permission definition';
-  end if;
-  execute replace(d,body,$policy$
-    select case
-      when flag in ('can_request_edit_2','can_review_requests_2') then public.activity_allowed(left(flag,-2))
-      when flag in ('can_edit_direct','can_add_activity','can_request_edit','can_request_create_activity','can_review_requests',
-        'can_delete_activity','can_request_delete_activity','can_approve_delete_activity','manage_activity_archive')
-        or (flag='view_activities' and public.activity_allowed('view_activities'))
-        then public.activity_allowed(flag)
-      else ($policy$||rtrim(body,E' \r\n;')||') end');
-end $migration$;
-
-alter table public.activities enable row level security;
-drop policy if exists activities_insert_from_proposal_manager on public.activities;
+-- Add a parallel, row-scoped policy. The existing helpers, grants, triggers
+-- and permissive policies remain authoritative outside school_2027.
+create policy activity_create_2027 on public.activities for insert to authenticated
+  with check (activity_season='school_2027' and public.activity_allowed('can_add_activity'));
 create policy activity_create_matrix on public.activities as restrictive for insert to authenticated
-  with check (public.activity_allowed('can_add_activity'));
+  with check (activity_season is distinct from 'school_2027' or public.activity_allowed('can_add_activity'));
+create policy activity_edit_2027 on public.activities for update to authenticated
+  using (activity_season='school_2027' and public.activity_allowed('can_edit_direct'))
+  with check (activity_season='school_2027' and public.activity_allowed('can_edit_direct'));
 create policy activity_update_matrix on public.activities as restrictive for update to authenticated
-  using (public.activity_allowed('can_edit_direct')) with check (public.activity_allowed('can_edit_direct'));
-revoke delete, truncate on public.activities from public,anon,authenticated;
-revoke insert, update on public.activities from public,anon;
-revoke execute on function public.soft_delete_activity(text) from public,anon,authenticated;
-drop trigger trg_hard_delete_activity_after_deleted_status on public.activities;
-drop trigger trg_guard_activity_deleted_status on public.activities;
+  using (activity_season is distinct from 'school_2027' or public.activity_allowed('can_edit_direct'))
+  with check (activity_season is distinct from 'school_2027' or public.activity_allowed('can_edit_direct'));
 
--- No client can issue arbitrary status decisions or forge authorship. Dedicated
--- scheduling SECURITY DEFINER routines keep their own checks and request types.
-alter table public.edit_requests enable row level security;
-revoke insert,update,delete,truncate on public.edit_requests from public,anon,authenticated;
-drop policy edit_requests_insert_requesters on public.edit_requests;
-drop policy edit_requests_update_reviewers on public.edit_requests;
+-- Linked tables have separate read policies. Do not change SELECT visibility.
+do $linked$
+declare item record; active text; op text; rule text; policy text;
+begin
+  for item in select * from (values ('activity_meetings','source_row_id','row_id'),
+    ('activity_schools','activity_id','id'),('activity_funding_sources','activity_id','id')) v(tbl,col,ref) loop
+    active:=format('exists(select from public.activities a where a.%I=%I.%I and a.activity_season=''school_2027'')',item.ref,item.tbl,item.col);
+    foreach op in array array['insert','update','delete'] loop
+      if op='delete' and item.tbl='activity_meetings' then continue; end if;
+      foreach policy in array array['permissive','restrictive'] loop
+        rule:='('||case when policy='permissive' then active||' and ' else 'not '||active||' or ' end||
+          'public.activity_allowed(''can_edit_direct''))';
+        execute format('create policy %I on public.%I as %s for %s to authenticated %s %s',
+          'school_2027_'||op||'_'||policy,item.tbl,policy,op,
+          case when op='insert' then '' else 'using '||rule end,
+          case when op='delete' then '' else 'with check '||rule end);
+      end loop;
+    end loop;
+  end loop;
+end $linked$;
+
+-- Match the original activity for edits and the proposed season for creation.
+-- A direct writer cannot relabel a 2027 edit as a legacy creation or vice versa.
+create function public.legacy_activity_request(kind text,src text,payload jsonb)
+returns boolean language sql stable security definer set search_path='' as $$
+  select case when kind='create_activity' then
+    payload->>'activity_season' in ('regular','summer_2026') and
+    not exists(select from public.activities where row_id=src and activity_season='school_2027')
+  when coalesce(kind,'edit_activity')='edit_activity' then
+    exists(select from public.activities where row_id=src and activity_season in ('regular','summer_2026'))
+  else false end
+$$;
+create policy activity_request_insert_scope on public.edit_requests as restrictive for insert to authenticated
+  with check (public.legacy_activity_request(request_type,source_row_id,requested_payload));
+create policy activity_request_update_scope on public.edit_requests as restrictive for update to authenticated
+  using (public.legacy_activity_request(request_type,source_row_id,requested_payload))
+  with check (public.legacy_activity_request(request_type,source_row_id,requested_payload));
 create policy activity_requests_read_scope on public.edit_requests as restrictive for select to authenticated using (
   request_type is distinct from 'delete_activity' or public.activity_allowed('can_approve_delete_activity')
   or requested_by_user_id=public.app_current_user_id()
@@ -99,6 +107,15 @@ create table activity_workflow.transitions (
 alter table activity_workflow.transitions enable row level security;
 create function activity_workflow.guard_write() returns trigger language plpgsql security definer set search_path='' as $$
 begin
+  if tg_op='UPDATE' and (old.activity_season is not distinct from 'school_2027') <>
+     (new.activity_season is not distinct from 'school_2027') then
+    raise exception 'activity_season_boundary' using errcode='42501';
+  end if;
+  if (case when tg_op='DELETE' then old.activity_season else new.activity_season end)
+    is distinct from 'school_2027' then
+    if tg_op='DELETE' then return old; end if;
+    return new;
+  end if;
   if tg_op='DELETE' then raise exception 'activity_physical_delete_disabled' using errcode='42501'; end if;
   if auth.uid() is null and current_setting('role',true) not in ('authenticated','anon') then return new; end if;
   if new.status='נמחק' or (new.status in ('סגור','closed','inactive') and old.status is distinct from new.status
@@ -145,6 +162,7 @@ declare a public.activities; item record; found_link boolean; links text[]:='{}'
 begin
   if not public.activity_allowed('can_request_delete_activity') then raise exception 'forbidden' using errcode='42501'; end if;
   select * into strict a from public.activities where row_id=p_row_id;
+  if a.activity_season is distinct from 'school_2027' then raise exception 'activity_unavailable'; end if;
   -- Check actual FKs (including private schemas), plus historical logical keys.
   for item in
     select distinct c.conrelid::regclass as rel,k.attname as col, r.attname as target
@@ -251,7 +269,7 @@ begin
       or nullif(btrim(typed->>'activity_name'),'') is null or typed->>'status'='סגור'
       or coalesce(typed->>'emp_id',typed->>'emp_id_2',typed->>'instructor_name',typed->>'instructor_name_2') is not null)
     then raise exception 'invalid_new_activity'; end if;
-  if payload ? 'instruction_language' and typed->>'instruction_language' not in ('he','ar') then
+  if payload ? 'instruction_language' and coalesce(typed->>'instruction_language','') not in ('he','ar') then
     raise exception 'invalid_instruction_language'; end if;
   if payload ? 'required_instructor_gender' and coalesce(typed->>'required_instructor_gender','') not in ('male','female','any') then
     raise exception 'invalid_instructor_gender'; end if;
@@ -333,9 +351,13 @@ begin
   elsif p_proposal_item is not null then
     if not creating or not coalesce(public.app_can_manage_proposals_agreements(),false)
       then raise exception 'proposal_forbidden' using errcode='42501'; end if;
+    -- Only the dedicated 2027 converter may create the linked rows.
     select i.item_name,p.school_framework into strict proposal_name,proposal_school
       from public.proposal_agreement_items i join public.proposals_agreements p on p.id=i.proposal_agreement_id
-      where i.id=p_proposal_item and p.status in ('approved','sent','מאושר','מאושר וחתום','נשלח');
+      where i.id=p_proposal_item and p.archived_at is null
+        and upper(btrim(p.proposal_domain))='Y'
+        and lower(btrim(coalesce(i.proposal_group,''))) not in ('summer','קיץ','קיץ תשפ"ו','קיץ תשפ״ו')
+        and lower(btrim(p.status)) in ('approved','sent','מאושר','מאושר וחתום','נשלח');
     p_values:=jsonb_build_object('instruction_language',p_values->>'instruction_language',
       'activity_name',proposal_name,'school',proposal_school,'activity_season','school_2027');
   end if;
@@ -404,6 +426,11 @@ begin
   if r.request_type is null or r.request_type not in ('create_activity','edit_activity','delete_activity')
     or (r.request_type='delete_activity' and not public.activity_allowed('can_approve_delete_activity'))
     then raise exception 'forbidden_review_type' using errcode='42501'; end if;
+  if (r.request_type='create_activity' and r.requested_payload->>'activity_season' is distinct from 'school_2027')
+    or (r.request_type<>'create_activity' and not exists(select from public.activities
+      where row_id=r.source_row_id and activity_season='school_2027')) then
+    raise exception 'activity_unavailable';
+  end if;
   if r.status is distinct from 'pending' and not (r.request_type='edit_activity' and r.status='conflict' and decision='rejected')
     then raise exception 'edit_request_already_reviewed'; end if;
   select * into strict u from public.users where auth_user_id=auth.uid() and is_active;
@@ -418,8 +445,15 @@ begin
       new_id:=result->'activity'->>'row_id';
       if new_id is null then raise exception 'group_not_created'; end if;
     elsif r.proposal_conversion_item is not null and creating then
+      perform 1 from public.proposal_agreement_items i join public.proposals_agreements p
+        on p.id=i.proposal_agreement_id where i.id=r.proposal_conversion_item
+        and p.archived_at is null and upper(btrim(p.proposal_domain))='Y'
+        and i.item_name is not distinct from r.requested_payload->>'activity_name'
+        and p.school_framework is not distinct from r.requested_payload->>'school' for update of i,p;
+      if not found then raise exception 'proposal_changed'; end if;
       result:=public.create_activity_from_proposal_item_with_language(r.proposal_conversion_item,r.requested_payload->>'instruction_language');
       if coalesce((result->>'created_count')::int,0)<1 then raise exception 'proposal_already_converted'; end if;
+      new_id:=result->'activity'->>'row_id';
     else
       if creating then
         patch:=r.requested_payload;
@@ -442,7 +476,7 @@ begin
               and m.meeting_no=((substr(key,14))::int+1)::text for update;
             current_values:=current_values||jsonb_build_object(key,result);
           end if;
-          if not (original ? key) or nullif(current_values->>key,'') is distinct from nullif(original->>key,'') then
+          if (original ? key) is not true or nullif(current_values->>key,'') is distinct from nullif(original->>key,'') then
             conflicts:=conflicts||jsonb_build_object(key,current_values->key);
           end if;
         end loop;
@@ -504,6 +538,8 @@ do $grants$
 declare fn regprocedure;
 begin
   foreach fn in array array['public.activity_removal_impact(text)'::regprocedure,'public.archive_activity(text,text,text)'::regprocedure,
+    'public.activity_allowed(text)'::regprocedure,
+    'public.legacy_activity_request(text,text,jsonb)'::regprocedure,
     'public.restore_activity(text)'::regprocedure,'public.pending_activity_deletions()'::regprocedure,
     'public.submit_activity_request(text,text,jsonb,jsonb,text,uuid,jsonb)'::regprocedure,
     'public.review_activity_request(text,text,text,text)'::regprocedure] loop

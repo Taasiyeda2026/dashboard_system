@@ -20,3 +20,15 @@ for (const [role,bits] of Object.entries({
   assert.equal(user.can_request_edit_2,user.can_request_edit);
   assert.equal(user.can_review_requests_2,user.can_review_requests);
 });
+
+test('historical views retain stored flags when the 2027 role policy differs', async () => {
+  const { activityUserForPeriod } = await import('../frontend/src/activity-policy.js');
+  const { hasPermission } = await import('../frontend/src/permission-policy.js');
+  for (const [role, stored] of [['business_development_manager','no'], ['finance','yes']]) {
+    const user = effectiveActivityUser({role,permissions:{view_activities:'yes',can_edit_direct:stored}});
+    assert.equal(hasPermission(user,'can_edit_direct'),stored==='no');
+    for (const season of ['regular','summer_2026']) {
+      assert.equal(hasPermission(activityUserForPeriod(user,season),'can_edit_direct'),stored==='yes');
+    }
+  }
+});

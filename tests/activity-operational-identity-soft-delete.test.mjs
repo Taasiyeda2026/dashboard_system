@@ -46,8 +46,8 @@ test('reversible archive supersedes the historical permanent delete trigger', as
   assert.ok(planningDeleteAt > -1 && activityDeleteAt > planningDeleteAt, 'planning rows must be deleted before the activity row');
 
   const current = await readFile(new URL('../supabase/migrations/20261215131500_activity_role_requests.sql',import.meta.url),'utf8');
-  assert.match(current,/drop trigger trg_hard_delete_activity_after_deleted_status/);
-  assert.match(current,/revoke delete, truncate on public.activities/);
+  assert.doesNotMatch(current,/drop trigger trg_hard_delete_activity_after_deleted_status/);
+  assert.match(current,/activity_season_boundary/);
   assert.match(current,/activity_physical_delete_disabled/);
   assert.match(current,/insert into activity_workflow.archives/);
   assert.doesNotMatch(current,/delete from public\.(activities|activity_meetings|attendance_records|finance_transaction_)/i);

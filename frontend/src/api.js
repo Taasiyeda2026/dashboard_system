@@ -1,4 +1,4 @@
-import { activityGrant } from './activity-policy.js';
+import { activityGrant, activityKeys, activityUserForPeriod } from './activity-policy.js';
 import { canUpdateClientContacts, canManageClientContacts } from './client-contact-owner.js';
 import { notifyWorkflowChanged } from './notifications/events.js';
 import { state, setSession, clearScreenDataCache } from './state.js';
@@ -5204,8 +5204,8 @@ async function buildActivityMutationAuthContext() {
   try {
     const [{ data: roleData }, { data: canEditData }, { data: canAddData }] = await Promise.all([
       supabase.rpc('app_current_role'),
-      supabase.rpc('app_can_edit_direct'),
-      supabase.rpc('app_can_add_activity')
+      supabase.rpc('activity_allowed', { p_key: 'can_edit_direct' }),
+      supabase.rpc('activity_allowed', { p_key: 'can_add_activity' })
     ]);
     context.role = typeof roleData === 'string' && roleData ? roleData : context.role;
     context.can_edit_direct = typeof canEditData === 'boolean' ? canEditData : context.can_edit_direct;
@@ -5222,15 +5222,9 @@ async function buildActivityMutationAuthContext() {
     const permissions = parsePermissions(userRow?.permissions);
     context.user_id = String(userRow?.user_id || '').trim();
     context.role = String(userRow?.role || context.role || '').trim();
-    context.can_request_edit = permissionFlagYes(permissions.can_request_edit)
-      || permissionFlagYes(permissions.can_request_edit_2)
-      || context.can_request_edit;
-    context.can_edit_direct = permissions.can_edit_direct == null
-      ? context.can_edit_direct
-      : permissionFlagYes(permissions.can_edit_direct);
-    context.can_add_activity = permissions.can_add_activity == null
-      ? context.can_add_activity
-      : permissionFlagYes(permissions.can_add_activity);
+    // Keep old personal flags separate from effective 2027 diagnostics.
+    context.legacy_can_edit_direct = permissionFlagYes(permissions.can_edit_direct);
+    context.can_request_edit = canRequestEdit({ role: context.role });
   } catch {
     /* ignore */
   }
@@ -8051,7 +8045,9 @@ export const api = {
   enrichActivitiesContacts: (payload) => enrichSchool2027ActivityContacts(payload),
   activityLayoutStatuses: async (payload = {}) => {
     const role = String(state?.user?.role || '').trim();
-    assertPermission('can_edit_direct', 'activity_layout_forbidden');
+    if (!hasPermission(activityUserForPeriod(state.user, payload.season || 'summer_2026'), 'can_edit_direct')) {
+      throw new Error('activity_layout_forbidden');
+    }
     const season = String(payload?.season || 'summer_2026').trim() || 'summer_2026';
     const { data, error } = await supabase
       .from('activity_layout_statuses')
@@ -8062,7 +8058,9 @@ export const api = {
   },
   saveActivityLayoutStatus: async (payload = {}) => {
     const role = String(state?.user?.role || '').trim();
-    assertPermission('can_edit_direct', 'activity_layout_forbidden');
+    if (!hasPermission(activityUserForPeriod(state.user, payload.season || 'summer_2026'), 'can_edit_direct')) {
+      throw new Error('activity_layout_forbidden');
+    }
     const row = {
       season: String(payload?.season || 'summer_2026').trim() || 'summer_2026',
       authority: String(payload?.authority || '').trim(),
@@ -9566,6 +9564,7 @@ export const api = {
     const permissions = { ...(existing.data.permissions || {}) };
     Object.entries(row || {}).forEach(([k, v]) => {
       if (['user_id', 'role', 'display_role', 'default_view', 'active', 'full_name', 'entry_code', 'emp_id', 'display_role2'].includes(k)) return;
+      if (activityKeys.includes(k) || ['can_review_requests_2','can_request_edit_2'].includes(k)) return;
       permissions[k] = v;
     });
     const nextRole = row.role || existing.data.role;
@@ -9581,7 +9580,7 @@ export const api = {
         display_role2: row.display_role2 ?? permissions.display_role2 ?? ''
       }
     };
-    for (const key of ['can_review_requests', 'view_proposals_agreements', 'manage_proposals_agreements', 'approve_proposals_agreements']) {
+    for (const key of ['view_proposals_agreements', 'manage_proposals_agreements', 'approve_proposals_agreements']) {
       if (Object.prototype.hasOwnProperty.call(row || {}, key)) patch[key] = row[key];
     }
     const { error } = await supabase.from('users').update(patch).eq('user_id', userId);
