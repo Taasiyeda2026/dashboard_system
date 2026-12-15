@@ -1,36 +1,36 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { removeActivity, describeImpact } from '../frontend/src/activity-removal.js';
 
-const runtimePath = new URL('../frontend/src/activity-performance-runtime.js', import.meta.url);
-const source = await readFile(runtimePath, 'utf8');
-
-test('activity deletion is handled as a permanent delete outside the generic save flow', () => {
-  assert.match(source, /האם למחוק את הפעילות לצמיתות\? לא ניתן לשחזר את הפעילות לאחר המחיקה\./);
-  assert.match(source, /הפעילות נמחקה לצמיתות\./);
-  assert.match(source, /event\.stopImmediatePropagation\(\)/);
-  assert.match(source, /\{ capture: true, signal: controller\.signal \}/);
-  assert.match(source, /removeDeletedRowFromScreenData\(context\.data, rowId\)/);
-  assert.match(source, /context\.clearScreenDataCache\?\.\('activities'\)/);
-  assert.match(source, /context\.clearScreenDataCache\?\.\('operations-management'\)/);
-  assert.match(source, /context\.rerender\?\.\(\)/);
-  assert.doesNotMatch(source, /הפעילות נשמרה בתקופה אחרת/);
-  assert.doesNotMatch(source, /onSaveSuccess/);
+test('direct removal requires confirmation and sends the reason to the reversible archive', async () => {
+  const calls = [];
+  const api = {
+    activityRemovalImpact: async () => ({links:['attendance_records']}),
+    deleteActivity: async (...args) => calls.push(args)
+  };
+  const button = {};
+  const previous = globalThis.window;
+  try {
+    globalThis.window = {prompt:()=> ' reason ',confirm:()=>false};
+    assert.equal(await removeActivity({api,button,rowId:'A'}),false);
+    assert.deepEqual(calls,[]);
+    window.confirm=()=>true;
+    assert.equal(await removeActivity({api,button,rowId:'A'}),true);
+    assert.deepEqual(calls,[['A','reason']]);
+  } finally { globalThis.window=previous; }
 });
 
-test('read-only historical activities continue to use the existing mutation guard', () => {
-  assert.match(source, /isActivityMutationBlocked\(\{/);
-  assert.match(source, /activityPeriod: String\(context\.state\?\.activityPeriodTab/);
-  assert.match(source, /activitySeason: String\(form\.getAttribute\('data-activity-season'\)/);
+test('read-only historical activities continue to use the existing mutation guard', async () => {
+  const source = await readFile(new URL('../frontend/src/screens/shared/bind-activity-edit-form.js',import.meta.url),'utf8');
+  assert.match(source,/isActivityMutationBlocked\(\{[\s\S]*activityPeriod:[\s\S]*activitySeason:/);
+  assert.match(source,/if \(removalButton\)[\s\S]*if \(blockReadOnlyActivityMutation\(form, appState\)\) return;[\s\S]*removeActivity\(/);
 });
 
-test('admin and operations deletion warns that sent coordination and approvals remain available for audit', () => {
-  assert.match(source, /privilegedDeleting/);
-  assert.match(source, /'admin', 'operation_manager'/);
-  assert.match(source, /גם אישורים, נוכחות ונתוני כספים קיימים יישמרו/);
-  assert.match(source, /תיאום, המסמך והיסטוריית השליחה יישמרו/);
-  assert.match(source, /הסרה אינה מבטלת הודעה שכבר נשלחה לבית הספר/);
-  assert.match(source, /הפעילות הוסרה מהמסכים הפעילים/);
-  assert.match(source, /const confirmed = window.confirm\(confirmationText\)/);
-  assert.match(source, /if \(!confirmed\) return/);
+test('removal warns that sent coordination and approvals remain available for audit', () => {
+  const message=describeImpact({links:['finance_transaction_account_lines','activity_coordination_dispatch_items']});
+  assert.match(message,/אישורים, נוכחות ונתוני כספים קיימים יישמרו/);
+  assert.match(message,/מסמכי תיאום והיסטוריית השליחה יישמרו/);
+  assert.match(message,/אינה מבטלת הודעה שכבר נשלחה לבית הספר/);
+  assert.match(message,/חשבונות עסקה/);
 });

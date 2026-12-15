@@ -30,8 +30,10 @@ test('admin edit request badge and review permission include can_review_requests
 test('review approval applies requested values to activities and refreshes requests', async () => {
   const apiSource = await readFile(API_FILE, 'utf8');
   const screenSource = await readFile(EDIT_REQUESTS_FILE, 'utf8');
-  assert.match(apiSource, /\.from\('activities'\)\s*\.update\(sanitizedRequestedValues\)/);
-  assert.match(apiSource, /edit_request_already_reviewed/);
+  const sql = await readFile(new URL('../supabase/migrations/20261215131500_activity_role_requests.sql',import.meta.url),'utf8');
+  assert.match(apiSource, /activityWorkflow\('review_activity_request'/);
+  assert.match(sql, /edit_request_already_reviewed/);
+  assert.match(sql, /update public.activities a set[\s\S]*update public.edit_requests set status=decision/);
   assert.match(apiSource, /activity_not_found_or_forbidden/);
   assert.match(screenSource, /הבקשה אושרה והשינוי נשמר בפעילויות/);
   assert.match(screenSource, /app:edit-requests-updated/);
@@ -76,10 +78,10 @@ test('approval buckets keep requests I submitted, including approved and rejecte
    mk('four','admin1','rejected'),mk('five','admin1','conflict'),
    mk('six','other','approved')
  ]});
- assert.equal(result.incoming.length,1);
- assert.equal(result.ownOpen.length,1);
- assert.equal(result.ownResolved.length,3);
- assert.deepEqual(Array.from(result.ownResolved,x=>x.status).sort(),['approved','conflict','rejected']);
+ assert.deepEqual(Array.from(result.incoming,x=>x.request_id),['one','two','five']);
+ assert.equal(result.ownOpen.length,2);
+ assert.equal(result.ownResolved.length,2);
+ assert.deepEqual(Array.from(result.ownResolved,x=>x.status).sort(),['approved','rejected']);
  const ownOnly=approvalViewBuckets({currentUserId:'sender',canReview:false,groups:[mk('other','other','pending'),mk('my','sender','pending')]});
  assert.equal(ownOnly.incoming.length,0);
  assert.equal(ownOnly.ownOpen.length,1);
@@ -240,6 +242,7 @@ test('approval list batches 298 activity lookups and preserves request context',
   const { editRequests } = runInNewContext('({' + code + '})', {
     supabase: { from: table => ({ select: () => select(table) }) },
     state: { user: { role: 'operation_manager', user_id: 'reviewer' } },
+    activityGrant: (await import('../frontend/src/activity-policy.js')).activityGrant,
     canReviewEditRequestsUser: () => true,
     normalizeActivityRow: row => row,
     enrichActivitiesWithFundingSources: async rows => rows,

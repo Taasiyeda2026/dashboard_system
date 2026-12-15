@@ -3779,7 +3779,7 @@ export const activitiesScreen = {
         });
         const addActivityForm = document.querySelector('.ds-modal__content [data-add-activity-form]');
         const addActivitySubmit = document.querySelector('[data-add-activity-submit]');
-        if (canAddActivities(state) && canRequestActivityCreate(state)) {
+        if (addActivityForm && addActivitySubmit && canAddActivities(state) && canRequestActivityCreate(state)) {
           const requestButton = document.createElement('button');
           requestButton.type = 'button';
           requestButton.className = 'ds-btn ds-btn--ghost';

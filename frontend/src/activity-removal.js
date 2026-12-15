@@ -19,7 +19,7 @@ export function describeImpact(impact = {}) {
   return [impact.school, impact.activity_name, impact.row_id, impact.status,
     'מועדי מפגשים שחלפו ' + (impact.past_dates || 0),
     'מפגשים עם דיווח נוכחות ' + (impact.reported_meetings || 0),
-    ...labels, 'העברה לארכיון תסיר את הפעילות מהרשימות הפעילות ותשמור על ההיסטוריה והשיוכים.']
+    ...labels, 'גם אישורים, נוכחות ונתוני כספים קיימים יישמרו. מסמכי תיאום והיסטוריית השליחה יישמרו. ההסרה אינה מבטלת הודעה שכבר נשלחה לבית הספר.', 'העברה לארכיון תסיר את הפעילות מהרשימות הפעילות ותשמור על ההיסטוריה והשיוכים.']
     .filter(Boolean).join(' · ');
 }
 
@@ -37,14 +37,14 @@ export async function removeActivity({ api, button, rowId, request }) {
       return false;
     }
     if (request) {
-      await api.submitDeleteActivityRequest(rowId,reason);
+      await api.submitDeleteActivityRequest(rowId,reason.trim());
       pending = true;
       button.textContent = 'בקשת מחיקה ממתינה';
       showToast('בקשת המחיקה נשלחה לאישור', 'success');
       return false;
     }
     if (!window.confirm('להעביר את הפעילות לארכיון? רק מנהל המערכת יוכל לשחזר אותה.')) return false;
-    await api.deleteActivity(rowId,reason);
+    await api.deleteActivity(rowId,reason.trim());
     return true;
   } finally {
     button.disabled = pending;
