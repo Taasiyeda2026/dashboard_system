@@ -310,5 +310,26 @@ select qa_eq('optimized authorization parity',(select count(*)::int from idea_pe
 select qa_as('00000000-0000-4000-8000-000000006000');
 select qa_eq('optimized Eden access denied',public.activity_ideas_access(),'{"instructor":false,"approver":false,"tracker":false,"configurator":false,"pending_mail":0}'::jsonb);
 reset role;
+
+\i supabase/migrations/20261216213000_activity_ideas_independent_groups.sql
+select qa_as('00000000-0000-4000-8000-000000000001');
+select public.set_activity_idea_settings(array['R2'],'{"is_required":true}');
+select qa_as('00000000-0000-4000-8000-000000000011');
+insert into qa_ctx select 'ind_a',public.save_activity_idea('R2',null,'{"members":"a","name":"Owl","problem":"p","audience":"k","organism":"owl","mechanism":"m","solution":"s","how_it_works":"h","inspiration":"i"}')->>'id';
+insert into qa_ctx select 'ind_b',public.save_activity_idea('R2',null,'{"name":"unfinished"}')->>'id';
+select qa_eq('one complete group submits despite incomplete draft',(public.submit_activity_idea_group('R2',(select v::uuid from qa_ctx where k='ind_a'))->>'submitted')::int,1);
+select qa_eq('other group stays draft',(select status from public.activity_ideas where id=(select v::uuid from qa_ctx where k='ind_b')),'draft');
+select qa_throws($select public.submit_activity_idea_group('R2',(select v::uuid from qa_ctx where k='ind_b'))$,'activity_ideas_incomplete');
+select public.save_activity_idea('R2',(select v::uuid from qa_ctx where k='ind_b'),'{"members":"b","name":"Bee","problem":"p","audience":"k","organism":"bee","mechanism":"m","solution":"s","how_it_works":"h","inspiration":"i"}');
+select public.submit_activity_idea_group('R2',(select v::uuid from qa_ctx where k='ind_b'));
+select qa_as('00000000-0000-4000-8000-000000000003');
+select public.save_activity_idea_decision((select v::uuid from qa_ctx where k='ind_a'),'approved','fine');
+select qa_eq('one decision releases independently',(public.release_activity_idea_group('R2',(select v::uuid from qa_ctx where k='ind_a'))->>'released')::int,1);
+reset role;
+select qa_eq('other group remains submitted',(select status from public.activity_ideas where id=(select v::uuid from qa_ctx where k='ind_b')),'submitted');
+select qa_eq('selected group approved',(select status from public.activity_ideas where id=(select v::uuid from qa_ctx where k='ind_a')),'approved');
+select qa_as('00000000-0000-4000-8000-000000006000');
+select qa_throws($select public.release_activity_idea_group('R2',(select v::uuid from qa_ctx where k='ind_b'))$,'activity_ideas_forbidden');
+reset role;
 select 'ACTIVITY_IDEAS_OK' as result;
 rollback;
