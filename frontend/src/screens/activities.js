@@ -2169,6 +2169,7 @@ export const activitiesScreen = {
       <div class="ds-activities-main-toolbar__actions">
         <button type="button" class="ds-btn ds-btn--sm ds-btn--ghost ds-activities-toolbar-btn" data-filter-clear="${ACTIVITIES_SCOPE}" aria-label="ניקוי כל הסינונים" title="ניקוי כל הסינונים">ניקוי כל הסינונים</button>
         ${canUseLayout ? `<button type="button" class="ds-btn ds-btn--sm ds-btn--ghost ds-activities-toolbar-btn ds-activities-toolbar-btn--layout" data-activity-layout-list title="פריסת פעילות לבתי ספר עם שיבוץ מלא">פריסת פעילות</button>` : ''}
+        ${is2027Tab && canDirectManageActivities(state) && !isReadOnlyActivitiesPeriod(state) ? `<button type="button" class="ds-btn ds-btn--sm ds-btn--ghost ds-activities-toolbar-btn" data-activity-ideas-settings>הגשת רעיונות</button>` : ''}
         ${isAdmin ? `<button type="button" class="ds-btn ds-btn--sm ds-btn--ghost ds-activities-toolbar-btn" data-activities-export-all title="ייצוא הפעילויות בלשונית הפעילה לאקסל">ייצוא לאקסל</button>` : ''}
         ${canAddActivity ? `<button type="button" class="ds-btn ds-btn--sm ds-btn--ghost ${isCreateRequestOnly ? 'ds-activities-toolbar-btn' : 'ds-btn--icon-only'}" data-activities-add-btn aria-label="${isCreateRequestOnly ? 'בקשה להוספת פעילות' : 'הוספת פעילות'}" title="${isCreateRequestOnly ? 'בקשה להוספת פעילות' : 'הוספת פעילות'}">${isCreateRequestOnly ? 'בקשה להוספת פעילות' : '+'}</button>` : ''}
       </div>
@@ -3177,6 +3178,16 @@ export const activitiesScreen = {
       }
     });
 
+
+    root.querySelector('[data-activity-ideas-settings]')?.addEventListener('click', async () => {
+      if (!ui || !canDirectManageActivities(state) || state.activityPeriodTab !== ACTIVITY_SEASON_SCHOOL_2027) return;
+      try {
+        const { openActivityIdeasSettings } = await import('../activity-ideas/settings-dialog.js');
+        await openActivityIdeasSettings({ ui, root });
+      } catch (error) {
+        showToast(error?.message || 'שגיאה', 'error');
+      }
+    });
 
     root.querySelector('[data-activity-layout-list]')?.addEventListener('click', async (ev) => {
       if (!canUseActivityLayout(state) || state.activityPeriodTab !== ACTIVITY_SEASON_REGULAR || state.activitiesInnerTab !== ACTIVITIES_INNER_TAB_SUMMER_2026 || !ui) return;

@@ -1,0 +1,180 @@
+import test, { after } from 'node:test';
+import assert from 'node:assert/strict';
+import { JSDOM } from 'jsdom';
+
+const dom = new JSDOM('<!doctype html><body><div id="root"></div></body>', { url: 'https://example.test/' });
+for (const key of ['window', 'document', 'localStorage', 'sessionStorage', 'navigator', 'CSS']) {
+  Object.defineProperty(globalThis, key, { value: dom.window[key] ?? { escape: (v) => String(v) }, configurable: true, writable: true });
+}
+Object.defineProperty(globalThis, 'Blob', { value: dom.window.Blob, configurable: true, writable: true });
+dom.window.confirm = () => true;
+
+after(() => dom.window.close());
+
+const { ideasApi } = await import('../frontend/src/activity-ideas/api.js');
+const logic = await import('../frontend/src/activity-ideas/logic.js');
+const { buildChanges } = await import('../frontend/src/activity-ideas/settings-dialog.js');
+const { activityIdeasScreen } = await import('../frontend/src/screens/activity-ideas.js');
+const { buildMail, activityLink } = await import('../supabase/functions/activity-ideas-mail/mail-content.js');
+
+const fields = [
+  { key: 'members', label: 'שמות חברי הקבוצה', type: 'textarea', required: true },
+  { key: 'name', label: 'שם המיזם', type: 'text', required: true },
+  { key: 'topic_fit', label: 'התאמה לנושא המחייב', type: 'textarea', required: true, conditional: 'topic' }
+];
+const activity = (over = {}) => ({
+  id: 1, row_id: 'R1', school: 'בית ספר א', activity_name: 'בינה מלאכותית', grade: 'ז', class_group: '1', instructors: 'דנה',
+  due_date: '2027-03-01', topics: [], template: { label: 'בינה מלאכותית', fields }, ideas: [], ...over
+});
+const idea = (over = {}) => ({ id: 'i1', group_no: 1, status: 'draft', version_no: 0, payload: {}, decision: null, ...over });
+
+let calls;
+function fakeApi(access, work = {}, tracking = []) {
+  calls = [];
+  Object.assign(ideasApi, {
+    access: async () => access,
+    workspace: async (view) => ({ activities: work[view] || [] }),
+    tracking: async () => tracking,
+    sendPendingMail: async () => ({ ok: true }),
+    saveIdea: async (...args) => { calls.push(['saveIdea', ...args]); return { id: 'new', group_no: 2 }; },
+    submit: async (...args) => { calls.push(['submit', ...args]); return { submitted: 1 }; },
+    saveDecision: async (...args) => { calls.push(['saveDecision', ...args]); return {}; },
+    release: async (...args) => { calls.push(['release', ...args]); return {}; },
+    history: async () => []
+  });
+}
+
+async function mount() {
+  const root = document.getElementById('root');
+  root.__aiBound = false;
+  const state = { user: { user_id: 'u1' } };
+  const rerender = () => { root.innerHTML = activityIdeasScreen.render({}, { state }); activityIdeasScreen.bind({ root, rerender }); };
+  activityIdeasScreen.onLeave();
+  rerender();
+  for (let i = 0; i < 20; i += 1) await new Promise((resolve) => setTimeout(resolve, 5));
+  return root;
+}
+const tick = async () => { for (let i = 0; i < 20; i += 1) await new Promise((resolve) => setTimeout(resolve, 5)); };
+
+test('instructor opens the only activity and edits drafts; topic field exists only with a mandatory topic', async () => {
+  fakeApi({ instructor: true }, { instructor: [activity({ ideas: [idea()] })] });
+  let root = await mount();
+  assert.ok(root.querySelector('[data-activity="R1"]'), 'single activity opens directly');
+  assert.equal(root.querySelectorAll('[data-ai-field]').length, 2, 'no topic field without a topic');
+  assert.equal(root.querySelector('[data-ai-submit]').disabled, false);
+  fakeApi({ instructor: true }, { instructor: [activity({ topics: ['בטיחות'], ideas: [idea()] })] });
+  root = await mount();
+  assert.equal(root.querySelectorAll('[data-ai-field]').length, 3);
+  assert.match(root.textContent, /התאמה לנושא המחייב: בטיחות/);
+  assert.match(root.textContent, /נושא מחייב: בטיחות/);
+});
+
+test('instructor saves a group, adds a group and submits all drafts', async () => {
+  fakeApi({ instructor: true }, { instructor: [activity({ ideas: [idea()] })] });
+  const root = await mount();
+  root.querySelector('[data-ai-field="name"]').value = 'מיזם';
+  root.querySelector('[data-ai-add]').click();
+  await tick();
+  assert.deepEqual(calls.find((c) => c[0] === 'saveIdea' && c[2] === null), ['saveIdea', 'R1', null, {}]);
+  calls.length = 0;
+  root.querySelector('[data-ai-submit]').click();
+  await tick();
+  assert.equal(calls[0][0], 'saveIdea');
+  assert.equal(calls[0][3].name, 'מיזם', 'unsaved edits are saved before submit');
+  assert.deepEqual(calls.at(-1), ['submit', 'R1']);
+});
+
+test('approved ideas are read-only; corrections stay editable and show the manager reason', async () => {
+  const released = (decision, reason) => ({ decision, reason, decided_by_name: 'מנהל', decided_at: '2027-01-02T10:00:00Z', version_no: 1, released: true });
+  fakeApi({ instructor: true }, { instructor: [activity({ ideas: [
+    idea({ id: 'a', group_no: 1, status: 'approved', version_no: 1, payload: { name: 'אושר', members: 'x' }, decision: released('approved', 'מצוין') }),
+    idea({ id: 'b', group_no: 2, status: 'needs_fix', version_no: 1, payload: { name: 'לתיקון' }, decision: released('needs_fix', 'חסר מנגנון') })
+  ] })] });
+  const root = await mount();
+  const approved = root.querySelector('[data-idea="a"]');
+  const fix = root.querySelector('[data-idea="b"]');
+  assert.equal(approved.querySelectorAll('input, textarea').length, 0);
+  assert.match(approved.textContent, /מצוין/);
+  assert.equal(fix.querySelectorAll('[data-ai-field]').length, 2);
+  assert.match(fix.textContent, /חסר מנגנון/);
+});
+
+test('student text is escaped and nothing is written to browser storage', async () => {
+  fakeApi({ instructor: true }, { instructor: [activity({ ideas: [
+    idea({ id: 'x', status: 'approved', version_no: 1, payload: { name: '<img src=x onerror=alert(1)>', members: '<b>x</b>' } })] })] });
+  const root = await mount();
+  assert.equal(root.querySelector('img'), null);
+  assert.equal(root.querySelector('dd b'), null);
+  assert.equal(localStorage.length, 0);
+  assert.equal(sessionStorage.length, 0);
+});
+
+test('approver needs a pick and a reason; release unlocks only after every pending idea has a decision', async () => {
+  const pending = (id, no, decision) => idea({ id, group_no: no, status: 'submitted', version_no: 1, payload: { name: `מיזם ${no}` },
+    decision: decision ? { decision, reason: 'נימוק', decided_by_name: 'מנהל', decided_at: '2027-01-02', version_no: 1, released: false } : null });
+  fakeApi({ approver: true }, { approver: [activity({ ideas: [pending('p1', 1, null), pending('p2', 2, 'approved')] })] });
+  const root = await mount();
+  assert.equal(root.querySelector('[data-ai-release]').disabled, true);
+  root.querySelector('[data-ai-save-decision="p1"]').click();
+  await tick();
+  assert.equal(calls.length, 0, 'no pick -> no call');
+  root.querySelector('[data-ai-pick="p1"][value="needs_fix"]').checked = true;
+  root.querySelector('[data-ai-save-decision="p1"]').click();
+  await tick();
+  assert.equal(calls.length, 0, 'no reason -> no call');
+  root.querySelector('[data-ai-pick="p1"][value="needs_fix"]').checked = true;
+  root.querySelector('[data-ai-reason="p1"]').value = 'להשלים את המנגנון';
+  root.querySelector('[data-ai-save-decision="p1"]').click();
+  await tick();
+  assert.deepEqual(calls[0], ['saveDecision', 'p1', 'needs_fix', 'להשלים את המנגנון']);
+  fakeApi({ approver: true }, { approver: [activity({ ideas: [pending('p1', 1, 'needs_fix'), pending('p2', 2, 'approved')] })] });
+  const ready = await mount();
+  assert.equal(ready.querySelector('[data-ai-release]').disabled, false);
+  ready.querySelector('[data-ai-release]').click();
+  await tick();
+  assert.deepEqual(calls[0], ['release', 'R1']);
+});
+
+test('module is invisible without access and tracking filters/export rows follow the table spec', async () => {
+  fakeApi({ instructor: false, approver: false, tracker: false });
+  const root = await mount();
+  assert.match(root.textContent, /אין פעילויות להצגה/);
+  const rows = [
+    { school: 'א', activity_name: 'ביומימיקרי', grade: 'ז 1', instructors: 'דנה', approver_name: 'מנהל 1', funding: 'עלבד', due_date: '2027-03-01', groups: 3, submitted: 2, pending: 1, needs_fix: 0, approved: 1, rejected: 0 },
+    { school: 'ב', activity_name: 'בינה מלאכותית', grade: 'ח', instructors: 'רון', approver_name: 'מנהל 2', funding: 'רמי שני', due_date: null, groups: 0, submitted: 0, pending: 0, needs_fix: 0, approved: 0, rejected: 0 }
+  ];
+  assert.equal(logic.filterTracking(rows, { approver_name: 'מנהל 2' }).length, 1);
+  assert.equal(logic.filterTracking(rows, { pendingOnly: true }).length, 1);
+  assert.equal(logic.filterTracking(rows, { q: 'עלבד' }).length, 1);
+  const aoa = logic.trackingExportRows(rows, (v) => `d:${v}`);
+  assert.deepEqual(aoa[0], ['בית ספר', 'קורס', 'כיתה', 'מדריך', 'מנהל אחראי', 'גורם מממן', 'מועד הגשה', 'קבוצות', 'הוגשו', 'ממתינים לבדיקה', 'נדרשים לתיקון', 'מאושרים', 'לא מאושרים']);
+  assert.equal(aoa[1][6], 'd:2027-03-01');
+  fakeApi({ tracker: true }, {}, rows);
+  const tracking = await mount();
+  assert.equal(tracking.querySelectorAll('tbody tr').length, 2);
+});
+
+test('settings: several activities send only filled fields, a single activity sends all of them', () => {
+  assert.deepEqual(buildChanges({ single: false, required: 'yes', due: '', approver: 'u9', topic: '', template: '' }),
+    { is_required: true, approver_user_id: 'u9' });
+  assert.deepEqual(buildChanges({ single: true, required: '', due: '', approver: '', topic: '', template: '' }),
+    { due_date: null, approver_user_id: null, required_topic: null });
+  assert.deepEqual(buildChanges({ single: false, required: 'no', due: '2027-01-01', approver: '', topic: 'x', template: 'ai' }),
+    { is_required: false, due_date: '2027-01-01', required_topic: 'x', template_key: 'ai' });
+});
+
+test('mail content: one summary per event, no student data, direct link by activity row id', () => {
+  const act = { row_id: 'R1', school: 'בית ספר א', activity_name: 'ביומימיקרי', grade: 'ז', class_group: '1', instructor_name: 'דנה' };
+  const sent = buildMail({ kind: 'submitted', activity: act, summary: { count: 3, groups: [1, 2, 3], members: 'סודי' } });
+  assert.match(sent.subject, /הוגשו 3 רעיונות/);
+  assert.doesNotMatch(sent.html, /סודי/);
+  assert.match(sent.html, /קבוצות: 1, 2, 3/);
+  assert.equal(new URL(sent.link).searchParams.get('activity'), 'R1');
+  assert.equal(new URL(sent.link).searchParams.get('route'), 'activity-ideas');
+  const decided = buildMail({ kind: 'decisions_sent', activity: act, summary: { count: 2, items: [
+    { group_no: 1, decision: 'approved', reason: 'מצוין' }, { group_no: 2, decision: 'needs_fix', reason: '<script>x</script>' }] } });
+  assert.match(decided.html, /קבוצה 1 – מאושר/);
+  assert.match(decided.html, /קבוצה 2 – נדרש תיקון/);
+  assert.doesNotMatch(decided.html, /<script>/);
+  assert.equal(activityLink('R 1').includes('R+1') || activityLink('R 1').includes('R%201'), true);
+});
