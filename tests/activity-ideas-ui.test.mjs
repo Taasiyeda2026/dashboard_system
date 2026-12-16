@@ -258,3 +258,24 @@ test('settings search selects matching rows only, retains selection and saves co
     assert.equal(closed,true);
   } finally { modal.remove(); }
 });
+
+test('review cards display actual submission state, staff and searchable filters', async () => {
+  fakeApi({approver:true},{approver:[
+    activity({row_id:'R1',school:'בית ספר א',instructors:'דנה',ideas:[]}),
+    activity({row_id:'R2',school:'בית ספר ב',instructors:'רון',ideas:[idea({status:'submitted',version_no:1})]})
+  ]});
+  const root=await mount();
+  assert.equal(root.querySelectorAll('.ai-review-card').length,2);
+  assert.match(root.querySelector('.ai-review-card').textContent,/בית ספר ב/);
+  assert.match(root.querySelector('.ai-review-card').textContent,/רון/);
+  assert.match(root.querySelector('.ai-review-card--unsubmitted').textContent,/טרם הוגש/);
+  root.querySelector('[data-ai-review-status="submitted"]').click();
+  assert.equal(root.querySelectorAll('.ai-review-card').length,1);
+  root.querySelector('[data-ai-review-status="all"]').click();
+  const search=root.querySelector('[data-ai-review-search]');
+  search.value='דנה';search.dispatchEvent(new dom.window.Event('input',{bubbles:true}));
+  await new Promise(resolve=>setTimeout(resolve,260));
+  assert.equal(root.querySelectorAll('.ai-review-card').length,1);
+  root.querySelector('[data-ai-open="R1"]').click();
+  assert.ok(root.querySelector('[data-activity="R1"]'));
+});
