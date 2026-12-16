@@ -97,9 +97,12 @@ export function filterTracking(rows = [], filters = {}) {
   });
 }
 
+export const cleanTrackingFunding = value => [...new Set(String(value || '').split('·').map(v => v.trim()).filter(Boolean))].join(' · ');
+
 export function trackingExportRows(rows, formatDate = (value) => value) {
   return [TRACKING_COLUMNS.map(([, label]) => label), ...rows.map((row) => TRACKING_COLUMNS.map(([key]) => {
     if (key === 'due_date') return row.due_date ? formatDate(row.due_date) : '';
+    if (key === 'funding') return cleanTrackingFunding(row[key]);
     return row[key] ?? '';
   }))];
 }
