@@ -14,7 +14,7 @@ import { formatDateHe } from './shared/format-date.js';
 import { showToast } from './shared/toast.js';
 import { ideasApi } from '../activity-ideas/api.js';
 import {
-  DECISION_OPTIONS, STATUS_LABELS, TRACKING_COLUMNS, activityTitle, currentDecision, filterTracking,
+  DECISION_OPTIONS, STATUS_LABELS, TRACKING_COLUMNS, activityTitle, cleanTrackingFunding, currentDecision, filterTracking,
   ideaIsEditable, isOverdue, pendingIdeas, previousDecision, readyToRelease, statusCounts,
   trackingExportRows, trackingFilterOptions, visibleFields
 } from '../activity-ideas/logic.js';
@@ -278,7 +278,6 @@ function trackingHtml() {
   const sum = key => rows.reduce((total, row) => total + (Number(row[key]) || 0), 0);
   const summary = [[rows.length,'פעילויות'],[sum('groups'),'קבוצות'],[sum('submitted'),'הוגשו'],[sum('pending'),'ממתינים'],[sum('approved'),'מאושרים'],[sum('needs_fix')+sum('rejected'),'לטיפול']];
   const metrics = [['groups','קבוצות'],['submitted','הוגשו'],['pending','ממתינים'],['approved','מאושרים'],['needs_fix','לתיקון'],['rejected','לא אושרו']];
-  const cleanFunding = value => [...new Set(String(value || '').split('·').map(v => v.trim()).filter(Boolean))].join(' · ');
   const txt = value => escapeHtml(value || '—');
   return `<div class="ai-tracking-counts">${summary.map(([n,label])=>`<div class="ai-count"><strong>${n}</strong><span>${label}</span></div>`).join('')}</div>
     <div class="ai-filters ai-tracking-filters">
@@ -289,7 +288,7 @@ function trackingHtml() {
     ${rows.length ? `<div class="ai-tracking-scroll" tabindex="0" aria-label="טבלת מעקב פעילויות"><table class="ds-table ai-table ai-tracking-table" dir="rtl"><thead><tr><th>פעילות</th><th>צוות</th><th>מימון ומועד</th><th>מצב הקבוצות</th></tr></thead>
       <tbody>${rows.map(row => `<tr><td><strong>${txt(row.school)}</strong><span class="ai-track-sub">${txt(row.activity_name)} · ${txt(row.grade)}</span></td>
       <td><span class="ai-track-sub">מדריך</span>${txt(row.instructors)}<span class="ai-track-sub">מאשר</span>${txt(row.approver_name)}</td>
-      <td>${txt(cleanFunding(row.funding))}<span class="ai-track-sub ${isOverdue(row.due_date) && !row.submitted ? 'ai-late' : ''}">${row.due_date ? txt(dateHe(row.due_date)) : 'ללא מועד'}</span></td>
+      <td>${txt(cleanTrackingFunding(row.funding))}<span class="ai-track-sub ${isOverdue(row.due_date) && !row.submitted ? 'ai-late' : ''}">${row.due_date ? txt(dateHe(row.due_date)) : 'ללא מועד'}</span></td>
       <td><div class="ai-track-metrics">${metrics.map(([key,label])=>`<span class="ai-track-metric ai-track-metric--${key}"><strong>${Number(row[key])||0}</strong><small>${label}</small></span>`).join('')}</div></td></tr>`).join('')}</tbody></table></div>`
     : dsEmptyState('אין נתונים להצגה')}`;
 
