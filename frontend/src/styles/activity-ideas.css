@@ -200,3 +200,6 @@
 .ai-assign-yes,.ai-assign-no {display:inline-block;min-width:34px;text-align:center;border-radius:5px;padding:3px 6px;font-weight:600}
 .ai-assign-yes {background:#e4f3e9;color:#23643c}.ai-assign-no {background:#edf0f3;color:#53616c}
 @media(max-width:680px){.ai-assign-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.ai-assign-table{min-width:560px}}
+
+.ai-required { color:var(--ds-danger,#b42318); }
+.ai-input[aria-invalid="true"] { border-color:var(--ds-danger,#b42318); outline:1px solid var(--ds-danger,#b42318); }
