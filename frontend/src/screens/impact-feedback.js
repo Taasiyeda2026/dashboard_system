@@ -422,7 +422,7 @@ function staffEmailStatusHtml(group, stage, scope, { standalone = false } = {}) 
   const plan = ui.staffPlans.get(key);
   const { label, tone } = staffDeliveryPresentation({
     stage, status: value?.status, reason: value?.reason || plan?.eligibility_status,
-    startDate: group.start_date, eligibilityAt: plan?.automatic_due_at,
+    dataIssue: value?.data_issue, startDate: group.start_date, eligibilityAt: plan?.automatic_due_at,
     scheduledOn: plan?.send_on
   });
   const presentationLabel = standalone ? label : `מייל: ${label}`;
@@ -2155,7 +2155,7 @@ function staffScheduleHtml(group, slot) {
       || ui.year !== 'school_2027' || !group.program_key || !hasCourseStartDate(group)) return '';
   const key = `${group.row_id}|${slot.stage}`;
   const delivery = ui.staffDelivery.get(key)?.status;
-  if (delivery === 'sent' || delivery === 'sending' || delivery === 'unknown') return '';
+  if (delivery === 'sent' || delivery === 'answered' || delivery === 'sending' || delivery === 'unknown') return '';
   const plan = ui.staffPlans.get(key);
   const current = plan?.send_on || '';
   const tomorrow = isoDay(Date.now() + DAY_MS);
@@ -3430,7 +3430,15 @@ function mount(host, state) {
   });
   installActivityDateSync(host);
   const cached = ui.programs.length && tabDataReady(ui.tab);
+  // Contacts and emails may have been corrected on another screen since the
+  // last visit: never reuse the previous staff delivery status on re-entry.
+  ui.staffDeliveryLoaded = false;
   load(host, { force: false });
+  if (cached && ui.tab === 'staff') {
+    ensureGroups(true)
+      .then(() => { if (host.isConnected && ui.tab === 'staff') paint(host); })
+      .catch((error) => console.warn('[impact-feedback:background-refresh]', translateFeedbackError(error)));
+  }
   // Show cached operational status immediately; reconcile in the background.
   if (cached && ui.tab === 'overview') {
     Promise.all([ensureGroups(true), ensureInstructorAssignments(true), ensureSummary(true)])

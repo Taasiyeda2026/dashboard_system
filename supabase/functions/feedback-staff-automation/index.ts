@@ -33,10 +33,15 @@ Deno.serve(async (req: Request) => {
    const key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
    if (!url || !key) return reply({ok:false,error:'supabase_not_configured'},503);
    const asOf = new Date();
+   // Claim and the pre-Graph gate re-evaluate the candidate set and may take
+   // longer than a plain write. An aborted client call does NOT roll back the
+   // database transaction, so a short timeout only manufactures orphaned claims.
+   const rpcTimeoutMs = (name: string) =>
+     ['feedback_staff_auto_claim','feedback_staff_auto_begin_send','feedback_staff_auto_prepare'].includes(name) ? 45000 : 20000;
    const rpc = async (name: string, args: unknown) => {
      const response = await fetch(`${url}/rest/v1/rpc/${name}`, {
        method:'POST',headers:{apikey:key,Authorization:`Bearer ${key}`,'Content-Type':'application/json'},
-       body:JSON.stringify(args),signal:AbortSignal.timeout(20000)
+       body:JSON.stringify(args),signal:AbortSignal.timeout(rpcTimeoutMs(name))
      });
      if (!response.ok) throw new Error(`rpc_http_${response.status}`);
      return response.json();
@@ -96,8 +101,11 @@ Deno.serve(async (req: Request) => {
      by_stage_and_status:summarizeCandidatePreview(candidates,{activationAt}),
      note:'No scheduling or sending is enabled in simulation'});
  } catch (err) {
-   // No personal data, recipient tokens, Graph credentials or upstream bodies.
-   console.error('feedback-staff automation request failed');
+   // No personal data, recipient tokens, Graph credentials or upstream bodies:
+   // only a fixed-format code such as rpc_http_500 or TimeoutError.
+   const safe = (v: unknown) => /^[a-z0-9_]{1,60}$/i.test(String(v || '')) ? String(v) : '';
+   const code = safe((err as Error)?.message) || safe((err as Error)?.name) || 'unclassified';
+   console.error('feedback-staff automation request failed', code);
    return reply({ok:false,error:'automation_failed'},500);
  }
 });

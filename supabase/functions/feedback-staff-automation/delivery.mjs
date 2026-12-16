@@ -112,23 +112,53 @@ export function staffMail(item, baseUrl) {
   };
 }
 
+const FINISH_RETRY_DELAYS_MS = Object.freeze([500, 1500]);
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * feedback_staff_auto_finish is idempotent for the same claim, so a lost
+ * acknowledgement is retried a bounded number of times. The transport itself
+ * is never called again; a final failure leaves the persisted claim for the
+ * database recovery (graph_started_at decides between retry and unknown).
+ */
+async function recordFinish(rpc, args, delays = FINISH_RETRY_DELAYS_MS) {
+  let lastError;
+  for (let attempt = 0; attempt <= delays.length; attempt++) {
+    try {
+      return await rpc('feedback_staff_auto_finish', args);
+    } catch (error) {
+      lastError = error;
+      if (attempt < delays.length) await wait(delays[attempt]);
+    }
+  }
+  throw lastError;
+}
+
 /** One attempt only. A lost response / 5xx is ambiguous, never auto-retried. */
-export async function deliverClaim(item, { rpc, getAccessToken, send, baseUrl }) {
+export async function deliverClaim(item, { rpc, getAccessToken, send, baseUrl, finishRetryDelaysMs }) {
+  const finish = (result) => recordFinish(rpc, { p_id: item.id, p_claim: item.claim_token, ...result },
+    finishRetryDelaysMs);
   let message, accessToken;
   try {
     message = staffMail(item, baseUrl);
     accessToken = await getAccessToken();
   } catch {
-    await rpc('feedback_staff_auto_finish', {
-      p_id: item.id, p_claim: item.claim_token, p_result: 'failed',
-      p_error: 'mail_preflight_failed', p_http_status: null, p_graph_request_id: null
-    });
+    await finish({ p_result: 'failed', p_error: 'mail_preflight_failed', p_http_status: null, p_graph_request_id: null });
     return 'failed';
   }
   // Fresh DB check immediately before the external side effect. The DB records
   // graph_started_at before returning so a process crash is recovered as unknown.
-  const gate = await rpc('feedback_staff_auto_begin_send', { p_id: item.id, p_claim: item.claim_token, p_token: item.token });
-  if (!gate.ready) return 'blocked';
+  let gate;
+  try {
+    gate = await rpc('feedback_staff_auto_begin_send', { p_id: item.id, p_claim: item.claim_token, p_token: item.token });
+  } catch {
+    // The gate response was lost, so the transport was provably NOT called.
+    // The database may already hold graph_started_at; this explicit code lets
+    // it requeue the claim instead of recording an ambiguous delivery.
+    await finish({ p_result: 'failed', p_error: 'begin_send_response_lost', p_http_status: null, p_graph_request_id: null });
+    return 'failed';
+  }
+  if (!gate?.ready) return 'blocked';
   let result;
   try {
     const response = await send(message, accessToken);
@@ -144,16 +174,26 @@ export async function deliverClaim(item, { rpc, getAccessToken, send, baseUrl })
   }
   // Do not send again if recording the result fails. The persisted sending claim
   // will be recovered as unknown, even when Graph returned 202.
-  await rpc('feedback_staff_auto_finish', { p_id: item.id, p_claim: item.claim_token, ...result });
+  await finish(result);
   return result.p_result;
 }
 
-export async function runAutomation({ action, now = new Date(), enabled = false, rpc, transport, limit = 1000 }) {
+/**
+ * The Edge runtime has a hard wall-clock limit. A worker killed between claim
+ * and Graph leaves a 'sending' claim behind (worker_lost). Stop claiming new
+ * work once the budget is spent; the next 5-minute dispatch run continues.
+ */
+export const DISPATCH_CLAIM_BUDGET_MS = 60000;
+
+export async function runAutomation({ action, now = new Date(), enabled = false, rpc, transport, limit = 1000,
+  claimBudgetMs = DISPATCH_CLAIM_BUDGET_MS, clock = () => Date.now() }) {
   if (!enabled) return { disabled: true, mail_sent: 0 };
   if (!deliveryWindow(action, now)) return { outside_window: true, mail_sent: 0 };
   if (action === 'prepare') return rpc('feedback_staff_auto_prepare', {});
   const counts = { accepted: 0, failed: 0, unknown: 0, blocked: 0 };
+  const startedAt = clock();
   for (let n = 0; n < limit; n++) {
+    if (clock() - startedAt >= claimBudgetMs) return { ...counts, budget_exhausted: true };
     const item = await rpc('feedback_staff_auto_claim', {});
     if (!item?.id) break;
     counts[await deliverClaim(item, { rpc, ...transport })]++;

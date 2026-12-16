@@ -210,3 +210,43 @@ test('compact status covers all required labels and stays inside existing staff 
   assert.match(screen,/staffEmailStatusHtml\(g, 'final', scope\)/);
   assert.equal((screen.match(/class="ifb-gw-date ifb-gw-date--start"/g)||[]).length,1);
 });
+
+test('dispatch stops claiming once the wall-clock budget is spent; in-flight work still finishes', async () => {
+  let clock = 0; const names = [];
+  const rpc = async (name) => {
+    names.push(name);
+    if (name === 'feedback_staff_auto_claim') { clock += 40000; return { ...item, id: `id-${names.length}` }; }
+    return { ready: true, recorded: true };
+  };
+  const counts = await runAutomation({ action: 'dispatch', now: new Date('2026-11-19T06:10Z'), enabled: true, rpc,
+    clock: () => clock, claimBudgetMs: 60000,
+    transport: { baseUrl, getAccessToken: async () => 'fake', send: async () => new Response(null, { status: 202 }) } });
+  assert.deepEqual(counts, { accepted: 2, failed: 0, unknown: 0, blocked: 0, budget_exhausted: true });
+  assert.equal(names.filter((n) => n === 'feedback_staff_auto_claim').length, 2);
+});
+
+test('a lost Graph-gate acknowledgement records a non-ambiguous failure without calling Graph', async () => {
+  let sent = 0; const calls = [];
+  const rpc = async (name, args) => {
+    calls.push([name, args]);
+    if (name === 'feedback_staff_auto_begin_send') throw new Error('TimeoutError');
+    return { recorded: true };
+  };
+  assert.equal(await deliverClaim(item, { rpc, baseUrl, getAccessToken: async () => 'fake',
+    send: async () => { sent++; return new Response(null, { status: 202 }); } }), 'failed');
+  assert.equal(sent, 0);
+  assert.deepEqual(calls.at(-1), ['feedback_staff_auto_finish', { p_id: item.id, p_claim: item.claim_token,
+    p_result: 'failed', p_error: 'begin_send_response_lost', p_http_status: null, p_graph_request_id: null }]);
+});
+
+test('a lost result acknowledgement is retried idempotently without a second Graph call', async () => {
+  let sent = 0; let finishes = 0;
+  const rpc = async (name) => {
+    if (name !== 'feedback_staff_auto_finish') return { ready: true };
+    finishes++; if (finishes < 3) throw new Error('db_lost'); return { recorded: true };
+  };
+  assert.equal(await deliverClaim(item, { rpc, baseUrl, getAccessToken: async () => 'fake', finishRetryDelaysMs: [0, 0],
+    send: async () => { sent++; return new Response(null, { status: 202 }); } }), 'accepted');
+  assert.equal(sent, 1);
+  assert.equal(finishes, 3);
+});
