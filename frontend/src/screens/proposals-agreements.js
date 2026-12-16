@@ -141,7 +141,7 @@ export function canManageProposalsAgreements(state) {
   return hasPermission(state.user, 'manage_proposals_agreements');
 }
 
-import { canUpdateClientContacts, canManageClientContacts, contactDirectory, sourceLabels, mergeFields, allChannels } from '../client-contact-owner.js';
+import { canCreateClientContacts, canUpdateClientContacts, canManageClientContacts, contactDirectory, sourceLabels, mergeFields, allChannels } from '../client-contact-owner.js';
 export { canManageClientContacts };
 
 function canApproveProposalsAgreements(state) {
@@ -5910,7 +5910,7 @@ function selectedClientFileHtml(file, state = {}) {
       <p><span>תחום</span><strong>${escapeHtml(file.domain || 'לא הוגדר')}</strong></p>
       ${file.school ? `<p><span>בית ספר</span><strong>${escapeHtml(file.school)}</strong></p>` : ''}
       ${identifier ? `<p><span>${identifier.label}</span><strong>${escapeHtml(identifier.value)}</strong></p>` : ''}
-      <div class="ds-client-file__contacts-head"><h3>אנשי קשר</h3>${canManageClientContacts(state) ? '<button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-pa-client-add-contact>＋ איש קשר</button>' : ''}</div>
+      <div class="ds-client-file__contacts-head"><h3>אנשי קשר</h3>${canCreateClientContacts(state) ? '<button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-pa-client-add-contact>＋ איש קשר</button>' : ''}</div>
       <div class="ds-client-contacts">${clientContactsHtml(file, canManageClientContacts(state), canUpdateClientContacts(state))}</div>
       </section>
       ${canManageClientContacts(state) && file.archive?.length ? `<details><summary>ארכיון אנשי קשר (${file.archive.length})</summary>
@@ -8625,7 +8625,7 @@ export const proposalsAgreementsScreen = {
       const index = Number(contactForm.dataset.paContactIndex);
       const original = file.contacts.find(c=>c.ref===contactForm.dataset.sourceRef);
       if (index >= 0 && !original) return;
-      if (!(original ? canUpdateClientContacts(state) : canManageClientContacts(state))) return;
+      if (!(original ? canUpdateClientContacts(state) : canCreateClientContacts(state))) return;
       const contactFields = {
         client_type: file.client_type || (file.school_id ? 'school' : 'authority'),
         client_name: file.school || file.authority,
@@ -9713,7 +9713,7 @@ export const proposalsAgreementsScreen = {
       const addClientContactBtn = event.target.closest?.('[data-pa-client-add-contact]');
       if (addClientContactBtn) {
         const file = currentClientFile();
-        if (!canManageClientContacts(state) || !file || !clientWorkspace) return;
+        if (!canCreateClientContacts(state) || !file || !clientWorkspace) return;
         const openAddContact = () => {
           clientWorkspace.insertAdjacentHTML('beforeend', clientContactEditorHtml(currentClientFile() || file));
           clientWorkspace.querySelector('[data-pa-client-contact-form] input')?.focus?.();

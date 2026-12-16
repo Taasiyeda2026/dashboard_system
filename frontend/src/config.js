@@ -833,3 +833,4 @@ config.HOTFIX_VERSION += "-activity-role-requests-20261215-v2";
 
 config.HOTFIX_VERSION += "-activity-ideas-approval-20261216-v1";
 config.HOTFIX_VERSION += "-activity-ideas-approver-from-manager-20261216-v2";
+config.HOTFIX_VERSION += "-client-contact-create-6000-v1";
