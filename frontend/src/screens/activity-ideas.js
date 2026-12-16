@@ -285,10 +285,10 @@ function trackingHtml() {
     ${select('school', 'בית ספר')}${select('activity_name', 'קורס')}${select('approver_name', 'מנהל מאשר')}
     <label class="ai-check"><input type="checkbox" data-ai-filter="pendingOnly" ${view.filters.pendingOnly ? 'checked' : ''}> ממתינים בלבד</label>
     <button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-ai-export ${rows.length ? '' : 'disabled'}>ייצוא לאקסל</button></div>
-    ${rows.length ? `<div class="ai-tracking-scroll" tabindex="0" aria-label="טבלת מעקב פעילויות"><table class="ds-table ai-table ai-tracking-table" dir="rtl"><thead><tr><th>פעילות</th><th>צוות</th><th>מימון ומועד</th><th>מצב הקבוצות</th></tr></thead>
+    ${rows.length ? `<div class="ai-tracking-scroll" tabindex="0" aria-label="טבלת מעקב פעילויות"><table class="ds-table ai-table ai-tracking-table" dir="rtl"><thead><tr><th>פעילות</th><th>צוות</th><th>מימון</th><th>מצב הקבוצות</th></tr></thead>
       <tbody>${rows.map(row => `<tr><td><strong>${txt(row.school)}</strong><span class="ai-track-sub">${txt(row.activity_name)} · ${txt(row.grade)}</span></td>
       <td><span class="ai-track-sub">מדריך</span>${txt(row.instructors)}<span class="ai-track-sub">מאשר</span>${txt(row.approver_name)}</td>
-      <td>${txt(cleanTrackingFunding(row.funding))}<span class="ai-track-sub ${isOverdue(row.due_date) && !row.submitted ? 'ai-late' : ''}">${row.due_date ? txt(dateHe(row.due_date)) : 'ללא מועד'}</span></td>
+      <td>${txt(cleanTrackingFunding(row.funding))}</td>
       <td><div class="ai-track-metrics">${metrics.map(([key,label])=>`<span class="ai-track-metric ai-track-metric--${key}"><strong>${Number(row[key])||0}</strong><small>${label}</small></span>`).join('')}</div></td></tr>`).join('')}</tbody></table></div>`
     : dsEmptyState('אין נתונים להצגה')}`;
 
