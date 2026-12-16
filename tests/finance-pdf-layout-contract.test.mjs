@@ -12,17 +12,17 @@ test('Gefen courses alone use the detailed eight-column invoice', () => {
   assert.equal([83, 65, 101, 54, 38, 43, 68, 83].reduce((sum, w) => sum + w, 0), 535);
 });
 
-test('non-Gefen courses use school, authority, course and total; workshops show quantity without hourly', () => {
-  assert.match(pdf, /const compactWidths = \[130, 175, 110, 120\]/);
+test('sponsored courses use school, course, count, price and total; workshops show quantity without hourly', () => {
+  assert.match(pdf, /const sponsorWidths = \[195, 126, 47, 84, 83\]/);
   assert.match(pdf, /const serviceWidths = \[118, 150, 100, 62, 105\]/);
-  assert.match(pdf, /\['שם בית הספר', 'תוכנית \/ קורס', 'רשות', 'סה״כ'\]/);
+  assert.match(pdf, /\['בתי ספר', 'פעילות', 'כמות', 'מחיר לפעילות', 'סה״כ'\]/);
   assert.match(pdf, /\['שם בית הספר', 'סדנה \/ סיור', 'רשות', 'כמות', 'סה״כ'\]/);
-  assert.match(pdf, /compactWidths, otherCourses/);
+  assert.match(pdf, /sponsorWidths, sponsors/);
   assert.match(pdf, /serviceWidths, serviceRows/);
-  assert.match(pdf, /\(row\) => \[row\.school \|\| '—', row\.name, row\.authority \|\| '—', money\(row\.amount\)\], false\)/);
+  assert.match(pdf, /\(row\) => \[row\.school \|\| '—', row\.name, count\(row\.quantity\), row\.unitPrice \? money\(row\.unitPrice\) : 'חיוב חלקי', money\(row\.amount\)\], false\)/);
   assert.match(pdf, /\(row\) => \[row\.school \|\| '—', row\.name, row\.authority \|\| '—', count\(row\.quantity\), money\(row\.amount\)\], false\)/);
   assert.match(pdf, /showDates && row\.dates\.length/);
-  assert.equal([130, 175, 110, 120].reduce((n,w)=>n+w,0),535);
+  assert.equal([195, 126, 47, 84, 83].reduce((n,w)=>n+w,0),535);
   assert.equal([118, 150, 100, 62, 105].reduce((n,w)=>n+w,0),535);
 });
 
@@ -36,7 +36,8 @@ test('all invoices share the reference workshop letterhead on every PDF page', (
   assert.match(pdf, /תאריך הפקה:/);
   assert.match(pdf, /לכבוד:/);
   assert.match(pdf, /תוכניות חינוכיות – שנת תשפ"ז/);
-  assert.equal((pdf.match(/drawInvoiceHeader\(page, true\)/g) || []).length, 4, 'continuation pages use a compact header without the recipient');
+  assert.equal((pdf.match(/drawInvoiceHeader\(page,\s*true\)/g) || []).length,
+    (pdf.match(/doc\.addPage\(/g) || []).length-1, 'each continuation, including reminders, uses the compact header');
   assert.match(pdf, /if \(continuation\) return 625;[\s\S]*?לכבוד:/, 'recipient block exists only after the continuation guard');
 });
 
@@ -45,7 +46,7 @@ test('long school and course names wrap without overlapping adjoining columns', 
   assert.match(pdf, /const mainHeight = invoiceRowHeight\(regular, cellValues, widths\)/);
   assert.match(pdf, /const rowHeight = mainHeight \+ detailHeight/);
   assert.match(pdf, /const headerHeight = columns\.length === 8 \? 30 : 25/);
-  assert.match(pdf, /return 25 \+ \(mostLines - 1\) \* 9/);
+  assert.match(pdf, /return 25 \+ \(mostLines - 1\) \* 10\.5/);
   assert.match(pdf, /function invoiceCellLines\(/);
   assert.match(pdf, /drawLogicalRight\(page, font, line, firstBaseline/);
 });

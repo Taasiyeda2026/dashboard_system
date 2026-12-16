@@ -90,3 +90,25 @@ test('restoring a prior document version only prefills the same-account editor a
  const d=data(),old=structuredClone(d.invoiceRevisionContext.account);old.customer_name_snapshot='שם מקורי';d.invoiceRevisionContext.account.document_revision=1;d.invoiceRevisionContext.versions=[{version:0,created_at:'2026-11-04T10:00:00Z',snapshot:{...old,sharepoint_web_url:'https://example.test/original.pdf'}}];let calls=0;
  const {root,dom}=mount(d,{requestFinanceInvoiceRevision:async()=>{calls++;}});root.querySelector('[data-invoice-revision-restore]').click();await tick();assert.equal(d.invoiceRevisionDraft.customer_name_snapshot,'שם מקורי');assert.equal(d.invoiceRevisionContext.account.customer_name_snapshot,'בית ספר');assert.equal(calls,0);assert.ok(root.querySelector('[data-invoice-revision-preview]'));assert.equal(d.invoiceRevisionContext.account.transaction_account_number,old.transaction_account_number);root._invoiceRevisionUnbind();dom.window.close();
 });
+
+test('refresh compares every activity without writing, then requests PDF for the reviewed fingerprint',async()=>{
+  const d=data(),calls=[],original=d.invoiceRevisionContext.account;
+  const lines=original.finance_transaction_account_lines.map(l=>({...l,amount:2500,hourly_rate_snapshot:555.555556}));
+  const {root,dom}=mount(d,{
+    refreshFinanceInvoiceActivities:async(...args)=>{
+      calls.push(args);
+      return args.length===2?{refresh_revision:'hash',refresh_paid:100,total_amount:2500,lines}:{id:'request',status:'approved'};
+    },
+    previewFinanceInvoiceRevision:async id=>({quote:{revision:id,total_amount:2500,revision_financial:true},pdfBase64:'JVBERg=='})
+  });
+  root.querySelector('[data-invoice-revision-refresh]').click();await tick();
+  assert.deepEqual(calls,[['account','base']]);
+  assert.match(root.querySelector('table').textContent,/2,400.00 → 2,500.00/);
+  assert.match(root.textContent,/555.555556/);
+  assert.equal(root.querySelector('[data-invoice-revision-confirm]'),null);
+  root.querySelector('[data-invoice-revision-preview]').click();await tick();
+  assert.deepEqual(calls[1].slice(0,3),['account','base','hash']);
+  assert.ok(root.querySelector('[data-invoice-revision-confirm]'));
+  assert.equal(original.total_amount,2400);
+  dom.window.close();
+});

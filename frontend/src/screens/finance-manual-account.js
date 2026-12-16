@@ -24,8 +24,22 @@ export function manualHourlyRate(draft={}) {
   const price=Number(draft.activity_price ?? draft.amount);
   return price > 0 ? price / hours : null;
 }
+const installmentReason='לחיוב חלקי נדרשים לפחות ארבעה מפגשים זכאים ומספר זוגי של מפגשים.';
+function validInstallment(row,count) {
+  return Number.isInteger(count) && count>0 && count<=row.billableMeetings &&
+    ((row.finished && count===row.eligibleMeetings) || (count>=4 && count%2===0));
+}
+export function courseInstallmentHtml(row,selected=row?.billableMeetings) {
+  if(row?.eligibleMeetings==null)return '';
+  const count=Number(selected),valid=validInstallment(row,count);
+  return `<small class="ds-fin-transaction-program" style="display:block" dir="rtl">מפגשים זכאים: ${Number(row.eligibleMeetings)} · לחיוב: ${valid?count:0} · להעברה לחיוב הבא: ${row.eligibleMeetings-(valid?count:0)}${valid?'':`<br>${installmentReason}`}</small>`;
+}
+function selectedCourse(data) {
+  if(data.manualDraft?.billing_basis==='performance')return manualFundingRows(data)
+    .find(r=>r.eligibleMeetings!=null && `${r.fundingSourceId}|${r.period||r.manualMonth}`===data.manualFundingKey);
+}
 function performanceSelection(row,quantity) {
-  const slots=(row.unbilledSlots||[]).slice().sort((a,b)=>a.slot-b.slot).slice(0,quantity);
+  const slots=(row.unbilledSlots||[]).slice().sort((a,b)=>String(a.date).localeCompare(String(b.date))||a.slot-b.slot).slice(0,quantity);
   const meetingHours=Number(row?.meetingHours)>0?Number(row.meetingHours):TRANSACTION_MEETING_HOURS;
   if(slots.length)return {amount:Math.round(slots.reduce((n,s)=>n+Number(s.remainingAmount),0)*100)/100,hours:slots.reduce((n,s)=>n+Number(s.remainingHours ?? meetingHours),0)};
   return {amount:Number(row.issuableAmount)*quantity/Number(row.unbilledCount),hours:quantity*meetingHours};
@@ -457,7 +471,7 @@ export function updateManualDraft(data,key,value) {
     : key === 'customer_email' ? normalizeManualRecipientEmails(value) : value;
   if ((key === 'amount' || key === 'unit_price') && !Number.isFinite(safeValue)) return false;
   const service=manualService(data);
-  if(!service && (['unit_price','hours'].includes(key) || (key==='amount'&&data.manualDraft.gefen_funding!==false) || (key==='quantity'&&(data.manualDraft.billing_basis==='full_funding'||data.manualDraft.gefen_funding===false))))return false;
+  if(!service && (['unit_price','hours'].includes(key) || (key==='amount'&&(data.manualDraft.gefen_funding!==false||selectedCourse(data))) || (key==='quantity'&&(data.manualDraft.billing_basis==='full_funding'||data.manualDraft.gefen_funding===false))))return false;
   data.manualDraft={...data.manualDraft,[key]:safeValue};const d=data.manualDraft;
   if (key === 'customer_email' && data.manualFunderFilter) {
     const fundingId = text(data.manualFundingKey).split('|')[0];
@@ -484,6 +498,8 @@ export function updateManualDraft(data,key,value) {
 export function manualRequest(data) {
   const [funder,month]=text(data.manualFundingKey).split('|');
   if(!data.manualActivityId||!funder||!month)throw Error('יש לבחור פעילות וגורם מימון');
+  const row=selectedCourse(data);
+  if(row && !validInstallment(row,Number(data.manualDraft.quantity)))throw Error(installmentReason);
   return{activity:data.manualActivityId,funder,month,draft:data.manualDraft};
 }
 // Update only the manual invoice editor and selection indicators in place.
@@ -700,7 +716,7 @@ export function manualAccountViewHtml(data) {
               <td class="ds-fin-manual__activity-select-col"><input type="checkbox" data-finance-manual-select-activity aria-label="בחירת ${e(activity.activity_name)} · ${e(activity.school)}" value="${e(activity.row_id)}"${ids.includes(activity.row_id)?' checked':''}${manualActivityBillable(data,activity.row_id)?'':' disabled'}></td>
               <td class="ds-fin-manual__activity-school">${e(activity.school || '—')}</td>
               <td class="ds-fin-manual__activity-authority">${e(activity.authority || '—')}</td>
-              <td class="ds-fin-manual__activity-title">${e(activity.activity_name)}${manualActivityBillable(data,activity.row_id)?'':'<small>אינה זמינה להפקה כעת</small>'}</td>
+              <td class="ds-fin-manual__activity-title">${e(activity.activity_name)}${partial?manualFundingRowsForSelection({...data,manualActivityId:activity.row_id}).map(r=>courseInstallmentHtml(r)).join(''):''}${manualActivityBillable(data,activity.row_id)?'':'<small>אינה זמינה להפקה כעת</small>'}</td>
               <td class="ds-fin-manual__activity-gefen" dir="ltr">${e(displayManualGefenNumber(activity))}</td>
               <td class="ds-fin-manual__activity-price">${formatManualMoney(manualActivityBalance(data,activity.row_id))} ₪</td>
             </tr>`).join('')}</tbody>
@@ -719,7 +735,7 @@ export function manualAccountViewHtml(data) {
         ${ids.length>1?`<details class="ds-fin-manual__optional-edit"><summary>עריכת פעילות מסוימת (לפי הצורך)</summary>
           <label class="ds-fin-manual__control">בחירת פעילות לעריכה<select class="ds-input" data-finance-manual-activity><option value=""${editingOne?'':' selected'}>בחירת פעילות לעריכה</option>${selectedRows.map(row=>`<option value="${e(row.id)}"${row.id===data.manualBulkEditingActivityId?' selected':''}>${e(row.activity)} · ${e(row.school)}</option>`).join('')}</select></label>
         </details>`:''}
-        ${editingOne?`<fieldset class="ds-fin-manual__billing"><legend>פרטי חיוב</legend><div class="ds-fin-manual__billing-row${showHourly?' ds-fin-manual__billing-row--with-hourly':''}">
+        ${editingOne?`<fieldset class="ds-fin-manual__billing"><legend>פרטי חיוב</legend>${courseInstallmentHtml(selectedCourse(data),d.quantity)}<div class="ds-fin-manual__billing-row${showHourly?' ds-fin-manual__billing-row--with-hourly':''}">
           ${manualService(data)?`${field('כמות','quantity','number')}${field('מחיר ליחידה','unit_price')}${field('סכום לחיוב','amount')}`:`
           <label class="ds-fin-manual__field">מפגשים לחיוב | סה״כ מפגשים
             <span class="ds-fin-manual__ratio" dir="ltr"><input class="ds-input" aria-label="מפגשים לחיוב" type="number" min="1" max="${Number(rows.find(r=>`${r.fundingSourceId}|${r.period||r.manualMonth}`===data.manualFundingKey)?.unbilledCount||d.planned_count)}" step="1" data-finance-manual-field="quantity"${d.billing_basis==='full_funding'||!showHourly?' readonly':''} value="${e(d.quantity)}"><span aria-hidden="true" class="ds-fin-manual__ratio-divider">|</span><output aria-label="סה״כ מפגשים">${e(d.planned_count)}</output></span>
@@ -729,7 +745,7 @@ export function manualAccountViewHtml(data) {
           </label>
           <label class="ds-fin-manual__field">מחיר הפעילות<input class="ds-input" readonly value="${e(formatManualMoney(d.activity_price))}"></label>
           ${showHourly?`<label class="ds-fin-manual__field">מחיר שעתי לגפ״ן<input class="ds-input" data-finance-manual-hourly-rate readonly value="${e(manualHourlyRate(d)===null?'—':formatManualMoney(manualHourlyRate(d)))}"></label>`:''}
-          ${d.gefen_funding===false ? field('סכום לחיוב','amount') : `<label class="ds-fin-manual__field">סכום לחיוב<input class="ds-input" readonly value="${e(formatManualMoney(d.amount))}"></label>`}`}
+          ${d.gefen_funding===false && !selectedCourse(data) ? field('סכום לחיוב','amount') : `<label class="ds-fin-manual__field">סכום לחיוב<input class="ds-input" readonly value="${e(formatManualMoney(d.amount))}"></label>`}`}
         </div></fieldset>`:''}
         ${ids.length>1?`<details class="ds-fin-manual__selected-schools ds-fin-payer" open><summary>פירוט הפעילויות שנבחרו (${ids.length})</summary>
           <table class="ds-table"><thead><tr><th>פעילות</th><th>בית ספר</th><th>רשות</th><th>סכום לחיוב</th></tr></thead><tbody>

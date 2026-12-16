@@ -8,6 +8,12 @@ export function financeError(error) {
     return 'נתוני החיוב השתנו (מחיר, מפגשים, מממן או סכום). יש לרענן את התצוגה המקדימה ולחשב מחדש לפני ההפקה.';
   const labels={payment_payer_or_activity_mismatch:'התקבול אינו תואם לגורם המשלם או לפעילות.',receipt_already_allocated:'התקבול כבר שויך.',payment_exceeds_account_balance:'הסכום חורג מיתרת החשבון.',receipt_already_voided:'התקבול כבר בוטל.',dispatch_in_progress:'הפקת החשבון כבר מתבצעת.',stale_billing_reservation:'נתוני החיוב השתנו (מחיר, מפגשים, מממן או סכום). יש לרענן את התצוגה המקדימה ולחשב מחדש לפני ההפקה.',stale_billing_preview:'נתוני החיוב השתנו (מחיר, מפגשים, מממן או סכום). יש לרענן את התצוגה ולחשב מחדש לפני ההפקה.',advance_payment_changed:'נתוני התקבולים השתנו. יש לעדכן את התצוגה המקדימה.',finance_collection_permission_denied:'אין הרשאה לביצוע הפעולה.',finance_transactions_permission_denied:'אין הרשאה לביצוע הפעולה.',cancellation_requires_admin_and_reason:'ביטול חשבון דורש הרשאת מנהל וסיבה.',payment_correction_permission_denied:'תיקון התקבול דורש את רושם התקבול או מנהל.'};
   Object.assign(labels, {
+    course_installment_invalid:'חיוב חלקי דורש לפחות ארבעה מפגשים ומספר זוגי. בסיום ניתן לחייב את כל היתרה.',
+    course_installment_hours:'שעות החיוב חורגות מהיקף המפגשים.',
+    course_performance_mismatch:'הסכום חייב להתאים לשעות החיוב ולתעריף השעתי.',
+    revision_billing_scope_review:'היקף המימון אינו חד־משמעי. נדרשת בדיקת המימון לפני התיקון.',
+    revision_billing_not_eligible:'המפגשים המקוריים אינם זמינים לחיוב.',
+    revision_payer_identity_changed:'פרטי המשלם או המממן השתנו. הרענון נעצר.',
     missing_gefen_program:"חסר מספר תוכנית גפ״ן באחת הפעילויות שנבחרו. יש להשלים אותו בכרטיס הפעילות.",
     mixed_gefen_programs:"נבחרו מספרי תוכנית גפ״ן שונים. יש להפיק חשבון נפרד לכל תוכנית.",
     mixed_payers:"נבחרו משלמים או סמלי מוסד שונים. יש להפריד את החשבונות לפי משלם ומוסד.",

@@ -7689,6 +7689,14 @@ export const api = {
     assertPermission('manage_finance_transactions','finance_transactions_forbidden');
     const {data,error}=await supabase.rpc('finance_invoice_revision_context',{p_account_id:accountId});if(error)throw error;return data;
   },
+  refreshFinanceInvoiceActivities: async (accountId, baseHash, expected = null, key = null) => {
+    assertPermission('manage_finance_transactions', 'finance_transactions_forbidden');
+    const { data, error } = await supabase.rpc('finance_activity_refresh', {
+      p_account: accountId, p_base_hash: baseHash, p_expected: expected, p_key: key
+    });
+    if (error) throw error;
+    return data;
+  },
   requestFinanceInvoiceRevision: async ({accountId,key,baseHash,proposed,adminApproveFinancial=false}) => {
     assertPermission('manage_finance_transactions','finance_transactions_forbidden');
     const {data,error}=await supabase.rpc('finance_request_invoice_revision',{p_account_id:accountId,p_key:key,p_base_hash:baseHash,p_proposed:proposed,p_admin_approve:adminApproveFinancial===true});if(error)throw error;return data;

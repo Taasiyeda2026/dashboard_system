@@ -835,3 +835,4 @@ config.HOTFIX_VERSION += "-activity-ideas-approval-20261216-v1";
 config.HOTFIX_VERSION += "-activity-ideas-approver-from-manager-20261216-v2";
 config.HOTFIX_VERSION += "-client-contact-create-6000-v1";
 config.HOTFIX_VERSION += "-activity-ideas-compact-20261216-v1";
+config.HOTFIX_VERSION += "-finance-controls-20261216-v1";
