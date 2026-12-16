@@ -150,3 +150,23 @@
 .ai-cfg__tools > input { min-width:0; flex:1; }
 .ai-cfg__tools > .ai-check, .ai-cfg__tools > .ai-muted { flex:none; white-space:nowrap; }
 .ai-cfg-modal .ds-modal__content { min-height:0; }
+
+/* Review queue: clear identity, responsible staff and actionable submission state. */
+.ai-review-tools {display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:10px;border:1px solid var(--ds-border);border-radius:10px;background:var(--ds-surface)}
+.ai-review-tools input {flex:1 1 240px;min-width:0;max-width:none}
+.ai-review-tools select {flex:0 1 190px;min-width:140px}
+.ai-review-tools > .ai-muted {margin-inline-start:auto}
+.ai-review-list {display:grid;gap:8px}
+.ai-review-card {display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1.1fr) minmax(0,.9fr) auto;align-items:center;gap:14px;padding:12px 14px;background:var(--ds-surface);border:1px solid var(--ds-border);border-radius:10px}
+.ai-review-card:hover {border-color:var(--ds-border-strong,var(--ds-accent))}
+.ai-review-identity,.ai-review-state {display:grid;gap:4px;min-width:0;overflow-wrap:anywhere}
+.ai-review-identity strong {font-size:1rem;font-weight:700}
+.ai-review-identity > span {font-size:.82rem;color:var(--ds-text-secondary)}
+.ai-review-team {display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 8px;align-items:baseline;font-size:.84rem;overflow-wrap:anywhere}
+.ai-review-status {justify-self:start;border-radius:999px;padding:4px 9px;font-size:.78rem;font-weight:600;background:var(--ds-surface-subtle);color:var(--ds-text-secondary)}
+.ai-review-status--pending {background:var(--ds-accent-soft);color:var(--ds-text)}
+.ai-review-status--approved {color:var(--ds-success);border:1px solid currentColor}
+.ai-review-status--fix {color:var(--ds-warning);border:1px solid currentColor}
+.ai-review-card > button {white-space:nowrap}
+@media(max-width:900px){.ai-review-card{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}.ai-review-card>button{justify-self:end}}
+@media(max-width:520px){.ai-review-card{grid-template-columns:minmax(0,1fr);gap:8px}.ai-review-card>button{justify-self:stretch}.ai-review-tools select{flex:1 1 140px}.ai-review-tools > .ai-muted{margin-inline-start:0}}
