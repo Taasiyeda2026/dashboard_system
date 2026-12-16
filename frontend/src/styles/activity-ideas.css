@@ -107,3 +107,18 @@
 .ai-bar { position:static; justify-content:flex-start; padding:8px 0; background:transparent; }
 .ai-readonly > div { min-width:0; }
 @media(max-width:640px) { .ai-fields,.ai-readonly { grid-template-columns:minmax(0,1fr); } .ai-counts { grid-template-columns:repeat(3,minmax(0,1fr)); } .ai-count { padding:6px 3px; } .ai-group > summary { padding:8px; gap:6px; } .ai-group__body { padding:8px; } }
+
+/* Instructor form: compact, clearly separated semantic sections. */
+.ai-form-hint { margin:0; color:var(--ds-text-secondary); font-size:.85rem; }
+.ai-form-sections { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
+.ai-form-section { min-width:0; margin:0; padding:12px; border:1px solid var(--ds-border); border-radius:12px; background:var(--ds-surface-subtle); }
+.ai-form-section legend { padding:0 6px; font-size:.95rem; font-weight:700; color:var(--ds-text); }
+.ai-section-number { display:inline-grid; place-items:center; width:25px; height:25px; margin-inline-end:5px; border-radius:7px; color:var(--ds-text); background:var(--ds-accent-soft); font-variant-numeric:tabular-nums; }
+.ai-form-section .ai-fields { grid-template-columns:minmax(0,1fr); gap:12px; }
+.ai-form-section .ai-field__label { font-size:.85rem; color:var(--ds-text); }
+.ai-form-section .ai-input { background:var(--ds-surface); min-height:40px; }
+.ai-form-section textarea.ai-input { min-height:64px; }
+.ai-form-section .ai-input::placeholder { color:var(--ds-text-muted); opacity:1; }
+.ai-form-section .ai-input:focus-visible { outline:2px solid var(--ds-accent); outline-offset:1px; }
+.ai-group__actions { padding-top:6px; }
+@media(max-width:760px) { .ai-form-sections { grid-template-columns:minmax(0,1fr); gap:10px; } }
