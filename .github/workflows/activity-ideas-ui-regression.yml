@@ -1,0 +1,25 @@
+name: Activity Ideas UI Regression
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'frontend/src/screens/activity-ideas.js'
+      - 'frontend/src/activity-ideas/**'
+      - 'frontend/src/styles/activity-ideas.css'
+      - 'tests/activity-ideas-ui.test.mjs'
+      - '.github/workflows/activity-ideas-ui-regression.yml'
+permissions:
+  contents: read
+jobs:
+  activity-ideas:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Run idea approval UI regressions
+        run: node --test tests/activity-ideas-ui.test.mjs tests/activity-ideas-phase1-match.test.mjs tests/service-worker-pwa-cache.test.mjs

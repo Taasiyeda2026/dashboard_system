@@ -24,7 +24,7 @@ const freshView = () => ({
   status: 'idle', error: '', userId: '', tab: '', openRow: '', deepLink: '', access: null,
   work: { instructor: [], approver: [] }, tracking: [], busy: false, rerender: null,
   filters: { q: '', school: '', activity_name: '', approver_name: '', pendingOnly: false },
-  drafts: {}, picks: {}, reasons: {}, expanded: new Map(), history: new Map()
+  saved: new Set(), drafts: {}, picks: {}, reasons: {}, expanded: new Map(), history: new Map()
 });
 let view = freshView();
 
@@ -105,7 +105,7 @@ function fieldInput(field, value, ideaId) {
   const control = field.type === 'textarea'
     ? `<textarea class="ds-input ai-input" rows="2" ${common}>${escapeHtml(value)}</textarea>`
     : `<input class="ds-input ai-input" type="text" ${common} value="${escapeHtml(value)}">`;
-  return `<label class="ai-field"><span class="ai-field__label">${escapeHtml(field.label)}</span>${control}</label>`;
+  return `<label class="ai-field${field.key === 'members' || field.key === 'topic_fit' ? ' ai-field--wide' : ''}"><span class="ai-field__label">${escapeHtml(field.label)}</span>${control}</label>`;
 }
 
 function fieldsReadonly(fields, payload) {
@@ -135,7 +135,7 @@ function historyHtml(idea, fields) {
 }
 
 function openState(idea, fallback) {
-  return view.expanded.has(idea.id) ? view.expanded.get(idea.id) : fallback;
+  return view.expanded.get(idea.id) === true;
 }
 
 function instructorGroupHtml(activity, idea, fields) {
@@ -144,15 +144,15 @@ function instructorGroupHtml(activity, idea, fields) {
   const decision = idea.decision && idea.decision.released ? idea.decision : null;
   const canDelete = idea.status === 'draft' && idea.version_no === 0;
   const body = editable
-    ? `${decisionLine(decision)}${fields.map((field) => fieldInput(field, payload[field.key] || '', idea.id)).join('')}
+    ? `${decisionLine(decision)}<div class="ai-fields">${fields.map((field) => fieldInput(field, payload[field.key] || '', idea.id)).join('')}</div>
        <div class="ai-group__actions">
-         <button type="button" class="ds-btn ds-btn--sm" data-ai-save="${escapeHtml(idea.id)}">שמירה</button>
+         <button type="button" class="ds-btn ds-btn--sm" data-ai-save="${escapeHtml(idea.id)}">שמירה</button>${view.saved.has(idea.id) ? '<span class="ai-muted" data-ai-saved>הטיוטה נשמרה</span>' : ''}
          ${canDelete ? `<button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-ai-delete="${escapeHtml(idea.id)}">מחיקה</button>` : ''}
        </div>`
     : `${decisionLine(decision)}${fieldsReadonly(fields, idea.payload)}`;
   return `<details class="ai-group" data-idea="${escapeHtml(idea.id)}" ${openState(idea, editable) ? 'open' : ''}>
     <summary><span class="ai-group__no">קבוצה ${escapeHtml(idea.group_no)}</span>
-      <span class="ai-group__name">${escapeHtml(payload.name || '')}</span>${statusChip(idea.status)}</summary>
+      <span class="ai-group__name">${escapeHtml(payload.name || '')}</span>${statusChip(idea.status)}<span class="ai-chevron" aria-hidden="true"></span></summary>
     <div class="ai-group__body">${body}${historyHtml(idea, fields)}</div></details>`;
 }
 
@@ -173,7 +173,7 @@ function approverGroupHtml(activity, idea, fields) {
   const shown = released ? decisionLine(idea.decision) : decisionLine(previousDecision(idea), { previous: true });
   return `<details class="ai-group" data-idea="${escapeHtml(idea.id)}" ${openState(idea, pending) ? 'open' : ''}>
     <summary><span class="ai-group__no">קבוצה ${escapeHtml(idea.group_no)}</span>
-      <span class="ai-group__name">${escapeHtml(idea.payload?.name || '')}</span>${statusChip(own && pending ? own.decision : idea.status)}</summary>
+      <span class="ai-group__name">${escapeHtml(idea.payload?.name || '')}</span>${statusChip(own && pending ? own.decision : idea.status)}<span class="ai-chevron" aria-hidden="true"></span></summary>
     <div class="ai-group__body">${fieldsReadonly(fields, idea.payload)}${shown}${controls}${historyHtml(idea, fields)}</div></details>`;
 }
 
@@ -204,17 +204,21 @@ function activityListHtml(list, role) {
 function detailHeader(activity, list, extra = '') {
   return `<div class="ai-detail__head">
     ${list.length > 1 ? '<button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-ai-back aria-label="חזרה לרשימה">חזרה</button>' : ''}
-    <h2 class="ai-detail__title">${escapeHtml(activityTitle(activity))}</h2>
+    <div class="ai-heading"><h2 class="ai-detail__title">${escapeHtml([activity.school, activity.authority].filter(Boolean).join(' – '))}</h2><span class="ai-muted">${escapeHtml([activity.activity_name, [activity.grade, activity.class_group].filter(Boolean).join(' ')].filter(Boolean).join(' · '))}</span></div>
     <div class="ai-detail__meta">
       ${activity.due_date ? `<span class="ai-pill${isOverdue(activity.due_date) ? ' ai-pill--late' : ''}">עד ${escapeHtml(dateHe(activity.due_date))}</span>` : ''}
       ${(activity.topics || []).map((topic) => `<span class="ai-pill ai-pill--topic">נושא מחייב: ${escapeHtml(topic)}</span>`).join('')}
       ${extra}</div></div>`;
 }
 
+function countsHtml(activity) {
+  const c = statusCounts(activity.ideas || []);
+  return '<div class="ai-counts">' + [[c.groups,'קבוצות',''],[c.draft,'טיוטות',''],[c.submitted,'ממתינים',''],[c.approved,'מאושרים','approved'],[c.needs_fix+c.rejected,'לטיפול','needs_fix']].map(([n,label,kind]) => '<div class="ai-count '+kind+'"><strong>'+n+'</strong><span>'+label+'</span></div>').join('') + '</div>';
+}
 function instructorDetailHtml(activity, list) {
   const fields = visibleFields(activity);
   const editableExists = (activity.ideas || []).some(ideaIsEditable);
-  return `<div class="ai-detail" data-activity="${escapeHtml(activity.row_id)}">${detailHeader(activity, list)}
+  return `<div class="ai-detail" data-activity="${escapeHtml(activity.row_id)}">${detailHeader(activity, list)}${countsHtml(activity)}
     <div class="ai-groups">${(activity.ideas || []).map((idea) => instructorGroupHtml(activity, idea, fields)).join('')}</div>
     <div class="ai-bar"><button type="button" class="ds-btn ds-btn--sm" data-ai-add>הוספת קבוצה</button>
       <button type="button" class="ds-btn ds-btn--sm ds-btn--primary" data-ai-submit ${editableExists ? '' : 'disabled'}>הגשה לבדיקה</button></div></div>`;
@@ -225,7 +229,7 @@ function approverDetailHtml(activity, list) {
   const pending = pendingIdeas(activity).length;
   const ready = readyToRelease(activity);
   return `<div class="ai-detail" data-activity="${escapeHtml(activity.row_id)}">${detailHeader(activity, list,
-    activity.instructors ? `<span class="ai-pill">${escapeHtml(activity.instructors)}</span>` : '')}
+    activity.instructors ? `<span class="ai-pill">${escapeHtml(activity.instructors)}</span>` : '')}${countsHtml(activity)}
     <div class="ai-groups">${(activity.ideas || []).map((idea) => approverGroupHtml(activity, idea, fields)).join('')
       || dsEmptyState('לא הוגשו רעיונות')}</div>
     <div class="ai-bar"><button type="button" class="ds-btn ds-btn--sm ds-btn--primary" data-ai-release ${ready ? '' : 'disabled'}
@@ -342,7 +346,13 @@ function bindOnce(root) {
   root.__aiBound = true;
   root.addEventListener('toggle', (event) => {
     const node = event.target.closest?.('details[data-idea]');
-    if (node) view.expanded.set(node.dataset.idea, node.open);
+    if (!node || event.target !== node || !root.contains(node)) return;
+    view.expanded.set(node.dataset.idea, node.open);
+    if (node.open) {
+      root.querySelectorAll('details[data-idea][open]').forEach(other => {
+        if (other !== node) { other.open = false; view.expanded.set(other.dataset.idea, false); }
+      });
+    }
   }, true);
 
   root.addEventListener('change', (event) => {
@@ -361,6 +371,8 @@ function bindOnce(root) {
     }
   });
   root.addEventListener('input', (event) => {
+    const field = event.target.closest('[data-ai-field]');
+    if (field) { const group = field.closest('[data-idea]'); if (group) { view.saved.delete(group.dataset.idea); group.querySelector('[data-ai-saved]')?.remove(); } }
     const filter = event.target.closest('[data-ai-filter="q"]');
     if (!filter) return;
     view.filters.q = filter.value;
@@ -375,7 +387,7 @@ function bindOnce(root) {
   root.addEventListener('click', (event) => {
     const hit = (selector) => event.target.closest(selector);
     const tab = hit('[data-ai-tab]');
-    if (tab) { captureInputs(root); view.tab = tab.dataset.aiTab; view.openRow = ''; view.rerender?.(); return; }
+    if (tab) { captureInputs(root); view.tab = tab.dataset.aiTab; const list = view.work[view.tab] || []; view.openRow = list.length === 1 ? list[0].row_id : ''; view.rerender?.(); return; }
     const open = hit('[data-ai-open]');
     if (open) { view.openRow = open.dataset.aiOpen; view.rerender?.(); return; }
     if (hit('[data-ai-back]')) { captureInputs(root); view.openRow = ''; view.rerender?.(); return; }
@@ -385,10 +397,11 @@ function bindOnce(root) {
     const activity = currentActivity();
     if (!activity) return;
     const save = hit('[data-ai-save]');
-    if (save) { void guarded(root, () => saveIdeaNow(activity, save.dataset.aiSave), 'נשמר'); return; }
+    if (save) { void guarded(root, async () => { await saveIdeaNow(activity, save.dataset.aiSave); view.saved.add(save.dataset.aiSave); }, 'הטיוטה נשמרה'); return; }
     if (hit('[data-ai-add]')) {
       void guarded(root, async () => {
         const created = await ideasApi.saveIdea(activity.row_id, null, {});
+        view.expanded.clear();
         view.expanded.set(created.id, true);
       });
       return;
