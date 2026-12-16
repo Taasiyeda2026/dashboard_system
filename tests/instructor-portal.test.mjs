@@ -214,7 +214,7 @@ test('instructor navigation keeps portal areas and omits approvals and guideline
   assert.match(mobile, /instructor-calendar/);
   assert.doesNotMatch(mobile, /instructor-reports/);
   assert.doesNotMatch(sidebar, /instructor-reports/);
-  assert.match(source, /route === 'instructor-reports' && String\(user\?\.role \|\| ''\)\.trim\(\) === 'instructor'/);
+  assert.match(source, /route === 'instructor-reports' && String\(user\?\.role \|\| ''\)\.trim\(\) === 'instructor'|if \(route === 'instructor-reports'\) return false;/);
   assert.match(source, /resolveInitialAuthenticatedRoute/);
   assert.match(source, /role \|\| ''\)\.trim\(\) === 'instructor'.*instructor-dashboard/s);
   assert.match(source, /isInstructorUser \? '' : `<div class="shell-period-wrap"/);

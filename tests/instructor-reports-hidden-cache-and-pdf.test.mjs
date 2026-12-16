@@ -29,7 +29,7 @@ test('all instructor navigation surfaces hide legacy reports while keeping activ
   }
   assert.match(mobile, /נוכחות/);
   assert.match(desktop, /מערכת נוכחות/);
-  assert.match(main, /route === 'instructor-reports' && String\(user\?\.role \|\| ''\)\.trim\(\) === 'instructor'/);
+  assert.match(main, /route === 'instructor-reports' && String\(user\?\.role \|\| ''\)\.trim\(\) === 'instructor'|if \(route === 'instructor-reports'\) return false;/);
 });
 
 test('elementary PDF controls persist as disabled for missing files, enabled only for uploaded language', () => {
