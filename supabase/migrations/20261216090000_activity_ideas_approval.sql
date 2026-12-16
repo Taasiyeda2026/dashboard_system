@@ -60,7 +60,6 @@ create table public.activity_idea_settings (
   activity_id bigint primary key references public.activities(id) on delete restrict,
   is_required boolean not null default false,
   due_date date,
-  approver_user_id text,
   required_topic text,
   template_key text not null references public.activity_idea_templates(template_key),
   created_at timestamptz not null default now(),
@@ -214,13 +213,50 @@ language sql stable security definer set search_path='' as $$
   )
 $$;
 
-create function public.activity_idea_approver(p_activity_id bigint) returns boolean
+-- The actor is involved in the activity as staff: linked by employee id (any role) or named as its instructor.
+create function public.activity_idea_involved(p_activity_id bigint, p_user_id text) returns boolean
 language sql stable security definer set search_path='' as $$
   select exists (
-    select 1 from public.activity_idea_settings s
-    where s.activity_id = p_activity_id and s.is_required
-      and s.approver_user_id is not null and s.approver_user_id = public.app_current_user_id()
+    select 1 from public.users u join public.activities a on a.id = p_activity_id
+    where u.user_id = p_user_id
+      and (a.emp_id::text = any(array[u.user_id, nullif(u.emp_id, '')])
+           or a.emp_id_2::text = any(array[u.user_id, nullif(u.emp_id, '')])
+           or (public.activity_idea_norm(coalesce(nullif(btrim(u.full_name), ''), nullif(btrim(u.name), ''), nullif(btrim(u.username), ''))) <> ''
+               and public.activity_idea_norm(coalesce(nullif(btrim(u.full_name), ''), nullif(btrim(u.name), ''), nullif(btrim(u.username), '')))
+                   in (public.activity_idea_norm(a.instructor_name), public.activity_idea_norm(a.instructor_name_2))))
   )
+$$;
+
+-- Approver = the activity manager already stored on the activity (no second definition).
+-- When that manager is also staffed on the activity, or no active user matches the name, the approval
+-- moves to the active operation managers who are not involved in it. Admins can always decide.
+create function public.activity_idea_approver_ids(p_activity_id bigint) returns setof text
+language sql stable security definer set search_path='' as $$
+  with mgr as (
+    select u.user_id from public.users u join public.activities a on a.id = p_activity_id
+    where u.is_active and u.role <> 'instructor'
+      and public.activity_idea_norm(a.activity_manager) <> ''
+      and public.activity_idea_norm(coalesce(nullif(btrim(u.full_name), ''), nullif(btrim(u.name), ''), nullif(btrim(u.username), '')))
+          = public.activity_idea_norm(a.activity_manager)
+      and not public.activity_idea_involved(p_activity_id, u.user_id)
+  )
+  select user_id from mgr
+  union all
+  select u.user_id from public.users u
+  where u.is_active and u.role = 'operation_manager' and not exists (select 1 from mgr)
+    and not public.activity_idea_involved(p_activity_id, u.user_id)
+$$;
+
+create function public.activity_idea_approver_names(p_activity_id bigint) returns text
+language sql stable security definer set search_path='' as $$
+  select string_agg(coalesce(nullif(btrim(u.full_name), ''), nullif(btrim(u.name), ''), u.username, u.user_id), ' · ' order by u.user_id)
+  from public.users u where u.user_id in (select public.activity_idea_approver_ids(p_activity_id))
+$$;
+
+create function public.activity_idea_approver(p_activity_id bigint) returns boolean
+language sql stable security definer set search_path='' as $$
+  select exists (select 1 from public.activity_idea_settings s where s.activity_id = p_activity_id and s.is_required)
+    and public.app_current_user_id() in (select public.activity_idea_approver_ids(p_activity_id))
 $$;
 
 create function public.activity_idea_reviewer(p_activity_id bigint) returns boolean
@@ -343,7 +379,7 @@ declare
   bad text[];
   a record;
   cur public.activity_idea_settings;
-  nxt_required boolean; nxt_due date; nxt_approver text; nxt_topic text; nxt_template text;
+  nxt_required boolean; nxt_due date; nxt_topic text; nxt_template text;
   n integer := 0;
   unresolved text[] := '{}';
 begin
@@ -364,7 +400,6 @@ begin
     select * into cur from public.activity_idea_settings where activity_id = a.id;
     nxt_required := case when p_changes ? 'is_required' then coalesce((p_changes->>'is_required')::boolean, false) else coalesce(cur.is_required, false) end;
     nxt_due := case when p_changes ? 'due_date' then nullif(p_changes->>'due_date', '')::date else cur.due_date end;
-    nxt_approver := case when p_changes ? 'approver_user_id' then nullif(btrim(p_changes->>'approver_user_id'), '') else cur.approver_user_id end;
     nxt_topic := case when p_changes ? 'required_topic' then nullif(btrim(p_changes->>'required_topic'), '') else cur.required_topic end;
     nxt_template := coalesce(
       case when p_changes ? 'template_key' then nullif(p_changes->>'template_key', '') else null end,
@@ -373,16 +408,10 @@ begin
         where public.activity_idea_norm(a.activity_name) like '%' || public.activity_idea_norm(p) || '%'
         order by length(p) desc limit 1));
     if nxt_template is null then unresolved := array_append(unresolved, a.row_id); continue; end if;
-    if nxt_required then
-      if nxt_approver is null then raise exception 'activity_ideas_approver_required:%', a.row_id; end if;
-      if not exists (select 1 from public.users u where u.user_id = nxt_approver and u.is_active and u.role <> 'instructor') then
-        raise exception 'activity_ideas_approver_invalid:%', a.row_id;
-      end if;
-    end if;
-    insert into public.activity_idea_settings(activity_id, is_required, due_date, approver_user_id, required_topic, template_key, updated_by)
-      values (a.id, nxt_required, nxt_due, nxt_approver, nxt_topic, nxt_template, auth.uid())
+    insert into public.activity_idea_settings(activity_id, is_required, due_date, required_topic, template_key, updated_by)
+      values (a.id, nxt_required, nxt_due, nxt_topic, nxt_template, auth.uid())
     on conflict (activity_id) do update set is_required = excluded.is_required, due_date = excluded.due_date,
-      approver_user_id = excluded.approver_user_id, required_topic = excluded.required_topic,
+      required_topic = excluded.required_topic,
       template_key = excluded.template_key, updated_by = auth.uid();
     n := n + 1;
   end loop;
@@ -411,7 +440,7 @@ begin
   return coalesce((
     select jsonb_agg(jsonb_build_object(
       'row_id', a.row_id, 'is_required', coalesce(s.is_required, false), 'due_date', s.due_date,
-      'approver_user_id', s.approver_user_id, 'required_topic', s.required_topic, 'template_key', s.template_key,
+      'approver_name', public.activity_idea_approver_names(a.id), 'required_topic', s.required_topic, 'template_key', s.template_key,
       'has_ideas', exists (select 1 from public.activity_ideas i where i.activity_id = a.id)) order by a.id)
     from public.activities a left join public.activity_idea_settings s on s.activity_id = a.id
     where a.row_id = any(p_row_ids) and a.activity_season = 'school_2027'), '[]'::jsonb);
@@ -424,10 +453,6 @@ begin
     raise exception 'activity_ideas_forbidden' using errcode = '42501';
   end if;
   return jsonb_build_object(
-    'approvers', coalesce((select jsonb_agg(jsonb_build_object('user_id', u.user_id,
-        'name', coalesce(nullif(btrim(u.full_name), ''), nullif(btrim(u.name), ''), u.username, u.user_id))
-        order by coalesce(nullif(btrim(u.full_name), ''), nullif(btrim(u.name), ''), u.username, u.user_id))
-      from public.users u where u.is_active and u.role <> 'instructor'), '[]'::jsonb),
     'templates', coalesce((select jsonb_agg(jsonb_build_object('template_key', template_key, 'label', label) order by label)
       from public.activity_idea_templates), '[]'::jsonb));
 end $$;
@@ -445,9 +470,9 @@ begin
       where s.is_required and a.activity_season = 'school_2027' and public.activity_idea_assigned(s.activity_id)),
     'approver', exists (select 1 from public.activity_idea_settings s join public.activities a on a.id = s.activity_id
       where s.is_required and a.activity_season = 'school_2027'
-        and (is_admin or s.approver_user_id = public.app_current_user_id())),
+        and (is_admin or public.activity_idea_approver(s.activity_id))),
     'tracker', is_admin or v_role = 'operation_manager' or exists (select 1 from public.activity_idea_settings s
-      where s.is_required and s.approver_user_id = public.app_current_user_id()),
+      where s.is_required and public.activity_idea_approver(s.activity_id)),
     'configurator', public.activity_allowed('can_edit_direct'),
     'pending_mail', (select count(*) from public.activity_idea_mail_queue q
       where q.requested_by = uid and q.sent_at is null and q.attempts < 5));
@@ -456,7 +481,7 @@ end $$;
 -- ---------------------------------------------------------------- workspace read
 create function public.activity_ideas_workspace(p_view text) returns jsonb
 language plpgsql stable security definer set search_path='' as $$
-declare uid_user text := public.app_current_user_id(); is_admin boolean := public.activity_idea_is_admin(); result jsonb;
+declare is_admin boolean := public.activity_idea_is_admin(); result jsonb;
 begin
   if auth.uid() is null or p_view not in ('instructor', 'approver') then
     raise exception 'activity_ideas_forbidden' using errcode = '42501';
@@ -470,8 +495,7 @@ begin
       'due_date', s.due_date, 'template_key', s.template_key,
       'template', jsonb_build_object('label', t.label, 'fields', t.fields),
       'topics', to_jsonb(public.activity_idea_topics(a.id)),
-      'approver_name', (select coalesce(nullif(btrim(u.full_name), ''), nullif(btrim(u.name), ''), u.username, u.user_id)
-                        from public.users u where u.user_id = s.approver_user_id),
+      'approver_name', public.activity_idea_approver_names(a.id),
       'ideas', coalesce((
         select jsonb_agg(jsonb_build_object(
           'id', i.id, 'group_no', i.group_no, 'status', i.status, 'version_no', i.version_no,
@@ -494,7 +518,7 @@ begin
     join public.activity_idea_templates t on t.template_key = s.template_key
     where s.is_required
       and case when p_view = 'instructor' then public.activity_idea_assigned(a.id)
-               else (is_admin or s.approver_user_id = uid_user) end
+               else (is_admin or public.activity_idea_approver(a.id)) end
   ) q;
   return jsonb_build_object('activities', result);
 end $$;
@@ -570,7 +594,7 @@ begin
   if not found or not s.is_required or not public.activity_idea_assigned(a.id) then
     raise exception 'activity_ideas_forbidden' using errcode = '42501';
   end if;
-  if s.approver_user_id is null then raise exception 'activity_ideas_approver_required'; end if;
+  if not exists (select 1 from public.activity_idea_approver_ids(a.id)) then raise exception 'activity_ideas_approver_required'; end if;
   has_topic := array_length(public.activity_idea_topics(a.id), 1) > 0;
   for i in
     select x.* from public.activity_ideas x
@@ -601,7 +625,8 @@ begin
     values (a.id, case when resubmit then 'resubmitted' else 'submitted' end,
             jsonb_build_object('count', array_length(ids, 1), 'groups', to_jsonb(groups)), actor)
     returning id into ev;
-  insert into public.activity_idea_mail_queue(event_id, recipient_user_id) values (ev, s.approver_user_id);
+  insert into public.activity_idea_mail_queue(event_id, recipient_user_id)
+    select ev, x from public.activity_idea_approver_ids(a.id) x on conflict do nothing;
   return jsonb_build_object('submitted', array_length(ids, 1), 'event_id', ev);
 end $$;
 
@@ -611,7 +636,8 @@ returns jsonb language plpgsql security definer set search_path='' as $$
 declare i public.activity_ideas; u public.users;
 begin
   select * into i from public.activity_ideas where id = p_idea_id for update;
-  if not found or not public.activity_idea_reviewer(i.activity_id) or public.activity_idea_assigned(i.activity_id) then
+  if not found or not public.activity_idea_reviewer(i.activity_id) or public.activity_idea_assigned(i.activity_id)
+     or public.activity_idea_involved(i.activity_id, public.app_current_user_id()) then
     raise exception 'activity_ideas_forbidden' using errcode = '42501';
   end if;
   if p_decision not in ('approved', 'needs_fix', 'rejected') then raise exception 'activity_ideas_decision_invalid'; end if;
@@ -637,7 +663,8 @@ begin
   select * into a from public.activities where row_id = p_activity_row_id and activity_season = 'school_2027';
   if not found then raise exception 'activity_ideas_not_found'; end if;
   select * into s from public.activity_idea_settings where activity_id = a.id for update;
-  if not found or not public.activity_idea_reviewer(a.id) or public.activity_idea_assigned(a.id) then
+  if not found or not public.activity_idea_reviewer(a.id) or public.activity_idea_assigned(a.id)
+     or public.activity_idea_involved(a.id, public.app_current_user_id()) then
     raise exception 'activity_ideas_forbidden' using errcode = '42501';
   end if;
   select array_agg(i.group_no order by i.group_no) into missing
@@ -674,10 +701,10 @@ end $$;
 -- ---------------------------------------------------------------- tracking
 create function public.activity_ideas_tracking() returns jsonb
 language plpgsql stable security definer set search_path='' as $$
-declare uid_user text := public.app_current_user_id(); wide boolean := public.activity_idea_is_admin() or public.app_current_role() = 'operation_manager';
+declare wide boolean := public.activity_idea_is_admin() or public.app_current_role() = 'operation_manager';
 begin
   if auth.uid() is null or not (wide or exists (select 1 from public.activity_idea_settings s
-      where s.is_required and s.approver_user_id = uid_user)) then
+      where s.is_required and public.activity_idea_approver(s.activity_id))) then
     raise exception 'activity_ideas_forbidden' using errcode = '42501';
   end if;
   return coalesce((
@@ -685,8 +712,7 @@ begin
       'row_id', a.row_id, 'school', a.school, 'authority', a.authority, 'activity_name', a.activity_name,
       'grade', concat_ws(' ', nullif(btrim(a.grade), ''), nullif(btrim(a.class_group), '')),
       'instructors', concat_ws(' · ', nullif(btrim(a.instructor_name), ''), nullif(btrim(a.instructor_name_2), '')),
-      'approver_name', (select coalesce(nullif(btrim(u.full_name), ''), nullif(btrim(u.name), ''), u.username, u.user_id)
-                        from public.users u where u.user_id = s.approver_user_id),
+      'approver_name', public.activity_idea_approver_names(a.id),
       'funding', coalesce(nullif(btrim(concat_ws(' · ', a.funding, (select string_agg(f.name, ' · ') from public.activity_funding_sources x
                   join public.funding_sources f on f.id = x.funding_source_id where x.activity_id = a.id))), ''), ''),
       'due_date', s.due_date,
@@ -699,11 +725,12 @@ begin
         count(*) filter (where i.status = 'submitted') pending, count(*) filter (where i.status = 'needs_fix') needs_fix,
         count(*) filter (where i.status = 'approved') approved, count(*) filter (where i.status = 'rejected') rejected
       from public.activity_ideas i where i.activity_id = a.id) c
-    where s.is_required and (wide or s.approver_user_id = uid_user)), '[]'::jsonb);
+    where s.is_required and (wide or public.activity_idea_approver(a.id))), '[]'::jsonb);
 end $$;
 
 -- ---------------------------------------------------------------- grants
 revoke all on function
+  public.activity_idea_involved(bigint, text), public.activity_idea_approver_ids(bigint), public.activity_idea_approver_names(bigint),
   public.activity_idea_norm(text), public.activity_idea_is_admin(), public.activity_idea_assigned(bigint),
   public.activity_idea_approver(bigint), public.activity_idea_reviewer(bigint), public.activity_idea_can_read(bigint),
   public.activity_idea_activity_of(uuid), public.activity_idea_actor_name(), public.activity_idea_topics(bigint),

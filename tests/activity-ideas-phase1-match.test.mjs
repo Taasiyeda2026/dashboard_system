@@ -26,10 +26,11 @@ test('ambiguous or missing matches are reported, not guessed', () => {
 
 test('phase-1 expectation is 22 + 2 + 6 and SQL is grouped per setting set', () => {
   assert.deepEqual(PHASE1_EXPECTED, { 'ביומימיקרי': 22, 'ביומימיקרי לחטיבה': 2, 'בינה מלאכותית': 6 });
-  const result = matchRows([rowOf(), rowOf()], [activity('A'), activity('B')], { expected: {}, approverMap: { m1: 'u7' } });
-  const sql = buildSql(result.matched);
+  const result = matchRows([rowOf(), rowOf()], [activity('A'), activity('B')], { expected: {} });
+  const sql = buildSql(result.matched).split('commit;')[0];
   assert.match(sql, /apply_idea_settings\(array\['A', 'B'\]/);
-  assert.match(sql, /"approver_user_id":"u7"/);
+  assert.match(sql, /\{"is_required":true\}/);
+  assert.doesNotMatch(sql, /approver/);
   assert.equal(matchRows([rowOf()], [activity('A')]).countsOk, false);
 });
 
@@ -41,4 +42,16 @@ test('sheet headers "שם פעילות" are read and rows of other programs are 
   const { inScope, outOfScope } = splitPhase1Rows(rows);
   assert.deepEqual(inScope.map((row) => row.course), ['ביומימיקרי']);
   assert.deepEqual(outOfScope.map((row) => row.course), ['רוקחים עולם']);
+});
+
+test('a pinned row is assigned despite a funding difference only when everything else matches; funding is never touched', () => {
+  const live = { ...activity('A'), funding: 'חוזה עצמאי' };
+  const parsed = [rowOf({ 'מימון': 'גפן' })];
+  assert.equal(matchRows(parsed, [live], { expected: {} }).mismatches.length, 1);
+  const pinned = matchRows(parsed, [live], { expected: {}, pins: { 2: 'A' } });
+  assert.equal(pinned.matched.length, 1);
+  assert.equal(pinned.mismatches.length, 0);
+  assert.doesNotMatch(buildSql(pinned.matched).split('commit;')[0], /funding|מימון/);
+  const wrongSchool = matchRows([rowOf({ 'בית ספר': 'אחר', 'מימון': 'גפן' })], [live], { expected: {}, pins: { 2: 'A' } });
+  assert.match(wrongSchool.mismatches[0].reason, /אינו תקף/);
 });

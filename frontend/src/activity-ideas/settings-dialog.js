@@ -20,12 +20,11 @@ export function visibleActivityRows(root) {
 }
 
 /** Only the fields the user filled are sent for several activities; a single activity sends all. */
-export function buildChanges({ single, required, due, approver, topic, template }) {
+export function buildChanges({ single, required, due, topic, template }) {
   const changes = {};
   if (required === 'yes') changes.is_required = true;
   else if (required === 'no') changes.is_required = false;
   if (single || due) changes.due_date = due || null;
-  if (single || approver) changes.approver_user_id = approver || null;
   if (single || topic) changes.required_topic = topic || null;
   if (template) changes.template_key = template;
   return changes;
@@ -39,7 +38,6 @@ function dialogHtml(rows, options, settings) {
       <input type="checkbox" value="${escapeHtml(row.row_id)}" data-cfg-row><span>${escapeHtml(row.label)}</span>
       ${current?.is_required ? '<span class="ai-pill ai-pill--topic">חובה</span>' : ''}</label>`;
   }).join('');
-  const approverOptions = options.approvers.map((user) => `<option value="${escapeHtml(user.user_id)}">${escapeHtml(user.name)}</option>`).join('');
   const templateOptions = options.templates.map((item) => `<option value="${escapeHtml(item.template_key)}">${escapeHtml(item.label)}</option>`).join('');
   return `<div class="ai-cfg" dir="rtl">
     <div class="ai-cfg__tools"><input type="search" class="ds-input ds-input--sm" data-cfg-search placeholder="חיפוש" aria-label="חיפוש">
@@ -49,8 +47,6 @@ function dialogHtml(rows, options, settings) {
       <label class="ai-field"><span class="ai-field__label">חובת הגשת רעיונות</span>
         <select class="ds-input" data-cfg-required><option value="">ללא שינוי</option><option value="yes">כן</option><option value="no">לא</option></select></label>
       <label class="ai-field"><span class="ai-field__label">תאריך אחרון להגשה</span><input class="ds-input" type="date" data-cfg-due></label>
-      <label class="ai-field"><span class="ai-field__label">מנהל מאשר</span>
-        <select class="ds-input" data-cfg-approver><option value="">ללא שינוי</option>${approverOptions}</select></label>
       <label class="ai-field"><span class="ai-field__label">נושא מחייב נוסף</span><input class="ds-input" type="text" maxlength="200" data-cfg-topic></label>
       <label class="ai-field"><span class="ai-field__label">טופס</span>
         <select class="ds-input" data-cfg-template><option value="">לפי הקורס</option>${templateOptions}</select></label>
@@ -85,7 +81,6 @@ export async function openActivityIdeasSettings({ ui, root }) {
     const current = byRow.get(ids[0]) || {};
     field('required').value = '';
     field('due').value = current.due_date || '';
-    field('approver').value = current.approver_user_id || '';
     field('topic').value = current.required_topic || '';
     field('template').value = current.template_key || '';
   };
@@ -108,7 +103,7 @@ export async function openActivityIdeasSettings({ ui, root }) {
     if (!ids.length) { showToast('יש לבחור פעילות', 'error'); return; }
     const changes = buildChanges({
       single: ids.length === 1, required: field('required').value, due: field('due').value,
-      approver: field('approver').value, topic: field('topic').value.trim(), template: field('template').value
+      topic: field('topic').value.trim(), template: field('template').value
     });
     if (!Object.keys(changes).length) { showToast('לא בוצע שינוי', 'error'); return; }
     save.disabled = true;

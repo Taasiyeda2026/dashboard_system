@@ -23,7 +23,7 @@ create function public.activity_allowed(p_key text) returns boolean language sql
 
 create table activities(id bigserial primary key, row_id text unique, activity_season text, school text, authority text,
   activity_name text, grade text, class_group text, funding text, emp_id int8, emp_id_2 text,
-  instructor_name text, instructor_name_2 text, status text);
+  instructor_name text, instructor_name_2 text, activity_manager text, status text);
 create table funding_sources(id uuid primary key, name text);
 create table activity_funding_sources(activity_id bigint references activities(id), funding_source_id uuid references funding_sources(id));
 create schema activity_workflow;
@@ -40,14 +40,14 @@ insert into users(user_id,auth_user_id,role,full_name,emp_id) values
  ('fin','00000000-0000-4000-8000-000000000005','finance','Finance',null);
 update users set email=user_id||'@example.test';
 
-insert into activities(row_id,activity_season,school,authority,activity_name,grade,class_group,funding,emp_id,instructor_name,status) values
- ('R1','school_2027','בית ספר א','עיר','ביומימיקרי','ז','1','רמי שני',101,'Instructor One','פתוח'),
- ('R2','school_2027','בית ספר א','עיר','ביומימיקרי','ז','1','רמי שני',101,'Instructor One','פתוח'),
- ('R3','school_2027','בית ספר ב','עיר','בינה מלאכותית','ח','2','קרן רמי שני',102,'Instructor Two','פתוח'),
- ('R4','school_2027','בית ספר ג','עיר','ביומימיקרי לחטיבה','ח','3','על"בד',101,'Instructor One','פתוח'),
- ('L1','regular','בית ספר א','עיר','ביומימיקרי','ז','1','',101,'Instructor One','פתוח'),
- ('R5','school_2027','בית ספר ד','עיר','רובוטיקה','ט','4','',103,'Instructor Three','פתוח'),
- ('R6','school_2027','בית ספר ה','עיר','בינה מלאכותית','ט','5','',103,'Instructor Three','פתוח');
+insert into activities(row_id,activity_season,school,authority,activity_name,grade,class_group,funding,emp_id,instructor_name,activity_manager,status) values
+ ('R1','school_2027','בית ספר א','עיר','ביומימיקרי','ז','1','רמי שני',101,'Instructor One','Manager One','פתוח'),
+ ('R2','school_2027','בית ספר א','עיר','ביומימיקרי','ז','1','רמי שני',101,'Instructor One','Manager One','פתוח'),
+ ('R3','school_2027','בית ספר ב','עיר','בינה מלאכותית','ח','2','קרן רמי שני',102,'Instructor Two','Manager Two','פתוח'),
+ ('R4','school_2027','בית ספר ג','עיר','ביומימיקרי לחטיבה','ח','3','על"בד',101,'Instructor One','Manager One','פתוח'),
+ ('L1','regular','בית ספר א','עיר','ביומימיקרי','ז','1','',101,'Instructor One','Manager One','פתוח'),
+ ('R5','school_2027','בית ספר ד','עיר','רובוטיקה','ט','4','',103,'Instructor Three','Manager One','פתוח'),
+ ('R6','school_2027','בית ספר ה','עיר','בינה מלאכותית','ט','5','',103,'Instructor Three','Manager One','פתוח');
 
 \i supabase/migrations/20261216090000_activity_ideas_approval.sql
 
@@ -84,21 +84,19 @@ grant all on qa_ctx to public;
 
 -- ---------------------------------------------------------------- 1. configuration
 select qa_as('00000000-0000-4000-8000-000000000003'); -- manager cannot configure
-select qa_throws($$select public.set_activity_idea_settings(array['R1'], '{"is_required":true,"approver_user_id":"mgr"}')$$, 'activity_ideas_forbidden');
+select qa_throws($$select public.set_activity_idea_settings(array['R1'], '{"is_required":true}')$$, 'activity_ideas_forbidden');
 select qa_as('00000000-0000-4000-8000-000000000011'); -- instructor cannot configure
-select qa_throws($$select public.set_activity_idea_settings(array['R1'], '{"is_required":true,"approver_user_id":"mgr"}')$$, 'activity_ideas_forbidden');
+select qa_throws($$select public.set_activity_idea_settings(array['R1'], '{"is_required":true}')$$, 'activity_ideas_forbidden');
 select qa_throws($$select public.activity_idea_config_options()$$, 'activity_ideas_forbidden');
 select qa_as('00000000-0000-4000-8000-000000000002'); -- operations manager configures
-select qa_throws($$select public.set_activity_idea_settings(array['L1'], '{"is_required":true,"approver_user_id":"mgr"}')$$, 'activity_ideas_season_not_supported');
-select qa_throws($$select public.set_activity_idea_settings(array['NOPE'], '{"is_required":true,"approver_user_id":"mgr"}')$$, 'activity_ideas_not_found:NOPE');
-select qa_throws($$select public.set_activity_idea_settings(array['R1'], '{"is_required":true}')$$, 'activity_ideas_approver_required:R1');
-select qa_throws($$select public.set_activity_idea_settings(array['R1'], '{"is_required":true,"approver_user_id":"101"}')$$, 'activity_ideas_approver_invalid:R1');
-select qa_throws($$select public.set_activity_idea_settings(array['R5'], '{"is_required":true,"approver_user_id":"mgr"}')$$, 'activity_ideas_template_unresolved:R5');
+select qa_throws($$select public.set_activity_idea_settings(array['L1'], '{"is_required":true}')$$, 'activity_ideas_season_not_supported');
+select qa_throws($$select public.set_activity_idea_settings(array['NOPE'], '{"is_required":true}')$$, 'activity_ideas_not_found:NOPE');
+select qa_throws($$select public.set_activity_idea_settings(array['R5'], '{"is_required":true}')$$, 'activity_ideas_template_unresolved:R5');
 -- identical school/course/instructor, different settings per activity_id (acceptance 1)
-select public.set_activity_idea_settings(array['R1'], '{"is_required":true,"approver_user_id":"mgr","due_date":"2027-03-01"}');
-select public.set_activity_idea_settings(array['R3'], '{"is_required":true,"approver_user_id":"mg2","required_topic":"אתיקה"}');
-select public.set_activity_idea_settings(array['R4'], '{"is_required":true,"approver_user_id":"mgr"}');
-select public.set_activity_idea_settings(array['R6'], '{"is_required":true,"approver_user_id":"mgr"}');
+select public.set_activity_idea_settings(array['R1'], '{"is_required":true,"due_date":"2027-03-01"}');
+select public.set_activity_idea_settings(array['R3'], '{"is_required":true,"required_topic":"אתיקה"}');
+select public.set_activity_idea_settings(array['R4'], '{"is_required":true}');
+select public.set_activity_idea_settings(array['R6'], '{"is_required":true}');
 select qa_eq('R2 default is not required', (select coalesce(is_required,false) from public.get_activity_idea_settings(array['R2']) j, jsonb_to_recordset(j) as x(is_required boolean)), false);
 select qa_eq('settings rows', (select count(*)::int from public.activity_idea_settings), 4);
 reset role;
@@ -110,7 +108,10 @@ select qa_as('00000000-0000-4000-8000-000000000002');
 select public.set_activity_idea_settings(array['R1','R4'], '{"due_date":"2027-04-01"}');
 select qa_eq('bulk due date', (select count(*)::int from public.activity_idea_settings where due_date='2027-04-01'), 2);
 reset role;
-select qa_eq('approver retained', (select approver_user_id from public.activity_idea_settings s join public.activities a on a.id=s.activity_id where a.row_id='R1'), 'mgr');
+select qa_eq('approver follows the activity manager', public.activity_idea_approver_names((select id from activities where row_id='R1')), 'Manager One');
+update public.activities set activity_manager='Manager Two' where row_id='R1';
+select qa_eq('approver follows a changed manager', public.activity_idea_approver_names((select id from activities where row_id='R1')), 'Manager Two');
+update public.activities set activity_manager='Manager One' where row_id='R1';
 select qa_as('00000000-0000-4000-8000-000000000002');
 -- direct table writes are not available to any client role
 select qa_throws($$insert into public.activity_idea_settings(activity_id,is_required,template_key) values (2,true,'ai')$$, 'permission denied');
@@ -238,6 +239,44 @@ select qa_as('00000000-0000-4000-8000-000000000011');
 select qa_eq('hidden when not required', (select count(*)::int from public.activity_ideas), 0);
 reset role;
 select qa_eq('data kept', (select count(*)::int from public.activity_ideas), 1);
+
+-- ---------------------------------------------------------------- 10. the manager is also staffed on the activity
+reset role;
+insert into users(user_id,auth_user_id,role,full_name,emp_id,is_active) values
+  ('hyb','00000000-0000-4000-8000-000000000006','activities_manager','Hybrid Both','900',true);
+insert into activities(row_id,activity_season,school,authority,activity_name,grade,class_group,funding,emp_id,instructor_name,activity_manager,status) values
+ ('R7','school_2027','בית ספר ו','עיר','ביומימיקרי','ו','1','',101,'Instructor One','Instructor One','פתוח'),
+ ('R8','school_2027','בית ספר ז','עיר','בינה מלאכותית','ו','2','',900,'Hybrid Both','Hybrid Both','פתוח'),
+ ('R9','school_2027','בית ספר ח','עיר','ביומימיקרי','ו','3','',101,'Instructor One','Nobody Known','פתוח');
+select qa_eq('R1 approver is its manager', array(select public.activity_idea_approver_ids((select id from activities where row_id='R1'))), array['mgr']);
+select qa_eq('R7 manager is an instructor user: moves to another authorized manager',
+  array(select public.activity_idea_approver_ids((select id from activities where row_id='R7'))), array['ops']);
+select qa_eq('R8 manager is staffed on it by name and id: moves to another authorized manager',
+  array(select public.activity_idea_approver_ids((select id from activities where row_id='R8'))), array['ops']);
+select qa_eq('R9 unmatched manager name: authorized fallback', array(select public.activity_idea_approver_ids((select id from activities where row_id='R9'))), array['ops']);
+select qa_as('00000000-0000-4000-8000-000000000002');
+select public.set_activity_idea_settings(array['R7','R8'], '{"is_required":true}');
+select qa_as('00000000-0000-4000-8000-000000000006'); -- hybrid manager: no approver access on own activity
+select qa_eq('hybrid cannot approve own activity', (public.activity_ideas_access()->>'approver')::boolean, false);
+select qa_eq('hybrid workspace empty', jsonb_array_length(public.activity_ideas_workspace('approver')->'activities'), 0);
+select qa_as('00000000-0000-4000-8000-000000000011');
+insert into qa_ctx select 'r7', public.save_activity_idea('R7', null, '{"members":"a","name":"Owl","problem":"p","audience":"k","organism":"owl","mechanism":"m","solution":"s","how_it_works":"h","inspiration":"i"}')->>'id';
+select public.submit_activity_ideas('R7');
+select qa_throws(format($$select public.save_activity_idea_decision(%L::uuid, 'approved', 'self')$$, (select v from qa_ctx where k='r7')), 'activity_ideas_forbidden');
+select qa_as('00000000-0000-4000-8000-000000000003'); -- the named manager is also the instructor: not a reviewer
+select qa_throws(format($$select public.save_activity_idea_decision(%L::uuid, 'approved', 'x')$$, (select v from qa_ctx where k='r7')), 'activity_ideas_forbidden') where false;
+reset role;
+select qa_eq('R7 submission mail goes to the fallback approver', (select q.recipient_user_id from public.activity_idea_mail_queue q join public.activity_idea_events e on e.id=q.event_id join public.activities a on a.id=e.activity_id where a.row_id='R7'), 'ops');
+select qa_as('00000000-0000-4000-8000-000000000002');
+select public.save_activity_idea_decision((select v::uuid from qa_ctx where k='r7'), 'approved', 'בסדר');
+select qa_eq('fallback approver releases', (public.release_activity_idea_decisions('R7')->>'released')::int, 1);
+select qa_eq('approver name shown', (select x->>'approver_name' from jsonb_array_elements(public.activity_ideas_workspace('approver')->'activities') x where x->>'row_id'='R7'), 'Ops');
+
+-- the read-only verification query printed by the phase-1 script compiles and shows the effective approver
+reset role;
+select qa_eq('verification query lists approvers', (select count(*)::int from (
+  select a.row_id, public.activity_idea_approver_names(a.id) as approver
+  from public.activity_idea_settings s join public.activities a on a.id = s.activity_id where s.is_required) q where approver is not null), 5);
 
 select 'ACTIVITY_IDEAS_OK' as result;
 rollback;

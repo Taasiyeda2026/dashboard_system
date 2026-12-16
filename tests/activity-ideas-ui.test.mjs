@@ -155,11 +155,11 @@ test('module is invisible without access and tracking filters/export rows follow
 });
 
 test('settings: several activities send only filled fields, a single activity sends all of them', () => {
-  assert.deepEqual(buildChanges({ single: false, required: 'yes', due: '', approver: 'u9', topic: '', template: '' }),
-    { is_required: true, approver_user_id: 'u9' });
-  assert.deepEqual(buildChanges({ single: true, required: '', due: '', approver: '', topic: '', template: '' }),
-    { due_date: null, approver_user_id: null, required_topic: null });
-  assert.deepEqual(buildChanges({ single: false, required: 'no', due: '2027-01-01', approver: '', topic: 'x', template: 'ai' }),
+  assert.deepEqual(buildChanges({ single: false, required: 'yes', due: '', topic: '', template: '' }),
+    { is_required: true });
+  assert.deepEqual(buildChanges({ single: true, required: '', due: '', topic: '', template: '' }),
+    { due_date: null, required_topic: null });
+  assert.deepEqual(buildChanges({ single: false, required: 'no', due: '2027-01-01', topic: 'x', template: 'ai' }),
     { is_required: false, due_date: '2027-01-01', required_topic: 'x', template_key: 'ai' });
 });
 
