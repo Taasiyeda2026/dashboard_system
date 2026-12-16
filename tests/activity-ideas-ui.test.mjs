@@ -237,27 +237,30 @@ test('tracking removes dates from screen and deduplicates composite funding', as
   assert.equal(logic.trackingExportRows([row])[1][5],'גפן · מ.ר.ק');
 });
 
-test('settings search selects matching rows only, retains selection and saves correct activities', async () => {
-  const root = document.getElementById('root');
-  root.innerHTML = '<table><tbody>'+[['a','בינה מלאכותית'],['b','ביומימיקרי'],['c','בינה מלאכותית']].map(([id,label])=>'<tr class="ds-activities-row" data-row-id="'+id+'"><td class="ds-activities-program-name">'+label+'</td></tr>').join('')+'</tbody></table>';
-  ideasApi.configOptions=async()=>({templates:[]});
-  ideasApi.getSettings=async()=>[];
-  let saved, closed=false;
-  ideasApi.setSettings=async(ids,changes)=>{saved={ids,changes};};
+test('assignment lists only courses, filters and adds or removes without changing other settings', async () => {
+  const root=document.getElementById('root');
+  root.innerHTML='<table><tbody>'+[['a','בינה מלאכותית','course','גפן','הילה'],['b','ביומימיקרי','course','רמי שני','גיל'],['c','בינה מלאכותית','course','גפן','הילה'],['d','סדנה','workshop','גפן','הילה']].map(([id,label,type,funding,manager])=>'<tr class="ds-activities-row" data-row-id="'+id+'" data-idea-type="'+type+'" data-idea-funding="'+funding+'" data-idea-manager="'+manager+'"><td class="ds-activities-program-name">'+label+'</td></tr>').join('')+'</tbody></table>';
+  const state=new Map([['a',false],['b',true],['c',false]]);
+  ideasApi.getSettings=async ids=>ids.map(row_id=>({row_id,is_required:state.get(row_id),due_date:'2027-03-01'}));
+  const saved=[];
+  ideasApi.setSettings=async(ids,changes)=>{saved.push({ids,changes});ids.forEach(id=>state.set(id,changes.is_required));};
   const modal=document.createElement('div');modal.className='ds-modal';document.body.append(modal);
   try {
-    await openActivityIdeasSettings({root,ui:{openModal:({content,actions})=>{modal.innerHTML='<div class="ds-modal__content">'+content+'</div><div class="ds-modal__footer">'+actions+'</div>';},closeModal:()=>{closed=true;}}});
-    const search=modal.querySelector('[data-cfg-search]');
-    search.value='בינה';search.dispatchEvent(new dom.window.Event('input',{bubbles:true}));
+    await openActivityIdeasSettings({root,ui:{openModal:({content,actions})=>{modal.innerHTML='<div class="ds-modal__content">'+content+'</div><div class="ds-modal__footer">'+actions+'</div>';}}});
+    assert.equal(modal.querySelectorAll('[data-cfg-item]').length,3);
+    assert.equal(modal.querySelectorAll('[data-cfg-filter]').length,4);
+    assert.equal(modal.querySelector('[data-cfg-due]'),null);
+    const filter=modal.querySelector('[data-cfg-filter="funding"]');
+    filter.value='גפן';filter.dispatchEvent(new dom.window.Event('change',{bubbles:true}));
     assert.equal(modal.querySelectorAll('[data-cfg-item]:not([hidden])').length,2);
     modal.querySelector('[data-cfg-all]').click();
-    assert.equal(modal.querySelectorAll('[data-cfg-row]:checked').length,2);
-    assert.equal(modal.querySelector('[data-cfg-row][value="b"]').checked,false);
-    modal.querySelector('[data-cfg-required]').value='yes';
-    modal.querySelector('[data-cfg-save]').click();await tick();
-    assert.deepEqual(saved,{ids:['a','c'],changes:{is_required:true}});
-    assert.equal(closed,true);
-  } finally { modal.remove(); }
+    modal.querySelector('[data-cfg-add]').click();await tick();
+    assert.deepEqual(saved[0],{ids:['a','c'],changes:{is_required:true}});
+    modal.querySelector('[data-cfg-all]').click();
+    modal.querySelector('[data-cfg-remove]').click();await tick();
+    assert.deepEqual(saved[1],{ids:['a','c'],changes:{is_required:false}});
+    assert.equal(state.get('b'),true);
+  } finally {modal.remove();}
 });
 
 test('review cards display actual submission state, staff and searchable filters', async () => {

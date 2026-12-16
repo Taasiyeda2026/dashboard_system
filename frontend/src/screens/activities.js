@@ -2046,7 +2046,7 @@ export const activitiesScreen = {
             : String(row.notes || '—');
           const safeNoteOrInfo = escapeHtml(noteOrInfo);
           return `
-      <tr class="ds-data-row ds-activities-row" data-list-item data-search="${escapeHtml(rowSearch)}" data-filter="" data-row-id="${escapeHtml(row.RowID)}">
+      <tr class="ds-data-row ds-activities-row" data-list-item data-search="${escapeHtml(rowSearch)}" data-filter="" data-row-id="${escapeHtml(row.RowID)}" data-idea-type="${escapeHtml(row.activity_type || '')}" data-idea-funding="${escapeHtml(row.funding || '')}" data-idea-manager="${escapeHtml(managerLabel || '')}" data-idea-grade="${escapeHtml(activityLayoutClassGroup(row) || '')}" >
         <td class="ds-activities-col ds-activities-col--program"><div class="ds-activities-program-cell"><strong class="ds-activities-program-name" title="${activityName}">${activityName}</strong><span class="ds-activities-program-type" title="${activityTypeLabel}">${activityTypeLabel}</span>${editStatusBadge}</div>${mobileSummary}</td>
         <td class="ds-activities-col ds-activities-col--authority"><span class="ds-activities-cell-ellipsis" title="${escapeHtml(row.authority || '—')}">${escapeHtml(row.authority || '—')}</span></td>
         <td class="ds-activities-col ds-activities-col--school"><span class="ds-activities-cell-ellipsis" title="${escapeHtml(getActivitySchoolDisplayName(row) || '—')}">${escapeHtml(getActivitySchoolDisplayName(row) || '—')}</span></td>
