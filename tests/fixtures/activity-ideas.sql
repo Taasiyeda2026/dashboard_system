@@ -278,5 +278,29 @@ select qa_eq('verification query lists approvers', (select count(*)::int from (
   select a.row_id, public.activity_idea_approver_names(a.id) as approver
   from public.activity_idea_settings s join public.activities a on a.id = s.activity_id where s.is_required) q where approver is not null), 5);
 
+-- Upgrade existing installations and verify new rules without losing historical records.
+\i supabase/migrations/20261216180000_activity_ideas_access_exclusions.sql
+reset role;
+insert into users(user_id,auth_user_id,role,full_name,is_active) values ('6000','00000000-0000-4000-8000-000000006000','operation_manager','Eden',true);
+select qa_eq('existing self-managed obligations disabled',(select count(*)::int from public.activity_idea_settings s join public.activities a on a.id=s.activity_id where a.row_id in ('R7','R8') and s.is_required),0);
+select qa_eq('historical idea preserved',(select count(*)::int from public.activity_ideas),2);
+select qa_as('00000000-0000-4000-8000-000000006000');
+select qa_eq('Eden access denied',public.activity_ideas_access(),'{"instructor":false,"approver":false,"tracker":false,"configurator":false,"pending_mail":0}'::jsonb);
+select qa_throws($select public.activity_ideas_tracking()$,'activity_ideas_forbidden');
+select qa_throws($select public.activity_ideas_workspace('approver')$,'activity_ideas_forbidden');
+select qa_throws($select public.activity_idea_config_options()$,'activity_ideas_forbidden');
+select qa_throws($select public.set_activity_idea_settings(array['R3'],'{"is_required":true}')$,'activity_ideas_forbidden');
+select qa_eq('Eden direct settings blocked',(select count(*)::int from public.activity_idea_settings),0);
+select qa_eq('Eden direct versions blocked',(select count(*)::int from public.activity_idea_versions),0);
+select qa_as('00000000-0000-4000-8000-000000000001');
+select public.set_activity_idea_settings(array['R7','R8'],'{"is_required":true}');
+select qa_eq('admin cannot see excluded courses in tracking',(select count(*)::int from jsonb_array_elements(public.activity_ideas_tracking()) x where x->>'row_id' in ('R7','R8')),0);
+reset role;
+select qa_eq('reenabling excluded settings blocked',(select count(*)::int from public.activity_idea_settings s join public.activities a on a.id=s.activity_id where a.row_id in ('R7','R8') and s.is_required),0);
+update public.activities set activity_manager='Instructor Two' where row_id='R3';
+select qa_eq('future source assignment auto-excludes',(select s.is_required from public.activity_idea_settings s join public.activities a on a.id=s.activity_id where a.row_id='R3'),false);
+select qa_as('00000000-0000-4000-8000-000000000012');
+select qa_throws($select public.save_activity_idea('R3',null,'{}')$,'activity_ideas_forbidden');
+reset role;
 select 'ACTIVITY_IDEAS_OK' as result;
 rollback;

@@ -14,7 +14,7 @@ import { formatDateHe } from './shared/format-date.js';
 import { showToast } from './shared/toast.js';
 import { ideasApi } from '../activity-ideas/api.js';
 import {
-  DECISION_OPTIONS, STATUS_LABELS, TRACKING_COLUMNS, activityTitle, currentDecision, filterTracking,
+  DECISION_OPTIONS, STATUS_LABELS, TRACKING_COLUMNS, activityTitle, cleanTrackingFunding, currentDecision, filterTracking,
   ideaIsEditable, isOverdue, pendingIdeas, previousDecision, readyToRelease, statusCounts,
   trackingExportRows, trackingFilterOptions, visibleFields
 } from '../activity-ideas/logic.js';
@@ -275,19 +275,23 @@ function trackingHtml() {
   const rows = filterTracking(view.tracking, view.filters);
   const select = (key, label) => `<select class="ds-input ds-input--sm" data-ai-filter="${key}" aria-label="${label}">
     <option value="">${label}</option>${options[key].map((value) => `<option value="${escapeHtml(value)}"${view.filters[key] === value ? ' selected' : ''}>${escapeHtml(value)}</option>`).join('')}</select>`;
-  const cell = (row, key) => {
-    if (key === 'due_date') return `<td class="${isOverdue(row.due_date) && !row.submitted ? 'ai-late' : ''}">${escapeHtml(dateHe(row.due_date))}</td>`;
-    const numeric = ['groups', 'submitted', 'pending', 'needs_fix', 'approved', 'rejected'].includes(key);
-    return `<td${numeric ? ' class="ai-num"' : ''}>${escapeHtml(row[key] ?? '')}</td>`;
-  };
-  return `<div class="ai-filters">
-    <input type="search" class="ds-input ds-input--sm" data-ai-filter="q" value="${escapeHtml(view.filters.q)}" placeholder="חיפוש" aria-label="חיפוש">
-    ${select('school', 'בית ספר')}${select('activity_name', 'קורס')}${select('approver_name', 'מנהל')}
-    <label class="ai-check"><input type="checkbox" data-ai-filter="pendingOnly" ${view.filters.pendingOnly ? 'checked' : ''}> ממתינים</label>
+  const sum = key => rows.reduce((total, row) => total + (Number(row[key]) || 0), 0);
+  const summary = [[rows.length,'פעילויות'],[sum('groups'),'קבוצות'],[sum('submitted'),'הוגשו'],[sum('pending'),'ממתינים'],[sum('approved'),'מאושרים'],[sum('needs_fix')+sum('rejected'),'לטיפול']];
+  const metrics = [['groups','קבוצות'],['submitted','הוגשו'],['pending','ממתינים'],['approved','מאושרים'],['needs_fix','לתיקון'],['rejected','לא אושרו']];
+  const txt = value => escapeHtml(value || '—');
+  return `<div class="ai-tracking-counts">${summary.map(([n,label])=>`<div class="ai-count"><strong>${n}</strong><span>${label}</span></div>`).join('')}</div>
+    <div class="ai-filters ai-tracking-filters">
+    <input type="search" class="ds-input ds-input--sm" data-ai-filter="q" value="${escapeHtml(view.filters.q)}" placeholder="חיפוש בית ספר, מדריך או קורס" aria-label="חיפוש">
+    ${select('school', 'בית ספר')}${select('activity_name', 'קורס')}${select('approver_name', 'מנהל מאשר')}
+    <label class="ai-check"><input type="checkbox" data-ai-filter="pendingOnly" ${view.filters.pendingOnly ? 'checked' : ''}> ממתינים בלבד</label>
     <button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-ai-export ${rows.length ? '' : 'disabled'}>ייצוא לאקסל</button></div>
-    ${rows.length ? `<div class="ds-table-wrap"><table class="ds-table ai-table" dir="rtl"><thead><tr>${TRACKING_COLUMNS.map(([, label]) => `<th>${escapeHtml(label)}</th>`).join('')}</tr></thead>
-      <tbody>${rows.map((row) => `<tr>${TRACKING_COLUMNS.map(([key]) => cell(row, key)).join('')}</tr>`).join('')}</tbody></table></div>`
+    ${rows.length ? `<div class="ai-tracking-scroll" tabindex="0" aria-label="טבלת מעקב פעילויות"><table class="ds-table ai-table ai-tracking-table" dir="rtl"><thead><tr><th>פעילות</th><th>צוות</th><th>מימון ומועד</th><th>מצב הקבוצות</th></tr></thead>
+      <tbody>${rows.map(row => `<tr><td><strong>${txt(row.school)}</strong><span class="ai-track-sub">${txt(row.activity_name)} · ${txt(row.grade)}</span></td>
+      <td><span class="ai-track-sub">מדריך</span>${txt(row.instructors)}<span class="ai-track-sub">מאשר</span>${txt(row.approver_name)}</td>
+      <td>${txt(cleanTrackingFunding(row.funding))}<span class="ai-track-sub ${isOverdue(row.due_date) && !row.submitted ? 'ai-late' : ''}">${row.due_date ? txt(dateHe(row.due_date)) : 'ללא מועד'}</span></td>
+      <td><div class="ai-track-metrics">${metrics.map(([key,label])=>`<span class="ai-track-metric ai-track-metric--${key}"><strong>${Number(row[key])||0}</strong><small>${label}</small></span>`).join('')}</div></td></tr>`).join('')}</tbody></table></div>`
     : dsEmptyState('אין נתונים להצגה')}`;
+
 }
 
 function bodyHtml() {

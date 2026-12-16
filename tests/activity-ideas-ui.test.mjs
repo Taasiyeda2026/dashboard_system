@@ -214,3 +214,14 @@ test('biomimicry form groups all existing keys and uses simple Hebrew prompts', 
   assert.equal(root.querySelector('[data-ai-field="how_it_works"]').value, 'פעולה');
   assert.equal(root.querySelector('[data-ai-field="members"]').tagName, 'TEXTAREA');
 });
+
+test('tracking compacts columns and removes duplicate funding from display and export', async () => {
+  const row = { school:'בית ספר', activity_name:'ביומימיקרי', funding:'גפן · גפן · עירייה', groups:3, submitted:2, pending:1, approved:1 };
+  fakeApi({ tracker:true }, {}, [row]);
+  const root = await mount();
+  assert.equal(root.querySelectorAll('.ai-tracking-table th').length,4);
+  assert.equal(root.querySelectorAll('.ai-tracking-counts .ai-count').length,6);
+  assert.match(root.querySelector('tbody').textContent,/גפן · עירייה/);
+  assert.doesNotMatch(root.querySelector('tbody').textContent,/גפן · גפן/);
+  assert.equal(logic.trackingExportRows([row])[1][5],'גפן · עירייה');
+});
