@@ -178,3 +178,23 @@ test('mail content: one summary per event, no student data, direct link by activ
   assert.doesNotMatch(decided.html, /<script>/);
   assert.equal(activityLink('R 1').includes('R+1') || activityLink('R 1').includes('R%201'), true);
 });
+
+
+test('group workspace starts compact and opening a second group closes the first without losing input', async () => {
+  fakeApi({ instructor: true }, { instructor: [activity({ authority: 'יבנה', ideas: [
+    idea({ id: 'a', group_no: 1 }), idea({ id: 'b', group_no: 2 }), idea({ id: 'c', group_no: 3 })
+  ] })] });
+  const root = await mount();
+  assert.equal(root.querySelectorAll('details[data-idea][open]').length, 0);
+  assert.equal(root.querySelectorAll('.ai-count').length, 5);
+  assert.match(root.querySelector('.ai-detail__title').textContent, /יבנה/);
+  const first = root.querySelector('[data-idea="a"]');
+  const second = root.querySelector('[data-idea="b"]');
+  first.open = true; await tick();
+  first.querySelector('[data-ai-field="name"]').value = 'מיזם ראשון';
+  second.open = true; await tick();
+  assert.equal(first.open, false);
+  assert.equal(second.open, true);
+  assert.equal(first.querySelector('[data-ai-field="name"]').value, 'מיזם ראשון');
+  assert.equal(root.querySelectorAll('details[data-idea][open]').length, 1);
+});
