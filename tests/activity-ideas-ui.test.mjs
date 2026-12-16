@@ -225,3 +225,13 @@ test('tracking compacts columns and removes duplicate funding from display and e
   assert.doesNotMatch(root.querySelector('tbody').textContent,/גפן · גפן/);
   assert.equal(logic.trackingExportRows([row])[1][5],'גפן · עירייה');
 });
+
+test('tracking removes dates from screen and deduplicates composite funding', async () => {
+  const row = { school:'ביאלק', activity_name:'ביומימיקרי', funding:'גפן + מ.ר.ק · מ.ר.ק · גפן', due_date:'2027-03-01' };
+  fakeApi({ tracker:true }, {}, [row]);
+  const root = await mount();
+  assert.equal(root.querySelector('.ai-tracking-table th:nth-child(3)').textContent,'מימון');
+  assert.equal(root.querySelector('.ai-tracking-table tbody td:nth-child(3)').textContent.trim(),'גפן · מ.ר.ק');
+  assert.doesNotMatch(root.querySelector('.ai-tracking-table').textContent,/מועד|2027/);
+  assert.equal(logic.trackingExportRows([row])[1][5],'גפן · מ.ר.ק');
+});
