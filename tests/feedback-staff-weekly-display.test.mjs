@@ -79,3 +79,22 @@ test('activity delivery index is not copied from one representative to a differe
   assert.equal(index.get('CLASS-A|mid')?.status,'not_due');
   assert.equal(index.get('CLASS-B|mid'),undefined);
 });
+
+test('current contact data is shown separately from the recorded delivery attempt', () => {
+  const now = '2026-11-19T10:00:00Z';
+  const p = (args) => staffDeliveryPresentation({ stage: 'mid', now, ...args });
+  assert.deepEqual(p({ status: 'needs_attention', reason: 'invalid_contact_email', dataIssue: 'invalid_contact_email' }),
+    { label: 'לא נשלח · כתובת מייל לא תקינה', tone: 'warning' });
+  assert.equal(p({ status: 'needs_attention', reason: 'invalid_contact_email_after_deadline' }).label,
+    'לא נשלח · כתובת מייל לא תקינה');
+  assert.equal(p({ status: 'failed', reason: 'graph_http_400', dataIssue: 'invalid_contact_email' }).label,
+    'השליחה נכשלה · כתובת מייל לא תקינה');
+  assert.equal(p({ status: 'failed', reason: 'graph_http_400' }).label, 'השליחה נכשלה');
+  for (const reason of ['worker_lost', 'worker_lost_before_graph', 'begin_send_response_lost'])
+    assert.equal(p({ status: 'failed', reason }).label, 'לא נשלח · השליחה נקטעה');
+  assert.equal(p({ status: 'failed', reason: 'graph_http_429' }).label, 'לא נשלח · עומס זמני בשרת הדואר');
+  // An interrupted send AFTER the Graph gate is ambiguous, never "not sent".
+  assert.equal(p({ status: 'needs_attention', reason: 'worker_lost' }).label, 'תוצאת השליחה לא ידועה');
+  assert.deepEqual(p({ status: 'answered', reason: 'already_answered' }), { label: 'השאלון מולא', tone: 'success' });
+  assert.equal(p({ status: 'pending', reason: 'graph_http_429' }).label, 'ממתין לשליחה');
+});

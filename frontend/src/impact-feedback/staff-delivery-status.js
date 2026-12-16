@@ -33,26 +33,48 @@ function shiftUtcDate(day, offset) {
   return date.toISOString().slice(0, 10);
 }
 
+/** Current selected-contact problems, read live from the activity (data_issue). */
+const DATA_ISSUES = Object.freeze({
+  missing_selected_contact: 'חסר איש קשר',
+  missing_contact_email: 'חסרה כתובת מייל',
+  invalid_contact_email: 'כתובת מייל לא תקינה'
+});
+/** Failures proven not to have left the mailbox, by recorded cause. */
+const UNSENT_FAILURES = Object.freeze({
+  worker_lost: 'לא נשלח · השליחה נקטעה',
+  worker_lost_before_graph: 'לא נשלח · השליחה נקטעה',
+  begin_send_response_lost: 'לא נשלח · השליחה נקטעה',
+  graph_http_429: 'לא נשלח · עומס זמני בשרת הדואר'
+});
+
 export function staffDeliveryPresentation({
-  stage, status, reason, startDate, eligibilityAt, scheduledOn, now = Date.now()
+  stage, status, reason, dataIssue, startDate, eligibilityAt, scheduledOn, now = Date.now()
 } = {}) {
   if (!status) return { label: 'סטטוס שליחה לא זמין', tone: 'muted' };
   if (status === 'sent') return { label: 'נשלח', tone: 'success' };
+  if (status === 'answered') return { label: 'השאלון מולא', tone: 'success' };
   if (status === 'pending') return { label: 'ממתין לשליחה', tone: 'pending' };
   if (status === 'scheduled') return { label: 'שליחה היום ב-08:00', tone: 'scheduled' };
-  if (status === 'failed') return { label: 'השליחה נכשלה', tone: 'warning' };
+  if (status === 'failed') {
+    // Delivery history and the CURRENT contact data are reported separately.
+    const base = UNSENT_FAILURES[reason] || 'השליחה נכשלה';
+    return { label: DATA_ISSUES[dataIssue] ? `${base} · ${DATA_ISSUES[dataIssue]}` : base, tone: 'warning' };
+  }
   if (status === 'needs_attention') {
     const issues = {
       missing_selected_contact: 'לא נשלח · חסר איש קשר',
       missing_contact_email: 'לא נשלח · חסרה כתובת מייל',
+      invalid_contact_email: 'לא נשלח · כתובת מייל לא תקינה',
       missing_selected_contact_after_deadline: 'לא נשלח · חסר איש קשר',
       missing_contact_email_after_deadline: 'לא נשלח · חסרה כתובת מייל',
+      invalid_contact_email_after_deadline: 'לא נשלח · כתובת מייל לא תקינה',
       opening_window_elapsed: 'לא נשלח · מועד השליחה חלף',
       dispatch_window_elapsed: 'לא נשלח · מועד השליחה חלף',
       unresolved_program: 'לא נשלח · לא זוהה קורס',
       missing_end_time: 'לא נשלח · חסרה שעת סיום מפגש',
       overlapping_delivery: 'נדרש בירור שליחה כפולה',
       graph_response_lost: 'תוצאת השליחה לא ידועה',
+      worker_lost: 'תוצאת השליחה לא ידועה',
       unknown: 'תוצאת השליחה לא ידועה'
     };
     return { label: issues[reason] || 'דרושה בדיקת שליחה', tone: 'warning' };

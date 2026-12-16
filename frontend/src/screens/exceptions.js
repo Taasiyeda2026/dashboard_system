@@ -537,6 +537,7 @@ export const exceptionsScreen = {
       if (state.exceptionsContactLoading) return;
       state.exceptionsContactLoading = true;
       state.exceptionsContactError = '';
+      state.exceptionsContactAuditAt = Date.now();
       rerender();
       try {
         state.exceptionsContactAudit = await loadContactReadinessAudit();
@@ -547,6 +548,27 @@ export const exceptionsScreen = {
         state.exceptionsContactLoading = false;
         rerender();
       }
+    }
+    // Contacts fixed on another screen must not keep showing as exceptions:
+    // re-validate a shown audit in the background, keeping the list visible.
+    async function revalidateContactAudit() {
+      if (state.exceptionsContactLoading || state.exceptionsContactRevalidating) return;
+      state.exceptionsContactRevalidating = true;
+      state.exceptionsContactAuditAt = Date.now();
+      try {
+        const fresh = await loadContactReadinessAudit();
+        const changed = JSON.stringify(fresh) !== JSON.stringify(state.exceptionsContactAudit);
+        state.exceptionsContactAudit = fresh;
+        if (changed && root.isConnected) rerender();
+      } catch {
+        // Keep the last verified audit; the explicit refresh button still reports errors.
+      } finally {
+        state.exceptionsContactRevalidating = false;
+      }
+    }
+    if (state.exceptionsInnerTab === EXCEPTIONS_INNER_CONTACTS && state.exceptionsContactAudit
+        && Date.now() - Number(state.exceptionsContactAuditAt || 0) > 120000) {
+      void revalidateContactAudit();
     }
     root.querySelectorAll('[data-exception-inner-tab]').forEach(btn=>btn.addEventListener('click',()=>{
       const target=btn.dataset.exceptionInnerTab;
