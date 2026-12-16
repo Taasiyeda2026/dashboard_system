@@ -34,7 +34,6 @@ function dialogHtml(rows) {
   const distinct = values => [...new Set(values.filter(Boolean))].sort((a,b)=>a.localeCompare(b,'he'));
   const select=(key,label,values)=>`<label class="ai-assign-filter"><span>${label}</span><select class="ds-input" data-cfg-filter="${key}"><option value="">הכל</option>${values.map(v=>`<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`).join('')}</select></label>`;
   return `<div class="ai-cfg ai-assign" dir="rtl">
-    <p class="ai-form-hint">בחרו קורסים והוסיפו או הסירו אותם מממשק אישור הרעיונות.</p>
     <div class="ai-assign-filters">
       ${select('course','קורס',distinct(rows.map(r=>r.course)))}
       ${select('funding','מימון',distinct(rows.flatMap(r=>r.funding.split(' · '))))}

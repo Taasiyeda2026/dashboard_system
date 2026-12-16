@@ -200,3 +200,33 @@
 .ai-assign-yes,.ai-assign-no {display:inline-block;min-width:34px;text-align:center;border-radius:5px;padding:3px 6px;font-weight:600}
 .ai-assign-yes {background:#e4f3e9;color:#23643c}.ai-assign-no {background:#edf0f3;color:#53616c}
 @media(max-width:680px){.ai-assign-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.ai-assign-table{min-width:560px}}
+
+/* Keep the assignment controls fixed; only the table scrolls. */
+.ds-modal.ai-cfg-modal {
+  display:flex; flex-direction:column;
+  width:min(1120px,calc(100vw - 32px));
+  max-width:min(1120px,calc(100vw - 32px));
+  height:min(82dvh,780px);
+  max-height:calc(100dvh - 32px);
+  overflow:hidden;
+}
+.ai-cfg-modal .ds-modal__header {flex:0 0 auto;padding:8px 16px;min-height:0}
+.ai-cfg-modal .ds-modal__footer {flex:0 0 auto;padding:8px 16px;gap:6px}
+.ai-cfg-modal .ds-modal__content {display:flex;flex-direction:column;flex:1 1 0;min-height:0;overflow:hidden;padding:8px 14px}
+.ai-cfg-modal .ai-assign {display:flex;flex-direction:column;flex:1 1 0;min-height:0;min-width:0;gap:7px}
+.ai-cfg-modal .ai-assign-filters {flex:0 0 auto;gap:6px}
+.ai-cfg-modal .ai-assign-filter {gap:2px;font-size:.78rem}
+.ai-cfg-modal .ai-assign-filter .ds-input,.ai-cfg-modal [data-cfg-search] {height:34px;min-height:34px;padding-block:4px;font-size:.85rem}
+.ai-cfg-modal .ai-cfg__tools {flex:0 0 auto;gap:8px}
+.ai-cfg-modal .ai-assign-list {flex:1 1 0;min-height:0;max-height:none;overflow:auto;overscroll-behavior:contain}
+.ai-cfg-modal .ai-assign-table th,.ai-cfg-modal .ai-assign-table td {padding:5px 8px;line-height:1.3}
+.ai-cfg-modal .ai-assign-table td small {margin-top:1px;line-height:1.25}
+.ai-cfg-modal .ai-assign-table td strong {font-weight:600}
+.ai-cfg-modal .ai-assign-yes,.ai-cfg-modal .ai-assign-no {padding:2px 6px}
+.ai-cfg-modal .ds-modal__footer .ds-btn {min-height:34px;padding-block:6px}
+@media(max-width:680px){
+ .ds-modal.ai-cfg-modal {width:calc(100vw - 16px);max-width:calc(100vw - 16px);height:calc(100dvh - 24px);max-height:calc(100dvh - 24px)}
+ .ai-cfg-modal .ds-modal__content {padding:6px 8px}
+ .ai-cfg-modal .ai-assign-filter .ds-input,.ai-cfg-modal [data-cfg-search] {font-size:16px}
+ .ai-cfg-modal .ds-modal__footer .ds-btn {min-height:44px}
+}
