@@ -228,11 +228,27 @@ function summaryChips(activity, role) {
 
 function activityListHtml(list, role) {
   if (!list.length) return dsEmptyState('אין פעילויות להצגה');
-  return `<ul class="ai-list">${list.map((activity) => `<li><button type="button" class="ai-row" data-ai-open="${escapeHtml(activity.row_id)}">
-    <span class="ai-row__title">${escapeHtml(activityTitle(activity))}</span>
-    <span class="ai-row__meta">${summaryChips(activity, role)}
-      ${activity.due_date ? `<span class="ai-pill${isOverdue(activity.due_date) ? ' ai-pill--late' : ''}">עד ${escapeHtml(dateHe(activity.due_date))}</span>` : ''}</span>
-  </button></li>`).join('')}</ul>`;
+  if (role !== 'approver') return `<ul class="ai-list">${list.map((activity) => `<li><button type="button" class="ai-row" data-ai-open="${escapeHtml(activity.row_id)}"><span class="ai-row__title">${escapeHtml(activityTitle(activity))}</span><span class="ai-row__meta">${summaryChips(activity, role)}${activity.due_date ? `<span class="ai-pill${isOverdue(activity.due_date) ? ' ai-pill--late' : ''}">עד ${escapeHtml(dateHe(activity.due_date))}</span>` : ''}</span></button></li>`).join('')}</ul>`;
+  const classify = activity => {
+    const c = statusCounts(activity.ideas || []);
+    if (c.submitted) return ['pending', 'ממתינים לבדיקה', c];
+    if (c.needs_fix || c.rejected) return ['fix', 'נדרש תיקון', c];
+    if (c.groups && c.approved === c.groups) return ['approved', 'מאושר', c];
+    return ['empty', 'טרם הוגשו', c];
+  };
+  const items = list.map(activity => ({ activity, state: classify(activity) }));
+  const query = String(view.reviewQuery || '').trim().toLocaleLowerCase('he');
+  const filtered = items.filter(({activity:a,state}) => (!view.reviewStatus || view.reviewStatus === state[0]) && (!query || [a.school,a.authority,a.activity_name,a.grade,a.class_group,a.instructors,a.approver_name].some(v=>String(v||'').toLocaleLowerCase('he').includes(query))));
+  const order = {pending:0,fix:1,empty:2,approved:3};
+  filtered.sort((a,b)=>order[a.state[0]]-order[b.state[0]]);
+  const opts = [['','כל הפעילויות'],['pending','ממתינים לבדיקה'],['empty','טרם הוגשו'],['fix','נדרש תיקון'],['approved','מאושרים']];
+  return `<div class="ai-review-tools"><input type="search" class="ds-input" data-ai-review-search aria-label="חיפוש פעילות" placeholder="חיפוש בית ספר, קורס או מדריך" value="${escapeHtml(view.reviewQuery||'')}"><select class="ds-input" data-ai-review-status aria-label="סינון לפי מצב הגשה">${opts.map(([key,label])=>`<option value="${key}" ${(view.reviewStatus||'')===key?'selected':''}>${label}</option>`).join('')}</select><span class="ai-muted">${filtered.length} מתוך ${list.length} פעילויות</span></div>
+    <div class="ai-review-list">${filtered.map(({activity:a,state:[key,label,c]})=>`<article class="ai-review-card">
+      <div class="ai-review-identity"><strong>${escapeHtml(a.school||'—')}</strong><span>${escapeHtml([a.authority,a.activity_name,[a.grade,a.class_group].filter(Boolean).join(' ')].filter(Boolean).join(' · '))}</span></div>
+      <div class="ai-review-team"><span class="ai-muted">מדריך</span><span>${escapeHtml(a.instructors||'—')}</span><span class="ai-muted">מנהל מאשר</span><span>${escapeHtml(a.approver_name||'—')}</span></div>
+      <div class="ai-review-state"><span class="ai-review-status ai-review-status--${key}">${label}</span><span class="ai-muted">${c.groups} קבוצות שהוגשו${c.submitted?' · '+c.submitted+' לבדיקה':''}</span></div>
+      <button type="button" class="ds-btn ds-btn--sm ${key==='pending'?'ds-btn--primary':'ds-btn--ghost'}" data-ai-open="${escapeHtml(a.row_id)}">${key==='pending'?'בדיקת רעיונות':'צפייה בפעילות'}</button>
+    </article>`).join('') || dsEmptyState('אין פעילויות תואמות')}</div>`;
 }
 
 function detailHeader(activity, list, extra = '') {
@@ -394,6 +410,8 @@ function bindOnce(root) {
   }, true);
 
   root.addEventListener('change', (event) => {
+    const reviewStatus = event.target.closest('[data-ai-review-status]');
+    if (reviewStatus) { view.reviewStatus = reviewStatus.value; view.rerender?.(); return; }
     const filter = event.target.closest('[data-ai-filter]');
     if (filter) {
       const key = filter.dataset.aiFilter;
@@ -411,6 +429,13 @@ function bindOnce(root) {
   root.addEventListener('input', (event) => {
     const field = event.target.closest('[data-ai-field]');
     if (field) { const group = field.closest('[data-idea]'); if (group) { view.saved.delete(group.dataset.idea); group.querySelector('[data-ai-saved]')?.remove(); } }
+    const reviewSearch = event.target.closest('[data-ai-review-search]');
+    if (reviewSearch) {
+      view.reviewQuery = reviewSearch.value;
+      clearTimeout(view.searchTimer);
+      view.searchTimer = setTimeout(() => { view.rerender?.(); const input=root.querySelector('[data-ai-review-search]'); if(input){input.focus();input.setSelectionRange(input.value.length,input.value.length);} }, 150);
+      return;
+    }
     const filter = event.target.closest('[data-ai-filter="q"]');
     if (!filter) return;
     view.filters.q = filter.value;
