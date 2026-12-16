@@ -198,3 +198,19 @@ test('group workspace starts compact and opening a second group closes the first
   assert.equal(first.querySelector('[data-ai-field="name"]').value, 'מיזם ראשון');
   assert.equal(root.querySelectorAll('details[data-idea][open]').length, 1);
 });
+
+test('biomimicry form groups all existing keys and uses simple Hebrew prompts', async () => {
+  const keys = ['members','name','problem','audience','organism','mechanism','solution','how_it_works','inspiration'];
+  const bioFields = keys.map(key => ({ key, label: key, type: 'textarea', required: true }));
+  fakeApi({ instructor: true }, { instructor: [activity({
+    template: { label: 'ביומימיקרי', fields: bioFields },
+    ideas: [idea({ payload: { members: 'נועה\\nיובל', mechanism: 'יכולת', how_it_works: 'פעולה' } })]
+  })] });
+  const root = await mount();
+  assert.equal(root.querySelectorAll('.ai-form-section').length, 4);
+  assert.deepEqual([...root.querySelectorAll('[data-ai-field]')].map(el => el.dataset.aiField), keys);
+  assert.match(root.querySelector('[data-ai-field="organism"]').placeholder, /שממית/);
+  assert.equal(root.querySelector('[data-ai-field="mechanism"]').value, 'יכולת');
+  assert.equal(root.querySelector('[data-ai-field="how_it_works"]').value, 'פעולה');
+  assert.equal(root.querySelector('[data-ai-field="members"]').tagName, 'TEXTAREA');
+});
