@@ -50,3 +50,7 @@ verify_jwt = false
 # The gateway authenticates a tender-only OAuth bearer in the database.
 [functions.gefen-tender-chatgpt]
 verify_jwt = false
+
+# Caller identity is verified with Auth getUser; only the caller's own queued mails are sent.
+[functions.activity-ideas-mail]
+verify_jwt = true

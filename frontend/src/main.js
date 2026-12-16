@@ -27,6 +27,7 @@ import { POSTER_MANAGEMENT_URL, posterNavigationPlacement } from './poster-navig
 import { permissionFlagYes as permissionEnabled } from './permissions.js';
 import { hasPermission } from './permission-policy.js';
 import { GEFEN_TENDER_ROUTE, hasPersonalGefenTenderAccess } from './gefen-tender/access.js';
+import { ACTIVITY_IDEAS_ROUTE, hasActivityIdeasAccess, loadActivityIdeasAccess } from './activity-ideas/access.js';
 import { canViewImpactFeedback, isFeedbackInstructor } from './impact-feedback/feedback-access.js';
 import { ASSOCIATION_CHAIR_ROUTES, isAssociationChairViewer } from './association-chair-access.js';
 import { PERSONAL_EDUCATION_ROUTE, isPersonalEducationViewer, withPersonalEducationRoute } from './personal-education-access.js';
@@ -535,7 +536,8 @@ const screenLabels = {
   'israa-management': 'ניהול איסראא',
   'operations-management': 'תפעול',
   certificates: 'תעודות',
-  'impact-feedback': 'משובים'
+  'impact-feedback': 'משובים',
+  [ACTIVITY_IDEAS_ROUTE]: 'אישור רעיונות'
 };
 
 function navLabelForRoute(route) {
@@ -702,7 +704,8 @@ const screenLoaders = {
   'israa-management': () => import('./screens/israa-management.js').then((m) => m.israaManagementScreen),
   'operations-management': () => import('./screens/operations-management.js').then((m) => m.operationsManagementScreen),
   certificates: () => import('./screens/certificates.js').then((m) => m.certificatesScreen),
-  'impact-feedback': () => import('./screens/impact-feedback.js').then((m) => m.impactFeedbackScreen)
+  'impact-feedback': () => import('./screens/impact-feedback.js').then((m) => m.impactFeedbackScreen),
+  [ACTIVITY_IDEAS_ROUTE]: () => import('./screens/activity-ideas.js').then((m) => m.activityIdeasScreen)
 };
 const loadedScreens = new Map();
 const loadingScreens = new Map();
@@ -749,7 +752,8 @@ function isActiveInstructorPilotUser(user = state?.user || {}) {
   return [user.emp_id, user.employee_id, user.user_id].map((v) => String(v || '').trim()).some((id) => ACTIVE_INSTRUCTOR_EMP_IDS.has(id));
 }
 function instructorOnlyRoutes() {
-  return ['instructor-dashboard', 'instructor-work-schedule', 'instructor-calendar', 'my-data', 'instructor-completion-approvals', 'instructor-guidelines', 'impact-feedback', 'edit-requests'];
+  const routes = ['instructor-dashboard', 'instructor-work-schedule', 'instructor-calendar', 'my-data', 'instructor-completion-approvals', 'instructor-guidelines', 'impact-feedback', 'edit-requests'];
+  return hasActivityIdeasAccess(state?.user) ? [...routes, ACTIVITY_IDEAS_ROUTE] : routes;
 }
 
 const INSTRUCTOR_MOBILE_NAV = [
@@ -792,6 +796,7 @@ function routeAllowedByRole(route, user = state?.user || {}) {
   if (route === 'instructor-reports') return false;
   if (INSTRUCTOR_PERSONAL_ROUTES.has(route)) return instructor;
   if (route === 'impact-feedback') return canViewImpactFeedback(user) || isFeedbackInstructor(user);
+  if (route === ACTIVITY_IDEAS_ROUTE) return hasActivityIdeasAccess(user);
   return true;
 }
 
@@ -899,7 +904,7 @@ function consumePendingRouteFromUrlOrSession() {
   if (!pending) return;
   // A stale deep link must not replace the instructor portal's first screen.
   // Normal in-session navigation still uses app:navigate and is unaffected.
-  if (String(state?.user?.role || '').trim() === 'instructor' && !hasMountedAuthenticatedShell) {
+  if (String(state?.user?.role || '').trim() === 'instructor' && !hasMountedAuthenticatedShell && pending !== ACTIVITY_IDEAS_ROUTE) {
     try { sessionStorage.removeItem('dashboard_pending_route'); } catch { /* ignore */ }
     try {
       const url = new URL(window.location.href);
@@ -1139,6 +1144,15 @@ function enforceImpactFeedbackRoute() {
   state.routes = state.effectiveRoutes;
 }
 
+// The server grants the module per user (assigned instructor, approver or tracker); the route is only added for them.
+function enforceActivityIdeasRoute() {
+  const current = Array.isArray(state.effectiveRoutes) ? state.effectiveRoutes : [];
+  const allowed = !!state.token && hasActivityIdeasAccess(state.user);
+  if (allowed === current.includes(ACTIVITY_IDEAS_ROUTE)) return;
+  state.effectiveRoutes = allowed ? [...current, ACTIVITY_IDEAS_ROUTE] : current.filter((route) => route !== ACTIVITY_IDEAS_ROUTE);
+  state.routes = state.effectiveRoutes;
+}
+
 // מסכי ניהול — נגישים למי שיש לו הרשאה, אך לא מוצגים בסרגל הצד
 const ADMIN_SIDEBAR_HIDDEN_ROUTES = new Set(['admin-home', 'admin-settings', 'admin-lists', 'invitations', 'catalog', 'certificates', 'operations-management']);
 
@@ -1146,6 +1160,7 @@ function shell(content) {
   enforceProposalsAgreementsRoute();
   enforceCourseSchedulingRoute();
   enforceImpactFeedbackRoute();
+  enforceActivityIdeasRoute();
   const hiddenSet = navSidebarHiddenRoutesSet();
   const contextualSet = navContextualRoutesSet();
   const isAdminUser = state?.user?.role === 'admin';
@@ -1158,7 +1173,8 @@ function shell(content) {
     { route: 'instructor-calendar', label: 'לוח שנה' },
     { label: 'מערכת נוכחות', externalUrl: config.instructorAttendanceUrl },
     { label: 'מצגות', externalUrlBlank: config.instructorPresentationsUrl },
-    { route: 'impact-feedback', label: 'משובים' }
+    { route: 'impact-feedback', label: 'משובים' },
+    ...(hasActivityIdeasAccess(state?.user) ? [{ route: ACTIVITY_IDEAS_ROUTE, label: 'אישור רעיונות' }] : [])
   ];
   // Feedback viewers must see the route in the main sidebar even if legacy
   // user-specific navigation settings still mark it hidden/contextual.
@@ -1924,6 +1940,7 @@ function applyAuthenticatedBootstrap(bootstrap, { restore = false, preserveRoute
   enforceProposalsAgreementsRoute();
   enforceCourseSchedulingRoute();
   enforceImpactFeedbackRoute();
+  enforceActivityIdeasRoute();
   if (hasActivitiesRouteAccess() && !state.effectiveRoutes.includes('activities')) {
     state.effectiveRoutes = [...state.effectiveRoutes, 'activities'];
     state.routes = state.effectiveRoutes;
@@ -1959,6 +1976,8 @@ async function restoreSession({ preserveRoute = false } = {}) {
   const { data } = await withDeadline(supabase.auth.getSession(), BOOTSTRAP_GUARD_MS, 'route_load_timeout');
   if (state.token !== expectedToken || state.user !== expectedUser) throw new Error('session_changed');
   if (data?.session?.user?.id !== session.user.id) throw new Error('unauthorized');
+  await loadActivityIdeasAccess(expectedUser?.user_id);
+  if (state.token !== expectedToken || state.user !== expectedUser) throw new Error('session_changed');
   applyAuthenticatedBootstrap(bootstrap, { restore: true, preserveRoute });
   clearFinancePrefsIfUserChanged(state.user.user_id);
   refreshOpenEditRequestsCount().catch(() => {});
@@ -2452,6 +2471,7 @@ async function render() {
             endPerfTimer('login:setSession');
             beginPerfTimer('login:applyBootstrap');
             const bootstrapApplyStartMs = performance.now();
+            await loadActivityIdeasAccess(data.user?.user_id);
             applyAuthenticatedBootstrap(data);
             console.info('[effectiveRoutes after applySettingsToRoutes]', {
               effectiveRoutes: effectiveRoutes(),
