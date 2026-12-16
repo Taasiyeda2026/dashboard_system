@@ -108,10 +108,14 @@ const fieldCopy = {
   audience: ['למי מיועד המוצר?', 'לדוגמה: ילדים, ספורטאים או חקלאים'],
   organism: ['מקור ההשראה מהטבע', 'לדוגמה: שממית, לוטוס או כריש'],
   mechanism: ['מה מיוחד בו ואיך זה עובד?', 'תארו את התכונה או היכולת ואיך היא פועלת בטבע'],
-  solution: ['מה המוצר שהקבוצה מציעה?', 'תארו את המוצר ואיזה פתרון הוא נותן'],
+  solution: ['תיאור הרעיון', 'מהו המוצר המוצע וכיצד הוא יעבוד?'],
+  technology: ['הטכנולוגיה שנבחרה', 'שם הטכנולוגיה והסבר קצר על אופן פעולתה'],
+  spinoff: ['מקור ההמצאה – ספינאוף', 'איזו טכנולוגיית חלל שימשה השראה?'],
+  safety_fit: ['הקשר לתחום הבטיחות', 'כיצד הרעיון מתקשר לבטיחות?'],
+  ai_application: ['יישום הבינה המלאכותית בפתרון', 'כיצד הבינה המלאכותית מיושמת במוצר?'],
   how_it_works: ['איך המוצר עובד?', 'הסבירו בקצרה את אופן הפעולה'],
   inspiration: ['איך ההשראה מהטבע משולבת במוצר?', 'הסבירו איזה מאפיין מהטבע יושם במוצר וכיצד'],
-  product_type: ['סוג התוצר', 'לדוגמה: אפליקציה או משחק'],
+  product_type: ['סוג המוצר', 'בחרו את סוג המוצר'],
   topic_fit: [null, 'הסבירו בקצרה את הקשר לנושא המחייב']
 };
 const fieldLabel = field => fieldCopy[field.key]?.[0] || field.label;
@@ -119,15 +123,19 @@ const fieldLabel = field => fieldCopy[field.key]?.[0] || field.label;
 function fieldInput(field, value, ideaId) {
   const label = fieldLabel(field);
   const hint = fieldCopy[field.key]?.[1] || '';
-  const common = `data-ai-field="${escapeHtml(field.key)}" maxlength="2000" aria-label="${escapeHtml(label)}" placeholder="${escapeHtml(hint)}"`;
-  const control = field.type === 'textarea'
+  const common = `data-ai-field="${escapeHtml(field.key)}" maxlength="2000" aria-label="${escapeHtml(label)}" placeholder="${escapeHtml(hint)}" ${field.required ? 'aria-required="true"' : ''} `;
+  const control = field.type === 'select' ? `<select class="ds-input ai-input" ${common}><option value="">בחרו סוג מוצר</option>${[...new Set([...(field.options || []), ...(value && !(field.options || []).includes(value) ? [value] : [])])].map(option=>`<option value="${escapeHtml(option)}" ${option===value?'selected':''}>${escapeHtml(option)}</option>`).join('')}</select>` : field.type === 'textarea'
     ? `<textarea class="ds-input ai-input" rows="2" ${common}>${escapeHtml(value)}</textarea>`
     : `<input class="ds-input ai-input" type="text" ${common} value="${escapeHtml(value)}">`;
-  return `<label class="ai-field${field.key === 'topic_fit' || field.key === 'inspiration' ? ' ai-field--wide' : ''}"><span class="ai-field__label">${escapeHtml(label)}</span>${control}</label>`;
+  return `<label class="ai-field${field.key === 'topic_fit' || field.key === 'inspiration' ? ' ai-field--wide' : ''}"><span class="ai-field__label">${escapeHtml(label)}${field.required ? ' <span class="ai-required" aria-hidden="true">*</span>' : ''}</span>${control}</label>`;
 }
 
 function groupedFields(fields, payload, ideaId) {
-  const groups = [
+  const groups = fields.some(f=>f.key==='technology') ? [
+    ['פרטי הקבוצה', ['members','name','product_type']],
+    ['הרעיון וקהל היעד', ['audience','solution']],
+    ['הטכנולוגיה וההשראה', ['technology','organism','inspiration','spinoff','safety_fit','ai_application','topic_fit']]
+  ] : [
     ['פרטי הקבוצה', ['members', 'name']],
     ['הבעיה וקהל היעד', ['problem', 'audience']],
     ['ההשראה מהטבע', ['organism', 'mechanism']],
@@ -144,7 +152,8 @@ function groupedFields(fields, payload, ideaId) {
 }
 
 function fieldsReadonly(fields, payload) {
-  return `<dl class="ai-readonly">${fields.map((field) => {
+  const legacy = ['problem','mechanism','how_it_works'].filter(key=>!fields.some(f=>f.key===key)&&String(payload?.[key]||'').trim()).map(key=>({key,label:key}));
+  return `<dl class="ai-readonly">${[...fields,...legacy].map((field) => {
     const value = String(payload?.[field.key] || '').trim();
     return `<div><dt>${escapeHtml(fieldLabel(field))}</dt><dd>${value ? escapeHtml(value) : '—'}</dd></div>`;
   }).join('')}</dl>`;
@@ -175,11 +184,16 @@ function openState(idea, fallback) {
 
 function instructorGroupHtml(activity, idea, fields) {
   const editable = ideaIsEditable(idea);
-  const payload = view.drafts[idea.id] || idea.payload || {};
+  const payload = view.drafts[idea.id] || { ...(idea.payload || {}) };
+  if(fields.some(f=>f.key==='technology')) {
+    if(!payload.technology && payload.mechanism) payload.technology=payload.mechanism;
+    if(payload.how_it_works && !String(payload.solution||'').includes(payload.how_it_works)) payload.solution=[payload.solution,payload.how_it_works].filter(Boolean).join('\n');
+    if(payload.product_type && !['מוצר פיזי','אפליקציה','משחק','אתר אינטרנט','מערכת חכמה','אחר'].includes(payload.product_type)) payload.product_type='';
+  }
   const decision = idea.decision && idea.decision.released ? idea.decision : null;
   const canDelete = idea.status === 'draft' && idea.version_no === 0;
   const body = editable
-    ? `${decisionLine(decision)}<p class="ai-form-hint">יש למלא בקצרה, במשפט אחד או שניים לכל שאלה.</p><div class="ai-form-sections">${groupedFields(fields, payload, idea.id)}</div>
+    ? `${decisionLine(decision)}<p class="ai-form-hint">יש למלא בקצרה את פרטי הקבוצה. כל השדות חובה בהגשה; ניתן לשמור טיוטה חלקית.</p><div class="ai-form-sections">${groupedFields(fields, payload, idea.id)}</div>
        <div class="ai-group__actions">
          <button type="button" class="ds-btn ds-btn--sm" data-ai-save="${escapeHtml(idea.id)}">שמירת טיוטה</button>${view.saved.has(idea.id) ? '<span class="ai-muted" data-ai-saved>הטיוטה נשמרה</span>' : ''}
          <button type="button" class="ds-btn ds-btn--sm ds-btn--primary" data-ai-submit="${escapeHtml(idea.id)}">הגשת הקבוצה לבדיקה</button>
@@ -343,7 +357,7 @@ function captureInputs(root) {
   root.querySelectorAll('[data-idea]').forEach((node) => {
     const id = node.dataset.idea;
     const fields = node.querySelectorAll('[data-ai-field]');
-    if (fields.length) view.drafts[id] = Object.fromEntries([...fields].map((el) => [el.dataset.aiField, el.value]));
+    if (fields.length) view.drafts[id] = { ...(currentActivity()?.ideas.find(i=>i.id===id)?.payload || {}), ...Object.fromEntries([...fields].map((el) => [el.dataset.aiField, el.value])) };
     node.querySelectorAll('[data-ai-reason]').forEach((el) => { view.reasons[id] = el.value; });
     const picked = node.querySelector('[data-ai-pick]:checked');
     if (picked) view.picks[id] = picked.value;
@@ -438,6 +452,7 @@ function bindOnce(root) {
   });
   root.addEventListener('input', (event) => {
     const field = event.target.closest('[data-ai-field]');
+    if (field && field.value.trim()) field.removeAttribute('aria-invalid');
     if (field) { const group = field.closest('[data-idea]'); if (group) { view.saved.delete(group.dataset.idea); group.querySelector('[data-ai-saved]')?.remove(); } }
     const reviewSearch = event.target.closest('[data-ai-review-search]');
     if (reviewSearch) {
@@ -491,6 +506,11 @@ function bindOnce(root) {
     if (submit) {
       const id = submit.dataset.aiSubmit;
       if (!activity.ideas.some(idea => idea.id === id && ideaIsEditable(idea))) return;
+      const group = submit.closest('[data-idea]');
+      const controls = [...group.querySelectorAll('[data-ai-field][aria-required="true"]')];
+      const missing = controls.filter(el=>!el.value.trim());
+      controls.forEach(el=>{ if(missing.includes(el)) el.setAttribute('aria-invalid','true'); else el.removeAttribute('aria-invalid'); });
+      if(missing.length){group.open=true; missing[0].focus(); showToast('יש להשלים את כל שדות החובה בקבוצה','error'); return;}
       void guarded(root, async () => {
         await saveIdeaNow(activity, id);
         await ideasApi.submit(activity.row_id, id);
