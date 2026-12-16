@@ -15,7 +15,7 @@ import { showToast } from './shared/toast.js';
 import { ideasApi } from '../activity-ideas/api.js';
 import {
   DECISION_OPTIONS, STATUS_LABELS, TRACKING_COLUMNS, activityTitle, cleanTrackingFunding, currentDecision, filterTracking,
-  ideaIsEditable, isOverdue, pendingIdeas, previousDecision, readyToRelease, statusCounts,
+  ideaIsEditable, isOverdue, pendingIdeas, previousDecision, statusCounts,
   trackingExportRows, trackingFilterOptions, visibleFields
 } from '../activity-ideas/logic.js';
 import { ensureActivityIdeasStyles } from '../activity-ideas/styles.js';
@@ -182,6 +182,7 @@ function instructorGroupHtml(activity, idea, fields) {
     ? `${decisionLine(decision)}<p class="ai-form-hint">יש למלא בקצרה, במשפט אחד או שניים לכל שאלה.</p><div class="ai-form-sections">${groupedFields(fields, payload, idea.id)}</div>
        <div class="ai-group__actions">
          <button type="button" class="ds-btn ds-btn--sm" data-ai-save="${escapeHtml(idea.id)}">שמירת טיוטה</button>${view.saved.has(idea.id) ? '<span class="ai-muted" data-ai-saved>הטיוטה נשמרה</span>' : ''}
+         <button type="button" class="ds-btn ds-btn--sm ds-btn--primary" data-ai-submit="${escapeHtml(idea.id)}">הגשת הקבוצה לבדיקה</button>
          ${canDelete ? `<button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-ai-delete="${escapeHtml(idea.id)}">מחיקה</button>` : ''}
        </div>`
     : `${decisionLine(decision)}${fieldsReadonly(fields, idea.payload)}`;
@@ -204,7 +205,7 @@ function approverGroupHtml(activity, idea, fields) {
       <textarea class="ds-input ai-input" rows="2" maxlength="2000" data-ai-reason="${escapeHtml(idea.id)}"
         placeholder="${pick && pick !== 'approved' ? 'מה נדרש לשנות, להשלים או לדייק' : 'נימוק'}" aria-label="נימוק">${escapeHtml(reason)}</textarea>
       <div class="ai-group__actions"><button type="button" class="ds-btn ds-btn--sm" data-ai-save-decision="${escapeHtml(idea.id)}">שמירה</button>
-        ${own ? '<span class="ai-muted">נשמר</span>' : ''}</div></div>` : '';
+        ${own ? '<span class="ai-muted">נשמר</span>' : ''}<button type="button" class="ds-btn ds-btn--sm ds-btn--primary" data-ai-release="${escapeHtml(idea.id)}" ${own && !own.released ? '' : 'disabled'}>שליחת החלטה למדריך</button></div></div>` : '';
   const shown = released ? decisionLine(idea.decision) : decisionLine(previousDecision(idea), { previous: true });
   return `<details class="ai-group" data-idea="${escapeHtml(idea.id)}" ${openState(idea, pending) ? 'open' : ''}>
     <summary><span class="ai-group__no">קבוצה ${escapeHtml(idea.group_no)}</span>
@@ -282,23 +283,19 @@ function countsHtml(activity) {
 }
 function instructorDetailHtml(activity, list) {
   const fields = visibleFields(activity);
-  const editableExists = (activity.ideas || []).some(ideaIsEditable);
   return `<div class="ai-detail" data-activity="${escapeHtml(activity.row_id)}">${detailHeader(activity, list)}${countsHtml(activity)}
     <div class="ai-groups">${(activity.ideas || []).map((idea) => instructorGroupHtml(activity, idea, fields)).join('')}</div>
     <div class="ai-bar"><button type="button" class="ds-btn ds-btn--sm" data-ai-add>הוספת קבוצה</button>
-      <button type="button" class="ds-btn ds-btn--sm ds-btn--primary" data-ai-submit ${editableExists ? '' : 'disabled'}>הגשה לבדיקה</button></div></div>`;
+</div></div>`;
 }
 
 function approverDetailHtml(activity, list) {
   const fields = visibleFields(activity);
-  const pending = pendingIdeas(activity).length;
-  const ready = readyToRelease(activity);
   return `<div class="ai-detail" data-activity="${escapeHtml(activity.row_id)}">${detailHeader(activity, list,
     activity.instructors ? `<span class="ai-pill">${escapeHtml(activity.instructors)}</span>` : '')}${countsHtml(activity)}
     <div class="ai-groups">${(activity.ideas || []).map((idea) => approverGroupHtml(activity, idea, fields)).join('')
       || dsEmptyState('לא הוגשו רעיונות')}</div>
-    <div class="ai-bar"><button type="button" class="ds-btn ds-btn--sm ds-btn--primary" data-ai-release ${ready ? '' : 'disabled'}
-      title="${pending && !ready ? 'יש לשמור החלטה לכל רעיון' : ''}">שליחה למדריך</button></div></div>`;
+    </div>`;
 }
 
 function trackingHtml() {
@@ -490,13 +487,16 @@ function bindOnce(root) {
       void guarded(root, () => ideasApi.deleteIdea(del.dataset.aiDelete), 'הקבוצה נמחקה');
       return;
     }
-    if (hit('[data-ai-submit]')) {
+    const submit = hit('[data-ai-submit]');
+    if (submit) {
+      const id = submit.dataset.aiSubmit;
+      if (!activity.ideas.some(idea => idea.id === id && ideaIsEditable(idea))) return;
       void guarded(root, async () => {
-        for (const idea of activity.ideas) if (ideaIsEditable(idea)) await saveIdeaNow(activity, idea.id);
-        await ideasApi.submit(activity.row_id);
-        clearActivityInputs(activity);
+        await saveIdeaNow(activity, id);
+        await ideasApi.submit(activity.row_id, id);
+        clearActivityInputs({ideas:[{id}]});
         void ideasApi.sendPendingMail();
-      }, 'הרעיונות הוגשו לבדיקה');
+      }, 'הקבוצה הוגשה לבדיקה');
       return;
     }
     const decide = hit('[data-ai-save-decision]');
@@ -511,13 +511,15 @@ function bindOnce(root) {
       }, 'ההחלטה נשמרה');
       return;
     }
-    if (hit('[data-ai-release]')) {
-      if (!window.confirm('לשלוח את כל ההחלטות למדריך?')) return;
+    const release = hit('[data-ai-release]');
+    if (release) {
+      const id = release.dataset.aiRelease;
+      if (!window.confirm('לשלוח את החלטת הקבוצה למדריך?')) return;
       void guarded(root, async () => {
-        await ideasApi.release(activity.row_id);
-        clearActivityInputs(activity);
+        await ideasApi.release(activity.row_id, id);
+        clearActivityInputs({ideas:[{id}]});
         void ideasApi.sendPendingMail();
-      }, 'ההחלטות נשלחו למדריך');
+      }, 'החלטת הקבוצה נשלחה למדריך');
       return;
     }
     const history = hit('[data-ai-history]');
