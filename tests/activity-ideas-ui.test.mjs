@@ -69,7 +69,7 @@ test('instructor opens the only activity and edits drafts; topic field exists on
   assert.match(root.textContent, /נושא מחייב: בטיחות/);
 });
 
-test('instructor saves a group, adds a group and submits all drafts', async () => {
+test('instructor saves a group, adds a group and submits selected group', async () => {
   fakeApi({ instructor: true }, { instructor: [activity({ ideas: [idea()] })] });
   const root = await mount();
   root.querySelector('[data-ai-field="name"]').value = 'מיזם';
@@ -81,7 +81,7 @@ test('instructor saves a group, adds a group and submits all drafts', async () =
   await tick();
   assert.equal(calls[0][0], 'saveIdea');
   assert.equal(calls[0][3].name, 'מיזם', 'unsaved edits are saved before submit');
-  assert.deepEqual(calls.at(-1), ['submit', 'R1']);
+  assert.deepEqual(calls.at(-1), ['submit', 'R1', 'i1']);
 });
 
 test('approved ideas are read-only; corrections stay editable and show the manager reason', async () => {
@@ -109,12 +109,13 @@ test('student text is escaped and nothing is written to browser storage', async 
   assert.equal(sessionStorage.length, 0);
 });
 
-test('approver needs a pick and a reason; release unlocks only after every pending idea has a decision', async () => {
+test('approver needs a pick and a reason; each saved decision can be released independently', async () => {
   const pending = (id, no, decision) => idea({ id, group_no: no, status: 'submitted', version_no: 1, payload: { name: `מיזם ${no}` },
     decision: decision ? { decision, reason: 'נימוק', decided_by_name: 'מנהל', decided_at: '2027-01-02', version_no: 1, released: false } : null });
   fakeApi({ approver: true }, { approver: [activity({ ideas: [pending('p1', 1, null), pending('p2', 2, 'approved')] })] });
   const root = await mount();
-  assert.equal(root.querySelector('[data-ai-release]').disabled, true);
+  assert.equal(root.querySelector('[data-ai-release="p1"]').disabled, true);
+  assert.equal(root.querySelector('[data-ai-release="p2"]').disabled, false);
   root.querySelector('[data-ai-save-decision="p1"]').click();
   await tick();
   assert.equal(calls.length, 0, 'no pick -> no call');
@@ -132,7 +133,7 @@ test('approver needs a pick and a reason; release unlocks only after every pendi
   assert.equal(ready.querySelector('[data-ai-release]').disabled, false);
   ready.querySelector('[data-ai-release]').click();
   await tick();
-  assert.deepEqual(calls[0], ['release', 'R1']);
+  assert.deepEqual(calls[0], ['release', 'R1', 'p1']);
 });
 
 test('module is invisible without access and tracking filters/export rows follow the table spec', async () => {
@@ -278,4 +279,17 @@ test('review cards display actual submission state, staff and searchable filters
   assert.equal(root.querySelectorAll('.ai-review-card').length,1);
   root.querySelector('[data-ai-open="R1"]').click();
   assert.ok(root.querySelector('[data-activity="R1"]'));
+});
+
+test('submitting one group leaves the other group draft and unsaved inputs untouched', async () => {
+  fakeApi({instructor:true},{instructor:[activity({ideas:[idea({id:'a'}),idea({id:'b',group_no:2})]})]});
+  const root=await mount();
+  root.querySelector('[data-idea="a"] [data-ai-field="name"]').value='מוכן';
+  root.querySelector('[data-idea="b"] [data-ai-field="name"]').value='טיוטה';
+  root.querySelector('[data-ai-submit="a"]').click();
+  await tick();
+  assert.deepEqual(calls.filter(c=>c[0]==='submit'),[['submit','R1','a']]);
+  assert.equal(calls.filter(c=>c[0]==='saveIdea').length,1);
+  assert.equal(calls.find(c=>c[0]==='saveIdea')[2],'a');
+  assert.equal(root.querySelector('[data-idea="b"] [data-ai-field="name"]').value,'טיוטה');
 });

@@ -56,11 +56,11 @@ export const ideasApi = {
     p_activity_row_id: rowId, p_idea_id: ideaId || null, p_payload: payload || {}
   }),
   deleteIdea: (ideaId) => rpc('delete_activity_idea', { p_idea_id: ideaId }),
-  submit: (rowId) => rpc('submit_activity_ideas', { p_activity_row_id: rowId }),
+  submit: (rowId, ideaId) => rpc('submit_activity_idea_group', { p_activity_row_id: rowId, p_idea_id: ideaId }),
   saveDecision: (ideaId, decision, reason) => rpc('save_activity_idea_decision', {
     p_idea_id: ideaId, p_decision: decision, p_reason: reason
   }),
-  release: (rowId) => rpc('release_activity_idea_decisions', { p_activity_row_id: rowId }),
+  release: (rowId, ideaId) => rpc('release_activity_idea_group', { p_activity_row_id: rowId, p_idea_id: ideaId }),
   tracking: () => rpc('activity_ideas_tracking'),
   configOptions: () => rpc('activity_idea_config_options'),
   getSettings: (rowIds) => rpc('get_activity_idea_settings', { p_row_ids: rowIds }),
