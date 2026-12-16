@@ -182,3 +182,21 @@
 .ai-review-filter:focus-visible,.ai-review-card__footer button:focus-visible { outline:2px solid var(--ds-accent,#0088a7); outline-offset:2px; }
 @media(max-width:820px) { .ai-review-grid { grid-template-columns:minmax(0,1fr); } }
 @media(max-width:540px) { .ai-review-summary { grid-template-columns:repeat(3,minmax(0,1fr)); } .ai-review-card__heading { flex-wrap:wrap; } }
+
+/* Dedicated course assignment dialog. */
+.ai-cfg-modal { width:min(1040px,calc(100vw - 32px)); max-width:1040px; }
+.ai-assign {display:grid;gap:12px;min-width:0}
+.ai-assign-filters {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.ai-assign-filter {display:grid;gap:4px;min-width:0;font-size:.78rem;font-weight:600}
+.ai-assign-filter select {width:100%;min-width:0}
+.ai-assign-list {max-height: min(44vh,420px);overflow:auto;border:1px solid var(--ds-border);border-radius:8px}
+.ai-assign-table {width:100%;border-collapse:separate;border-spacing:0;text-align:start;font-size:.84rem}
+.ai-assign-table th {position:sticky;top:0;background:var(--ds-surface,#fff);z-index:1;text-align:start;font-weight:700}
+.ai-assign-table th,.ai-assign-table td {padding:8px 10px;border-bottom:1px solid var(--ds-border);vertical-align:middle}
+.ai-assign-table td small {display:block;color:var(--ds-text-secondary,#52616b);font-size:.76rem;margin-top:2px}
+.ai-assign-table th:first-child,.ai-assign-table td:first-child {width:36px;text-align:center}
+.ai-assign-table tr[hidden] {display:none!important}
+.ai-assign-table tbody tr:has(input:checked) {background:var(--ds-accent-soft,#e5f5f8)}
+.ai-assign-yes,.ai-assign-no {display:inline-block;min-width:34px;text-align:center;border-radius:5px;padding:3px 6px;font-weight:600}
+.ai-assign-yes {background:#e4f3e9;color:#23643c}.ai-assign-no {background:#edf0f3;color:#53616c}
+@media(max-width:680px){.ai-assign-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.ai-assign-table{min-width:560px}}
