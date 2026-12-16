@@ -73,6 +73,7 @@ test('instructor saves a group, adds a group and submits selected group', async 
   fakeApi({ instructor: true }, { instructor: [activity({ ideas: [idea()] })] });
   const root = await mount();
   root.querySelector('[data-ai-field="name"]').value = 'מיזם';
+  root.querySelector('[data-ai-field="members"]').value = 'א';
   root.querySelector('[data-ai-add]').click();
   await tick();
   assert.deepEqual(calls.find((c) => c[0] === 'saveIdea' && c[2] === null), ['saveIdea', 'R1', null, {}]);
@@ -288,6 +289,7 @@ test('submitting one group leaves the other group draft and unsaved inputs untou
   fakeApi({instructor:true},{instructor:[activity({ideas:[idea({id:'a'}),idea({id:'b',group_no:2})]})]});
   const root=await mount();
   root.querySelector('[data-idea="a"] [data-ai-field="name"]').value='מוכן';
+  root.querySelector('[data-idea="a"] [data-ai-field="members"]').value='א';
   root.querySelector('[data-idea="b"] [data-ai-field="name"]').value='טיוטה';
   root.querySelector('[data-ai-submit="a"]').click();
   await tick();
@@ -295,4 +297,20 @@ test('submitting one group leaves the other group draft and unsaved inputs untou
   assert.equal(calls.filter(c=>c[0]==='saveIdea').length,1);
   assert.equal(calls.find(c=>c[0]==='saveIdea')[2],'a');
   assert.equal(root.querySelector('[data-idea="b"] [data-ai-field="name"]').value,'טיוטה');
+});
+
+test('unified form rejects empty or whitespace only fields but accepts one character and independent draft save', async () => {
+  const newFields=[...fields.filter(f=>f.key!=='topic_fit'),{key:'product_type',label:'סוג המוצר',type:'select',options:['מוצר פיזי','אחר'],required:true},{key:'technology',label:'טכנולוגיה',type:'textarea',required:true}];
+  fakeApi({instructor:true},{instructor:[activity({template:{fields:newFields},ideas:[idea()]})]});
+  const root=await mount();
+  root.querySelector('[data-ai-submit]').click();
+  assert.equal(root.querySelectorAll('[aria-invalid="true"]').length,4);
+  assert.equal(calls.length,0);
+  root.querySelector('[data-ai-save]').click();await tick();
+  assert.equal(calls[0][0],'saveIdea');
+  calls.length=0;
+  for(const key of ['members','name','technology'])root.querySelector('[data-ai-field="'+key+'"]').value='א';
+  root.querySelector('[data-ai-field="product_type"]').value='מוצר פיזי';
+  root.querySelector('[data-ai-submit]').click();await tick();
+  assert.deepEqual(calls.at(-1),['submit','R1','i1']);
 });
