@@ -13,7 +13,7 @@ after(() => dom.window.close());
 
 const { ideasApi } = await import('../frontend/src/activity-ideas/api.js');
 const logic = await import('../frontend/src/activity-ideas/logic.js');
-const { buildChanges } = await import('../frontend/src/activity-ideas/settings-dialog.js');
+const { buildChanges, openActivityIdeasSettings } = await import('../frontend/src/activity-ideas/settings-dialog.js');
 const { activityIdeasScreen } = await import('../frontend/src/screens/activity-ideas.js');
 const { buildMail, activityLink } = await import('../supabase/functions/activity-ideas-mail/mail-content.js');
 
@@ -234,4 +234,27 @@ test('tracking removes dates from screen and deduplicates composite funding', as
   assert.equal(root.querySelector('.ai-tracking-table tbody td:nth-child(3)').textContent.trim(),'גפן · מ.ר.ק');
   assert.doesNotMatch(root.querySelector('.ai-tracking-table').textContent,/מועד|2027/);
   assert.equal(logic.trackingExportRows([row])[1][5],'גפן · מ.ר.ק');
+});
+
+test('settings search selects matching rows only, retains selection and saves correct activities', async () => {
+  const root = document.getElementById('root');
+  root.innerHTML = '<table><tbody>'+[['a','בינה מלאכותית'],['b','ביומימיקרי'],['c','בינה מלאכותית']].map(([id,label])=>'<tr class="ds-activities-row" data-row-id="'+id+'"><td class="ds-activities-program-name">'+label+'</td></tr>').join('')+'</tbody></table>';
+  ideasApi.configOptions=async()=>({templates:[]});
+  ideasApi.getSettings=async()=>[];
+  let saved, closed=false;
+  ideasApi.setSettings=async(ids,changes)=>{saved={ids,changes};};
+  const modal=document.createElement('div');modal.className='ds-modal';document.body.append(modal);
+  try {
+    await openActivityIdeasSettings({root,ui:{openModal:({content,actions})=>{modal.innerHTML='<div class="ds-modal__content">'+content+'</div><div class="ds-modal__footer">'+actions+'</div>';},closeModal:()=>{closed=true;}}});
+    const search=modal.querySelector('[data-cfg-search]');
+    search.value='בינה';search.dispatchEvent(new dom.window.Event('input',{bubbles:true}));
+    assert.equal(modal.querySelectorAll('[data-cfg-item]:not([hidden])').length,2);
+    modal.querySelector('[data-cfg-all]').click();
+    assert.equal(modal.querySelectorAll('[data-cfg-row]:checked').length,2);
+    assert.equal(modal.querySelector('[data-cfg-row][value="b"]').checked,false);
+    modal.querySelector('[data-cfg-required]').value='yes';
+    modal.querySelector('[data-cfg-save]').click();await tick();
+    assert.deepEqual(saved,{ids:['a','c'],changes:{is_required:true}});
+    assert.equal(closed,true);
+  } finally { modal.remove(); }
 });

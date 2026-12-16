@@ -138,3 +138,15 @@
 .ai-track-metric small{font-size:.7rem;color:var(--ds-text-secondary)}
 .ai-track-metric--approved strong{color:var(--ds-success)}.ai-track-metric--needs_fix strong{color:var(--ds-warning)}.ai-track-metric--rejected strong{color:var(--ds-danger)}
 @media(max-width:760px){.ai-tracking-counts{grid-template-columns:repeat(3,minmax(0,1fr))}.ai-tracking-table{min-width:620px}.ai-tracking-scroll{max-height:70vh}}
+
+/* Hidden search results must not be overridden by the flex row layout. */
+.ai-cfg__item[hidden], .ai-cfg-empty[hidden] { display:none !important; }
+.ai-cfg__item { cursor:pointer; }
+.ai-cfg__item > input { flex:none; cursor:pointer; }
+.ai-cfg__item > .ai-pill { flex:0 0 auto; }
+.ai-cfg__item:has(input:checked) { background:var(--ds-accent-soft); }
+.ai-cfg__list { max-height: min(28vh,260px); }
+.ai-cfg-empty { padding:12px; margin:0; }
+.ai-cfg__tools > input { min-width:0; flex:1; }
+.ai-cfg__tools > .ai-check, .ai-cfg__tools > .ai-muted { flex:none; white-space:nowrap; }
+.ai-cfg-modal .ds-modal__content { min-height:0; }

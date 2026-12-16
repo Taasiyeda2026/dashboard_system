@@ -42,7 +42,7 @@ function dialogHtml(rows, options, settings) {
   return `<div class="ai-cfg" dir="rtl">
     <div class="ai-cfg__tools"><input type="search" class="ds-input ds-input--sm" data-cfg-search placeholder="חיפוש" aria-label="חיפוש">
       <label class="ai-check"><input type="checkbox" data-cfg-all> הכל</label><span class="ai-muted" data-cfg-count>0</span></div>
-    <div class="ai-cfg__list">${items || '<p class="ai-muted" style="padding:10px">אין פעילויות להצגה</p>'}</div>
+    <div class="ai-cfg__list">${items}<p class="ai-muted ai-cfg-empty" data-cfg-empty ${items ? 'hidden' : ''}>אין פעילויות תואמות</p></div>
     <div class="ai-cfg__grid">
       <label class="ai-field"><span class="ai-field__label">חובת הגשת רעיונות</span>
         <select class="ds-input" data-cfg-required><option value="">ללא שינוי</option><option value="yes">כן</option><option value="no">לא</option></select></label>
@@ -62,6 +62,7 @@ export async function openActivityIdeasSettings({ ui, root }) {
   ]);
   ui.openModal({
     title: 'הגשת רעיונות',
+    modalClass: 'ai-cfg-modal',
     content: dialogHtml(rows, options, settings || []),
     actions: `<button type="button" class="ds-btn ds-btn--primary" data-cfg-save>שמירה</button>
       <button type="button" class="ds-btn" data-ui-close-modal>ביטול</button>`
@@ -73,9 +74,18 @@ export async function openActivityIdeasSettings({ ui, root }) {
   const checked = () => [...scope.querySelectorAll('[data-cfg-row]:checked')].map((box) => box.value);
   const field = (name) => scope.querySelector(`[data-cfg-${name}]`);
 
+  const visibleBoxes = () => [...scope.querySelectorAll('[data-cfg-item]:not([hidden]) [data-cfg-row]')];
+  const syncAll = () => {
+    const boxes = visibleBoxes();
+    const all = field('all');
+    all.disabled = boxes.length === 0;
+    all.checked = boxes.length > 0 && boxes.every(box => box.checked);
+    all.indeterminate = boxes.some(box => box.checked) && !all.checked;
+  };
   const sync = () => {
     const ids = checked();
-    scope.querySelector('[data-cfg-count]').textContent = String(ids.length);
+    scope.querySelector('[data-cfg-count]').textContent = `${ids.length} נבחרו`;
+    syncAll();
     if (ids.length !== 1) return;
     // A single activity shows its current values; saving then replaces all of them.
     const current = byRow.get(ids[0]) || {};
@@ -86,7 +96,7 @@ export async function openActivityIdeasSettings({ ui, root }) {
   };
   scope.addEventListener('change', (event) => {
     if (event.target.matches('[data-cfg-all]')) {
-      scope.querySelectorAll('[data-cfg-item]:not([hidden]) [data-cfg-row]').forEach((box) => { box.checked = event.target.checked; });
+      visibleBoxes().forEach((box) => { box.checked = event.target.checked; });
     }
     if (event.target.matches('[data-cfg-all], [data-cfg-row]')) sync();
   });
@@ -95,9 +105,14 @@ export async function openActivityIdeasSettings({ ui, root }) {
     scope.querySelectorAll('[data-cfg-item]').forEach((item) => {
       item.hidden = Boolean(q) && !item.dataset.search.toLocaleLowerCase('he').includes(q);
     });
+    const list = scope.querySelector('.ai-cfg__list');
+    list.scrollTop = 0;
+    syncAll();
+    scope.querySelector('[data-cfg-empty]').hidden = visibleBoxes().length !== 0;
   });
+  sync();
 
-  const save = document.querySelector('[data-cfg-save]');
+  const save = modal.querySelector('[data-cfg-save]');
   save?.addEventListener('click', async () => {
     const ids = checked();
     if (!ids.length) { showToast('יש לבחור פעילות', 'error'); return; }
@@ -110,7 +125,8 @@ export async function openActivityIdeasSettings({ ui, root }) {
     try {
       await ideasApi.setSettings(ids, changes);
       showToast(`נשמר עבור ${ids.length} פעילויות`, 'success');
-      document.querySelector('[data-ui-close-modal]')?.click();
+      if (typeof ui.closeModal === 'function') ui.closeModal();
+      else modal.querySelector('.ds-modal__footer [data-ui-close-modal]')?.click();
     } catch (error) {
       showToast(error?.message || 'שגיאה', 'error', 6000);
       save.disabled = false;
