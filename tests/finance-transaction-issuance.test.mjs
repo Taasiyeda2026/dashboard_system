@@ -1,3 +1,4 @@
+import './finance-gefen-unit-billing.test.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
@@ -292,12 +293,24 @@ test('one sponsor with two completed activities across different schools creates
   assert.equal(requests[0].institutionSymbol,'');
 });
 
-test('Gefen tour keeps source count fixed and offers only hours and rate edits',()=>{
+test('Gefen tour keeps source count fixed and offers only unit price edits',()=>{
  const trip=row({activityRowId:'trip',activityType:'tour',unbilledCount:1,unbilledHours:0,issuableAmount:3000});
- const doc=new JSDOM(html(data([trip]))).window.document;
- assert.equal(doc.querySelectorAll('[data-gefen-billing-field]').length,2);
- assert.equal(doc.querySelector('[data-gefen-billing-field="hours"]').value,'0');
+ const d=data([trip]);const doc=new JSDOM(html(d)).window.document;
+ assert.equal(doc.querySelectorAll('[data-gefen-billing-field]').length,1);
+ assert.equal(doc.querySelector('[data-gefen-billing-field="hours"]'),null);
+ assert.equal(doc.querySelector('[data-gefen-billing-field="rate"]').value,'3000');
  assert.equal(doc.querySelector('[data-gefen-billing-meetings]').textContent,'1');
+ assert.equal(transactionPreviewForVisit(d).totals.amount,3000);
+});
+test('Naret two workshops with zero hours remain issuable for 760 NIS',()=>{
+ const lines=['מערכת השמש','אסטרונאוט על חוטים'].map((name,i)=>row({activityRowId:'naret-'+i,activityName:name,gefenNumber:String(i?1:34),activityType:'workshop',customerName:'נארת',payerName:'נארת',unbilledCount:1,unbilledHours:0,issuableAmount:380,unbilledAmount:380,fundingAmount:380,unbilledSlots:[{slot:1,date:'2026-10-12',remainingHours:0}]}));
+ const d=data(lines);const p=transactionPreviewForVisit(d);
+ assert.equal(p.accounts.length,2);assert.equal(p.totals.amount,760);assert.equal(p.totals.hours,0);assert.equal(p.blocked.length,0);
+ assert.ok(p.accounts.every(a=>a.totalAmount===380));
+ const doc=new JSDOM(html(d)).window.document;
+ assert.equal(doc.querySelectorAll('[data-gefen-billing-field="hours"]').length,0);
+ assert.equal(doc.querySelectorAll('[data-gefen-billing-field="rate"]').length,2);
+ assert.ok(lines.every(l=>l.unbilledHours===0));
 });
 test('non-Gefen course and tour retain separate quantity and hours',()=>{
  const trip=row({activityRowId:'trip',gefenFunding:false,activityName:'סיור',activityType:'tour',unbilledCount:1,unbilledHours:0,unbilledSlots:[{slot:1,date:'2026-10-12'}],fundingAmount:3000,issuableAmount:3000});
