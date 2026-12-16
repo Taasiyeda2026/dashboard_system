@@ -19,8 +19,8 @@ test('server permits Gefen batch only for full-funding claims',()=>{
 test('billed Gefen lines retain monthly classification in combined invoice',()=>{
  assert.match(sql,/case when coalesce\(\(s->>'gefenFunding'\)::boolean,false\) then 'monthly' else 'completion' end/);
 });
-test('manual PDF addresses courses to school, workshops to payer',()=>{
- assert.match(pdf,/account\.issue_mode === 'manual' && isCourseOnly && billedSchools\.length/);
+test('manual PDF addresses the payer and keeps the billed school in line items',()=>{
+ assert.match(pdf,/const addressee = clean\(account\.customer_name_snapshot\) \|\| clean\(account\.payer_identity_snapshot\)/);
  assert.match(pdf,/\['workshop', 'tour', 'סדנה', 'סיור'\]/);
 });
 
@@ -29,7 +29,7 @@ test('Gefen performance PDF uses reserved hourly rate and hours; full funding ke
  assert.match(pdf,/if \(gefenPerformance\) return Number\(line\.hourly_rate_snapshot\)/);
  assert.match(pdf,/planned_sessions_from_source \?\? line\.planned_meeting_count_snapshot/);
  assert.match(pdf,/const funderAmount = Number\(line\.funding_amount_snapshot\)/);
- assert.match(pdf,/funderAmount \/ \(plannedMeetings \* 1\.5\)/);
+ assert.match(pdf,/funderAmount \/ \(plannedMeetings \* meetingHours\)/);
  assert.match(pdf,/gefenFunding && row\.category === 'course'/);
  assert.match(pdf,/const serviceLabel = hasWorkshops && hasTours/);
  assert.match(pdf,/drawRight\(page, regular, `לתשלום עד:/);

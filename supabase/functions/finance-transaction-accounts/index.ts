@@ -87,14 +87,21 @@ function invoiceSubject(base: string, numbers: string[]) {
   const suffix = [...new Set(numbers.map(clean).filter(Boolean))].join(', ');
   return base.replace(/\s*\|\s*מס[׳']\s+[^|]*$/u,'') + (suffix ? ' | מס׳ ' + suffix : '');
 }
+function reminderLines(account: any): string[] {
+  return (account.previousBalances || []).map((entry: any) =>
+    `חשבון ${clean(entry.number)}  |  תקופת חיוב ${clean(entry.period)}  |  יתרה לתשלום ${money(entry.balance)}`);
+}
+const reminderHeading = 'תזכורת ליתרות קודמות בפעילויות אלה בלבד (אינן כלולות בסכום החשבון הנוכחי)';
 function draftContent(account: any) {
+  const reminders = reminderLines(account);
+  const note = reminders.length ? ['','',reminderHeading,...reminders].join('\n') : '';
   const periods = (account.finance_transaction_account_lines || []).map((l: any) => clean(l.performance_month)).filter(Boolean).sort();
   const period = periods.at(-1) || account.manual_draft?.source?.period || account.issue_date;
   const month = new Intl.DateTimeFormat('he-IL', {month:'long',year:'numeric',timeZone:'Asia/Jerusalem'})
     .format(new Date(`${clean(period).slice(0,7)}-15T12:00:00Z`));
   return {
     subject: invoiceSubject(`תעשיידע | חשבון עסקה – ${account.customer_name_snapshot} – ${month}`,[account.transaction_account_number]),
-    body: {contentType:'Text',content:`שלום רב,\n\nמצורף חשבון עסקה עבור הפעילות שבוצעה במסגרת תוכניות תעשיידע.\n\n${account.collection_status==='paid' ? 'יתרת החשבון שולמה במלואה.' : 'נודה להסדרת התשלום בהתאם לפרטי החשבון.'}\n\nבברכה,\nתעשיידע`}
+    body: {contentType:'Text',content:`שלום רב,\n\nמצורף חשבון עסקה עבור הפעילות שבוצעה במסגרת תוכניות תעשיידע.\n\n${account.collection_status==='paid' ? 'יתרת החשבון שולמה במלואה.' : 'נודה להסדרת התשלום בהתאם לפרטי החשבון.'}${note}\n\nבברכה,\nתעשיידע`}
   };
 }
 async function verifyDraft(token: string, mailbox: string, id: string, filename: string, hash: string, recipients: string[]) {
@@ -282,7 +289,7 @@ function invoiceRenderRows(lines: any[], keepDistinctActivities = false, preserv
     const category = clean(line.activity_type_snapshot || line.activity_type).toLowerCase();
     // Unknown legacy snapshots use the course layout; live issuance and
     // previews resolve every activity's actual type before calling buildPdf.
-    const service = !line.billing_override_snapshot && ['workshop', 'tour', 'סדנה', 'סיור'].includes(category);
+    const service = ['workshop', 'tour', 'סדנה', 'סיור'].includes(category);
     const gefenFunding = isGefenInvoiceLine(line);
     const amount = Number(line.amount || 0);
     const statedQty = Number(line.quantity_snapshot);
@@ -494,8 +501,9 @@ async function buildPdf(account: any) {
   let y = drawInvoiceHeader(page);
 
   const lines = account.finance_transaction_account_lines || [];
-  const { courses, services } = invoiceRenderRows(lines.filter(isGefenInvoiceLine), true, Boolean(account.gefen_source_id));
-  const sponsors = sponsorInvoiceRows(lines);
+  const isUnit = (line: any) => ['workshop','tour','סדנה','סיור'].includes(clean(line.activity_type_snapshot || line.activity_type).toLowerCase());
+  const { courses, services } = invoiceRenderRows(lines.filter((line: any) => isGefenInvoiceLine(line) || isUnit(line)), true, Boolean(account.gefen_source_id));
+  const sponsors = sponsorInvoiceRows(lines.filter((line: any) => !isUnit(line)));
   // Each section uses the appropriate, minimal accounting columns. Both
   // sections may appear on one invoice for the same payer.
   const drawSection = (title: string, columns: string[], widths: number[],
@@ -591,7 +599,23 @@ async function buildPdf(account: any) {
     drawRight(page, bold, `סה"כ כמות ${serviceLabel}: ${count(serviceQuantity)}`, y, 10);
     y -= 21;
   }
-  // Dates come exclusively from the billed meeting snapshots, including deferred months.
+  // Informational only. Keep the heading with a row and repeat it after page breaks.
+  let newSection = true;
+  for (const reminder of reminderLines(account)) {
+    if (y < (newSection ? 110 : 65)) {
+      page = doc.addPage([595, 842]);
+      y = drawInvoiceHeader(page, true);
+      newSection = true;
+    }
+    if (newSection) {
+      y -= 17;
+      drawLogicalRight(page, bold, reminderHeading, y, 10, 565, 30);
+      y -= 19;
+      newSection = false;
+    }
+    drawLogicalRight(page, regular, reminder, y, 9, 565, 30);
+    y -= 16;
+  }
 
   // Keep payment details together. On a payment-only continuation page use
   // only the document heading, never a second "לכבוד" customer block.
@@ -721,7 +745,11 @@ Deno.serve(async (req) => {
           p_activity: manual.activity, p_funder: manual.funder, p_month: manual.month, p_draft: manual.draft || {}
         });
       if (quoteError) throw quoteError;
-      await attachActivityTypes(quote, createClient(url, service));
+      const previewAdmin = createClient(url, service);
+      const reminders = await previewAdmin.rpc('finance_invoice_reminders', {p_quote:quote});
+      if (reminders.error) throw reminders.error;
+      quote.previousBalances = reminders.data;
+      await attachActivityTypes(quote, previewAdmin);
       const previewBytes = await buildPdf(quote);
       return new Response(JSON.stringify({ quote, pdfBase64: base64(previewBytes) }), { headers: { ...cors, "Content-Type": "application/json" } });
     }
@@ -763,11 +791,15 @@ Deno.serve(async (req) => {
       recipients = recipientAddresses((prepared.data?.recipients || []).join(';'));
       invalidRecipientCount = prepared.data?.invalidCount || 0;
       account.transaction_account_number = prepared.data?.accountNumber;
+      account.previousBalances = prepared.data?.previousBalances;
       if (!recipients.length) throw new Error('no_valid_payer_email');
       if (!account.transaction_account_number) throw new Error('account_not_dispatchable');
     } else {
       const validation = await admin.rpc('validate_finance_dispatch', { p_account_id: accountId, p_token: dispatchToken });
       if (validation.error) throw validation.error;
+      const reminders = await admin.rpc('finance_invoice_reminders', {p_account:accountId});
+      if (reminders.error) throw reminders.error;
+      account.previousBalances = reminders.data;
     }
     graphAccessToken = await graphToken();
 
@@ -882,6 +914,8 @@ Deno.serve(async (req) => {
       if (previous['@odata.nextLink'] || (previous.value || []).length>1) throw new Error('multiple_account_messages_require_review');
       knownMessageId = clean(previous.value?.[0]?.id);
     }
+    // A revision must update the same draft or stop for reconciliation.
+    if (!knownMessageId && account.document_revision > 0) throw new Error('invoice_mailbox_existing_draft_mismatch');
     if (!knownMessageId) {
       // An unknown POST outcome must never be retried as another POST. A later
       // invocation reconciles the account property first, then requests review.
@@ -926,7 +960,7 @@ Deno.serve(async (req) => {
     if(knownMessageId && (account.document_revision>0 || account.replaces_account_id)){
       const previous=await admin.rpc('finance_invoice_pdf_versions',{p_account_id:accountId});
       if(previous.error)throw previous.error;
-      await updateInvoiceDraft({graph,draftContent,pdfHash,base64,verifyDraft},delegatedAccessToken,account,bytes,filename,recipients,previous.data||[]);
+      await updateInvoiceDraft({graph,draftContent,pdfHash,base64,verifyDraft},delegatedAccessToken,{...account,outlook_message_id:knownMessageId},bytes,filename,recipients,previous.data||[]);
     }
     const verified = await verifyDraft(delegatedAccessToken,mailbox,knownMessageId,filename,account.pdf_sha256,recipients);
     const outlookStatus = verified.isDraft ? 'draft_ready' : 'already_sent';

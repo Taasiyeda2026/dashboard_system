@@ -45,7 +45,7 @@ export function financeBillingMissingReasons(activity, billingRows=[], mode='edi
   if(!(Number(activity.price)>0))add('מחיר כולל');
   for(const row of matches){
     const reason=String(row.blockedReason||'').replace(/^billing_blocked:/,'').trim();
-    if(!reason||row.eligibilityStatus==='waiting_three_meetings'||['הפקה בתהליך','חלק המממן חויב במלואו','חסרים מועדי מפגשים מתוכננים','ממתין להשלמת שלושה מפגשים'].includes(reason))continue;
+    if(!reason||['waiting_three_meetings','waiting_four_meetings'].includes(row.eligibilityStatus)||['הפקה בתהליך','חלק המממן חויב במלואו','חסרים מועדי מפגשים מתוכננים','ממתין להשלמת שלושה מפגשים'].includes(reason))continue;
     if(/חסר מחיר שעתי/.test(reason)){if(row.gefenFunding&&!Number(row.approvedGefenRate)&&!Number(activity.course_hourly_rate))add('מחיר שעתי לגפ״ן');continue;}
     if(/חסר מספר מפגשים|מספר מפגשים לא תקין|מספר המפגשים אינו תואם לתכנון/.test(reason)){
       if(row.gefenFunding&&(!Number.isInteger(Number(activity.sessions))||Number(activity.sessions)<1||Number(activity.sessions)>35))add('מספר מפגשים');

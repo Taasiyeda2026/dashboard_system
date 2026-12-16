@@ -42,6 +42,8 @@ export function gefenBillingRequest(data,account,cutoffDate){
     if(group.rate===null)throw Error('נמצאו תעריפים שונים לאותה פעילות אצל אותו מממן. יש לבדוק את פרטי החיוב.');
     const v=gefenBillingValues(data,group);
     if(!Number.isInteger(Number(v.meetings))||Number(v.meetings)<=0||(!v.unitBilling&&(!Number.isFinite(Number(v.hours))||Number(v.hours)<=0))||!Number.isFinite(Number(v.rate))||Number(v.rate)<=0||!(gefenBillingAmount(v)>0))throw Error(`${account.schoolName || account.customerName || ''} · ${group.activityName}: ${v.unitBilling?'יש להזין מחיר חיובי ליחידה וכמות תקינה.':'יש להזין שעות ומחיר לשעה חיוביים. מספר המפגשים נקבע לפי מועדי הפעילות.'}`);
+    if(!v.unitBilling && group.rows.some(r=>r.eligibleMeetings!=null) && Number(v.hours)>Number(group.hours.toFixed(6)))
+      throw Error('שעות החיוב חורגות מהיקף המפגשים שנבחרו לחיוב.');
     return {activity:group.activityRowId,funder:group.fundingSourceId,meetings:Number(v.meetings),hours:v.unitBilling?0:Number(v.hours),rate:Number(v.rate),periods:group.rows.map(row=>({month:row.period,revision:row.billingSourceRevision}))};
   })};
 }

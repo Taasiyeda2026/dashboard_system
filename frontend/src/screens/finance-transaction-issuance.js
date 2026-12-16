@@ -2,7 +2,7 @@ import { gefenBillingGroups, gefenBillingValues, gefenBillingAmount, gefenBillin
 import { financeBillingCompletionHtml, financeActivitySchoolIdentity, financeBillingCompletionEditorHtml, financeGefenAccountEditModalHtml } from './finance-billing-completion.js';
 import {invoiceRevisionEditorHtml,invoiceRevisionAdminHtml} from './finance-invoice-revisions.js';
 import '../finance-transaction-page-data-hotfix.js';
-import { manualAccountViewHtml } from './finance-manual-account.js';
+import { manualAccountViewHtml, courseInstallmentHtml } from './finance-manual-account.js';
 import { financeError } from './finance-errors.js';
 import { escapeHtml } from './shared/html.js';
 import { dsEmptyState, dsScreenStack, dsTableWrap } from './shared/layout.js';
@@ -333,7 +333,7 @@ function billingLineHtml(line, data, mode) {
       <div>${slots.map(slot => `<div>${serviceActivity(line) ? 'מועד פעילות' : `מפגש ${escapeHtml(slot.slot)}`} · ${escapeHtml(formatDate(slot.date))}${serviceActivity(line) ? '' : ` · ${compactNumber(slot.remainingHours ?? line.meetingHours ?? TRANSACTION_MEETING_HOURS)} שעות`}</div>`).join('')}</div>
     </details>` : '';
   return `<tr>
-    <td><strong>${escapeHtml(invoiceCustomerActivityName(line) || line.activityRowId)}</strong>${line.gefenFunding ? `<small class="ds-fin-transaction-program" style="display:block;color:var(--ds-text-muted,#64748b)">מספר גפ״ן: ${escapeHtml(displayGefenProgramNumber(line))}</small>` : ''}${internalBillingBasis}${school}${line.periods?.length>0?`<small style="display:block;color:var(--ds-text-muted,#64748b)">חודשי ביצוע: ${escapeHtml(line.periods.map(p=>p.slice(0,7)).join(' · '))}</small>`:''}${meetingDetails}${data.financeCanComplete?`<button type="button" class="ds-btn ds-btn--ghost ds-btn--sm" data-finance-complete-open="${escapeHtml(line.activityRowId)}">עריכת נתוני חיוב</button>`:''}</td>
+    <td><strong>${escapeHtml(invoiceCustomerActivityName(line) || line.activityRowId)}</strong>${line.gefenFunding ? `<small class="ds-fin-transaction-program" style="display:block;color:var(--ds-text-muted,#64748b)">מספר גפ״ן: ${escapeHtml(displayGefenProgramNumber(line))}</small>` : ''}${internalBillingBasis}${school}${courseInstallmentHtml(line)}${line.periods?.length>0?`<small style="display:block;color:var(--ds-text-muted,#64748b)">חודשי ביצוע: ${escapeHtml(line.periods.map(p=>p.slice(0,7)).join(' · '))}</small>`:''}${meetingDetails}${data.financeCanComplete?`<button type="button" class="ds-btn ds-btn--ghost ds-btn--sm" data-finance-complete-open="${escapeHtml(line.activityRowId)}">עריכת נתוני חיוב</button>`:''}</td>
     <td>${escapeHtml(formatAmount(line.activityPrice ?? line.fundingAmount))}${line.gefenFunding&&!serviceActivity(line)&&Number(line.hourlyRate)>0?`<small style="display:block;color:var(--ds-text-muted,#64748b)">${escapeHtml(formatAmount(line.hourlyRate))} לשעה</small>`:''}</td>
     <td>${escapeHtml(activityMeetings(line))}</td>
     <td>${escapeHtml(activityHours(line))}</td>
@@ -360,7 +360,7 @@ function billingTableHtml(lines, data, mode) {
     const input=(field,title,step)=>`<input class="ds-input ds-fin-gefen-billing-input" type="number" inputmode="decimal" min="${field==='meetings'?'1':'0.000001'}" step="${step}" aria-label="${escapeHtml(title+' · '+label)}" data-gefen-billing-key="${escapeHtml(group.key)}" data-gefen-billing-field="${field}" value="${escapeHtml(String(Number(Number(values[field]).toFixed(2))))}" title="${escapeHtml(String(values[field]))}"${data.financeBusy||data.transactionRunning?' disabled':''}>`;
     const dates=group.rows.flatMap(row=>row.unbilledSlots||[]).map(slot=>slot.date).filter(date=>/^\d{4}-\d{2}-\d{2}$/.test(date||'')).sort();
     const period=dates.length?`<details class="ds-fin-transaction-meetings"><summary>תקופת ביצוע: ${escapeHtml(formatDate(dates[0]))}–${escapeHtml(formatDate(dates.at(-1)))}</summary><div>${dates.map(date=>`<div>${escapeHtml(formatDate(date))}</div>`).join('')}</div></details>`:'';
-    return `<tr data-gefen-billing-row="${escapeHtml(group.key)}"><td><strong>${escapeHtml(label)}</strong>${period}</td><td><span data-gefen-billing-meetings aria-label="${values.unitBilling?'מספר יחידות לפי מועדי הפעילות':'מספר מפגשים לפי מועדי הפעילות'}">${escapeHtml(String(values.meetings))}</span></td><td>${values.unitBilling?'—':input('hours','סה״כ שעות','0.000001')}</td><td>${input('rate',values.unitBilling?'מחיר ליחידה':'מחיר לשעה','0.000001')}</td><td><strong data-gefen-billing-amount>${escapeHtml(formatAmount(gefenBillingAmount(values)))}</strong></td></tr>`;
+    return `<tr data-gefen-billing-row="${escapeHtml(group.key)}"><td><strong>${escapeHtml(label)}</strong>${courseInstallmentHtml(group.rows[0])}${period}</td><td><span data-gefen-billing-meetings aria-label="${values.unitBilling?'מספר יחידות לפי מועדי הפעילות':'מספר מפגשים לפי מועדי הפעילות'}">${escapeHtml(String(values.meetings))}</span></td><td>${values.unitBilling?'—':input('hours','סה״כ שעות','0.000001')}</td><td>${input('rate',values.unitBilling?'מחיר ליחידה':'מחיר לשעה','0.000001')}</td><td><strong data-gefen-billing-amount>${escapeHtml(formatAmount(gefenBillingAmount(values)))}</strong></td></tr>`;
   }).join('')}</tbody></table>`);
   return dsTableWrap(`<table class="ds-table ds-fin-transaction-table" dir="rtl"><thead><tr>
     <th>פעילות ${groupSelectAllHtml(lines,data,mode)}</th><th>מחיר הפעילות</th><th>${escapeHtml(progressHeading(lines))}</th><th>שעות</th><th>סכום לחיוב</th>
@@ -397,12 +397,17 @@ function billingView(data, mode) {
   const backlog = transactionBacklog(data, mode);
   const rows = transactionIssuanceActivities(data, { mode }).map((row) => row.transaction_summary);
   const ready = rows.filter((row) => row.eligible && !row.blockedReason);
-  const waiting = [...new Map(rows.filter((row) => row.eligibilityStatus === 'waiting_three_meetings' || (mode === TRANSACTION_MODE_AUTOMATIC && row.gefenFunding === true && !row.eligible && !serviceActivity(row) && Number(row.completedCount) < 3))
-    .map(row=>[row.activityRowId,row])).values()];
+  const waitingCourses=(data.transactionContext?.billingRows||[]).filter(row=>
+    row.eligibilityStatus==='waiting_four_meetings' && row.gefenFunding===(mode===TRANSACTION_MODE_AUTOMATIC)
+    && row.period?.slice(0,7)>=transactionYearStart(data) && row.period.slice(0,7)<=transactionMonth(data,mode));
+  const legacyWaiting=rows.filter(row=>row.eligibleMeetings==null && row.eligibilityStatus!=='carried_to_installment'
+    && (row.eligibilityStatus==='waiting_three_meetings' || (mode===TRANSACTION_MODE_AUTOMATIC &&
+      row.gefenFunding===true && !row.eligible && !serviceActivity(row) && Number(row.completedCount)<3)));
+  const waiting=[...new Map([...legacyWaiting,...waitingCourses].map(row=>[transactionSelectionKey(row),row])).values()];
   const waitingHtml = waiting.length ? `<details class="ds-fin-payer" data-finance-waiting-courses>
     <summary>${mode === TRANSACTION_MODE_AUTOMATIC ? '<span class="ds-fin-gefen-arrow" aria-hidden="true">▸</span>' : ''}<span>בהמתנה (${waiting.length})</span></summary>
     ${dsTableWrap(`<table class="ds-table" dir="rtl"><thead><tr><th>מוסד</th><th>קורס</th><th>מפגשים</th></tr></thead>
-    <tbody>${waiting.map(row=>`<tr><td>${escapeHtml(row.customerName || '—')}</td><td>${escapeHtml(row.activityName)}</td><td>${Number(row.completedCount || 0)} מתוך 3</td></tr>`).join('')}</tbody></table>`)}
+    <tbody>${waiting.map(row=>`<tr><td>${escapeHtml(row.customerName || '—')}</td><td>${escapeHtml(row.activityName)}</td><td>${courseInstallmentHtml(row)||`${Number(row.completedCount||0)} מתוך 3`}</td></tr>`).join('')}</tbody></table>`)}
   </details>` : '';
   const blocked = consolidateBlockedActivities(preview.blocked);
   const blockedEditorId = data.billingCompletion?.row_id;

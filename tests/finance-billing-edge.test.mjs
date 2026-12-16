@@ -31,7 +31,8 @@ async function harness(options={}) {
   const rpc=async(name,args)=>{
     calls.push({type:'rpc',name,args});
     if(name===options.rpcError)return{error:{message:'test_'+name}};
-    if(name==='prepare_finance_dispatch')return{data:{accountNumber:account.transaction_account_number,recipients:[recipient],invalidCount:0}};
+    if(name==='finance_invoice_reminders')return{data:options.reminders||[]};
+    if(name==='prepare_finance_dispatch')return{data:{previousBalances:options.reminders||[],accountNumber:account.transaction_account_number,recipients:[recipient],invalidCount:0}};
     if(name==='begin_finance_account_deletion')return options.allowed===false
       ? {error:Error('finance_transactions_permission_denied')}
       : {data:{operationId:'operation',driveId:'drive',itemId:'item'}};
@@ -706,4 +707,38 @@ test('refresh of an issued draft checks the finance manager grant before Graph',
   assert.equal(r.body.outlookStatus,'draft_ready');
   assert.equal(r.calls.find(c=>c.patched)?.patched.subject,'טיוטה | מס׳ Pl450');
   assert.ok(!r.calls.some(c=>c.method==='POST'&&c.url.includes('/messages')));
+});
+
+test('prior balance is shown on preview, stored PDF and draft, never in the billed amount',async()=>{
+  const reminders=[{number:'Pl99999998',balance:124.75,period:'09/2026'}];
+  for(const preview of [true,false]){
+    const r=await harness({preview,reminders});
+    assert.equal(r.response.status,200,JSON.stringify(r.body.error));
+    const bytes=preview?Buffer.from(r.body.pdfBase64,'base64'):r.pdf;
+    const pdf=await getDocument({data:new Uint8Array(bytes),useSystemFonts:false}).promise;
+    const text=(await(await pdf.getPage(1)).getTextContent()).items.map(x=>x.str||'').join(' ');
+    assert.match(text,/124\.75/);
+    assert.match(text,/2,500\.00/);
+    assert.doesNotMatch(text,/2,624\.75/);
+    if(preview)assert.deepEqual(r.body.quote.previousBalances,reminders);
+    else {
+      assert.match(r.draftPayload.body.content,/Pl99999998.*09\/2026.*124\.75/);
+      assert.deepEqual(Buffer.from(r.draftPayload.attachments[0].contentBytes,'base64'),Buffer.from(bytes));
+      assert.equal(r.account.total_amount,2500);
+      assert.ok(!r.calls.some(c=>c.url?.includes('/send')));
+    }
+  }
+});
+
+test('corrected PDF reconciles one existing Outlook draft by ID and never recreates a missing draft',async()=>{
+  const doc=await PDFDocument.create();doc.addPage();const storedPdf=await doc.save();
+  const pdf_sha256=Buffer.from(await crypto.subtle.digest('SHA-256',storedPdf)).toString('hex');
+  const account={document_status:'issued',document_revision:1,pdf_sha256,sharepoint_drive_id:'drive',
+    sharepoint_item_id:'item',generated_filename:'corrected.pdf'};
+  for(const previousDraft of [true,false]){
+    const r=await harness({storedPdf,account,previousDraft});
+    assert.equal(r.body.outlookStatus,previousDraft?'draft_ready':'needs_review');
+    assert.ok(!r.calls.some(c=>c.url?.includes('/send') || (c.method==='POST'&&c.url.endsWith('/messages'))));
+    assert.deepEqual(r.calls.filter(c=>c.method==='PATCH').map(c=>c.url.split('/').pop()),previousDraft?['old-draft']:[]);
+  }
 });

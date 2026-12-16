@@ -128,7 +128,8 @@ before(async()=>{
   assert.deepEqual(after,historicalMigrationSnapshot);
 });
 after(async()=>{if(db)await db.end();});
-beforeEach(async()=>{
+beforeEach(async t=>{
+  if(t.fullName?.includes("finance controls:") && !t.name.startsWith("finance controls:"))return;
   if(!db)return;
   await at('2026-11-15T00:00:00+02:00');
   await db.query(`truncate finance_private.account_deletions,finance_private.transaction_drafts,contacts_schools,contact_emails,finance_private.invoice_versions,finance_private.invoice_revisions,public.users,auth.users,finance_private.outlook_jobs,net.requests,finance_private.payment_operations,finance_audit_events,
@@ -606,6 +607,18 @@ check('Gefen program validation after cancellation respects remaining funding',a
     const issued=(await db.query('select hourly_rate_snapshot,billed_hours,amount from finance_transaction_account_lines where account_id=$1 order by performance_month',[account.id])).rows;
     assert.deepEqual(issued.map(l=>Object.values(l).map(Number)),[[500,4.5,2250],[500,1.5,750]]);
     assert.equal((await rows()).filter(r=>r.gefenFunding&&r.eligible).length,0);
+  } finally { await db.query('rollback'); }
+});
+
+check('finance controls: opt-in activity refresh, installments and prior balances', async t=>{
+  const {financeControlCases}=await import('./fixtures/finance-control-cases.mjs');
+  await db.query('begin');
+  try {
+    const migrate=async name=>{
+      const source=await read('../supabase/migrations/'+name+'.sql');
+      await db.query(source.replace(/^\s*(?:begin|commit);\s*$/gmi,'').replaceAll('now()', 'public.finance_test_now()'));
+    };
+    await financeControlCases(t,{db,migrate,gefen,authority,finish,rows,at,addPayerEmail,gefenReserve});
   } finally { await db.query('rollback'); }
 });
 

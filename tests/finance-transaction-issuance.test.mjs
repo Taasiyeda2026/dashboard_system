@@ -519,3 +519,15 @@ test('cancelled split originals appear only in audit history, never in active or
   d.transactionHistoryStatus='cancelled';
   assert.match(html(d),/Pl111/);assert.doesNotMatch(html(d),/Pl112/);
 });
+
+test('new installment counts in the automatic screen include pending past months without a billing action',()=>{
+  const waiting=row({period:'2026-09-01',activityType:'course',eligible:false,completedCount:3,
+    eligibilityStatus:'waiting_four_meetings',eligibleMeetings:3,billableMeetings:0,deferredMeetings:3,
+    unbilledCount:0,unbilledAmount:0,issuableAmount:0,blockedReason:'מינימום'});
+  const view=html(data([waiting]));
+  assert.match(view,/זכאים: 3 · לחיוב: 0 · להעברה לחיוב הבא: 3/);
+  assert.match(view,/לפחות ארבעה מפגשים/);
+  assert.doesNotMatch(view,/data-finance-transaction-run=/);
+  assert.match(html(data([row({eligibleMeetings:5,billableMeetings:4,deferredMeetings:1,unbilledCount:4})])),
+    /זכאים: 5 · לחיוב: 4 · להעברה לחיוב הבא: 1/);
+});
