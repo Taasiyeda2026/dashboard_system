@@ -1,5 +1,5 @@
 import { activityGrant, activityUserForPeriod } from '../activity-policy.js';
-import { canManageClientContacts } from '../client-contact-owner.js';
+import { canCreateClientContacts } from '../client-contact-owner.js';
 import { bindCourseFormPricing, courseFormPricing } from '../course-hourly-pricing.js';
 import { ensureActivityManagement, cachedManagement, managementFilterMatches } from './shared/activity-management-data.js';
 import { activityManagementPanelHtml, activityManagementIndicatorsHtml, activityPlanningFactsHtml } from './shared/activity-management-summary.js';
@@ -2724,14 +2724,18 @@ export const activitiesScreen = {
       const section = contentRoot.querySelector('[data-contact-2027-section]');
       if (!section) return;
 
-      const schoolId  = section.dataset.schoolId  || '';
-      const school    = section.dataset.school    || '';
-      const authority = section.dataset.authority || '';
+      const drawerForm = contentRoot.querySelector('[data-drawer-form]');
+      const currentClient = () => ({
+        school_id: drawerForm?.querySelector('[name="school_id"]')?.value ?? section.dataset.schoolId ?? '',
+        school: drawerForm?.querySelector('[name="school"]')?.value ?? section.dataset.school ?? '',
+        authority: drawerForm?.querySelector('[name="authority"]')?.value ?? section.dataset.authority ?? ''
+      });
+      let loadVersion = 0;
 
       const select       = section.querySelector('[data-contact-2027-select]');
       const preview      = section.querySelector('[data-contact-2027-preview]');
       const addBtn       = section.querySelector('[data-contact-2027-add-btn]');
-      if (!canManageClientContacts(state)) addBtn?.remove();
+      if (!canCreateClientContacts(state)) addBtn?.remove();
       const addForm      = section.querySelector('[data-contact-2027-add-form]');
       const saveNewBtn   = section.querySelector('[data-contact-2027-save-new]');
       const cancelNewBtn = section.querySelector('[data-contact-2027-cancel-new]');
@@ -2794,19 +2798,24 @@ export const activitiesScreen = {
         updatePreview();
       };
 
-      const loadContacts = async (overrideSchool, overrideAuthority) => {
-        const s  = overrideSchool    || school;
-        const au = overrideAuthority || authority;
+      const loadContacts = async () => {
         if (!select) return;
+        const client = currentClient();
+        const version = ++loadVersion;
+        loadedContacts = [];
+        if (saveNewBtn) saveNewBtn.disabled = true;
         select.innerHTML = '<option value="">טוען...</option>';
         if (preview) preview.style.display = 'none';
         try {
-          const contacts = await api.contactsForSchool(schoolId, s, au);
+          const contacts = await api.contactsForSchool(client.school_id, client.school, client.authority);
+          if (version !== loadVersion) return;
           loadedContacts = contacts;
           const currentId = idInput ? idInput.value : section.dataset.currentContactId || '';
           populateSelect(contacts, currentId);
         } catch (_) {
-          if (select) select.innerHTML = '<option value="">שגיאה בטעינה</option>';
+          if (version === loadVersion) select.innerHTML = '<option value="">שגיאה בטעינה</option>';
+        } finally {
+          if (version === loadVersion && saveNewBtn) saveNewBtn.disabled = false;
         }
       };
 
@@ -2825,7 +2834,7 @@ export const activitiesScreen = {
       });
 
       saveNewBtn?.addEventListener('click', async () => {
-        if (!canManageClientContacts(state) || !addForm) return;
+        if (!canCreateClientContacts(state) || !addForm) return;
         const nameVal  = (addForm.querySelector('[data-new-contact-name]')?.value  || '').trim();
         const roleVal  = (addForm.querySelector('[data-new-contact-role]')?.value  || '').trim();
         const phoneVal = (addForm.querySelector('[data-new-contact-phone]')?.value || '').trim();
@@ -2850,15 +2859,15 @@ export const activitiesScreen = {
 
         if (saveNewBtn) { saveNewBtn.disabled = true; saveNewBtn.textContent = 'שומר...'; }
         try {
+          const version = loadVersion;
           const newC = await api.createSchoolContact({
-            school_id: schoolId || undefined,
-            school,
-            authority,
+            ...currentClient(),
             contact_name: nameVal,
             contact_role: roleVal,
             phone: phoneVal,
             email: emailVal
           });
+          if (version !== loadVersion) return;
           loadedContacts.push(newC);
           const opt = document.createElement('option');
           opt.value = String(newC.id);
@@ -2879,17 +2888,13 @@ export const activitiesScreen = {
         }
       });
 
-      const drawerForm = contentRoot.querySelector('[data-drawer-form]');
-      if (drawerForm) {
-        drawerForm.addEventListener('change', (ev) => {
-          if (ev.target.name === 'school') {
-            const newSchool    = ev.target.value;
-            const newAuthority = drawerForm.querySelector('[name="authority"]')?.value || authority;
-            loadContacts(newSchool, newAuthority);
-          }
-        });
-      }
-
+      drawerForm?.addEventListener('change', (ev) => {
+        if (ev.target.name === 'school' || ev.target.name === 'authority') {
+          if (select) select.value = '';
+          updatePreview();
+          queueMicrotask(loadContacts);
+        }
+      });
       loadContacts();
     }
 

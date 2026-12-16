@@ -10,6 +10,7 @@ begin
   for actor in select * from users where user_id not in ('7000','8000') loop
     perform set_config('test.uid',actor.auth_user_id::text,true);
     assert not can_manage_client_contacts();
+    assert not can_create_client_contacts();
     foreach action in array array['archive','merge','restore'] loop
       begin
         perform manage_client_contact(action,'contacts_schools:1');
@@ -63,4 +64,28 @@ begin
     assert exists(select from activities where row_id='test' and school_contact_id=1);
     assert exists(select from proposals_agreements where contact_school_id=1 and contact_name='History');
   end loop;
+end $$;
+
+reset role;
+insert into users values ('6000','906c2fe3-be9e-4264-9ded-ab493482d2a8',true,'operation_manager');
+set local role authenticated;
+set local test.uid='906c2fe3-be9e-4264-9ded-ab493482d2a8';
+do $$
+begin
+  assert can_create_client_contacts() and not can_manage_client_contacts();
+  insert into contacts_schools(id,school_id,school,authority,contact_name,mobile,email,active)
+    values (6000,1,'School','Authority','Created','0501111111','created@example.test','פעיל');
+  insert into activities(row_id,school_id,school_contact_id) values ('created',1,6000);
+  assert exists(select from activities a join contacts_schools c
+    on c.id=a.school_contact_id and c.school_id=a.school_id
+    where a.row_id='created' and c.contact_name='Created');
+  begin
+    perform manage_client_contact('archive','contacts_schools:6000');
+    raise exception 'archive allowed';
+  exception when insufficient_privilege then null; end;
+  assert client_file_contacts(1,10) @> '[{"ref":"contacts_schools:6000"}]'::jsonb;
+  begin
+    delete from contacts_schools where id=6000;
+    assert not found;
+  exception when insufficient_privilege then null; end;
 end $$;

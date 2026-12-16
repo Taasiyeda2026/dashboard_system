@@ -329,4 +329,5 @@ create policy testread on contact_emails for select to authenticated using(true)
 \ir ../../supabase/migrations/20261213200500_client_contact_owner_access.sql
 alter table users add column role text default 'admin';
 \ir ../../supabase/migrations/20261214000100_client_contact_edit_roles.sql
+\ir ../../supabase/migrations/20261216120000_client_contact_create.sql
 \ir ../client-contact-owner.sql
