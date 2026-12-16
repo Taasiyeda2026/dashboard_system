@@ -100,18 +100,52 @@ async function start() {
 }
 
 // ---------------------------------------------------------------- html
+const fieldCopy = {
+  members: ['שמות חברי הקבוצה', 'לדוגמה: נועה, דניאל ויובל'],
+  name: [null, 'שם קצר וברור'],
+  problem: ['מה הבעיה שרוצים לפתור?', 'תארו את הבעיה במשפט אחד'],
+  audience: ['למי מיועד המוצר?', 'לדוגמה: ילדים, ספורטאים או חקלאים'],
+  organism: ['מקור ההשראה מהטבע', 'לדוגמה: שממית, לוטוס או כריש'],
+  mechanism: ['מה מיוחד בו ואיך זה עובד?', 'תארו את התכונה או היכולת ואיך היא פועלת בטבע'],
+  solution: ['מה המוצר שהקבוצה מציעה?', 'תארו את המוצר ואיזה פתרון הוא נותן'],
+  how_it_works: ['איך המוצר עובד?', 'הסבירו בקצרה את אופן הפעולה'],
+  inspiration: ['איך ההשראה מהטבע משולבת במוצר?', 'הסבירו איזה מאפיין מהטבע יושם במוצר וכיצד'],
+  product_type: ['סוג התוצר', 'לדוגמה: אפליקציה או משחק'],
+  topic_fit: [null, 'הסבירו בקצרה את הקשר לנושא המחייב']
+};
+const fieldLabel = field => fieldCopy[field.key]?.[0] || field.label;
+
 function fieldInput(field, value, ideaId) {
-  const common = `data-ai-field="${escapeHtml(field.key)}" maxlength="2000" aria-label="${escapeHtml(field.label)}"`;
+  const label = fieldLabel(field);
+  const hint = fieldCopy[field.key]?.[1] || '';
+  const common = `data-ai-field="${escapeHtml(field.key)}" maxlength="2000" aria-label="${escapeHtml(label)}" placeholder="${escapeHtml(hint)}"`;
   const control = field.type === 'textarea'
     ? `<textarea class="ds-input ai-input" rows="2" ${common}>${escapeHtml(value)}</textarea>`
     : `<input class="ds-input ai-input" type="text" ${common} value="${escapeHtml(value)}">`;
-  return `<label class="ai-field${field.key === 'members' || field.key === 'topic_fit' ? ' ai-field--wide' : ''}"><span class="ai-field__label">${escapeHtml(field.label)}</span>${control}</label>`;
+  return `<label class="ai-field${field.key === 'topic_fit' || field.key === 'inspiration' ? ' ai-field--wide' : ''}"><span class="ai-field__label">${escapeHtml(label)}</span>${control}</label>`;
+}
+
+function groupedFields(fields, payload, ideaId) {
+  const groups = [
+    ['פרטי הקבוצה', ['members', 'name']],
+    ['הבעיה וקהל היעד', ['problem', 'audience']],
+    ['ההשראה מהטבע', ['organism', 'mechanism']],
+    ['המוצר והפתרון', ['solution', 'how_it_works', 'inspiration', 'product_type']],
+    ['התאמה לנושא המחייב', ['topic_fit']]
+  ];
+  const used = new Set(groups.flatMap(([, keys]) => keys));
+  const sections = groups.map(([title, keys]) => [title, keys.flatMap(key => fields.filter(field => field.key === key))]);
+  const remaining = fields.filter(field => !used.has(field.key));
+  if (remaining.length) sections.push(['פרטים נוספים', remaining]);
+  return sections.filter(([, items]) => items.length).map(([title, items], index) =>
+    `<fieldset class="ai-form-section"><legend><span class="ai-section-number" aria-hidden="true">${index + 1}</span> ${escapeHtml(title)}</legend><div class="ai-fields">${items.map(field => fieldInput(field, payload[field.key] || '', ideaId)).join('')}</div></fieldset>`
+  ).join('');
 }
 
 function fieldsReadonly(fields, payload) {
   return `<dl class="ai-readonly">${fields.map((field) => {
     const value = String(payload?.[field.key] || '').trim();
-    return `<div><dt>${escapeHtml(field.label)}</dt><dd>${value ? escapeHtml(value) : '—'}</dd></div>`;
+    return `<div><dt>${escapeHtml(fieldLabel(field))}</dt><dd>${value ? escapeHtml(value) : '—'}</dd></div>`;
   }).join('')}</dl>`;
 }
 
@@ -144,9 +178,9 @@ function instructorGroupHtml(activity, idea, fields) {
   const decision = idea.decision && idea.decision.released ? idea.decision : null;
   const canDelete = idea.status === 'draft' && idea.version_no === 0;
   const body = editable
-    ? `${decisionLine(decision)}<div class="ai-fields">${fields.map((field) => fieldInput(field, payload[field.key] || '', idea.id)).join('')}</div>
+    ? `${decisionLine(decision)}<p class="ai-form-hint">יש למלא בקצרה, במשפט אחד או שניים לכל שאלה.</p><div class="ai-form-sections">${groupedFields(fields, payload, idea.id)}</div>
        <div class="ai-group__actions">
-         <button type="button" class="ds-btn ds-btn--sm" data-ai-save="${escapeHtml(idea.id)}">שמירה</button>${view.saved.has(idea.id) ? '<span class="ai-muted" data-ai-saved>הטיוטה נשמרה</span>' : ''}
+         <button type="button" class="ds-btn ds-btn--sm" data-ai-save="${escapeHtml(idea.id)}">שמירת טיוטה</button>${view.saved.has(idea.id) ? '<span class="ai-muted" data-ai-saved>הטיוטה נשמרה</span>' : ''}
          ${canDelete ? `<button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-ai-delete="${escapeHtml(idea.id)}">מחיקה</button>` : ''}
        </div>`
     : `${decisionLine(decision)}${fieldsReadonly(fields, idea.payload)}`;
