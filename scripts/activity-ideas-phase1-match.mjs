@@ -19,7 +19,7 @@ import * as XLSX from 'xlsx';
 const ALIASES = {
   school: ['בית ספר', 'בית הספר', 'school'],
   authority: ['רשות', 'authority'],
-  course: ['קורס', 'שם קורס', 'activity_name', 'תוכנית'],
+  course: ['קורס', 'שם קורס', 'שם פעילות', 'activity_name', 'תוכנית'],
   grade: ['כיתה', 'שכבה', 'grade'],
   instructor: ['מדריך', 'שם מדריך', 'instructor_name'],
   funding: ['מימון', 'גורם מממן', 'funding'],
@@ -44,6 +44,12 @@ function pick(row, key) {
 
 export function parseRows(table) {
   return table.map((row, index) => ({ line: index + 2, ...Object.fromEntries(Object.keys(ALIASES).map((key) => [key, pick(row, key)])) }));
+}
+
+// Rows outside the three phase-1 courses (e.g. other programs present in the same sheet) are set aside, never matched.
+export function splitPhase1Rows(rows, expected = PHASE1_EXPECTED) {
+  const names = new Set(Object.keys(expected).map(norm));
+  return { inScope: rows.filter((row) => names.has(norm(row.course))), outOfScope: rows.filter((row) => !names.has(norm(row.course))) };
 }
 
 const gradeValues = (activity) => [activity.grade, activity.class_group, `${activity.grade || ''}${activity.class_group || ''}`].map(norm).filter(Boolean);
@@ -110,7 +116,9 @@ function main() {
   const args = Object.fromEntries(process.argv.slice(2).reduce((acc, arg, i, all) => (arg.startsWith('--') ? [...acc, [arg.slice(2), all[i + 1]]] : acc), []));
   if (!args.rows || !args.activities) { console.error('usage: --rows <file> --activities <file> [--sql out.sql] [--approver-map "name=user_id;..."]'); process.exit(2); }
   const approverMap = Object.fromEntries(String(args['approver-map'] || '').split(';').filter(Boolean).map((pair) => pair.split('=')));
-  const result = matchRows(parseRows(readTable(args.rows)), readTable(args.activities), { approverMap });
+  const { inScope, outOfScope } = splitPhase1Rows(parseRows(readTable(args.rows)));
+  if (outOfScope.length) console.log(`הוצאו מהטווח (קורס שאינו בשלב הראשון): ${outOfScope.length} שורות — ${[...new Set(outOfScope.map((row) => row.course))].join(', ')}`);
+  const result = matchRows(inScope, readTable(args.activities), { approverMap });
   console.log(formatReport(result));
   if (args.sql) {
     if (result.mismatches.length || !result.countsOk) { console.error('SQL not written: resolve the mismatches first.'); process.exit(1); }

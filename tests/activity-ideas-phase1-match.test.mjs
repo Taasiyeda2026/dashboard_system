@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PHASE1_EXPECTED, buildSql, formatReport, matchRows, parseRows } from '../scripts/activity-ideas-phase1-match.mjs';
+import { PHASE1_EXPECTED, buildSql, formatReport, matchRows, parseRows, splitPhase1Rows } from '../scripts/activity-ideas-phase1-match.mjs';
 
 const activity = (row_id, over = {}) => ({ row_id, school: 'בית ספר א', authority: 'עיר', activity_name: 'ביומימיקרי', grade: 'ז', class_group: '1', instructor_name: 'דנה', funding: 'עלבד', ...over });
 const rowOf = (over = {}) => parseRows([{ 'בית ספר': 'בית ספר א', 'קורס': 'ביומימיקרי', 'מדריך': 'דנה', 'מנהל מאשר': 'm1', ...over }])[0];
@@ -31,4 +31,14 @@ test('phase-1 expectation is 22 + 2 + 6 and SQL is grouped per setting set', () 
   assert.match(sql, /apply_idea_settings\(array\['A', 'B'\]/);
   assert.match(sql, /"approver_user_id":"u7"/);
   assert.equal(matchRows([rowOf()], [activity('A')]).countsOk, false);
+});
+
+test('sheet headers "שם פעילות" are read and rows of other programs are set aside, not matched', () => {
+  const rows = parseRows([
+    { 'שם פעילות': 'ביומימיקרי', 'בית ספר': 'צאלון', 'מדריך': 'א', 'מימון': 'על-בד' },
+    { 'שם פעילות': 'רוקחים עולם', 'בית ספר': 'צאלון', 'מדריך': 'א', 'מימון': 'גפן' }
+  ]);
+  const { inScope, outOfScope } = splitPhase1Rows(rows);
+  assert.deepEqual(inScope.map((row) => row.course), ['ביומימיקרי']);
+  assert.deepEqual(outOfScope.map((row) => row.course), ['רוקחים עולם']);
 });
