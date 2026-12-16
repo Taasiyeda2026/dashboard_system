@@ -258,3 +258,6 @@ drop policy if exists idea_module_caller_guard on public.activity_idea_settings;
 create policy idea_module_caller_guard on public.activity_idea_settings as restrictive for all to authenticated using (activity_workflow.idea_caller_allowed()) with check (activity_workflow.idea_caller_allowed());
 drop policy if exists idea_module_caller_guard on public.activity_idea_templates;
 create policy idea_module_caller_guard on public.activity_idea_templates as restrictive for all to authenticated using (activity_workflow.idea_caller_allowed()) with check (activity_workflow.idea_caller_allowed());
+
+-- Stop any outstanding notifications to or initiated by the excluded user, retaining audit records.
+update public.activity_idea_mail_queue q set attempts=5, claimed_at=null,last_error='module_access_revoked' where q.sent_at is null and (q.recipient_user_id='6000' or q.requested_by in (select auth_user_id from public.users where user_id='6000'));
