@@ -302,5 +302,13 @@ select qa_eq('future source assignment auto-excludes',(select s.is_required from
 select qa_as('00000000-0000-4000-8000-000000000012');
 select qa_throws($select public.save_activity_idea('R3',null,'{}')$,'activity_ideas_forbidden');
 reset role;
+-- Preserve the complete authorization outcome when optimizing the hot path.
+reset role;
+create temp table idea_perf_before as select a.id,activity_workflow.idea_manager_is_instructor(a.id) excluded,array(select public.activity_idea_approver_ids(a.id) order by 1) approvers from public.activities a;
+\i supabase/migrations/20261216210000_activity_ideas_query_performance.sql
+select qa_eq('optimized authorization parity',(select count(*)::int from idea_perf_before b where b.excluded is distinct from activity_workflow.idea_manager_is_instructor(b.id) or b.approvers is distinct from array(select public.activity_idea_approver_ids(b.id) order by 1)),0);
+select qa_as('00000000-0000-4000-8000-000000006000');
+select qa_eq('optimized Eden access denied',public.activity_ideas_access(),'{"instructor":false,"approver":false,"tracker":false,"configurator":false,"pending_mail":0}'::jsonb);
+reset role;
 select 'ACTIVITY_IDEAS_OK' as result;
 rollback;
