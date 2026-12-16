@@ -24,6 +24,7 @@ const freshView = () => ({
   status: 'idle', error: '', userId: '', tab: '', openRow: '', deepLink: '', access: null,
   work: { instructor: [], approver: [] }, tracking: [], busy: false, rerender: null,
   filters: { q: '', school: '', activity_name: '', approver_name: '', pendingOnly: false },
+  reviewFilters: { q: '', status: 'all' },
   saved: new Set(), drafts: {}, picks: {}, reasons: {}, expanded: new Map(), history: new Map()
 });
 let view = freshView();
@@ -226,7 +227,37 @@ function summaryChips(activity, role) {
   return parts.map((part) => `<span class="ai-pill">${escapeHtml(part)}</span>`).join('');
 }
 
+function reviewListHtml(list) {
+  const statusOf = activity => {
+    const c = statusCounts(activity.ideas || []);
+    if (c.submitted) return 'submitted';
+    if (c.needs_fix || c.rejected) return 'needs_fix';
+    if (c.approved && c.approved === c.groups) return 'approved';
+    return 'unsubmitted';
+  };
+  const statuses = [['all','הכל'],['submitted','ממתינים לבדיקה'],['unsubmitted','טרם הוגש'],['needs_fix','נדרש תיקון'],['approved','מאושרים']];
+  const labels = { submitted:'ממתין לבדיקה',unsubmitted:'טרם הוגש',needs_fix:'נדרש טיפול',approved:'מאושר' };
+  const q = view.reviewFilters.q.trim().toLocaleLowerCase('he');
+  const filtered = list.filter(a => (view.reviewFilters.status === 'all' || statusOf(a) === view.reviewFilters.status) &&
+    (!q || [a.school,a.authority,a.activity_name,a.grade,a.class_group,a.instructors,a.approver_name].some(v => String(v || '').toLocaleLowerCase('he').includes(q))));
+  filtered.sort((a,b) => Number(statusOf(b)==='submitted')-Number(statusOf(a)==='submitted'));
+  const txt = v => escapeHtml(v || '—');
+  return `<section class="ai-review" aria-label="פעילויות לבדיקה">
+    <div class="ai-review-summary">${statuses.map(([key,label]) => `<button type="button" class="ai-review-filter${view.reviewFilters.status===key?' is-active':''}" data-ai-review-status="${key}" aria-pressed="${view.reviewFilters.status===key}"><strong>${key==='all'?list.length:list.filter(a=>statusOf(a)===key).length}</strong><span>${label}</span></button>`).join('')}</div>
+    <div class="ai-review-toolbar"><input type="search" class="ds-input" data-ai-review-search placeholder="חיפוש בית ספר, קורס, מדריך או מאשר" aria-label="חיפוש פעילויות לבדיקה" value="${escapeHtml(view.reviewFilters.q)}"><span class="ai-muted">${filtered.length} מתוך ${list.length} פעילויות</span></div>
+    ${filtered.length ? `<ul class="ai-review-grid">${filtered.map(a=>{
+      const c=statusCounts(a.ideas||[]), status=statusOf(a);
+      const meta=[a.activity_name,[a.grade,a.class_group].filter(Boolean).join(' ')].filter(Boolean).join(' · ');
+      return `<li class="ai-review-card ai-review-card--${status}"><div class="ai-review-card__heading"><strong>${txt(a.school)}</strong><span class="ai-review-status ai-review-status--${status}">${labels[status]}</span></div>
+      <div class="ai-review-card__course">${txt(meta)}${a.authority?' · '+txt(a.authority):''}</div>
+      <div class="ai-review-card__staff"><span>מדריך: <b>${txt(a.instructors)}</b></span><span>מאשר: <b>${txt(a.approver_name)}</b></span></div>
+      <div class="ai-review-card__footer"><div class="ai-review-card__counts">${c.groups ? `<span>${c.groups} קבוצות שהוגשו</span>${c.submitted?`<span class="ai-review-pending">${c.submitted} ממתינות</span>`:''}${c.approved?`<span>${c.approved} מאושרות</span>`:''}${c.needs_fix+c.rejected?`<span>${c.needs_fix+c.rejected} לטיפול</span>`:''}`:'<span>אין רעיונות שהוגשו</span>'}</div><button type="button" class="ds-btn ds-btn--sm ${c.submitted?'ds-btn--primary':'ds-btn--ghost'}" data-ai-open="${escapeHtml(a.row_id)}">${c.submitted?'בדיקת רעיונות':'פרטי הפעילות'} <span aria-hidden="true">‹</span></button></div></li>`;
+    }).join('')}</ul>`:dsEmptyState('אין פעילויות תואמות לסינון')}
+    </section>`;
+}
+
 function activityListHtml(list, role) {
+  if (role === 'approver') return reviewListHtml(list);
   if (!list.length) return dsEmptyState('אין פעילויות להצגה');
   return `<ul class="ai-list">${list.map((activity) => `<li><button type="button" class="ai-row" data-ai-open="${escapeHtml(activity.row_id)}">
     <span class="ai-row__title">${escapeHtml(activityTitle(activity))}</span>
@@ -411,6 +442,13 @@ function bindOnce(root) {
   root.addEventListener('input', (event) => {
     const field = event.target.closest('[data-ai-field]');
     if (field) { const group = field.closest('[data-idea]'); if (group) { view.saved.delete(group.dataset.idea); group.querySelector('[data-ai-saved]')?.remove(); } }
+    const reviewSearch = event.target.closest('[data-ai-review-search]');
+    if (reviewSearch) {
+      view.reviewFilters.q = reviewSearch.value;
+      clearTimeout(view.searchTimer);
+      view.searchTimer = setTimeout(() => { if (view.tab !== 'approver' || view.openRow) return; view.rerender?.(); const input=root.querySelector('[data-ai-review-search]'); if(input){input.focus();input.setSelectionRange(input.value.length,input.value.length);} },200);
+      return;
+    }
     const filter = event.target.closest('[data-ai-filter="q"]');
     if (!filter) return;
     view.filters.q = filter.value;
@@ -426,6 +464,8 @@ function bindOnce(root) {
     const hit = (selector) => event.target.closest(selector);
     const tab = hit('[data-ai-tab]');
     if (tab) { captureInputs(root); view.tab = tab.dataset.aiTab; const list = view.work[view.tab] || []; view.openRow = list.length === 1 ? list[0].row_id : ''; view.rerender?.(); return; }
+    const reviewStatus = hit('[data-ai-review-status]');
+    if (reviewStatus) { view.reviewFilters.status=reviewStatus.dataset.aiReviewStatus; view.rerender?.(); return; }
     const open = hit('[data-ai-open]');
     if (open) { view.openRow = open.dataset.aiOpen; view.rerender?.(); return; }
     if (hit('[data-ai-back]')) { captureInputs(root); view.openRow = ''; view.rerender?.(); return; }
