@@ -141,6 +141,9 @@
     clip-path: inset(50%);
     white-space: nowrap;
   }
+  .coordination-workspace-table,
+  .coordination-workspace-table thead,
+  .coordination-workspace-table thead tr,
   .coordination-workspace-table tbody,
   .coordination-school-header,
   .coordination-school-header th {
@@ -148,7 +151,7 @@
   }
   .coordination-workspace-table tr[data-coordination-row] {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-columns: 20px minmax(0, 1fr) auto;
     column-gap: 7px;
     row-gap: 2px;
     align-items: center;
@@ -164,7 +167,7 @@
   .coordination-activity-cell { grid-area: 1 / 2 / auto / 4; }
   .coordination-manager-cell { grid-area: 2 / 2; }
   .coordination-date-cell { grid-area: 2 / 3; }
-  .coordination-status-cell { grid-area: 3 / 2; }
+  .coordination-status-cell { grid-area: 3 / 1 / auto / 3; }
   .coordination-action-cell { grid-area: 3 / 3; }
   .coordination-manager-cell, .coordination-date-cell { font-size: .78rem; }
 }
