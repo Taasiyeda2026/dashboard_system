@@ -306,6 +306,11 @@ test('local form language switches without losing drafts or changing activity de
   root.querySelector('[data-ai-language="ar"]').click();
   assert.equal(name().value, 'مشروع جديد');
   assert.equal(name().getAttribute('aria-label'), 'اسم المشروع');
+  assert.equal(root.querySelector('.ai-local-form').lang, 'ar');
+  assert.equal(root.querySelector('.ai-local-actions').lang, 'ar');
+  assert.equal(root.querySelector('[data-ai-save]').textContent, 'حفظ المسودة');
+  assert.equal(root.querySelector('[data-ai-submit]').textContent, 'إرسال المجموعة للمراجعة');
+  assert.equal(root.querySelector('[data-ai-delete]').textContent, 'حذف');
   assert.match(root.textContent, /تفاصيل المجموعة/);
   assert.match(root.textContent, /בית ספר א/);
   assert.match(root.textContent, /الملاءمة للموضوع الإلزامي: בטיחות/);
@@ -314,6 +319,10 @@ test('local form language switches without losing drafts or changing activity de
   root.querySelector('[data-ai-language="he"]').click();
   assert.equal(name().value, 'مشروع جديد');
   assert.equal(name().getAttribute('aria-label'), 'שם המיזם');
+  assert.equal(root.querySelector('.ai-local-form').lang, 'he');
+  assert.equal(root.querySelector('[data-ai-save]').textContent, 'שמירת טיוטה');
+  assert.equal(root.querySelector('[data-ai-submit]').textContent, 'הגשת הקבוצה לבדיקה');
+  assert.equal(root.querySelector('[data-ai-delete]').textContent, 'מחיקה');
   root.querySelector('[data-ai-save]').click();
   await tick();
   assert.equal(calls[0][3].name, 'مشروع جديد');
