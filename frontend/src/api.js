@@ -1,6 +1,6 @@
 import { activeContact, directoryContact } from './screens/shared/school-2027-contact.js';
 import { persistNewClientContact } from './client-contact-persistence.js';
-import { activityGrant, activityKeys, activityUserForPeriod, isDelegatedActivityManager } from './activity-policy.js';
+import { activityGrant, activityKeys, activityUserForPeriod } from './activity-policy.js';
 import { canUpdateClientContacts, canManageClientContacts } from './client-contact-owner.js';
 import { notifyWorkflowChanged } from './notifications/events.js';
 import { state, setSession, clearScreenDataCache } from './state.js';
@@ -8518,7 +8518,7 @@ export const api = {
     const canReview = canReviewEditRequestsUser()
       && (role === 'admin' || role === 'operation_manager');
     const reviewScheduling = role === 'admin';
-    const reviewSubstitute = !isDelegatedActivityManager(state.user) && (role === 'admin' || role === 'operation_manager');
+    const reviewSubstitute = activityGrant(state.user, 'can_review_requests') !== false && (role === 'admin' || role === 'operation_manager');
     const openStatuses = ['pending','open','awaiting approval','awaiting_approval','conflict'];
     const { data, error } = await supabase.from('edit_requests')
       .select('request_id,requested_by_user_id,request_type,status')

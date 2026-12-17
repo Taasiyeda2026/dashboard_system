@@ -375,5 +375,41 @@ test('manual operations gateway on isolated local PostgreSQL', { skip: !connecti
       assert.equal(row.s,false);assert.equal(row.i,false);
     });
 
+    await t.test('delegated assignment uses the manual gateway but cannot acknowledge a real overlap', async () => {
+      await reset();
+      await client.query(`
+        create function public.is_delegated_activity_operator() returns boolean language sql stable as $$
+          select exists(select from public.users where auth_user_id=auth.uid() and emp_id='1500')
+        $$;
+        update public.users set emp_id='1500';
+        insert into public.fixture_routes values('home-a','school-10',10,20);
+      `);
+      const delegation = await readFile(new URL('../supabase/migrations/20261218121000_delegated_activity_operations.sql', import.meta.url), 'utf8');
+      const start = delegation.indexOf('create function scheduling_manual_private.delegated_blockers(');
+      const end = delegation.indexOf('end $manual_preview$;', start) + 'end $manual_preview$;'.length;
+      assert.ok(start >= 0 && end > start);
+      await client.query(delegation.slice(start, end));
+
+      const args = await params();
+      const clean = await preview(args);
+      assert.deepEqual(clean.blockers, []);
+      await client.query(`
+        insert into public.activities(row_id,activity_season,status,activity_type,emp_id,date_1,start_time,end_time)
+        values('delegated-overlap','school_2027','פתוח','קורס',1507,'2027-05-05','09:00','10:00')
+      `);
+      const conflicting = await preview(args);
+      assert.ok(conflicting.blockers.includes('scheduling_conflict_detected'));
+      await assert.rejects(commit(args, conflicting), /scheduling_conflict_detected/);
+      const pending = await client.query("select emp_id from public.activities where row_id='manual-a'");
+      assert.equal(pending.rows[0].emp_id, null);
+
+      await client.query("delete from public.activities where row_id='delegated-overlap'");
+      const fresh = await preview(args);
+      await commit(args, fresh);
+      const confirmed = await client.query("select emp_id,instructor_assignment_status from public.activities where row_id='manual-a'");
+      assert.equal(confirmed.rows[0].emp_id, '1507');
+      assert.equal(confirmed.rows[0].instructor_assignment_status, 'שובץ');
+    });
+
   } finally { await client.end(); }
 });

@@ -155,6 +155,38 @@ begin
   then raise exception 'scheduling_permission_denied' using errcode='42501'; end if;
 end $$;
 
+-- The current manual operations UI shows several previously non-overridable
+-- feasibility results as acknowledged warnings. Delegated operators cannot
+-- use acknowledgment to waive a conflict or an explicitly blocked match.
+create function scheduling_manual_private.delegated_blockers(checked jsonb)
+returns jsonb language sql immutable set search_path='' as $$
+  select coalesce(jsonb_agg(distinct w->>'code' order by w->>'code'),'[]'::jsonb)
+  from jsonb_array_elements(checked->'warnings') w
+  where w->>'code' in (
+    'scheduling_conflict_detected','scheduling_full_day_tour_conflict','scheduling_transition_insufficient',
+    'scheduling_school_calendar_blocked','scheduling_saturday_blocked','scheduling_friday_not_allowed',
+    'scheduling_instructor_unavailable','scheduling_course_blocked','scheduling_authority_blocked',
+    'scheduling_language_mismatch','scheduling_gender_mismatch','instructor_inactive'
+  )
+$$;
+revoke all on function scheduling_manual_private.delegated_blockers(jsonb) from public,anon,authenticated;
+
+do $manual_preview$
+declare
+  fn regprocedure:=to_regprocedure('scheduling_manual_private.prepare(text,bigint,jsonb,time,time,text,date,timestamptz)');
+  def text;
+  mark constant text:='return result||jsonb_build_object';
+begin
+  if fn is null then raise exception 'Expected manual scheduling preparation function'; end if;
+  def:=pg_get_functiondef(fn);
+  if strpos(def,mark)=0 then raise exception 'Unexpected manual scheduling result'; end if;
+  execute replace(def,mark,$patch$
+    if public.is_delegated_activity_operator() then
+      result:=jsonb_set(result,'{blockers}',(result->'blockers')||scheduling_manual_private.delegated_blockers(result));
+    end if;
+    $patch$||mark);
+end $manual_preview$;
+
 -- Request ownership is checked independently of the caller's default role and
 -- also covers security-definer approval functions.
 create function activity_workflow.guard_delegated_request()
@@ -254,6 +286,7 @@ begin
     where id is not null order by id
   loop
     checked:=scheduling_manual_private.checks(proposed,instructor,meetings,null);
+    checked:=jsonb_set(checked,'{blockers}',(checked->'blockers')||scheduling_manual_private.delegated_blockers(checked));
     if jsonb_array_length(checked->'blockers')>0 then raise exception '%',checked->'blockers'->>0; end if;
   end loop;
 end $$;

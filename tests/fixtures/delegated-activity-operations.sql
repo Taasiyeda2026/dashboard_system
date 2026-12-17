@@ -1,5 +1,12 @@
 -- Run through activity-role-requests.sql with -v delegated_test=1 in a disposable database.
 create schema scheduling_manual_private;
+create function scheduling_manual_private.prepare(text,bigint,jsonb,time,time,text,date,timestamptz)
+returns jsonb language plpgsql security definer as $$
+declare result jsonb;
+begin
+  result:='{"blockers":[],"warnings":[{"code":"scheduling_conflict_detected"},{"code":"manual_home_distance"}]}';
+  return result||jsonb_build_object('fixture',true);
+end $$;
 create function scheduling_manual_private.assert_operator() returns void language sql as $$select null::void$$;
 create function public.activity_coordination_is_admin() returns boolean language sql as $$select false$$;
 create function public.course_assignment_manager_approval_requests()
@@ -21,6 +28,9 @@ values ('DELEGATED','school_2027','פתוח','Fixture','Test school','official')
 create function qa_actor(actor text) returns void language sql as $$
   select set_config('qa.uid',(select auth_user_id::text from users where user_id=actor),true)
 $$;
+create function qa_preview() returns jsonb language sql security definer as $$
+  select scheduling_manual_private.prepare('DELEGATED',100,'[]',null,null,'confirm',null,null)
+$$;
 create function qa_assert(p boolean) returns void language plpgsql as $$begin if p is distinct from true then raise exception 'failed QA assertion'; end if; end$$;
 set local role authenticated;
 do $$
@@ -35,6 +45,7 @@ begin
     perform qa_assert(not public.app_has_permission('can_review_requests'));
     perform qa_assert(public.app_has_permission('view_operations_scheduling'));
     perform qa_assert(public.activity_coordination_is_admin());
+    perform qa_assert(qa_preview()->'blockers'='["scheduling_conflict_detected"]'::jsonb);
     update activities set status='סגור' where row_id='DELEGATED';
     perform qa_assert(not found);
     perform cancel_course_assignment_draft('DELEGATED');
@@ -52,6 +63,7 @@ begin
       raise exception 'wrong admin reviewed restricted request';
     exception when insufficient_privilege then null; end;
     perform qa_actor('8000');
+    perform qa_assert(qa_preview()->'blockers'='[]'::jsonb);
     perform public.review_activity_request(rid,'approved');
     perform qa_assert((select status='סגור' from activities where row_id='DELEGATED'));
     perform qa_actor(actor);
