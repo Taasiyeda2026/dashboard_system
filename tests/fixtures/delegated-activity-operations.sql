@@ -65,7 +65,7 @@ $$;
 create function qa_assert(p boolean) returns void language plpgsql as $$begin if p is distinct from true then raise exception 'failed QA assertion'; end if; end$$;
 set local role authenticated;
 do $$
-declare actor text; rid text; result jsonb; checked boolean;
+declare actor text; rid text; result jsonb; new_row text;
 begin
   foreach actor in array array['1500','5000','6000'] loop
     perform qa_actor(actor);
@@ -103,6 +103,41 @@ begin
     perform qa_actor('8000');
     perform public.review_activity_request(result->>'request_id','approved');
     perform qa_assert((select status='פתוח' from activities where row_id='DELEGATED'));
+
+    perform qa_actor(actor);
+    result:=public.submit_activity_request('edit_activity','DELEGATED','{"notes":"change requested","date_1":"2027-04-11"}');
+    perform qa_assert((select notes='official' and date_1 is null from activities where row_id='DELEGATED'));
+    perform qa_actor('8000');
+    perform public.review_activity_request(result->>'request_id','rejected');
+    perform qa_assert((select notes='official' and date_1 is null from activities where row_id='DELEGATED'));
+
+    perform qa_actor(actor);
+    result:=public.submit_activity_request('create_activity',null,
+      jsonb_build_object('activity_name','New '||actor,'activity_season','school_2027',
+        'instruction_language','he','status','פתוח','school','Test school'));
+    perform qa_assert(not exists(select from activities where activity_name='New '||actor));
+    perform qa_actor('8000');
+    new_row:=public.review_activity_request(result->>'request_id','approved')->>'row_id';
+    perform qa_assert(exists(select from activities where row_id=new_row and activity_name='New '||actor));
+
+    perform qa_actor(actor);
+    result:=public.submit_activity_request('edit_activity',new_row,'{"notes":"approved edit","date_1":"2027-04-11"}');
+    perform qa_assert((select date_1 is null from activities where row_id=new_row));
+    perform qa_actor('8000');
+    perform public.review_activity_request(result->>'request_id','approved');
+    perform qa_assert((select date_1='2027-04-11' and notes='approved edit' from activities where row_id=new_row));
+
+    perform qa_actor(actor);
+    result:=public.submit_activity_request('delete_activity',new_row,p_note=>'isolated test reason');
+    perform qa_assert((select status='פתוח' from activities where row_id=new_row));
+    perform qa_actor('8010');
+    begin
+      perform public.archive_activity(new_row,'isolated test reason',result->>'request_id');
+      raise exception 'wrong admin archived restricted request';
+    exception when insufficient_privilege then null; end;
+    perform qa_actor('8000');
+    perform public.review_activity_request(result->>'request_id','approved');
+    perform qa_assert((select status='סגור' from activities where row_id=new_row));
   end loop;
   perform qa_actor('6000');
   perform qa_assert(public.app_has_permission('view_operations_management'));
