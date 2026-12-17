@@ -296,3 +296,30 @@ test('submitting one group leaves the other group draft and unsaved inputs untou
   assert.equal(calls.find(c=>c[0]==='saveIdea')[2],'a');
   assert.equal(root.querySelector('[data-idea="b"] [data-ai-field="name"]').value,'טיוטה');
 });
+
+
+test('local form language switches without losing drafts or changing activity details', async () => {
+  fakeApi({ instructor: true }, { instructor: [activity({ topics: ['בטיחות'], ideas: [idea()] })] });
+  const root = await mount();
+  const name = () => root.querySelector('[data-ai-field="name"]');
+  name().value = 'مشروع جديد';
+  root.querySelector('[data-ai-language="ar"]').click();
+  assert.equal(name().value, 'مشروع جديد');
+  assert.equal(name().getAttribute('aria-label'), 'اسم المشروع');
+  assert.match(root.textContent, /تفاصيل المجموعة/);
+  assert.match(root.textContent, /בית ספר א/);
+  assert.match(root.textContent, /الملاءمة للموضوع الإلزامي: בטיחות/);
+  assert.equal(root.querySelector('[data-ai-language="ar"]').getAttribute('aria-pressed'), 'true');
+  assert.equal(calls.length, 0);
+  root.querySelector('[data-ai-language="he"]').click();
+  assert.equal(name().value, 'مشروع جديد');
+  assert.equal(name().getAttribute('aria-label'), 'שם המיזם');
+  root.querySelector('[data-ai-save]').click();
+  await tick();
+  assert.equal(calls[0][3].name, 'مشروع جديد');
+});
+test('language selector is absent from approver view', async () => {
+  fakeApi({ approver: true }, { approver: [activity({ ideas: [idea({status:'submitted'})] })] });
+  const root = await mount();
+  assert.equal(root.querySelector('[data-ai-language]'), null);
+});
