@@ -48,12 +48,11 @@ test('all current-year activity types offer exactly open and closed in the editi
   }
 });
 
-test('the admin can select a replacement without losing the stored instructor when the roster omits them', () => {
-  const drawer = render(row);
-  const select = drawer.querySelector('select[name="emp_id"]');
-  assert.equal(select.selectedOptions[0].text, row.instructor_name);
-  assert.equal(select.value, String(row.emp_id));
-  assert.equal(select.querySelector('option[value="22"]').text, 'מדריכה חלופית');
+test('the admin sees the current instructor and opens the protected scheduling flow', () => {
+  const drawer = render({ ...row, start_date: '2026-10-01', date_1: '2026-10-01', sessions: 1 }, { ...admin, canSchedule: true });
+  assert.equal(drawer.querySelector('select[name="emp_id"]'), null);
+  assert.equal(drawer.querySelector('[data-current-instructor="1"]').textContent, row.instructor_name);
+  assert.ok(drawer.querySelector('[data-open-activity-scheduling]'));
   assert.deepEqual([...drawer.querySelectorAll('.activity-drawer__edit-actions button')].map((button) => button.textContent.trim()), [
     'שמור', 'ביטול', 'מחיקת פעילות'
   ]);

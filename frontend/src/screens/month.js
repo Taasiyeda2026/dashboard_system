@@ -1,3 +1,4 @@
+import { hasPermission } from '../permission-policy.js';
 import { activityGrant } from '../activity-policy.js';
 import { escapeHtml } from './shared/html.js';
 import { dsScreenStack, dsCard, dsInteractiveCard } from './shared/layout.js';
@@ -395,6 +396,7 @@ export const monthScreen = {
               canDirectEdit: !!state?.user?.can_edit_direct,
               canRequestEdit: !!state?.user?.can_request_edit,
               user: state?.user,
+              canSchedule: hasPermission(state?.user, 'view_operations_scheduling'),
               canDeleteActivity: activityGrant(state?.user, 'can_delete_activity'),
               hideEmpIds,
               hideRowId,
