@@ -71,4 +71,3 @@ begin
   end if;
   return jsonb_build_object('updated', n);
 end $$;
-
