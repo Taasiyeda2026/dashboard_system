@@ -184,22 +184,33 @@ begin
      and public.scheduling_manual_draft_requires_manager_approval(a.row_id,p_emp_id,'בחירה ידנית') then
     return 'מרחק המעבר בין פעילויות מחייב אישור';
   end if;
-  if exists(select from jsonb_array_elements(checked->'warnings') w
-    where w->>'code'='manual_transition_distance' and (w->>'km')::numeric>20)
-  then return 'מרחק המעבר בין פעילויות מחייב אישור'; end if;
+  if coalesce((checked->>'transitionApprovalRequired')::boolean,false) then
+    return 'מרחק המעבר בין פעילויות מחייב אישור';
+  end if;
   return null;
 end $$;
 revoke all on function scheduling_manual_private.delegated_exception(public.activities,bigint,jsonb) from public,anon,authenticated;
 
 do $manual_preview$
 declare
-  fn regprocedure:=to_regprocedure('scheduling_manual_private.prepare(text,bigint,jsonb,time,time,text,date,timestamptz)');
-  def text;
+  def text:=pg_get_functiondef('scheduling_manual_private.prepare(text,bigint,jsonb,time,time,text,date,timestamptz)'::regprocedure);
+  checks_def text:=pg_get_functiondef('scheduling_manual_private.checks(public.activities,bigint,jsonb,date)'::regprocedure);
   mark constant text:='return result||jsonb_build_object';
+  distance constant text:='if km>30 then warnings:=';
+  checks_result constant text:='return jsonb_build_object(''blockers'',blockers,''warnings'',warnings);';
+  secondary_result constant text:='''warnings'',(result->''warnings'')||(secondary->''warnings''));';
 begin
-  if fn is null then raise exception 'Expected manual scheduling preparation function'; end if;
-  def:=pg_get_functiondef(fn);
-  if strpos(def,mark)=0 then raise exception 'Unexpected manual scheduling result'; end if;
+  if strpos(def,mark)=0 or strpos(checks_def,distance)=0 or strpos(checks_def,checks_result)=0
+    or strpos(def,secondary_result)=0 then raise exception 'Unexpected manual scheduling checks'; end if;
+  checks_def:=replace(checks_def,'blockers text[] :=', 'transition_approval boolean:=false; blockers text[] :=');
+  checks_def:=replace(checks_def,distance,'if km>20 then transition_approval:=true; end if; '||distance);
+  checks_def:=replace(checks_def,checks_result,
+    'return jsonb_build_object(''blockers'',blockers,''warnings'',warnings,''transitionApprovalRequired'',transition_approval);');
+  execute checks_def;
+  def:=replace(def,secondary_result,$patch$
+    'warnings',(result->'warnings')||(secondary->'warnings'),
+    'transitionApprovalRequired',coalesce((result->>'transitionApprovalRequired')::boolean,false)
+      or coalesce((secondary->>'transitionApprovalRequired')::boolean,false));$patch$);
   if strpos(def,'''reasonRequired'',scheduling_manual_private.is_management_employee(p_emp_id)')>0 then
     def:=replace(def,'''reasonRequired'',scheduling_manual_private.is_management_employee(p_emp_id)',
       '''reasonRequired'',result->>''delegatedApprovalReason'' is not null or scheduling_manual_private.is_management_employee(p_emp_id)');

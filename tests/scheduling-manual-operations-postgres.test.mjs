@@ -476,5 +476,20 @@ test('manual operations gateway on isolated local PostgreSQL', { skip: !connecti
       assert.equal(await assignment(),'5000');
     });
 
+    await t.test('a verified 25 km transition requires approval without being treated as a time conflict', async () => {
+      await reset();
+      await client.query(`
+        update public.users set user_id='1500';
+        insert into public.fixture_routes values('home-a','school-10',10,20),('school-10','school-11',25,35);
+        insert into public.activities(row_id,activity_season,status,activity_type,emp_id,school_id,date_1,start_time,end_time)
+        values('next-school','school_2027','פתוח','קורס',1507,11,'2027-05-05','11:30','12:30');
+      `);
+      const args = await params();
+      const result = await preview(args);
+      assert.ok(result.delegatedApprovalReason);
+      assert.deepEqual(result.blockers,[]);
+      await assert.rejects(commit(args,result),/scheduling_manager_approval_required/);
+    });
+
   } finally { await client.end(); }
 });

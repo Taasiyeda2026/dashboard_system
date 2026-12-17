@@ -3,10 +3,20 @@ create schema scheduling_manual_private;
 create function scheduling_manual_private.prepare(p_activity_id text,p_emp_id bigint,p_meetings jsonb,
   p_start_time time,p_end_time time,p_action text,p_effective_from date,p_expected_updated_at timestamptz)
 returns jsonb language plpgsql security definer as $$
-declare result jsonb; a public.activities;
+declare result jsonb; a public.activities; secondary jsonb;
 begin
   result:='{"blockers":[],"warnings":[{"code":"scheduling_conflict_detected"},{"code":"manual_home_distance"}]}';
+  if false then
+    result:=jsonb_build_object('warnings',(result->'warnings')||(secondary->'warnings'));
+  end if;
   return result||jsonb_build_object('fixture',true);
+end $$;
+create function scheduling_manual_private.checks(public.activities,bigint,jsonb,date)
+returns jsonb language plpgsql as $$
+declare blockers text[] := '{}'; warnings jsonb:='[]'; km numeric:=0;
+begin
+  if km>30 then warnings:=warnings||'[]'::jsonb; end if;
+  return jsonb_build_object('blockers',blockers,'warnings',warnings);
 end $$;
 create function scheduling_manual_private.assert_operator() returns void language sql as $$select null::void$$;
 create function public.activity_coordination_is_admin() returns boolean language sql as $$select false$$;
