@@ -65,46 +65,43 @@ test('workspace exposes a distinct revised-approval state and lists concrete mis
   const html = renderCoordinationWorkspace({ items: [missing] }, { canManage: true });
   assert.match(html, /⚠<\/span> חסרים: תאריכי פעילות, שעת התחלה, שעת סיום, מייל/);
   assert.equal((html.match(/תאריכי פעילות/g) || []).length, 1);
-  assert.doesNotMatch(html, /ללא|לא צוין|coordination-kpi|data-coordination-filter/);
+  assert.doesNotMatch(html, /ללא|לא צוין|coordination-kpi/);
 });
 
-test('workspace keeps missing separate and makes ready and changed approvals independently actionable', () => {
-  const school = { school_id: 2 };
-  const snapshot = { school: { name: 'אלון' }, program: { name: 'רובוטיקה' }, contact: {} };
-  const missing = { ...readyItem, activity_row_id: 'missing', status: COORDINATION_STATUS.MISSING_DETAILS, readiness: { ready: false, missing: ['contact'] }, activity: school, snapshot };
-  const ready = { ...readyItem, activity_row_id: 'ready', activity: school, snapshot, recipient_email: 'school@example.com' };
-  const sent = { ...readyItem, activity_row_id: 'sent', status: COORDINATION_STATUS.SENT, activity: school, snapshot, recipient_email: 'school@example.com' };
-  const changed = { ...readyItem, activity_row_id: 'changed', status: COORDINATION_STATUS.CHANGED_SINCE_SENT, activity: school, snapshot, recipient_email: 'school@example.com' };
-  const context = { items: [missing, ready, sent, changed] };
-  const html = renderCoordinationWorkspace(context, { canManage: true });
-
-  const dom = new JSDOM(`<main>${html}</main>`);
+test('workspace assigns each activity one status, groups by school and selects only eligible visible rows', () => {
+  const status = COORDINATION_STATUS;
+  const school = { school_id: 2, authority: 'השרון', activity_manager: 'הילה', start_date: '2026-09-01', activity_type: 'קורס' };
+  const snapshot = { school: { name: 'אלון' }, program: { name: 'רובוטיקה' } };
+  const statuses = [status.MISSING_DETAILS, status.READY, status.DRAFT, status.CHANGED_SINCE_SENT, status.SENT];
+  const context = { items: statuses.map((value) => ({
+    ...readyItem, activity_row_id: value, status: value, activity: school, snapshot,
+    readiness: { ready: value !== status.MISSING_DETAILS, missing: ['contact'] },
+    persisted: { graph_web_link: 'https://outlook.office.com/mail/drafts/id/test' }
+  })) };
+  const preferences = {};
+  const dom = new JSDOM(renderCoordinationWorkspace(context, { canManage: true, preferences }));
   const root = dom.window.document.querySelector('.coordination-workspace');
-  const columns = root.querySelector('.coordination-workspace__columns');
-  assert.ok(columns);
-  assert.equal(columns.children.length, 2);
-  assert.ok(columns.children[0].classList.contains('coordination-workspace__missing'));
-  assert.ok(columns.children[1].classList.contains('coordination-workspace__right'));
-  assert.equal(columns.children[0].querySelector('[data-coordination-section="missing_details"]') !== null, true);
-  assert.equal(columns.children[0].querySelector('[data-coordination-section="ready"]'), null);
-  assert.equal(columns.children[1].querySelector('[data-coordination-section="ready"]') !== null, true);
-  assert.equal(columns.children[1].querySelector('[data-coordination-section="changed_since_sent"]') !== null, true);
-  assert.equal(columns.children[1].querySelector('[data-coordination-section="sent"]') !== null, true);
-
-  assert.equal((html.match(/data-coordination-section=/g) || []).length, 4);
-  assert.equal((html.match(/data-coordination-school-select/g) || []).length, 2);
-  assert.equal((html.match(/data-coordination-item/g) || []).length, 2);
-  assert.match(columns.children[1].innerHTML, /data-coordination-select-status="ready"[\s\S]*data-coordination-prepare="ready"/);
-  assert.match(html, />סמן מוכנים<\/button>/);
-  assert.match(html, />הכנת מיילים<\/button>/);
-  assert.match(html, />הכנת אישורים מעודכנים<\/button>/);
-  assert.doesNotMatch(html, /שליחת מוכנים|בחר את כל המוכנים לשליחה/);
-
-  bindCoordinationWorkspace(root, context);
-  root.querySelector('[data-coordination-select-status="ready"]').click();
-  assert.deepEqual(Array.from(root.querySelectorAll('[data-coordination-item]:checked'), (input) => input.value), ['ready']);
-  root.querySelector('[data-coordination-select-status="changed_since_sent"]').click();
-  assert.deepEqual(Array.from(root.querySelectorAll('[data-coordination-item]:checked'), (input) => input.value).sort(), ['changed', 'ready']);
+  const opened = [];
+  const refresh = bindCoordinationWorkspace(root, context, { preferences, onOpenActivity: (activity) => opened.push(activity) });
+  assert.equal(root.querySelectorAll('tbody').length, 1);
+  assert.equal(root.querySelectorAll('[data-coordination-row]').length, 5);
+  assert.deepEqual([...root.querySelectorAll('[data-coordination-tab] span')].map((el) => el.textContent), ['5','1','1','1','1','1']);
+  assert.equal(root.querySelectorAll('[data-coordination-item]').length, 2);
+  assert.match(root.querySelector('[data-status="draft"] a').href, /outlook.office.com/);
+  root.querySelector('[data-coordination-school-select]').click();
+  assert.equal(root.querySelectorAll('[data-coordination-item]:checked').length, 2);
+  root.querySelector('[data-coordination-tab="ready"]').click();
+  assert.equal(root.querySelectorAll('[data-coordination-item]:checked').length, 1);
+  root.querySelector('[data-coordination-open]').click();
+  assert.deepEqual(opened, [school]);
+  const query = root.querySelector('[data-coordination-filter="search"]');
+  query.value = 'רובוטיקה';
+  query.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+  refresh(context);
+  assert.equal(query.value, 'רובוטיקה');
+  assert.equal(root.querySelector('[aria-pressed="true"]').dataset.coordinationTab, 'ready');
+  assert.equal(root.querySelectorAll('[data-coordination-row]').length, 1);
+  assert.doesNotMatch(renderCoordinationWorkspace(context), /data-coordination-prepare/);
 });
 
 test('changed activity is not falsely displayed as sent and modal offers an updated approval', () => {

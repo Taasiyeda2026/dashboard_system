@@ -1,3 +1,4 @@
+import { hasPermission } from '../permission-policy.js';
 import { activityGrant } from '../activity-policy.js';
 import { escapeHtml } from './shared/html.js';
 import { dsScreenStack, dsInteractiveCard } from './shared/layout.js';
@@ -290,7 +291,7 @@ export const weekScreen = {
     bindLocalFilters(root, state, WEEK_SCOPE, rerender, { debounceMs: 150 });
 
     const bindActivityEditForm = (contentRoot) =>
-      bindActivityEditFormShared(contentRoot, { api, ui, clearScreenDataCache, rerender, onRowSaved: (p) => patchCachedActivityDetail(p, state) });
+      bindActivityEditFormShared(contentRoot, { api, ui, appState: state, clearScreenDataCache, rerender, onRowSaved: (p) => patchCachedActivityDetail(p, state) });
     const onOpenActivityDrawer = (contentRoot) => {
       applyActivityDrawerLayoutPipeline(contentRoot, state?.clientSettings || {});
       if (canEditActivity) bindActivityEditForm(contentRoot);
@@ -422,6 +423,8 @@ export const weekScreen = {
             canEdit: canEditActivity,
             canDirectEdit: !!state?.user?.can_edit_direct,
             canRequestEdit: !!state?.user?.can_request_edit,
+            user: state?.user,
+            canSchedule: hasPermission(state?.user, 'view_operations_scheduling'),
             canDeleteActivity: activityGrant(state?.user, 'can_delete_activity'),
             hideEmpIds,
             hideRowId,

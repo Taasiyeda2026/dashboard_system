@@ -142,11 +142,11 @@ function splitInstructorField(form, row, activityType) {
 
   const firstNodes = [
     combinedField.querySelector('[name="instructor_name"]'),
-    combinedField.querySelector('[name="emp_id"]')
+    combinedField.querySelector('[name="emp_id"], [data-current-instructor="1"]')
   ].filter(Boolean);
   const secondNodes = [
     combinedField.querySelector('[name="instructor_name_2"]'),
-    combinedField.querySelector('[name="emp_id_2"]')
+    combinedField.querySelector('[name="emp_id_2"], [data-current-instructor="2"]')
   ].filter(Boolean);
   const warning = combinedField.querySelector('.ds-error-text');
   if (warning) firstNodes.push(warning);

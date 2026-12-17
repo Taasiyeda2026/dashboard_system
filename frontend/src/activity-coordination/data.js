@@ -72,7 +72,7 @@ export async function loadActivityCoordinationContext(activities = [], settings 
     .filter(Boolean))];
   const dispatchResult = dispatchIds.length
     ? await supabase.from('activity_coordination_dispatches')
-      .select('id,school_id,recipient_email,cc_email').in('id', dispatchIds)
+      .select('id,school_id,recipient_email,cc_email,graph_web_link').in('id', dispatchIds)
     : { data: [] };
   if (dispatchResult.error) throw new Error(dispatchResult.error.message || 'activity_coordination_delivery_load_failed');
   const dispatchById = new Map((dispatchResult.data || []).map((item) => [String(item.id), item]));
@@ -112,6 +112,7 @@ export async function loadActivityCoordinationContext(activities = [], settings 
     const draftDispatch = dispatchById.get(String(statusRecord.active_draft_dispatch_id || '')) || {};
     const persisted = {
       ...statusRecord,
+      graph_web_link: draftDispatch.graph_web_link || '',
       latest_sent_recipient_email: sentDispatch.recipient_email || '',
       latest_sent_cc_email: sentDispatch.cc_email || '',
       latest_sent_school_id: sentDispatch.school_id == null ? '' : String(sentDispatch.school_id),
