@@ -1204,6 +1204,9 @@ test('activity add validation clears saving state and does not show duplicate in
     const form = await waitForElement(dom.window.document, '[data-add-activity-form]');
     const status = form.querySelector('[data-add-activity-status]');
     const submit = dom.window.document.querySelector('[data-add-activity-submit]');
+    assert.deepEqual([...dom.window.document.querySelectorAll('.ds-modal__content footer button')]
+      .map((button) => button.textContent.trim()), ['שמור', 'ביטול']);
+    assert.equal(form.querySelector('[name="start_date"]').type, 'hidden');
     const activityStatus = form.querySelector('select[name="status"]');
     assert.deepEqual([...activityStatus.options].map((option) => option.value), ['פתוח', 'סגור']);
     assert.equal(activityStatus.value, 'פתוח');
