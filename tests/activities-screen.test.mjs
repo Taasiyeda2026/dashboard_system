@@ -1404,7 +1404,7 @@ test('global activity period control opens a dropdown instead of blind cycling',
 test('new school 2027 activity defaults to school_2027 and relaxed required fields', () => {
   const source = fs.readFileSync(new URL('../frontend/src/screens/activities.js', import.meta.url), 'utf8');
   assert.match(source, /activityPeriodTab === 'school_2027'[\s\S]*ACTIVITY_SEASON_SCHOOL_2027/);
-  assert.match(source, /initialStatus = initialSeason === ACTIVITY_SEASON_SCHOOL_2027 \? 'בתהליך' : 'פתוח'/);
+  assert.match(source, /initialSeason === ACTIVITY_SEASON_SCHOOL_2027\s*\? school2027ActivityStatusSelect\(\)/);
   assert.match(source, /\.\.\.\(isSchool2027Activity \? \[\] : \[\['school', 'בית ספר'\]\]\)/);
   assert.match(source, /if \(!isSchool2027Activity && !String\(payload\.activity_no/);
 });

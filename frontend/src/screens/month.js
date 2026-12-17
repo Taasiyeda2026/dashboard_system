@@ -351,7 +351,7 @@ export const monthScreen = {
     });
 
     const bindActivityEditForm = (contentRoot) =>
-      bindActivityEditFormShared(contentRoot, { api, ui, clearScreenDataCache, rerender, onRowSaved: (p) => patchCachedActivityDetail(p, state) });
+      bindActivityEditFormShared(contentRoot, { api, ui, appState: state, clearScreenDataCache, rerender, onRowSaved: (p) => patchCachedActivityDetail(p, state) });
     const onOpenActivityDrawer = (contentRoot) => {
       applyActivityDrawerLayoutPipeline(contentRoot, state?.clientSettings || {});
       if (canEditActivity) bindActivityEditForm(contentRoot);
@@ -394,6 +394,7 @@ export const monthScreen = {
               canEdit: canEditActivity,
               canDirectEdit: !!state?.user?.can_edit_direct,
               canRequestEdit: !!state?.user?.can_request_edit,
+              user: state?.user,
               canDeleteActivity: activityGrant(state?.user, 'can_delete_activity'),
               hideEmpIds,
               hideRowId,
