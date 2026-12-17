@@ -1,5 +1,5 @@
 import { escapeHtml } from '../screens/shared/html.js';
-import { COORDINATION_STATUS, groupActivitiesForDispatch } from './domain.js';
+import { COORDINATION_STATUS } from './domain.js';
 
 export const STATUS_PRESENTATION = Object.freeze({
   [COORDINATION_STATUS.SENT]: { icon: '✅', label: 'נשלח', className: 'is-sent' },
@@ -64,6 +64,7 @@ export function coordinationUiStatus(item = {}) {
   if (!item.readiness?.ready || item.technical_blocker) return COORDINATION_STATUS.MISSING_DETAILS;
   if (item.status === COORDINATION_STATUS.CHANGED_SINCE_SENT) return COORDINATION_STATUS.CHANGED_SINCE_SENT;
   if (item.status === COORDINATION_STATUS.SENT) return COORDINATION_STATUS.SENT;
+  if (item.status === COORDINATION_STATUS.DRAFT) return COORDINATION_STATUS.DRAFT;
   return COORDINATION_STATUS.READY;
 }
 
@@ -75,7 +76,7 @@ export function coordinationMissingDetails(item = {}) {
   return [...new Set(details)];
 }
 
-export function coordinationStatusHtml(item, { action = false } = {}) {
+export function coordinationStatusHtml(item, { action = false, compact = false } = {}) {
   const uiStatus = coordinationUiStatus(item);
   const meta = STATUS_PRESENTATION[uiStatus];
   const sentDate = item?.persisted?.sent_at ? new Date(item.persisted.sent_at).toLocaleDateString('he-IL') : '';
@@ -83,7 +84,7 @@ export function coordinationStatusHtml(item, { action = false } = {}) {
   const buttonLabel = item?.status === COORDINATION_STATUS.CHANGED_SINCE_SENT ? 'שליחת אישור מעודכן' : 'אישור תיאום';
   const button = action && item?.readiness?.ready && !item?.technical_blocker && ![COORDINATION_STATUS.DRAFT, COORDINATION_STATUS.SENT].includes(item?.status)
     ? `<button type="button" class="coordination-send-link" data-coordination-send="${escapeHtml(item.activity_row_id)}">${buttonLabel}</button>` : '';
-  const changed = uiStatus === COORDINATION_STATUS.CHANGED_SINCE_SENT ? '<small class="coordination-changed-note">הפרטים השתנו מאז השליחה</small>' : '';
+  const changed = !compact && uiStatus === COORDINATION_STATUS.CHANGED_SINCE_SENT ? '<small class="coordination-changed-note">הפרטים השתנו מאז השליחה</small>' : '';
   if (uiStatus === COORDINATION_STATUS.MISSING_DETAILS) {
     return `<span class="coordination-missing-list" title="${escapeHtml(title)}"><span aria-hidden="true">⚠</span> חסרים: ${coordinationMissingDetails(item).map(escapeHtml).join(', ')}</span>`;
   }
@@ -107,102 +108,250 @@ export function coordinationDrawerActionHtml(item) {
   return `<button type="button" class="ds-btn ds-btn--sm" data-coordination-approval>${label}</button>`;
 }
 
-export function renderCoordinationWorkspace(context = {}, { canManage = false } = {}) {
+const workspaceTabs = [
+  ['all', 'הכל'],
+  [COORDINATION_STATUS.MISSING_DETAILS, 'חסרים פרטים'],
+  [COORDINATION_STATUS.READY, 'מוכנים לשליחה'],
+  [COORDINATION_STATUS.DRAFT, 'טיוטות Outlook'],
+  [COORDINATION_STATUS.CHANGED_SINCE_SENT, 'נדרש עדכון'],
+  [COORDINATION_STATUS.SENT, 'נשלחו']
+];
+
+const workspaceFilters = [
+  ['authority', 'רשות'], ['school', 'בית ספר'],
+  ['manager', 'מנהל פעילות'], ['type', 'סוג פעילות']
+];
+
+const searchable = (value) => String(value ?? '').trim().toLocaleLowerCase('he');
+const schoolName = (item) => item.snapshot?.school?.name || item.activity?.school || '';
+const activityName = (item) => item.snapshot?.program?.name || item.activity?.activity_name || '';
+const activityStart = (item) => String(item.activity?.start_date
+  || item.snapshot?.program?.meetings?.find((meeting) => meeting.date)?.date || '').slice(0, 10);
+
+function coordinationFilterValue(item, key) {
+  if (key === 'school') return schoolName(item);
+  if (key === 'authority') return item.activity?.authority || item.snapshot?.school?.authority || '';
+  if (key === 'manager') return item.activity?.activity_manager || '';
+  return item.activity?.activity_type || '';
+}
+
+function filteredCoordinationItems(items, filters = {}) {
+  const query = searchable(filters.search);
+  return items.filter((item) =>
+    workspaceFilters.every(([key]) => !filters[key] || coordinationFilterValue(item, key) === filters[key])
+    && (!filters.start || filters.start === activityStart(item))
+    && (!query || searchable([activityName(item), item.recipient_email, item.snapshot?.contact?.name,
+      ...workspaceFilters.map(([key]) => coordinationFilterValue(item, key))].join(' ')).includes(query))
+  );
+}
+
+function coordinationDate(date) {
+  return /^\d{4}-\d\d-\d\d$/.test(date) ? date.split('-').reverse().join('.') : '';
+}
+
+function draftOutlookLink(item) {
+  try {
+    const url = new URL(item.persisted?.graph_web_link);
+    if (url.protocol === 'https:' && /^(outlook\.office\.com|outlook\.office365\.com|outlook\.live\.com)$/.test(url.hostname)) return url.href;
+  } catch {}
+  return OUTLOOK_DRAFTS_URL;
+}
+
+function coordinationWorkspaceRows(items, preferences, canManage) {
+  const tab = preferences.tab || 'all';
+  const counts = new Map(workspaceTabs.map(([key]) => [key, 0]));
+  counts.set('all', items.length);
+  const groups = new Map();
+  for (const item of items) {
+    const status = coordinationUiStatus(item);
+    counts.set(status, counts.get(status) + 1);
+    if (tab !== 'all' && tab !== status) continue;
+    const key = item.school_id || item.activity?.school_id || JSON.stringify([schoolName(item), coordinationFilterValue(item, 'authority')]);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push({ item, status });
+  }
+  const tabs = workspaceTabs.map(([key, label]) =>
+    `<button type="button" class="ds-btn ds-btn--sm" data-coordination-tab="${key}" aria-pressed="${key === tab}">${label} <span>${counts.get(key)}</span></button>`
+  ).join('');
+  const selectable = (status) => canManage && [COORDINATION_STATUS.READY, COORDINATION_STATUS.CHANGED_SINCE_SENT].includes(status);
+  const table = `<table class="coordination-workspace-table" aria-label="אישורי תיאום">
+    <thead><tr>${canManage ? '<th scope="col" class="coordination-table-select"><input type="checkbox" data-coordination-all aria-label="בחירת כל הפעילויות המוצגות"></th>' : ''}
+      <th scope="col">פעילות</th><th scope="col">מנהל פעילות</th><th scope="col">תחילה</th><th scope="col">סטטוס</th><th scope="col">פעולה</th>
+    </tr></thead>
+    ${[...groups.values()].sort(([a], [b]) => schoolName(a.item).localeCompare(schoolName(b.item), 'he')).map((group) => {
+      const first = group[0].item;
+      const title = schoolName(first) || 'ללא בית ספר';
+      const authority = coordinationFilterValue(first, 'authority');
+      return `<tbody data-coordination-school>
+        <tr class="coordination-school-header"><th scope="rowgroup" colspan="${canManage ? 6 : 5}">
+          ${group.some(({ status }) => selectable(status)) ? `<input type="checkbox" data-coordination-school-select aria-label="בחירת פעילויות ${escapeHtml(title)}">` : ''}
+          <strong>${escapeHtml(title)}</strong>${authority ? ` <span>${escapeHtml(authority)}</span>` : ''}
+        </th></tr>
+        ${group.map(({ item, status }) => {
+          const id = escapeHtml(item.activity_row_id);
+          const name = escapeHtml(activityName(item) || 'פעילות');
+          return `<tr data-coordination-row data-status="${status}">
+            ${canManage ? `<td class="coordination-select-cell">${selectable(status) ? `<input type="checkbox" data-coordination-item value="${id}" aria-label="בחירת ${name}"${preferences.selected?.has(item.activity_row_id) ? ' checked' : ''}>` : ''}</td>` : ''}
+            <td class="coordination-activity-cell"><button type="button" data-coordination-open="${id}">${name}</button>
+              ${[item.activity?.activity_type, item.activity?.grade, item.activity?.class_group].some(Boolean)
+                ? `<small>${escapeHtml([item.activity?.activity_type, item.activity?.grade, item.activity?.class_group].filter(Boolean).join(' · '))}</small>` : ''}</td>
+            <td class="coordination-manager-cell">${escapeHtml(coordinationFilterValue(item, 'manager'))}</td>
+            <td class="coordination-date-cell">${escapeHtml(coordinationDate(activityStart(item)))}</td>
+            <td class="coordination-status-cell">${coordinationStatusHtml(item, { compact: true })}</td>
+            <td class="coordination-action-cell">${status === COORDINATION_STATUS.DRAFT
+              ? `<a class="ds-btn ds-btn--sm" href="${escapeHtml(draftOutlookLink(item))}" target="_blank" rel="noopener noreferrer">פתיחה ב-Outlook</a>`
+              : selectable(status)
+                ? `<button type="button" class="ds-btn ds-btn--sm" data-coordination-prepare-one="${id}">${status === COORDINATION_STATUS.CHANGED_SINCE_SENT ? 'הכנת עדכון' : 'הכנת אישור'}</button>`
+                : ''}</td>
+          </tr>`;
+        }).join('')}
+      </tbody>`;
+    }).join('')}
+  </table>`;
+  return { tabs, table: groups.size ? table : '<p class="coordination-section__empty">אין פעילויות בתצוגה זו.</p>' };
+}
+
+export function renderCoordinationWorkspace(context = {}, { canManage = false, preferences = {} } = {}) {
   const items = context.items || [];
-  const byStatus = {
-    [COORDINATION_STATUS.MISSING_DETAILS]: items.filter((item) => coordinationUiStatus(item) === COORDINATION_STATUS.MISSING_DETAILS),
-    [COORDINATION_STATUS.READY]: items.filter((item) => coordinationUiStatus(item) === COORDINATION_STATUS.READY),
-    [COORDINATION_STATUS.CHANGED_SINCE_SENT]: items.filter((item) => coordinationUiStatus(item) === COORDINATION_STATUS.CHANGED_SINCE_SENT),
-    [COORDINATION_STATUS.SENT]: items.filter((item) => coordinationUiStatus(item) === COORDINATION_STATUS.SENT)
-  };
-  const schoolGroups = (sectionItems) => {
-    const groups = new Map();
-    for (const item of sectionItems) {
-      const key = String(item.activity?.school_id || item.snapshot?.school?.name || 'school');
-      if (!groups.has(key)) groups.set(key, []);
-      groups.get(key).push(item);
-    }
-    return groups;
-  };
-  const detailsHtml = (item) => {
-    const grade = [item.activity?.grade, item.activity?.class_group].filter(Boolean).join(' / ');
-    const date = item.snapshot?.program?.meetings?.find((meeting) => meeting.date)?.date || '';
-    return [grade, item.snapshot?.contact?.name, item.recipient_email, date]
-      .filter(Boolean).map((value) => `<small>${escapeHtml(value)}</small>`).join('');
-  };
-  const sectionHtml = (status, title, { actions = false } = {}) => {
-    const sectionItems = byStatus[status];
-    const groups = schoolGroups(sectionItems);
-    return `<section class="coordination-section coordination-section--${status}" data-coordination-section="${status}">
-      <header class="coordination-section__header"><h3>${escapeHtml(title)} <span>${sectionItems.length}</span></h3>${actions && canManage ? `<div class="coordination-toolbar"><button type="button" class="ds-btn ds-btn--sm" data-coordination-select-status="${status}">סמן ${status === COORDINATION_STATUS.CHANGED_SINCE_SENT ? 'לעדכון' : 'מוכנים'}</button><button type="button" class="ds-btn ds-btn--sm ds-btn--primary" data-coordination-prepare="${status}">${status === COORDINATION_STATUS.CHANGED_SINCE_SENT ? 'הכנת אישורים מעודכנים' : 'הכנת מיילים'}</button><span data-coordination-progress role="status" aria-live="polite"></span></div>` : ''}</header>
-      ${sectionItems.length ? `<div class="coordination-schools">${Array.from(groups.entries()).map(([key, group]) => `<section class="coordination-school" data-coordination-school data-school-key="${escapeHtml(key)}">
-        <header>${actions && canManage && group.some((item) => item.status === status) ? '<label><input type="checkbox" data-coordination-school-select> ' : ''}<strong>${escapeHtml(group[0].snapshot?.school?.name || 'בית ספר')}</strong>${actions && canManage && group.some((item) => item.status === status) ? '</label>' : ''}<span>${group.length} פעילויות</span></header>
-        <div class="coordination-rows">${group.map((item) => `<label class="coordination-row" data-coordination-row data-status="${status}">${actions && canManage && item.status === status ? `<input type="checkbox" data-coordination-item value="${escapeHtml(item.activity_row_id)}">` : ''}<span class="coordination-row__details"><strong>${escapeHtml(item.snapshot?.program?.name || '')}</strong>${detailsHtml(item)}</span><span class="coordination-row__state">${coordinationStatusHtml(item)}</span></label>`).join('')}</div>
-      </section>`).join('')}</div>` : '<p class="coordination-section__empty">אין פעילויות במצב זה.</p>'}
-    </section>`;
-  };
+  const filters = preferences.filters || {};
+  const { tabs, table } = coordinationWorkspaceRows(filteredCoordinationItems(items, filters), preferences, canManage);
   return `<section class="coordination-workspace" dir="rtl">
-    <div class="coordination-workspace__columns">
-      <div class="coordination-workspace__missing">
-        ${sectionHtml(COORDINATION_STATUS.MISSING_DETAILS, 'חסרים פרטים')}
+    <div class="coordination-controls">
+      <nav class="coordination-tabs" aria-label="סטטוס אישורי תיאום" data-coordination-tabs>${tabs}</nav>
+      <div class="coordination-filters">
+        <input type="search" class="ds-input" data-coordination-filter="search" aria-label="חיפוש פעילות" placeholder="חיפוש פעילות" value="${escapeHtml(filters.search || '')}">
+        ${workspaceFilters.map(([key, label]) => {
+          const values = [...new Set(items.map((item) => coordinationFilterValue(item, key)).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'he'));
+          return `<select class="ds-input" data-coordination-filter="${key}" aria-label="${label}">
+            <option value="">${label}</option>
+            ${values.map((value) => `<option value="${escapeHtml(value)}"${filters[key] === value ? ' selected' : ''}>${escapeHtml(value)}</option>`).join('')}
+          </select>`;
+        }).join('')}
+        <label class="coordination-start-date">תאריך התחלה <input type="date" class="ds-input" data-coordination-filter="start" value="${escapeHtml(filters.start || '')}"></label>
       </div>
-      <div class="coordination-workspace__right">
-        ${sectionHtml(COORDINATION_STATUS.READY, 'מוכנים לשליחה', { actions: true })}
-        ${sectionHtml(COORDINATION_STATUS.CHANGED_SINCE_SENT, 'נדרש אישור מעודכן', { actions: true })}
-        ${sectionHtml(COORDINATION_STATUS.SENT, 'נשלח')}
+      <div class="coordination-toolbar">
+        ${canManage ? '<button type="button" class="ds-btn ds-btn--sm ds-btn--primary" data-coordination-prepare disabled>הכנת אישורים</button>' : ''}
+        <span data-coordination-progress role="status" aria-live="polite">${escapeHtml(preferences.message || '')}</span>
       </div>
     </div>
+    <div data-coordination-table>${table}</div>
   </section>`;
 }
 
 export function bindCoordinationWorkspace(root, context, {
-  loginHint = '', onChanged = () => {}, beforePrepare = async (items) => items
+  loginHint = '', onChanged = () => {}, beforePrepare = async (items) => items,
+  onOpenActivity = () => {}, preferences = {}, prepareDrafts
 } = {}) {
-  root.querySelectorAll('[data-coordination-school-select]').forEach((box) => box.addEventListener('change', () => {
-    box.closest('[data-coordination-school]').querySelectorAll('[data-coordination-row]').forEach((row) => {
-      if (row.hidden) return;
-      const item = row.querySelector('[data-coordination-item]:not(:disabled)');
-      if (item) item.checked = box.checked;
-    });
-  }));
-  root.querySelectorAll('[data-coordination-select-status]').forEach((button) => button.addEventListener('click', () => {
-    button.closest('[data-coordination-section]')?.querySelectorAll('[data-coordination-item]').forEach((item) => {
-      item.checked = !item.disabled;
-    });
-  }));
-  root.querySelectorAll('[data-coordination-prepare]').forEach((button) => button.addEventListener('click', async () => {
-    const section = button.closest('[data-coordination-section]');
-    const ids = new Set(Array.from(section?.querySelectorAll('[data-coordination-item]:checked') || []).map((item) => item.value));
-    const selected = context.items.filter((item) => ids.has(item.activity_row_id));
-    if (!selected.length) return;
-    const groups = groupActivitiesForDispatch(selected);
-    if (!globalThis.confirm(`יוכנו ${groups.length} טיוטות מייל עבור ${selected.length} פעילויות. להמשיך?`)) return;
-    const progress = section.querySelector('[data-coordination-progress]');
-    clearCoordinationOutlookAction(progress);
-    button.disabled = true;
-    try {
-      const fresh = await beforePrepare(selected);
-      const { prepareCoordinationDrafts } = await import('./outlook.js');
-      const results = await prepareCoordinationDrafts(fresh, {
-        loginHint,
-        onProgress: ({ current, total }) => { progress.textContent = `מכין מיילים ${current} מתוך ${total}`; }
-      });
-      const succeeded = results.filter((item) => item.ok && !item.value?.existing).length;
-      const existing = results.filter((item) => item.ok && item.value?.existing).length;
-      const failed = results.filter((item) => !item.ok).length;
-      const firstSuccessful = results.find((result) => result.ok);
-      const firstFailure = results.find((result) => !result.ok);
-      if (firstSuccessful) revealCoordinationDraft(firstSuccessful, null, globalThis, progress);
-      progress.textContent = failed
-        ? `נוצרו ${succeeded} טיוטות · ${existing} כבר היו מוכנות · ${failed} נכשלו: ${firstFailure?.error?.message || 'בדקו את חיבור Microsoft 365 ונסו שוב.'}`
-        : `נוצרו ${succeeded} טיוטות${existing ? ` · ${existing} כבר היו מוכנות` : ''}${firstSuccessful ? ' · המייל הראשון מוכן ב-Outlook' : ''}.`;
-      await onChanged(results);
-    } catch (error) {
-      progress.textContent = `לא ניתן להכין אישורים: ${error?.message || 'נסו לרענן את הנתונים.'}`;
-    } finally {
-      button.disabled = false;
+  let items = context.items || [];
+  let byId = new Map(items.map((item) => [String(item.activity_row_id), item]));
+  const progress = root.querySelector('[data-coordination-progress]');
+  const primary = root.querySelector('[data-coordination-prepare]');
+  const tabs = root.querySelector('[data-coordination-tabs]');
+  const table = root.querySelector('[data-coordination-table]');
+  const selected = preferences.selected ??= new Set();
+  const filters = preferences.filters ??= {};
+  let busy = false;
+  const boxesIn = (scope) => [...scope.querySelectorAll('[data-coordination-item]')];
+
+  function syncSelection() {
+    for (const control of root.querySelectorAll('[data-coordination-all], [data-coordination-school-select]')) {
+      const boxes = boxesIn(control.closest('tbody') || table);
+      const count = boxes.filter((box) => box.checked).length;
+      control.checked = count > 0 && count === boxes.length;
+      control.indeterminate = count > 0 && count < boxes.length;
+      control.disabled = !boxes.length;
     }
-  }));
+    if (primary) primary.disabled = busy || !boxesIn(table).some((box) => box.checked);
+    for (const button of table.querySelectorAll('[data-coordination-prepare-one]')) button.disabled = busy;
+  }
+
+  function updateRows() {
+    const view = coordinationWorkspaceRows(filteredCoordinationItems(items, filters), preferences, Boolean(primary));
+    tabs.innerHTML = view.tabs;
+    table.innerHTML = view.table;
+    syncSelection();
+  }
+
+  function setProgress(message) {
+    preferences.message = progress.textContent = message;
+  }
+
+  async function prepare(ids) {
+    const activities = ids.map((id) => byId.get(id)).filter(Boolean);
+    if (!activities.length || busy || !primary) return;
+    busy = true;
+    syncSelection();
+    clearCoordinationOutlookAction(progress);
+    setProgress('מכין אישורים…');
+    try {
+      const fresh = await beforePrepare(activities);
+      const run = prepareDrafts || (await import('./outlook.js')).prepareCoordinationDrafts;
+      const results = await run(fresh, {
+        loginHint,
+        onProgress: ({ current, total }) => setProgress(`מכין אישור ${current} מתוך ${total}`)
+      });
+      const success = results.find((result) => result.ok && !result.value?.pending);
+      const failure = results.find((result) => !result.ok);
+      if (success) {
+        for (const result of results) {
+          if (!result.ok) continue;
+          for (const item of result.group.activities) selected.delete(String(item.activity_row_id));
+        }
+      }
+      setProgress(failure ? (failure.error?.message || 'הכנת האישורים נכשלה') : 'הטיוטות מעודכנות ב-Outlook');
+      await onChanged(results);
+      if (success && root.isConnected) revealCoordinationDraft(success, null, globalThis, progress);
+    } catch (error) {
+      setProgress(error?.message || 'הכנת האישורים נכשלה');
+    } finally {
+      busy = false;
+      syncSelection();
+    }
+  }
+
+  root.addEventListener('input', (event) => {
+    if (event.target.dataset.coordinationFilter !== 'search') return;
+    filters.search = event.target.value;
+    updateRows();
+  });
+  root.addEventListener('change', (event) => {
+    const input = event.target;
+    const filter = input.dataset.coordinationFilter;
+    if (filter && filter !== 'search') {
+      filters[filter] = input.value;
+      updateRows();
+    }
+    if (input.matches('[data-coordination-school-select], [data-coordination-all], [data-coordination-item]')) {
+      const boxes = input.matches('[data-coordination-item]') ? [input] : boxesIn(input.closest('tbody') || table);
+      for (const box of boxes) {
+        box.checked = input.checked;
+        if (box.checked) selected.add(box.value);
+        else selected.delete(box.value);
+      }
+      syncSelection();
+    }
+  });
+  root.addEventListener('click', (event) => {
+    const control = event.target.closest('button');
+    if (!control) return;
+    if (control.dataset.coordinationTab) {
+      preferences.tab = control.dataset.coordinationTab;
+      updateRows();
+      tabs.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
+    } else if (control.dataset.coordinationOpen) {
+      onOpenActivity(byId.get(control.dataset.coordinationOpen)?.activity);
+    } else if (control.dataset.coordinationPrepareOne) {
+      void prepare([control.dataset.coordinationPrepareOne]);
+    } else if (control === primary) {
+      void prepare(boxesIn(table).filter((box) => box.checked).map((box) => box.value));
+    }
+  });
+  syncSelection();
+  return (nextContext) => {
+    items = nextContext.items || [];
+    byId = new Map(items.map((item) => [String(item.activity_row_id), item]));
+    updateRows();
+  };
 }
 
 export function renderCoordinationActivityModal(item) {

@@ -338,6 +338,10 @@ function canAccessActivityCoordination(state = {}) {
   return hasPermission(state?.user, 'send_activity_coordination_approvals');
 }
 
+function normalizeCoordinationActivityRow(activity) {
+  return { ...activity, RowID: activity.row_id || activity.RowID, source_sheet: 'activities' };
+}
+
 function activityInnerTabsForYear(yearKey, state = {}) {
   if (yearKey === ACTIVITY_SEASON_SCHOOL_2027) {
     return [
@@ -1937,7 +1941,10 @@ export const activitiesScreen = {
       const error = state.activityCoordinationError ? `<p class="ds-error-text" role="alert">לא ניתן לטעון את נתוני אישורי התיאום: ${escapeHtml(state.activityCoordinationError)}</p>` : '';
       const content = state.activityCoordinationLoading
         ? '<div class="ds-loading-card" data-activity-coordination-loading role="status"><div class="ds-spinner" aria-hidden="true"></div><p>טוען נתוני אישורי תיאום...</p></div>'
-        : renderCoordinationWorkspace(state.activityCoordination, { canManage: canDirectManageActivities(state) });
+        : renderCoordinationWorkspace(state.activityCoordination, {
+          canManage: canAccessActivityCoordination(state),
+          preferences: state.activityCoordinationWorkspace ??= {}
+        });
       return dsScreenStack(`<section class="ds-activities-screen"><h2 class="ds-activities-page-title">אישורי תיאום · תשפ״ז</h2>${periodTabs}${error}${content}</section>`);
     }
     state.allActivitiesStatusFilter = normalizeAllActivitiesStatusFilter(state.allActivitiesStatusFilter);
@@ -2305,50 +2312,6 @@ export const activitiesScreen = {
     }
 
     const coordinationRoot = root.querySelector('.coordination-workspace');
-    if (coordinationRoot) {
-      root.querySelectorAll('[data-activity-period-tab]').forEach((button) => button.addEventListener('click', () => {
-        state.activitiesInnerTab = normalizeActivitiesInnerTab(button.getAttribute('data-activity-period-tab'), state.activityPeriodTab, state);
-        rerender();
-      }));
-      const refresh = async () => {
-        await refreshCoordinationContext();
-        rerender();
-      };
-      bindCoordinationWorkspace(coordinationRoot, state.activityCoordination, {
-        loginHint: state?.user?.email || '',
-        onChanged: refresh,
-        beforePrepare: beforeCoordinationPrepare
-      });
-      const reconciliationOptions = {
-        loginHint: state?.user?.email || state?.user?.auth_email || '',
-        authUserId: state?.user?.auth_user_id || ''
-      };
-      const reconcileNow = async () => {
-        if (state.activityCoordinationReconciling) return;
-        state.activityCoordinationReconciling = true;
-        try {
-          const results = await reconcileVisibleDrafts(state.activityCoordination, reconciliationOptions);
-          if (results.some((item) => item.status === 'sent' || item.status === 'cancelled')) await refresh();
-        } catch {
-          // Reconciliation is opportunistic; the prepared Outlook draft remains intact.
-        } finally {
-          state.activityCoordinationReconciling = false;
-        }
-      };
-      reconcileNow();
-      if (state.activityCoordinationTimer) clearInterval(state.activityCoordinationTimer);
-      state.activityCoordinationTimer = setInterval(reconcileNow, 30000);
-
-      if (state.activityCoordinationFocusHandler) window.removeEventListener('focus', state.activityCoordinationFocusHandler);
-      if (state.activityCoordinationVisibilityHandler) document.removeEventListener('visibilitychange', state.activityCoordinationVisibilityHandler);
-      state.activityCoordinationFocusHandler = () => { reconcileNow(); };
-      state.activityCoordinationVisibilityHandler = () => {
-        if (document.visibilityState === 'visible') reconcileNow();
-      };
-      window.addEventListener('focus', state.activityCoordinationFocusHandler);
-      document.addEventListener('visibilitychange', state.activityCoordinationVisibilityHandler);
-      return;
-    }
     if (state.activityCoordinationTimer) { clearInterval(state.activityCoordinationTimer); state.activityCoordinationTimer = null; }
     if (state.activityCoordinationFocusHandler) {
       window.removeEventListener('focus', state.activityCoordinationFocusHandler);
@@ -2381,7 +2344,7 @@ export const activitiesScreen = {
     }());
 
     (function showOverdueWarningIfNeeded() {
-      if (!root) return;
+      if (!root || coordinationRoot) return;
       const today = new Date();
       today.setHours(0, 0, 0, 0);
       const allRows = Array.isArray(data?.rows) ? data.rows : [];
@@ -3156,6 +3119,54 @@ export const activitiesScreen = {
           applyDetailToOpenDrawer(row);
         })
         .catch(() => {});
+    }
+
+    if (coordinationRoot) {
+      root.querySelectorAll('[data-activity-period-tab]').forEach((button) => button.addEventListener('click', () => {
+        state.activitiesInnerTab = normalizeActivitiesInnerTab(button.getAttribute('data-activity-period-tab'), state.activityPeriodTab, state);
+        rerender();
+      }));
+      const refresh = async () => {
+        replaceCoordinationContext(await refreshCoordinationContext());
+      };
+      const replaceCoordinationContext = bindCoordinationWorkspace(coordinationRoot, state.activityCoordination, {
+        loginHint: state?.user?.email || '',
+        onChanged: refresh,
+        beforePrepare: beforeCoordinationPrepare,
+        preferences: state.activityCoordinationWorkspace ??= {},
+        onOpenActivity: (activity) => {
+          if (activity) void openActivityDetail(normalizeCoordinationActivityRow(activity));
+        }
+      });
+      const reconciliationOptions = {
+        loginHint: state?.user?.email || state?.user?.auth_email || '',
+        authUserId: state?.user?.auth_user_id || ''
+      };
+      const reconcileNow = async () => {
+        if (state.activityCoordinationReconciling) return;
+        state.activityCoordinationReconciling = true;
+        try {
+          const results = await reconcileVisibleDrafts(state.activityCoordination, reconciliationOptions);
+          if (results.some((item) => item.status === 'sent' || item.status === 'cancelled')) await refresh();
+        } catch {
+          // Reconciliation is opportunistic; the prepared Outlook draft remains intact.
+        } finally {
+          state.activityCoordinationReconciling = false;
+        }
+      };
+      reconcileNow();
+      if (state.activityCoordinationTimer) clearInterval(state.activityCoordinationTimer);
+      state.activityCoordinationTimer = setInterval(reconcileNow, 30000);
+
+      if (state.activityCoordinationFocusHandler) window.removeEventListener('focus', state.activityCoordinationFocusHandler);
+      if (state.activityCoordinationVisibilityHandler) document.removeEventListener('visibilitychange', state.activityCoordinationVisibilityHandler);
+      state.activityCoordinationFocusHandler = () => { reconcileNow(); };
+      state.activityCoordinationVisibilityHandler = () => {
+        if (document.visibilityState === 'visible') reconcileNow();
+      };
+      window.addEventListener('focus', state.activityCoordinationFocusHandler);
+      document.addEventListener('visibilitychange', state.activityCoordinationVisibilityHandler);
+      return;
     }
 
     const gapFromQuery = readActivitiesGapFromQuery();

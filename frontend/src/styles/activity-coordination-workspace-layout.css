@@ -1,147 +1,174 @@
-/* Coordination approvals: compact workflow layout matching the approved reference. */
+/* Coordination workspace */
 .coordination-workspace {
-  width: min(calc(100% - 40px), 1120px);
-  margin-inline: auto;
-}
-
-.coordination-workspace__columns {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 18px;
-  align-items: start;
-}
-
-.coordination-workspace__missing,
-.coordination-workspace__right {
-  min-width: 0;
-}
-
-.coordination-workspace__right {
-  display: grid;
-  gap: 18px;
-  align-content: start;
-}
-
-.coordination-section {
-  min-width: 0;
-}
-
-.coordination-section__header {
-  align-items: center;
-  min-height: 40px;
-  padding: 0 2px 8px;
-}
-
-.coordination-section__header h3 {
-  font-size: .96rem;
-}
-
-.coordination-section__header h3 span {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 24px;
-  height: 20px;
-  margin-inline-start: 4px;
-  padding-inline: 6px;
-  border-radius: 999px;
-  background: #eef2f7;
-  color: #475569;
-  font-size: .72rem;
-}
-
-.coordination-section--ready .coordination-section__header,
-.coordination-section--changed_since_sent .coordination-section__header {
-  align-items: flex-start;
-  flex-direction: column;
-}
-
-.coordination-section--ready .coordination-toolbar,
-.coordination-section--changed_since_sent .coordination-toolbar {
   width: 100%;
+  max-width: none;
+  gap: 0;
+  min-width: 0;
+  background: var(--ds-surface, #fff);
+}
+.coordination-controls {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 3;
+  display: grid;
+  gap: 7px;
+  padding: 8px 0;
+  background: var(--ds-surface, #fff);
+  border-block-end: 1px solid var(--ds-border, #d8e3ea);
+}
+.coordination-tabs {
+  display: flex;
+  gap: 5px;
+  overflow-x: auto;
+  white-space: nowrap;
+}
+.coordination-tabs button {
+  flex: none;
+  border-color: transparent;
+}
+.coordination-tabs button[aria-pressed="true"] {
+  color: var(--ds-accent, #036780);
+  border-color: var(--ds-accent, #036780);
+  background: var(--ds-accent-soft, #eff8fa);
+}
+.coordination-tabs span {
+  margin-inline-start: 3px;
+  font-variant-numeric: tabular-nums;
+}
+.coordination-filters {
+  display: grid;
+  grid-template-columns: minmax(130px, 1.4fr) repeat(4, minmax(90px, 1fr)) auto;
   gap: 6px;
+  align-items: center;
 }
-
-.coordination-section--ready .coordination-toolbar .ds-btn,
-.coordination-section--changed_since_sent .coordination-toolbar .ds-btn {
-  min-height: 34px;
-  padding: 6px 10px;
-  font-size: .74rem;
+.coordination-filters .ds-input {
+  height: 32px;
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
 }
-
-.coordination-schools {
-  gap: 9px;
-}
-
-.coordination-school {
-  border-radius: 10px;
-}
-
-.coordination-school > header {
-  padding: 7px 10px;
+.coordination-start-date {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
   font-size: .82rem;
 }
-
-.coordination-school > header > span {
-  color: #475569;
-  font-size: .76rem;
+.coordination-workspace .coordination-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
-
-.coordination-row {
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 5px 8px;
-  padding: 7px 10px;
-}
-
-.coordination-row__details {
-  grid-column: 2;
-  gap: 4px 9px;
-}
-
-.coordination-row__details strong {
+.coordination-toolbar [data-coordination-progress] {
   font-size: .85rem;
 }
-
-.coordination-row__details small {
-  font-size: .72rem;
+.coordination-workspace-table {
+  width: 100%;
+  border-spacing: 0;
+  color: var(--ds-text, #172c3c);
 }
-
-.coordination-row__state {
-  grid-column: 2;
-  align-items: flex-start;
+.coordination-workspace-table th,
+.coordination-workspace-table td {
   text-align: start;
+  padding: 6px 9px;
+  border-block-end: 1px solid var(--ds-border, #d8e3ea);
+  overflow-wrap: anywhere;
 }
-
-.coordination-missing-list {
-  margin-top: 0;
-  font-size: .7rem;
-  line-height: 1.45;
+.coordination-workspace-table thead th {
+  font-size: .82rem;
+  background: var(--ds-surface, #fff);
+  color: var(--ds-text-muted, #526677);
 }
-
-.coordination-status.is-changed,
-.coordination-section--changed_since_sent .coordination-changed-note {
-  color: #a05a0d;
+.coordination-school-header th {
+  background: var(--ds-accent-soft, #eff6f8);
 }
-
-.coordination-section--changed_since_sent .coordination-school {
-  border-color: #eed8b6;
+.coordination-school-header span {
+  margin-inline-start: 6px;
+  font-weight: normal;
+  color: var(--ds-text-muted, #526677);
 }
-
-.coordination-section--changed_since_sent .coordination-section__header h3 span {
-  background: #fff0d9;
-  color: #995b15;
+.coordination-workspace-table input[type="checkbox"] {
+  vertical-align: middle;
+  accent-color: var(--ds-accent, #036780);
 }
-
-
-
+.coordination-activity-cell button {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--ds-accent, #036780);
+  font: inherit;
+  font-weight: 700;
+  text-align: start;
+  cursor: pointer;
+}
+.coordination-activity-cell button:hover {
+  text-decoration: underline;
+}
+.coordination-activity-cell small {
+  display: block;
+  color: var(--ds-text-muted, #526677);
+}
+.coordination-action-cell .ds-btn {
+  text-decoration: none;
+  white-space: nowrap;
+}
+.coordination-table-select,
+.coordination-select-cell {
+  width: 1%;
+}
 .coordination-section__empty {
-  min-height: 54px;
-  border: 1px solid var(--ds-border);
-  border-radius: 9px;
-  background: rgba(255, 255, 255, .55);
+  padding: 16px 8px;
+  color: var(--ds-text-muted, #526677);
 }
 
-/* The single-activity action remains a small modal above the open activity drawer. */
+@media (max-width: 850px) {
+  .coordination-filters {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 600px) {
+  .coordination-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .coordination-workspace-table thead th:not(:first-child),
+  .coordination-workspace-table thead th:first-child:not(:has(input)) {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .coordination-workspace-table tbody,
+  .coordination-school-header,
+  .coordination-school-header th {
+    display: block;
+  }
+  .coordination-workspace-table tr[data-coordination-row] {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    column-gap: 7px;
+    row-gap: 2px;
+    align-items: center;
+    padding: 5px 7px;
+    border-block-end: 1px solid var(--ds-border, #d8e3ea);
+  }
+  .coordination-workspace-table tr[data-coordination-row] td {
+    width: auto;
+    border: 0;
+    padding: 0;
+  }
+  .coordination-select-cell { grid-area: 1 / 1; }
+  .coordination-activity-cell { grid-area: 1 / 2 / auto / 4; }
+  .coordination-manager-cell { grid-area: 2 / 2; }
+  .coordination-date-cell { grid-area: 2 / 3; }
+  .coordination-status-cell { grid-area: 3 / 2; }
+  .coordination-action-cell { grid-area: 3 / 3; }
+  .coordination-manager-cell, .coordination-date-cell { font-size: .78rem; }
+}
+
 .ds-modal.ds-modal--coordination-activity {
   width: min(90vw, 520px);
 }
@@ -160,24 +187,4 @@
   display: block;
   margin-top: 8px;
   text-align: center;
-}
-
-@media (max-width: 900px) {
-  .coordination-workspace {
-    width: min(calc(100% - 24px), 720px);
-  }
-
-  .coordination-workspace__columns {
-    grid-template-columns: 1fr;
-  }
-
-  .coordination-workspace__right {
-    order: -1;
-  }
-}
-
-@media (max-width: 600px) {
-  .coordination-workspace {
-    width: 100%;
-  }
 }

@@ -840,3 +840,4 @@ config.HOTFIX_VERSION += "-staff-feedback-delivery-recovery-20261216-v1";
 config.HOTFIX_VERSION += "-feedback-reads-20261217-v1";
 config.HOTFIX_VERSION += "-client-contact-links-20261217-v1";
 config.HOTFIX_VERSION += "-stale-module-preload-rejection-20261217-v1";
+config.HOTFIX_VERSION += "-coordination-workspace-table-20261218-v1";
