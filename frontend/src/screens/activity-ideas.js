@@ -21,7 +21,7 @@ import {
 import { ensureActivityIdeasStyles } from '../activity-ideas/styles.js';
 
 const freshView = () => ({
-  status: 'idle', error: '', userId: '', tab: '', openRow: '', deepLink: '', access: null,
+  formLanguage: 'he', status: 'idle', error: '', userId: '', tab: '', openRow: '', deepLink: '', access: null,
   work: { instructor: [], approver: [] }, tracking: [], busy: false, rerender: null,
   filters: { q: '', school: '', activity_name: '', approver_name: '', pendingOnly: false },
   reviewFilters: { q: '', status: 'all' },
@@ -116,9 +116,37 @@ const fieldCopy = {
 };
 const fieldLabel = field => fieldCopy[field.key]?.[0] || field.label;
 
+const arabicFieldCopy = {
+  members: ['أسماء أعضاء المجموعة', 'مثال: نور، دانيال ويوسف'],
+  name: ['اسم المشروع', 'اسم قصير وواضح'],
+  problem: ['ما المشكلة التي تريدون حلها؟', 'صفوا المشكلة بجملة واحدة'],
+  audience: ['لمن هذا المنتج؟', 'مثال: الأطفال أو الرياضيون أو المزارعون'],
+  organism: ['مصدر الإلهام من الطبيعة', 'مثال: الوزغ أو اللوتس أو القرش'],
+  mechanism: ['ما الذي يميزه وكيف يعمل؟', 'صفوا الخاصية أو القدرة وكيف تعمل في الطبيعة'],
+  solution: ['ما المنتج الذي تقترحه المجموعة؟', 'صفوا المنتج والحل الذي يقدمه'],
+  how_it_works: ['كيف يعمل المنتج؟', 'اشرحوا باختصار طريقة عمله'],
+  inspiration: ['كيف تم دمج الإلهام من الطبيعة في المنتج؟', 'اشرحوا أي خاصية من الطبيعة طبقتم في المنتج وكيف'],
+  product_type: ['نوع المنتج', 'مثال: تطبيق أو لعبة'],
+  topic_fit: ['الملاءمة للموضوع الإلزامي', 'اشرحوا باختصار العلاقة بالموضوع الإلزامي']
+};
+const arabicSections = {
+  'פרטי הקבוצה': 'تفاصيل المجموعة',
+  'הבעיה וקהל היעד': 'المشكلة والفئة المستهدفة',
+  'ההשראה מהטבע': 'الإلهام من الطبيعة',
+  'המוצר והפתרון': 'المنتج والحل',
+  'התאמה לנושא המחייב': 'الملاءمة للموضوع الإلزامي',
+  'פרטים נוספים': 'تفاصيل إضافية'
+};
+function formFieldLabel(field) {
+  if (view.formLanguage !== 'ar') return fieldLabel(field);
+  if (field.key === 'name' && field.label === 'שם ההמצאה') return 'اسم الاختراع';
+  const label = arabicFieldCopy[field.key]?.[0] || fieldLabel(field);
+  if (field.key === 'topic_fit' && field.label.includes(': ')) return label + ': ' + field.label.split(': ').slice(1).join(': ');
+  return label;
+}
 function fieldInput(field, value, ideaId) {
-  const label = fieldLabel(field);
-  const hint = fieldCopy[field.key]?.[1] || '';
+  const label = formFieldLabel(field);
+  const hint = (view.formLanguage === 'ar' ? arabicFieldCopy : fieldCopy)[field.key]?.[1] || '';
   const common = `data-ai-field="${escapeHtml(field.key)}" maxlength="2000" aria-label="${escapeHtml(label)}" placeholder="${escapeHtml(hint)}"`;
   const control = field.type === 'textarea'
     ? `<textarea class="ds-input ai-input" rows="2" ${common}>${escapeHtml(value)}</textarea>`
@@ -139,7 +167,7 @@ function groupedFields(fields, payload, ideaId) {
   const remaining = fields.filter(field => !used.has(field.key));
   if (remaining.length) sections.push(['פרטים נוספים', remaining]);
   return sections.filter(([, items]) => items.length).map(([title, items], index) =>
-    `<fieldset class="ai-form-section"><legend><span class="ai-section-number" aria-hidden="true">${index + 1}</span> ${escapeHtml(title)}</legend><div class="ai-fields">${items.map(field => fieldInput(field, payload[field.key] || '', ideaId)).join('')}</div></fieldset>`
+    `<fieldset class="ai-form-section"><legend><span class="ai-section-number" aria-hidden="true">${index + 1}</span> ${escapeHtml(view.formLanguage === 'ar' ? arabicSections[title] || title : title)}</legend><div class="ai-fields">${items.map(field => fieldInput(field, payload[field.key] || '', ideaId)).join('')}</div></fieldset>`
   ).join('');
 }
 
@@ -179,7 +207,7 @@ function instructorGroupHtml(activity, idea, fields) {
   const decision = idea.decision && idea.decision.released ? idea.decision : null;
   const canDelete = idea.status === 'draft' && idea.version_no === 0;
   const body = editable
-    ? `${decisionLine(decision)}<p class="ai-form-hint">יש למלא בקצרה, במשפט אחד או שניים לכל שאלה.</p><div class="ai-form-sections">${groupedFields(fields, payload, idea.id)}</div>
+    ? `${decisionLine(decision)}<div lang="${view.formLanguage}" dir="rtl"><p class="ai-form-hint">${view.formLanguage === 'ar' ? 'أجيبوا باختصار، بجملة أو جملتين لكل سؤال.' : 'יש למלא בקצרה, במשפט אחד או שניים לכל שאלה.'}</p><div class="ai-form-sections">${groupedFields(fields, payload, idea.id)}</div></div>
        <div class="ai-group__actions">
          <button type="button" class="ds-btn ds-btn--sm" data-ai-save="${escapeHtml(idea.id)}">שמירת טיוטה</button>${view.saved.has(idea.id) ? '<span class="ai-muted" data-ai-saved>הטיוטה נשמרה</span>' : ''}
          <button type="button" class="ds-btn ds-btn--sm ds-btn--primary" data-ai-submit="${escapeHtml(idea.id)}">הגשת הקבוצה לבדיקה</button>
@@ -281,9 +309,12 @@ function countsHtml(activity) {
   const c = statusCounts(activity.ideas || []);
   return '<div class="ai-counts">' + [[c.groups,'קבוצות',''],[c.draft,'טיוטות',''],[c.submitted,'ממתינים',''],[c.approved,'מאושרים','approved'],[c.needs_fix+c.rejected,'לטיפול','needs_fix']].map(([n,label,kind]) => '<div class="ai-count '+kind+'"><strong>'+n+'</strong><span>'+label+'</span></div>').join('') + '</div>';
 }
+function formLanguageSelector() {
+  return `<div class="ai-form-language" role="group" aria-label="שפת הטופס">${[['he','עברית'],['ar','العربية']].map(([lang,label]) => `<button type="button" class="ds-btn ds-btn--sm ${view.formLanguage === lang ? 'ds-btn--primary' : 'ds-btn--ghost'}" data-ai-language="${lang}" aria-pressed="${view.formLanguage === lang}" lang="${lang}">${label}</button>`).join('')}</div>`;
+}
 function instructorDetailHtml(activity, list) {
   const fields = visibleFields(activity);
-  return `<div class="ai-detail" data-activity="${escapeHtml(activity.row_id)}">${detailHeader(activity, list)}${countsHtml(activity)}
+  return `<div class="ai-detail" data-activity="${escapeHtml(activity.row_id)}">${detailHeader(activity, list, formLanguageSelector())}${countsHtml(activity)}
     <div class="ai-groups">${(activity.ideas || []).map((idea) => instructorGroupHtml(activity, idea, fields)).join('')}</div>
     <div class="ai-bar"><button type="button" class="ds-btn ds-btn--sm" data-ai-add>הוספת קבוצה</button>
 </div></div>`;
@@ -459,6 +490,15 @@ function bindOnce(root) {
 
   root.addEventListener('click', (event) => {
     const hit = (selector) => event.target.closest(selector);
+    const language = hit('[data-ai-language]');
+    if (language) {
+      if (view.busy || view.tab !== 'instructor') return;
+      captureInputs(root);
+      view.formLanguage = language.dataset.aiLanguage === 'ar' ? 'ar' : 'he';
+      view.rerender?.();
+      root.querySelector('[data-ai-language="' + view.formLanguage + '"]')?.focus();
+      return;
+    }
     const tab = hit('[data-ai-tab]');
     if (tab) { captureInputs(root); view.tab = tab.dataset.aiTab; const list = view.work[view.tab] || []; view.openRow = list.length === 1 ? list[0].row_id : ''; view.rerender?.(); return; }
     const reviewStatus = hit('[data-ai-review-status]');
