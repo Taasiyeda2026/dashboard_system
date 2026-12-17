@@ -6,7 +6,7 @@ import { deliverClaim, runAutomation } from '../supabase/functions/feedback-staf
 
 // Disposable local PostgreSQL only. Graph is always a fake; no mail leaves.
 // Applies the production chain of staff-delivery definitions (2026-10-29)
-// and then the recovery migration under test.
+// followed by recovery and read optimizations.
 const url = process.env.STAFF_DELIVERY_TEST_DATABASE_URL;
 const ADMIN = '11111111-1111-1111-1111-111111111111';
 // Thursday 19 Nov 2026, Israel winter time (UTC+2).
@@ -89,6 +89,28 @@ test('staff delivery recovery and current-data status on PostgreSQL, fake Graph 
     for (const name of LATER) await q(await file(`../supabase/migrations/${name}.sql`));
     await q("insert into users(user_id,auth_user_id,role,is_active) values('admin',$1,'admin',true)", [ADMIN]);
     await q("insert into contacts_schools(id,contact_name,email) values(7,'רונית','selected@school.test'),(8,'דנה','new@school.test'),(9,'ללא מייל',null),(10,'שגוי','not-an-email')");
+
+    await t.test('optimized batches preserve every eligibility field across timing and grouping boundaries', async () => {
+      await reset();
+      await activity('A', { date_35: '2026-11-23', sessions: '3' });
+      await activity('B', { school: 'School A', date_1: null, date_3: '2026-11-18', sessions: '?' });
+      await activity('C', { date_1: null, date_2: null, sessions: '0' });
+      await activity('D', { end_time: null, school_contact_id: 10 });
+      await activity('E', { start_date: '2027-01-31', end_date: '2027-02-07',
+        date_1: '2027-01-31', date_2: '2027-02-07' });
+      await q("insert into course_meeting_cancellations values ('A','2026-11-18')");
+      const batches = () => q(`select at_time, c.* from unnest(array[
+          '2026-11-18 08:00', '2026-11-19 07:59', '2026-11-19 08:00',
+          '2026-11-20 08:00', '2026-11-26 08:00', '2027-02-11 08:00'
+        ]::timestamp[]) at_time cross join lateral
+        feedback_staff_auto_candidates(at_time at time zone 'Asia/Jerusalem') c
+        order by at_time, c.group_key, c.stage`);
+      const before = await batches();
+      assert.ok(before.some(row => row.member_row_ids.length > 1));
+      assert.ok(before.some(row => row.status === 'eligible'));
+      await q(await file('../supabase/migrations/20261217102117_feedback_read_efficiency.sql'));
+      assert.deepEqual(await batches(), before);
+    });
 
     await t.test('opening and midpoint are prepared and sent exactly once on Thursday 08:00', async () => {
       await reset(); await activity('A');
