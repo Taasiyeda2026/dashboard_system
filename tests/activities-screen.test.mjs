@@ -1186,7 +1186,7 @@ test('activity add validation clears saving state and does not show duplicate in
       api: {
         activities: async () => ({ rows: [] }),
         allActivities: async () => ({ rows: [] }),
-        addActivity: async () => { addCalls += 1; return { row: { RowID: 'A-NEW', start_date: '2026-06-15' } }; }
+        addActivity: async () => { addCalls += 1; return { row: { RowID: 'A-NEW', start_date: '2026-10-15' } }; }
       },
       ui: {
         bindInteractiveCards: () => {},
@@ -1204,6 +1204,9 @@ test('activity add validation clears saving state and does not show duplicate in
     const form = await waitForElement(dom.window.document, '[data-add-activity-form]');
     const status = form.querySelector('[data-add-activity-status]');
     const submit = dom.window.document.querySelector('[data-add-activity-submit]');
+    const activityStatus = form.querySelector('select[name="status"]');
+    assert.deepEqual([...activityStatus.options].map((option) => option.value), ['פתוח', 'סגור']);
+    assert.equal(activityStatus.value, 'פתוח');
 
     const typeSelect = form.querySelector('[data-add-activity-type]');
     const nameSelect = form.querySelector('[data-add-activity-name]');
@@ -1224,8 +1227,9 @@ test('activity add validation clears saving state and does not show duplicate in
     assert.doesNotMatch(status.textContent, /השמירה כבר בתהליך/);
     assert.equal(addCalls, 0);
 
-    form.querySelector('[name="one_day_date"]').value = '2026-06-15';
+    form.querySelector('[name="one_day_date"]').value = '2026-10-15';
     form.querySelector('[name="activity_domain"]').value = 'Y';
+    form.querySelector('[name="instruction_language"]').value = 'he';
     form.dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }));
     await new Promise((resolve) => setTimeout(resolve, 0));
     assert.equal(addCalls, 1);
