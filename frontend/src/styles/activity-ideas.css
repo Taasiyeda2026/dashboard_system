@@ -230,3 +230,6 @@
  .ai-cfg-modal .ai-assign-filter .ds-input,.ai-cfg-modal [data-cfg-search] {font-size:16px}
  .ai-cfg-modal .ds-modal__footer .ds-btn {min-height:44px}
 }
+
+.ai-form-language { display: inline-flex; gap: 4px; align-items: center; flex-shrink: 0; }
+.ai-form-language .ds-btn { min-width: 48px; }
