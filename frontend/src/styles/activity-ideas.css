@@ -233,3 +233,29 @@
 
 .ai-form-language { display: inline-flex; gap: 4px; align-items: center; flex-shrink: 0; }
 .ai-form-language .ds-btn { min-width: 48px; }
+
+/* Arabic typography is scoped to the instructor's editable form and actions.
+   Explicitly override textarea's browser monospace default and inherited tracking. */
+.ai-local-form[lang="ar"], .ai-local-actions[lang="ar"] {
+  font-family: "Noto Sans Arabic", "Segoe UI", Tahoma, Arial, sans-serif;
+  letter-spacing: normal;
+  word-spacing: normal;
+}
+.ai-local-form[lang="ar"] .ai-form-hint { font-size: .95rem; line-height: 1.65; margin-bottom: 4px; }
+.ai-local-form[lang="ar"] .ai-form-section legend { font-size: 1rem; line-height: 1.55; }
+.ai-local-form[lang="ar"] .ai-field__label { font-size: .95rem; line-height: 1.6; font-weight: 600; }
+.ai-local-form[lang="ar"] .ai-form-section .ai-input,
+.ai-local-form[lang="ar"] .ai-form-section .ai-input::placeholder,
+.ai-local-actions[lang="ar"] .ds-btn,
+.ai-local-actions[lang="ar"] .ai-muted {
+  font-family: inherit;
+  font-size: .95rem;
+  line-height: 1.6;
+  letter-spacing: normal;
+  word-spacing: normal;
+}
+.ai-local-form[lang="ar"] .ai-input { text-align: start; }
+.ai-local-form[lang="ar"] .ai-input::placeholder { font-weight: 400; color: var(--ds-text-secondary); }
+.ai-local-form[lang="ar"] textarea.ai-input { min-height: 72px; }
+.ai-local-actions[lang="ar"] .ds-btn { white-space: normal; }
+.ai-form-language [lang="ar"] { font-family: "Noto Sans Arabic", "Segoe UI", Tahoma, Arial, sans-serif; letter-spacing: normal; }
