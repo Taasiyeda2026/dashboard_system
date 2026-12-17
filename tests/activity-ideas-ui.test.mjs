@@ -332,3 +332,24 @@ test('language selector is absent from approver view', async () => {
   const root = await mount();
   assert.equal(root.querySelector('[data-ai-language]'), null);
 });
+
+test('unified fields use stable bilingual product values and block incomplete submission', async () => {
+  const unified = [{key:'members',label:'שמות חברי הקבוצה',type:'textarea',required:true},{key:'name',label:'שם ההמצאה',type:'text',required:true},{key:'product_type',label:'סוג המוצר',type:'select',required:true,options:['מוצר פיזי','אפליקציה']},{key:'audience',label:'קהל היעד',type:'text',required:true},{key:'solution',label:'תיאור הרעיון',type:'textarea',required:true},{key:'technology',label:'הטכנולוגיה שנבחרה',type:'textarea',required:true}];
+  fakeApi({instructor:true},{instructor:[activity({template:{fields:unified},ideas:[idea({payload:{problem:'legacy answer'}})]})]});
+  const root=await mount();
+  const field=key=>root.querySelector('[data-ai-field="'+key+'"]');
+  assert.equal(root.querySelectorAll('[data-ai-field]').length,6);
+  root.querySelector('[data-ai-submit]').click();
+  assert.equal(root.querySelectorAll('[aria-invalid="true"]').length,6);
+  assert.equal(calls.length,0);
+  field('product_type').value='אפליקציה';
+  root.querySelector('[data-ai-language="ar"]').click();
+  assert.equal(field('product_type').value,'אפליקציה');
+  assert.equal(field('product_type').selectedOptions[0].textContent,'تطبيق');
+  for(const f of unified.filter(f=>f.type!=='select')) field(f.key).value='x';
+  root.querySelector('[data-ai-submit]').click();
+  await tick();
+  assert.equal(calls[0][3].problem,'legacy answer');
+  assert.equal(calls[0][3].product_type,'אפליקציה');
+  assert.deepEqual(calls.at(-1),['submit','R1','i1']);
+});
