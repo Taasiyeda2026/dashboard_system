@@ -112,9 +112,13 @@ const fieldCopy = {
   how_it_works: ['איך המוצר עובד?', 'הסבירו בקצרה את אופן הפעולה'],
   inspiration: ['איך ההשראה מהטבע משולבת במוצר?', 'הסבירו איזה מאפיין מהטבע יושם במוצר וכיצד'],
   product_type: ['סוג התוצר', 'לדוגמה: אפליקציה או משחק'],
+  technology: ['הטכנולוגיה שבחרנו', 'שם הטכנולוגיה והסבר כיצד היא עובדת'],
+  spinoff: ['מקור ההמצאה – ספינאוף', 'איזו טכנולוגיית חלל שימשה השראה?'],
+  safety_fit: ['כיצד הרעיון מתקשר לתחום הבטיחות?', 'הסבירו את הקשר לבטיחות'],
+  ai_application: ['כיצד הבינה המלאכותית מיושמת בפתרון?', 'הסבירו כיצד היא משולבת במוצר'],
   topic_fit: [null, 'הסבירו בקצרה את הקשר לנושא המחייב']
 };
-const fieldLabel = field => fieldCopy[field.key]?.[0] || field.label;
+const fieldLabel = field => field.type === 'select' || (field.key === 'solution' && field.label === 'תיאור הרעיון') ? (field.key === 'solution' ? 'הרעיון שלנו' : field.label) : fieldCopy[field.key]?.[0] || field.label;
 
 const arabicFieldCopy = {
   members: ['أسماء أعضاء المجموعة', 'مثال: نور، دانيال ويوسف'],
@@ -127,10 +131,16 @@ const arabicFieldCopy = {
   how_it_works: ['كيف يعمل المنتج؟', 'اشرحوا باختصار طريقة عمله'],
   inspiration: ['كيف تم دمج الإلهام من الطبيعة في المنتج؟', 'اشرحوا أي خاصية من الطبيعة طبقتم في المنتج وكيف'],
   product_type: ['نوع المنتج', 'مثال: تطبيق أو لعبة'],
+  technology: ['التكنولوجيا التي اخترناها', 'اسم التكنولوجيا وشرح طريقة عملها'],
+  spinoff: ['مصدر الاختراع – تطبيق مشتق من تكنولوجيا الفضاء', 'أي تكنولوجيا فضائية ألهمتكم؟'],
+  safety_fit: ['كيف ترتبط الفكرة بمجال السلامة؟', 'اشرحوا العلاقة بالسلامة'],
+  ai_application: ['كيف يُستخدم الذكاء الاصطناعي في الحل؟', 'اشرحوا كيف يُدمج في المنتج'],
   topic_fit: ['الملاءمة للموضوع الإلزامي', 'اشرحوا باختصار العلاقة بالموضوع الإلزامي']
 };
 const arabicSections = {
   'פרטי הקבוצה': 'تفاصيل المجموعة',
+  'הרעיון וקהל היעד': 'الفكرة والفئة المستهدفة',
+  'הטכנולוגיה וההשראה': 'التكنولوجيا والإلهام',
   'הבעיה וקהל היעד': 'المشكلة والفئة المستهدفة',
   'ההשראה מהטבע': 'الإلهام من الطبيعة',
   'המוצר והפתרון': 'المنتج والحل',
@@ -139,23 +149,29 @@ const arabicSections = {
 };
 function formFieldLabel(field) {
   if (view.formLanguage !== 'ar') return fieldLabel(field);
+  if (field.key === 'solution' && field.label === 'תיאור הרעיון') return 'فكرتنا';
   if (field.key === 'name' && field.label === 'שם ההמצאה') return 'اسم الاختراع';
   const label = arabicFieldCopy[field.key]?.[0] || fieldLabel(field);
   if (field.key === 'topic_fit' && field.label.includes(': ')) return label + ': ' + field.label.split(': ').slice(1).join(': ');
   return label;
 }
+const arabicProductOptions = {'מוצר פיזי':'منتج مادي','אפליקציה':'تطبيق','משחק':'لعبة','אתר אינטרנט':'موقع إلكتروني','מערכת חכמה':'نظام ذكي','אחר':'أخرى'};
 function fieldInput(field, value, ideaId) {
   const label = formFieldLabel(field);
-  const hint = (view.formLanguage === 'ar' ? arabicFieldCopy : fieldCopy)[field.key]?.[1] || '';
-  const common = `data-ai-field="${escapeHtml(field.key)}" maxlength="2000" aria-label="${escapeHtml(label)}" placeholder="${escapeHtml(hint)}"`;
-  const control = field.type === 'textarea'
+  const hint = field.key === 'solution' && field.label === 'תיאור הרעיון' ? formText('הסבירו את הרעיון וכיצד המוצר יעבוד','اشرحوا الفكرة وكيف سيعمل المنتج') : (view.formLanguage === 'ar' ? arabicFieldCopy : fieldCopy)[field.key]?.[1] || '';
+  const common = `data-ai-field="${escapeHtml(field.key)}" maxlength="2000" aria-label="${escapeHtml(label)}" placeholder="${escapeHtml(hint)}" ${field.required ? 'aria-required="true"' : ''} `;
+  const control = field.type === 'select' ? `<select class="ds-input ai-input" ${common}><option value="">${formText('בחרו סוג מוצר','اختاروا نوع المنتج')}</option>${[...new Set([...(field.options || []), ...(value && !(field.options || []).includes(value) ? [value] : [])])].map(option=>`<option value="${escapeHtml(option)}" ${option===value?'selected':''}>${escapeHtml(view.formLanguage==='ar' ? arabicProductOptions[option] || option : option)}</option>`).join('')}</select>` : field.type === 'textarea'
     ? `<textarea class="ds-input ai-input" rows="2" ${common}>${escapeHtml(value)}</textarea>`
     : `<input class="ds-input ai-input" type="text" ${common} value="${escapeHtml(value)}">`;
   return `<label class="ai-field${field.key === 'topic_fit' || field.key === 'inspiration' ? ' ai-field--wide' : ''}"><span class="ai-field__label">${escapeHtml(label)}</span>${control}</label>`;
 }
 
 function groupedFields(fields, payload, ideaId) {
-  const groups = [
+  const groups = fields.some(f=>f.key==='technology') ? [
+    ['פרטי הקבוצה',['members','name','product_type']],
+    ['הרעיון וקהל היעד',['audience','solution']],
+    ['הטכנולוגיה וההשראה',['technology','organism','inspiration','spinoff','safety_fit','ai_application','topic_fit']]
+  ] : [
     ['פרטי הקבוצה', ['members', 'name']],
     ['הבעיה וקהל היעד', ['problem', 'audience']],
     ['ההשראה מהטבע', ['organism', 'mechanism']],
@@ -172,7 +188,8 @@ function groupedFields(fields, payload, ideaId) {
 }
 
 function fieldsReadonly(fields, payload) {
-  return `<dl class="ai-readonly">${fields.map((field) => {
+  const legacy = ['problem','mechanism','how_it_works'].filter(key=>!fields.some(f=>f.key===key)&&String(payload?.[key]||'').trim()).map(key=>({key,label:key}));
+  return `<dl class="ai-readonly">${[...fields,...legacy].map((field) => {
     const value = String(payload?.[field.key] || '').trim();
     return `<div><dt>${escapeHtml(fieldLabel(field))}</dt><dd>${value ? escapeHtml(value) : '—'}</dd></div>`;
   }).join('')}</dl>`;
@@ -376,7 +393,10 @@ function captureInputs(root) {
   root.querySelectorAll('[data-idea]').forEach((node) => {
     const id = node.dataset.idea;
     const fields = node.querySelectorAll('[data-ai-field]');
-    if (fields.length) view.drafts[id] = Object.fromEntries([...fields].map((el) => [el.dataset.aiField, el.value]));
+    if (fields.length) {
+      const existing = currentActivity()?.ideas?.find(idea=>idea.id===id)?.payload || {};
+      view.drafts[id] = {...existing, ...view.drafts[id], ...Object.fromEntries([...fields].map(el=>[el.dataset.aiField,el.value]))};
+    }
     node.querySelectorAll('[data-ai-reason]').forEach((el) => { view.reasons[id] = el.value; });
     const picked = node.querySelector('[data-ai-pick]:checked');
     if (picked) view.picks[id] = picked.value;
@@ -471,7 +491,7 @@ function bindOnce(root) {
   });
   root.addEventListener('input', (event) => {
     const field = event.target.closest('[data-ai-field]');
-    if (field) { const group = field.closest('[data-idea]'); if (group) { view.saved.delete(group.dataset.idea); group.querySelector('[data-ai-saved]')?.remove(); } }
+    if (field) { if(field.value.trim()) field.removeAttribute('aria-invalid'); const group = field.closest('[data-idea]'); if (group) { view.saved.delete(group.dataset.idea); group.querySelector('[data-ai-saved]')?.remove(); } }
     const reviewSearch = event.target.closest('[data-ai-review-search]');
     if (reviewSearch) {
       view.reviewFilters.q = reviewSearch.value;
@@ -533,6 +553,13 @@ function bindOnce(root) {
     if (submit) {
       const id = submit.dataset.aiSubmit;
       if (!activity.ideas.some(idea => idea.id === id && ideaIsEditable(idea))) return;
+      const fields = visibleFields(activity);
+      if (fields.some(f=>f.key==='technology')) {
+        const group = submit.closest('[data-idea]');
+        const missing = [...group.querySelectorAll('[data-ai-field][aria-required="true"]')].filter(el=>!el.value.trim() || (el.tagName==='SELECT' && !fields.find(f=>f.key===el.dataset.aiField)?.options?.includes(el.value)));
+        group.querySelectorAll('[aria-invalid="true"]').forEach(el=>el.removeAttribute('aria-invalid'));
+        if(missing.length){missing.forEach(el=>el.setAttribute('aria-invalid','true'));missing[0].focus();showToast(formText('יש להשלים את כל השדות','يرجى إكمال جميع الحقول'),'error');return;}
+      }
       void guarded(root, async () => {
         await saveIdeaNow(activity, id);
         await ideasApi.submit(activity.row_id, id);
