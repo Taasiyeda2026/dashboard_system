@@ -14,7 +14,13 @@ test('staff automated candidates exclude activities missing a locked instructor 
 });
 
 test('staff table reads the same academic-year activity groups instead of a second standalone list',()=>{
-  assert.match(screen,/fetchGroups\(year\)/);
+  const load = screen.split('async function ensureGroups(')[1].split('let staffDeliveryGeneration')[0];
+  const sync = screen.split('function installActivityDateSync(')[1].split('/**')[0];
+  for (const path of [load, sync]) {
+    assert.match(path, /const year = ui\.year;/);
+    assert.match(path, /await readActivityRows\(fetchGroups, year\)/);
+  }
+  assert.match(screen, /const task = fetchRows\(year\)\.finally/);
   assert.match(screen,/if \(scope === 'staff'\)/);
   assert.match(screen,/groupsTableHtml\(STAFF_SLOTS, 'staff'\)/);
 });
