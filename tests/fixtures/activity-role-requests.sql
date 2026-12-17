@@ -1,7 +1,9 @@
 -- Disposable database only. Run with psql -X -v ON_ERROR_STOP=1.
 begin;
-create role authenticated;
-create role anon;
+do $$begin
+  if not exists(select from pg_roles where rolname='authenticated') then create role authenticated; end if;
+  if not exists(select from pg_roles where rolname='anon') then create role anon; end if;
+end$$;
 create schema auth;
 create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('qa.uid',true),'')::uuid$$;
 grant usage on schema auth to authenticated;
@@ -244,6 +246,9 @@ select 'old-'||i,case when i<=31 then 'course_assignment_exception' when i<=42 t
 create temp table qa_original as select to_jsonb(r) val from edit_requests r;
 create temp table qa_history as select to_jsonb(a) val from activities a where id in (-2,-3);
 \ir ../../supabase/migrations/20261215131500_activity_role_requests.sql
+\if :{?delegated_test}
+\ir delegated-activity-operations.sql
+\else
 insert into users(user_id,role,permissions) select k,k,'{"can_edit_direct":"yes","can_review_requests_2":"yes","can_request_edit_2":"yes"}' from unnest(array['admin','operation_manager','activities_manager','domain_manager','finance','business_development_manager','authorized_user','instructor']) k;
 insert into activities(row_id,activity_season,status,activity_name,notes,school,price) values('A','school_2027','פתוח','Program','first','School',120);
 insert into activity_schools values(1,7);
@@ -445,3 +450,4 @@ do $$begin
   assert not exists(select val from qa_history except select to_jsonb(a) from activities a where id in (-2,-3));
 end$$;
 rollback;
+\endif

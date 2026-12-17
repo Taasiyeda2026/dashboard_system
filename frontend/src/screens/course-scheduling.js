@@ -1,3 +1,4 @@
+import { isDelegatedActivityManager } from '../activity-policy.js';
 import { createManualOperationsController, manualOperationsDialogHtml, bindManualOperationsEditor } from './course-scheduling-manual-operations.js';
 import { createAgentAssignmentClient, manualInstructorResult } from './course-scheduling-agent-selection.js';
 import { reusablePointWorkspace, refreshCommittedPointWorkspace } from './course-scheduling-point-workspace.js';
@@ -570,7 +571,7 @@ export function isAssignedCourseSchedulingManageable(activity = {}) {
 }
 
 export function canManuallySchedule(user = {}) {
-  return ['admin', 'operation_manager'].includes(text(user.role))
+  return (isDelegatedActivityManager(user) || ['admin', 'operation_manager'].includes(text(user.role)))
     && user.is_active !== false && hasPermission(user, 'view_operations_scheduling');
 }
 

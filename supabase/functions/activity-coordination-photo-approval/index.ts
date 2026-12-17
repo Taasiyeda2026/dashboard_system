@@ -9,12 +9,8 @@ async function assertAllowed(req: Request) {
   const url = clean(Deno.env.get("SUPABASE_URL"));
   const key = clean(Deno.env.get("SUPABASE_ANON_KEY"));
   if (!auth || !url || !key) throw new Error("not_authorized");
-  const response = await fetch(`${url}/rest/v1/rpc/get_current_app_user`, { method: "POST", headers: { apikey: key, Authorization: auth, "Content-Type": "application/json" }, body: "{}" });
-  const payload = response.ok ? await response.json() : [];
-  const user = Array.isArray(payload) ? payload[0] : payload;
-  const allowed = [true, "yes", "true", "1", 1].includes(user?.permissions?.send_activity_coordination_approvals)
-    && [true, "yes", "true", "1", 1].includes(user?.permissions?.view_activities);
-  if (!user?.is_active || (clean(user?.role) !== "admin" && !allowed)) throw new Error("not_authorized");
+  const response = await fetch(`${url}/rest/v1/rpc/activity_coordination_is_admin`, { method: "POST", headers: { apikey: key, Authorization: auth, "Content-Type": "application/json" }, body: "{}" });
+  if (!response.ok || (await response.json()) !== true) throw new Error("not_authorized");
 }
 
 async function graphToken() {
