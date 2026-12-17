@@ -51,6 +51,20 @@ test('open activity with past end_date is ended-not-closed', () => {
   assert.equal(rowExceptionTypesFromActivity(row).includes('end_date_passed'), true);
 });
 
+test('closing an ended 2027 activity removes the exception and reopening restores it', () => {
+  const row = activity({
+    activity_season: 'school_2027', status: 'פתוח',
+    start_date: '2026-10-01', end_date: '2026-10-31', date_1: '2026-10-31'
+  });
+  const endedNotClosedCount = (activityRow) => buildExceptionsModelFromRows(
+    [activityRow], '2026-10', { include_rows: true }
+  ).counts.end_date_passed ?? 0;
+
+  assert.equal(endedNotClosedCount(row), 1);
+  assert.equal(endedNotClosedCount({ ...row, status: 'סגור' }), 0);
+  assert.equal(endedNotClosedCount({ ...row, status: 'פתוח' }), 1);
+});
+
 test('end_date different from latest meeting date is end_date_out_of_sync', () => {
   const row = activity({ end_date: '2999-06-07', date_1: '2999-06-08', date_2: '2999-06-14' });
   assert.equal(rowExceptionTypesFromActivity(row).includes('end_date_out_of_sync'), true);

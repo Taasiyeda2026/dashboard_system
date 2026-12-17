@@ -399,7 +399,7 @@ function exceptionContactsHtml(audit, state = {}) {
   </div>`;
 }
 
-function activityDrawerContent(row, canSeePrivateNotes, canEdit, canDirectEdit, canRequestEdit, canDeleteActivity, hideEmpIds, hideRowId, hideActivityNo, settings) {
+function activityDrawerContent(row, canSeePrivateNotes, canEdit, canDirectEdit, canRequestEdit, canDeleteActivity, hideEmpIds, hideRowId, hideActivityNo, settings, user) {
   const privateNote = canSeePrivateNotes ? row.private_note || '—' : null;
   return activityWorkDrawerHtml(row, {
     privateNote,
@@ -407,6 +407,8 @@ function activityDrawerContent(row, canSeePrivateNotes, canEdit, canDirectEdit, 
     canDirectEdit,
     canRequestEdit,
     canDeleteActivity,
+    user,
+    canSchedule: hasPermission(user, 'view_operations_scheduling'),
     hideEmpIds: !!hideEmpIds,
     hideRowId,
     hideActivityNo,
@@ -630,6 +632,7 @@ export const exceptionsScreen = {
       bindActivityEditFormShared(contentRoot, {
         api,
         ui,
+        appState: state,
         clearScreenDataCache,
         rerender,
         onSaveSuccess: async ({ sourceSheet, sourceRowId, form }) => {
@@ -696,7 +699,8 @@ export const exceptionsScreen = {
           hideEmpIds,
           hideRowId,
           hideActivityNo,
-          state?.clientSettings || {}
+          state?.clientSettings || {},
+          state?.user
         ),
         onOpen: makeOnOpen,
         onClose
@@ -716,7 +720,8 @@ export const exceptionsScreen = {
             hideEmpIds,
             hideRowId,
             hideActivityNo,
-            state?.clientSettings || {}
+            state?.clientSettings || {},
+            state?.user
           ),
           onOpen: makeOnOpen,
           onClose

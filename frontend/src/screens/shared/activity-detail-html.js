@@ -1,8 +1,9 @@
+import { activityGrant } from '../../activity-policy.js';
 import { activityManagementPanelHtml, activityPlanningFactsHtml } from './activity-management-summary.js';
 import { escapeHtml } from './html.js';
 import { formatDateHe, formatDateHeWithWeekday, formatTimeShort, formatTimeRangeShort, formatActivityDateColumnsHe } from './format-date.js';
 import { activityManagerDisplayName, activityTypeDisplayLabel, activityTypeMatches, cleanActivityManagerName, getActivityCatalog, getManagerUsers, getContactsInstructorUsers, getRosterUsers, getValidInstructorUsers, humanDisplayText, INVALID_ACTIVITY_INSTRUCTOR_STATUS, validateInstructorBinding, NO_ACTIVITY_MANAGER_LABEL, normalizeActivityTypeKey, normalizeOneDayActivityType, resolveActivityInstructorName, resolveGradeOptions } from './activity-options.js';
-import { activityAllowsSecondInstructor, schoolBelongsToAuthority, schoolsForAuthority } from './activity-form-rules.js';
+import { activityAllowsSecondInstructor, school2027ActivityStatusSelect, schoolBelongsToAuthority, schoolsForAuthority } from './activity-form-rules.js';
 import { resolveSchool2027Contact } from './school-2027-contact.js';
 import { ACTIVITY_SEASON_OPTIONS, ACTIVITY_SEASON_SCHOOL_2027, activityPeriodDisplayLabel, activitySeasonLabel, normalizeActivitySeason } from './summer-activity.js';
 import {
@@ -134,8 +135,9 @@ function normStatus(v) {
   return 'open';
 }
 
-function statusText(status) {
-  return normStatus(status) === 'closed' ? 'הסתיים' : 'פתוח';
+function statusText(status, isSchool2027 = false) {
+  if (normStatus(status) !== 'closed') return 'פתוח';
+  return isSchool2027 ? 'סגור' : 'הסתיים';
 }
 
 function toOptions(values) {
@@ -213,11 +215,15 @@ function normalizeActivityNameOptions(raw) {
   return out;
 }
 
-function instructorSelectHtml({ name, value, rosterUsers, klass = 'ds-input', placeholder = '—', attrs = '' }) {
+function instructorSelectHtml({ name, value, selectedName, rosterUsers, klass = 'ds-input', placeholder = '—', attrs = '' }) {
   const safeValue = String(value || '').trim();
   const seen = new Set();
+  const roster = Array.isArray(rosterUsers) ? rosterUsers : [];
+  const current = safeValue && !roster.some((user) => String(user?.emp_id || '').trim() === safeValue)
+    ? [{ emp_id: safeValue, name: selectedName || safeValue }]
+    : [];
   const opts = [`<option value="">${escapeHtml(placeholder)}</option>`]
-    .concat((Array.isArray(rosterUsers) ? rosterUsers : [])
+    .concat([...current, ...roster]
       .map((u) => ({ name: humanDisplayText(u?.name), emp_id: String(u?.emp_id || '').trim() }))
       .filter((u) => u.name && u.emp_id)
       .filter((u) => {
@@ -491,7 +497,8 @@ function headerHtml(row, { mode = 'single', summaryDate = '', exportAction = tru
   }
   {
     const typeTag = activityTypeLabel(row?.activity_type);
-    const statusVal = statusText(row?.status);
+    const isSchool2027 = normalizeActivitySeason(row?.activity_season) === ACTIVITY_SEASON_SCHOOL_2027;
+    const statusVal = statusText(row?.status, isSchool2027);
     const domainRaw = String(row?.activity_domain || '').trim().toUpperCase();
     const domainVal = ['E', 'Y', 'EY'].includes(domainRaw) ? domainRaw : '';
     const schoolVal = humanDisplayText(row?.school) || '';
@@ -527,14 +534,11 @@ function blockActivityDetails(row, { settings = {} } = {}) {
   }
   const isOneDay = Boolean(normalizeOneDayActivityType(activityType));
   const is2027Row = normalizeActivitySeason(row.activity_season) === ACTIVITY_SEASON_SCHOOL_2027;
-  const statusOptions = is2027Row
-    ? ['פתוח', 'בתהליך', ...(row.status === 'סגור' ? ['סגור'] : [])]
-    : ['פתוח', 'מאושר - ממתין לשיבוץ', 'סגור'];
+  const statusOptions = ['פתוח', 'מאושר - ממתין לשיבוץ', 'סגור'];
   const rawStatus = String(row.status || '').trim();
-  const status2027Normalized = rawStatus === 'מוכן לשיבוץ' ? 'בתהליך' : rawStatus;
-  const normalizedStatus = statusOptions.includes(is2027Row ? status2027Normalized : rawStatus)
-    ? (is2027Row ? status2027Normalized : rawStatus)
-    : (is2027Row ? 'בתהליך' : (normStatus(row.status) === 'closed' ? 'סגור' : 'פתוח'));
+  const normalizedStatus = statusOptions.includes(rawStatus)
+    ? rawStatus
+    : (normStatus(row.status) === 'closed' ? 'סגור' : 'פתוח');
 
   return `
     <section class="activity-drawer__section activity-drawer__section--edit-group" data-mode="edit" hidden>
@@ -551,7 +555,9 @@ function blockActivityDetails(row, { settings = {} } = {}) {
         )}
         ${fieldEditOnly(
           'סטטוס',
-          selectHtml({ name: 'status', value: normalizedStatus, options: statusOptions, placeholder: 'פתוח' })
+          is2027Row
+            ? school2027ActivityStatusSelect(row.status)
+            : selectHtml({ name: 'status', value: normalizedStatus, options: statusOptions, placeholder: 'פתוח' })
         )}
         ${is2027Row ? fieldEditOnly(
           'תחום פעילות',
@@ -626,7 +632,6 @@ function blockTeamTimes(row, { settings = {}, schedulingManaged = false } = {}) 
   const instructor2Display = resolveActivityInstructorName(row, { secondary: true }) || resolveInstructorDisplayName(row.instructor_name_2, row.emp_id_2, instructorLookup);
   const instructor1EmpId = String(row.emp_id || '').trim();
   const instructor2EmpId = String(row.emp_id_2 || '').trim();
-  const activityType = normalizeActivityTypeKey(row.activity_type || row.item_type);
   const twoInstructors = activityAllowsSecondInstructor(row, getActivityCatalog(settings));
   try {
     console.info('[activity-edit][instructors-options]', {
@@ -644,16 +649,17 @@ function blockTeamTimes(row, { settings = {}, schedulingManaged = false } = {}) 
     ? '<p class="ds-error-text">בפעילות זו קיים שיוך למדריך שאינו קיים בטבלת המדריכים. יש לבחור מדריך מחדש.</p>'
     : '';
   const instructorEditHtml = schedulingManaged
-    ? `<div class="activity-drawer__view">${escapeHtml(instructor1Display || 'טרם שובץ')}</div>`
+    ? `<div class="activity-drawer__view" data-current-instructor="1">${escapeHtml(instructor1Display || 'טרם שובץ')}</div>
+       ${twoInstructors ? `<div class="activity-drawer__view" data-current-instructor="2">${escapeHtml(instructor2Display || 'טרם שובץ')}</div>` : ''}`
     : twoInstructors
     ? `<div class="activity-drawer__field-controls activity-drawer__field-controls--stacked">
         <input type="hidden" name="instructor_name" value="${escapeHtml(instructor1Display)}">
         <input type="hidden" name="instructor_name_2" value="${escapeHtml(instructor2Display)}">
-        ${instructorSelectHtml({ name: 'emp_id', value: instructor1EmpId, rosterUsers })}
-        ${instructorSelectHtml({ name: 'emp_id_2', value: instructor2EmpId, rosterUsers })}
+        ${instructorSelectHtml({ name: 'emp_id', value: instructor1EmpId, selectedName: instructor1Display, rosterUsers })}
+        ${instructorSelectHtml({ name: 'emp_id_2', value: instructor2EmpId, selectedName: instructor2Display, rosterUsers })}
         ${instructorBindingWarning}
       </div>`
-    : `<input type="hidden" name="instructor_name" value="${escapeHtml(instructor1Display)}">${instructorSelectHtml({ name: 'emp_id', value: instructor1EmpId, rosterUsers })}${instructorBindingWarning}`;
+    : `<input type="hidden" name="instructor_name" value="${escapeHtml(instructor1Display)}">${instructorSelectHtml({ name: 'emp_id', value: instructor1EmpId, selectedName: instructor1Display, rosterUsers })}${instructorBindingWarning}`;
 
   return `
     <section class="activity-drawer__section activity-drawer__section--edit-group" data-mode="edit" hidden>
@@ -1151,15 +1157,15 @@ function blockViewFooter({ canEdit = false, canDirectEdit = false } = {}) {
   `;
 }
 
-function blockEditActions({ canEdit = false, canDirectEdit = false, canRequestEdit = false, canDeleteActivity = false, canRequestDelete = false } = {}) {
-  if (!canEdit && !canDeleteActivity) return '';
+function blockEditActions({ canEdit = false, canDirectEdit = false, canRequestAlternativeEdit = false, canDeleteActivity = false, canRequestDelete = false } = {}) {
+  if (!canEdit && !canDeleteActivity && !canRequestDelete) return '';
   const requestOnlyEdit = canEdit && !canDirectEdit;
   return `
     <section class="activity-drawer__section activity-drawer__section--actions" data-mode="edit" hidden>
       <div class="activity-drawer__edit-actions">
         ${canEdit ? `<button type="button" class="activity-drawer__action activity-drawer__action--primary" data-action="save-edit">${requestOnlyEdit ? 'שליחת בקשת עריכה לאישור' : 'שמור'}</button>
         <button type="button" class="activity-drawer__action" data-action="cancel-edit">ביטול</button>` : ''}
-        ${canEdit && canDirectEdit && canRequestEdit ? '<button type="button" class="activity-drawer__action" data-action="request-edit">שליחת בקשת עדכון</button>' : ''}
+        ${canRequestAlternativeEdit ? '<button type="button" class="activity-drawer__action" data-action="request-edit">שליחת בקשת עדכון</button>' : ''}
         ${canRequestDelete ? '<button type="button" class="activity-drawer__action" data-action="request-delete">בקשת מחיקת פעילות</button>' : ''}
         ${canDeleteActivity ? '<button type="button" class="activity-drawer__action activity-drawer__action--danger" data-action="delete-activity">מחיקת פעילות</button>' : ''}
         <p class="ds-activity-edit-status ds-muted" role="status"></p>
@@ -1362,7 +1368,7 @@ function activitySchedulingStatusCardHtml(row, { canSchedule = false, planningRo
   </div>`;
 }
 
-function singleForm(row, { settings = {}, privateNote = null, canEdit = false, canDirectEdit = false, canRequestEdit = false, canDeleteActivity = false, canSchedule = false, showPrivateNote = false, idx = 0, datesLoading = false, instructorLimited = false, currentInstructorIds = [], currentInstructorName = '', planningRow = null } = {}) {
+function singleForm(row, { settings = {}, privateNote = null, canEdit = false, canDirectEdit = false, canRequestEdit = false, canDeleteActivity = false, canRequestDeleteActivity = false, canRequestAlternativeEdit = false, canSchedule = false, showPrivateNote = false, idx = 0, datesLoading = false, instructorLimited = false, currentInstructorIds = [], currentInstructorName = '', planningRow = null } = {}) {
   if (instructorLimited && currentInstructorName) {
     const ids = new Set((Array.isArray(currentInstructorIds) ? currentInstructorIds : [currentInstructorIds])
       .map((value) => String(value || '').trim()).filter(Boolean));
@@ -1440,8 +1446,9 @@ function singleForm(row, { settings = {}, privateNote = null, canEdit = false, c
       ${instructorLimited ? '' : blockTeamTimes(row, { settings, schedulingManaged: is2027 })}
       ${instructorLimited ? '' : blockExtraEditInfo(row, { settings })}
       ${is2027 ? blockContact2027(row, { viewOnly: instructorLimited }) : ''}
-      ${blockEditActions({ canEdit, canDirectEdit, canRequestEdit, canDeleteActivity,
-        canRequestDelete: canEdit && !instructorLimited && !row.israa_private_draft && (canRequestEdit || canDirectEdit) })}
+      ${blockEditActions({ canEdit, canDirectEdit, canDeleteActivity,
+        canRequestAlternativeEdit: canEdit && canDirectEdit && canRequestAlternativeEdit,
+        canRequestDelete: canRequestDeleteActivity && !canDeleteActivity && !instructorLimited && !row.israa_private_draft })}
       ${blockViewFooter({ canEdit, canDirectEdit })}
     </form>
   `;
@@ -1470,16 +1477,17 @@ export function activityWorkDrawerHtml(row, opts = {}) {
    * 2026 is read-only at the markup level: mutating controls are never rendered for
    * a historical activity, whatever the calling screen passes in.
    */
-  const capabilitiesFor = (activityRow) => applyReadOnlyActivityCapabilities(
-    {
+  const capabilitiesFor = (activityRow) => ({
+    ...applyReadOnlyActivityCapabilities({
       canEdit: opts.canEdit === true,
       canDirectEdit: opts.canDirectEdit === true,
       canRequestEdit: opts.canRequestEdit === true,
       canDeleteActivity: opts.canDeleteActivity === true,
       canSchedule: opts.canSchedule === true
-    },
-    { activity: activityRow }
-  );
+    }, { activity: activityRow }),
+    canRequestDeleteActivity: !isReadOnlyActivityRow(activityRow) && activityGrant(opts.user, 'can_request_delete_activity') === true,
+    canRequestAlternativeEdit: opts.canRequestEdit === true && opts.user?.role !== 'admin'
+  });
   if (mode === 'summary') {
     const rows = Array.isArray(row) ? row : [];
     const body = rows

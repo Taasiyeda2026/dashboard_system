@@ -16,9 +16,16 @@ Keep the working context small. For every task, inspect and edit only the files 
 - Do not restore local Service Worker registrations in catalog pages; the root `sw.js` entry controls the deployed scope.
 - Never add PDF, CSV, XLSX, `attached_assets/`, `dist/`, `tests/`, `docs/prompts/`, archive, mock, or debug paths to Service Worker cache/precache lists.
 
-## User-facing interface copy
+## דרישות ממשק ותפעול
 
-Do not add notes, explanations, instructions, informational messages, subtitles, banners, badges, or visual components that are unnecessary to the workflow without explicit approval. Preserve functional labels, meaningful data and statuses, essential errors and confirmations, warnings before irreversible actions, and accessibility and permission information. Put technical explanations, change notes, and implementation details in technical documentation and pull requests only. Apply this rule to new features and fixes.
+הדרישות מחייבות בכל אפיון, שינוי ותיקון של ממשק השיבוצים ושל יתר ממשקי הדשבורד.
+
+- הצג בממשק רק מידע ופעולות הנדרשים לעבודה. שמור על תוויות תפעוליות, מידע נגישות והודעות הרשאה נחוצות. נסח בקצרה שגיאות, אזהרות ואישורים חיוניים, לרבות אזהרות לפני פעולות בלתי הפיכות. הערות, דעות, המלצות, מסקנות והסברים על הממשק או על פיתוחו שייכים לתיעוד הטכני ול־PR בלבד. הימנע מכותרות משנה, באנרים, תגיות ורכיבים דקורטיביים שאינם נדרשים.
+- הפחת לחיצות, שלבי ביניים, מעברים בין מסכים וגלילה שאינה נדרשת. הצג כל פעולה פעם אחת והנגש פעולות שכיחות באופן מיידי. שמור על הסינונים ועל מיקום המשתמש ברשימה לאחר פעולה ככל שניתן.
+- הצג מידע ממקור הנתונים הקיים והשתמש במונחים קצרים ועקביים. שמור על אחידות בתאריכים, שעות, סטטוסים, כפתורים וטבלאות. הימנע מהצגה כפולה של מידע וממזהים טכניים כשיש חלופה ברורה. הצג רק פעולות המותרות לפי ההרשאות הקיימות.
+- שמור על השפה העיצובית הקיימת, על היררכיה ברורה ועל שימוש יעיל בשטח המסך. הבחן בין מידע לצפייה, שדות לעריכה ופעולות לביצוע. תמוך בעברית וב־RTL ובדוק שינויי ממשק בפועל ב־100% זום במחשב ובמובייל.
+- השתמש במנגנונים קיימים והימנע ממורכבות מיותרת. בסס שינויים על ראיות ובדוק את השפעתם על הממשקים הקשורים. שינוי עיצובי אינו משנה לוגיקה עסקית ללא אישור. שמור על ההרשאות הקיימות.
+- לפני סיום, בדוק בפועל שהשינוי ברור, מדויק ופשוט לתפעול, שהממשק נקי ממלל ומשלבים מיותרים ושהתהליכים הקיימים ממשיכים לעבוד. בחר את הבדיקות לפי מדיניות הבדיקות שבהמשך.
 
 ## Agent Testing Policy
 

@@ -48,7 +48,7 @@ import {
   NO_ACTIVITY_MANAGER_LABEL,
   resolveGradeOptions
 } from './shared/activity-options.js';
-import { deriveActivityMeetingRange, resolveAuthorityRecord, resolveSchoolRecord, schoolBelongsToAuthority, schoolsForAuthority } from './shared/activity-form-rules.js';
+import { deriveActivityMeetingRange, resolveAuthorityRecord, resolveSchoolRecord, school2027ActivityStatusSelect, schoolBelongsToAuthority, schoolsForAuthority } from './shared/activity-form-rules.js';
 import { generateSessionDatesFromFirstMeeting } from './shared/school-calendar-form-guard.js';
 import { loadSchoolCalendarRows } from './shared/school-calendar-data.js';
 import { filterSchoolCalendarRowsBySector } from './shared/school-calendar-logic.js';
@@ -1012,10 +1012,9 @@ function addActivityModalHtml(settings, activityPeriodTab = '') {
     : activityPeriodTab === 'summer_2026'
       ? ACTIVITY_SEASON_SUMMER_2026
       : ACTIVITY_SEASON_REGULAR;
-  const statusOptions = initialSeason === ACTIVITY_SEASON_SCHOOL_2027
-    ? ['פתוח', 'בתהליך', 'סגור']
-    : ['פתוח', 'מאושר - ממתין לשיבוץ', 'סגור'];
-  const initialStatus = initialSeason === ACTIVITY_SEASON_SCHOOL_2027 ? 'בתהליך' : 'פתוח';
+  const statusField = initialSeason === ACTIVITY_SEASON_SCHOOL_2027
+    ? school2027ActivityStatusSelect()
+    : `<select class="ds-input" name="status">${optionsHtml(['פתוח', 'מאושר - ממתין לשיבוץ', 'סגור'], 'פתוח')}</select>`;
 
   const authorityField = `
     <div class="ds-activity-add-field ds-activity-add-field--entity" data-entity-field="authority">
@@ -1064,7 +1063,7 @@ function addActivityModalHtml(settings, activityPeriodTab = '') {
           ? `<input type="hidden" name="activity_season" value="${escapeHtml(ACTIVITY_SEASON_SCHOOL_2027)}">`
           : `<label class="ds-activity-add-field ds-activity-add-field--compact"><span>עונת פעילות</span><select class="ds-input" name="activity_season">${activitySeasonSelectHtml(settings, initialSeason)}</select></label>`
         }
-        <label class="ds-activity-add-field ds-activity-add-field--compact"><span>סטטוס</span><select class="ds-input" name="status">${optionsHtml(statusOptions, initialStatus)}</select></label>
+        <label class="ds-activity-add-field ds-activity-add-field--compact"><span>סטטוס</span>${statusField}</label>
         ${initialSeason === ACTIVITY_SEASON_SCHOOL_2027
           ? `<label class="ds-activity-add-field ds-activity-add-field--compact"><span>תחום פעילות</span><select class="ds-input" name="activity_domain" required><option value="">בחרו תחום</option><option value="E">E</option><option value="Y">Y</option><option value="EY">EY</option></select></label>`
           : ''
@@ -1317,6 +1316,7 @@ function activityDrawerContent(row, canSeePrivateNotes, canEdit, canDirectEdit, 
     canDirectEdit,
     canRequestEdit,
     canDeleteActivity,
+    user: state?.user,
     canSchedule,
     canManagePhotoConsents: [true, 'true', 'yes', '1', 1].includes(state?.user?.permissions?.manage_photo_consents),
     hideEmpIds: !!hideEmpIds,
@@ -2929,30 +2929,6 @@ export const activitiesScreen = {
       if (coordinationAction && coordinationItem) {
         coordinationAction.innerHTML = coordinationDrawerActionHtml(coordinationItem);
       }
-      contentRoot.querySelector('[data-open-activity-scheduling]')?.addEventListener('click', () => {
-        const activityId = String(form?.dataset.rowId || '').trim();
-        if (!activityId) return;
-        let activity = {};
-        try { activity = JSON.parse(form?.dataset.exportRow || '{}'); } catch { activity = {}; }
-        const dates = [
-          ...Array.from({ length: 35 }, (_, index) => String(activity?.[`date_${index + 1}`] || '').trim()),
-          String(activity?.start_date || '').trim()
-        ].filter((value) => /^\d{4}-\d{2}-\d{2}$/.test(value)).sort();
-        const firstDate = dates[0] || '';
-        state.courseSchedulingSelectedId = activityId;
-        state.courseSchedulingFocusMode = true;
-        state.courseSchedulingFocusSelectedCard = true;
-        state.courseSchedulingListSearch = '';
-        state.courseSchedulingTab = '';
-        state.courseSchedulingDistrict = '';
-        state.courseSchedulingAuthority = '';
-        state.activitySchedulingType = 'all';
-        state.courseSchedulingBusinessStatus = 'all';
-        state.courseSchedulingSimulationView = false;
-        state.courseSchedulingPeriodKey = firstDate && firstDate >= '2027-01-31' ? 'second' : 'first';
-        ui.closeDrawer?.();
-        document.dispatchEvent(new CustomEvent('app:navigate', { detail: { route: 'course-scheduling' } }));
-      });
       contentRoot.querySelector('[data-coordination-approval]')?.addEventListener('click', async (event) => {
         const form = event.currentTarget.closest('[data-drawer-form]');
         const rowId = String(form?.dataset.rowId || '');
