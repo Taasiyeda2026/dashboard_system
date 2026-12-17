@@ -259,3 +259,5 @@
 .ai-local-form[lang="ar"] textarea.ai-input { min-height: 72px; }
 .ai-local-actions[lang="ar"] .ds-btn { white-space: normal; }
 .ai-form-language [lang="ar"] { font-family: "Noto Sans Arabic", "Segoe UI", Tahoma, Arial, sans-serif; letter-spacing: normal; }
+
+.ai-local-form .ai-input[aria-invalid="true"] { border-color: var(--ds-danger, #b42318); outline: 1px solid var(--ds-danger, #b42318); }
