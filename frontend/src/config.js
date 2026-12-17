@@ -843,3 +843,4 @@ config.HOTFIX_VERSION += "-stale-module-preload-rejection-20261217-v1";
 config.HOTFIX_VERSION += "-school-2027-activity-status-v2";
 config.HOTFIX_VERSION += "-activity-add-layout-v2";
 config.HOTFIX_VERSION += "-coordination-workspace-table-20261218-v1";
+config.HOTFIX_VERSION += "-activity-meeting-cancellation-v1";

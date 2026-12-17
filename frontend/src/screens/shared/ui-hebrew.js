@@ -360,6 +360,10 @@ function constraintFieldFromApiError(raw) {
 
 /** Maps common API English errors to Hebrew; leaves Hebrew messages unchanged. */
 export function translateApiErrorForUser(message) {
+  if (String(message).includes('activity_meeting_already_billed')) return 'קיים חשבון עסקה עבור המפגש. יש לבדוק מול הכספים.';
+  if (String(message).includes('activity_meeting_billing_in_progress')) return 'הפקת חשבון העסקה מתבצעת כעת. נסו שוב לאחר סיומה.';
+  if (String(message).includes('activity_meeting_cancellation_changed')) return 'סימון הביטול השתנה. רעננו ונסו שוב.';
+  if (String(message).includes('invalid_activity_meeting_cancellation')) return 'לא ניתן לשמור את סימון הביטול. בדקו את מועד המפגש.';
   if (message === undefined || message === null || message === '') return API_ERROR_HE.server_error;
   const raw = String(message).trim();
   const holidayMatch = /activity_date_on_school_holiday[^\d]*(\d{4}-\d{2}-\d{2})\s*\|\s*([^|\n]+)/i.exec(raw);

@@ -2639,6 +2639,10 @@ export const activitiesScreen = {
             const rsp = await api.activityDetail(sourceRowId, sourceSheet || 'activities');
             const freshRow = rsp?.row;
             if (freshRow && contentRoot) {
+              if (Object.hasOwn(changes, 'billing_cancelled_meetings')) {
+                const dates = await api.activityDates(sourceRowId, sourceSheet || 'activities').catch(() => null);
+                if (dates?.meeting_schedule) freshRow.meeting_schedule = dates.meeting_schedule;
+              }
               putCachedActivityDetail({ RowID: sourceRowId, source_sheet: sourceSheet || 'activities' }, freshRow, state);
               contentRoot.innerHTML = activityDrawerContent(
                 freshRow, canSeePrivateNotes, canEditActivity, canDirectManageActivities(state), canRequestActivityChanges(state),

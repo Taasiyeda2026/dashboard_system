@@ -1,4 +1,5 @@
 import { activityGrant } from '../../activity-policy.js';
+import { meetingCancellationCheckboxHtml } from './activity-meeting-cancellation.js';
 import { activityManagementPanelHtml, activityPlanningFactsHtml } from './activity-management-summary.js';
 import { escapeHtml } from './html.js';
 import { formatDateHe, formatDateHeWithWeekday, formatTimeShort, formatTimeRangeShort, formatActivityDateColumnsHe } from './format-date.js';
@@ -942,11 +943,11 @@ function blockAdditionalSupplemental(row, { hideSeason = false } = {}) {
 
 function buildDateChipsHtml(schedule, isOnce) {
   const source = isOnce ? schedule.slice(0, 1) : schedule;
-  const nextDate = source.map((item) => String(item?.date || '').trim()).filter((date) => /^\d{4}-\d{2}-\d{2}$/.test(date) && date >= todayStr()).sort()[0] || '';
+  const nextDate = source.filter((item) => !item?.cancelled).map((item) => String(item?.date || '').trim()).filter((date) => /^\d{4}-\d{2}-\d{2}$/.test(date) && date >= todayStr()).sort()[0] || '';
   const grouped = source.reduce((acc, item) => {
     const date = String(item?.date || '').trim();
     if (!date) return acc;
-    const key = date;
+    const key = item?.cancelled ? `cancelled:${item.slot || acc.size}` : date;
     if (!acc.has(key)) {
       acc.set(key, { item, count: 0, doneCount: 0, notes: [] });
     }
@@ -963,16 +964,18 @@ function buildDateChipsHtml(schedule, isOnce) {
   return Array.from(grouped.values())
     .map(({ item, count, doneCount, notes }) => {
       const date = String(item?.date || '').trim();
-      const isDone = doneCount > 0;
+      const cancelled = item?.cancelled === true;
+      const isNext = !cancelled && date === nextDate;
+      const isDone = !cancelled && doneCount > 0;
       const countLabel = count > 1 ? ` · ${count} מפגשים` : '';
       const noteText = notes.join('\n');
       const noteIcon = noteText
         ? `<span class="activity-drawer__date-note-icon" role="img" tabindex="0" title="${escapeHtml(noteText)}" aria-label="הערה למפגש: ${escapeHtml(noteText)}">💬</span>`
         : '';
       return `
-        <div class="activity-drawer__date-chip${date === nextDate ? ' is-planned-next' : ''}"${isDone ? ' data-desktop-date-done' : ''} title="${isDone ? 'מועד שחלף או סומן בלוח; אינו אימות ביצוע' : 'מועד מתוכנן'}" data-date-card>
-          <span class="activity-drawer__date-line">${escapeHtml(formatDateHe(date))}<span aria-hidden="true"> · </span><span class="activity-drawer__weekday">${escapeHtml(fmtWeekdayShort(item?.date || ''))}</span>${escapeHtml(countLabel)}</span>
-          ${date === nextDate ? '<span class="activity-mobile-meeting-label">המפגש הבא לפי לוח</span>' : ''}
+        <div class="activity-drawer__date-chip${isNext ? ' is-planned-next' : ''}"${isDone ? ' data-desktop-date-done' : ''} title="${isDone ? 'מועד שחלף או סומן בלוח; אינו אימות ביצוע' : 'מועד מתוכנן'}" data-date-card>
+          <span class="activity-drawer__date-line">${cancelled ? `<s>${escapeHtml(formatDateHe(date))}</s> · בוטל` : escapeHtml(formatDateHe(date))}<span aria-hidden="true"> · </span><span class="activity-drawer__weekday">${escapeHtml(fmtWeekdayShort(item?.date || ''))}</span>${escapeHtml(countLabel)}</span>
+          ${isNext ? '<span class="activity-mobile-meeting-label">המפגש הבא לפי לוח</span>' : ''}
           ${noteIcon}
         </div>
       `;
@@ -1002,7 +1005,7 @@ function buildOneDayViewHtml(schedule, row, datesLoading) {
     : '';
   return `<div class="activity-drawer__oneday-info" data-mode="view" data-dates-view-chips>
     ${dateDisplay || weekdayDisplay ? `<div class="activity-drawer__date-chip">
-      <span data-oneday-date-display>${escapeHtml(dateDisplay)}</span>
+      ${firstMeeting.cancelled ? `<s data-oneday-date-display>${escapeHtml(dateDisplay)}</s><span>בוטל</span>` : `<span data-oneday-date-display>${escapeHtml(dateDisplay)}</span>`}
       ${weekdayDisplay ? `<span class="activity-drawer__weekday" data-oneday-weekday-display>${escapeHtml(weekdayDisplay)}</span>` : `<span data-oneday-weekday-display></span>`}${noteIcon}
     </div>` : `<div class="activity-drawer__date-chip activity-drawer__date-chip--empty">
       <span data-oneday-date-display></span><span data-oneday-weekday-display></span>
@@ -1018,10 +1021,14 @@ function blockDates(row, { canEdit = false, canDirectEdit = false, datesLoading 
   const isAfterSchool = activityType === 'after_school';
   if (!isOnce && !isCourse && !isAfterSchool) return '';
   const total = resolveActivitySessionTotal(row, loadedSchedule);
-  const schedule = Array.from({ length: isOnce ? 1 : total }, (_, index) => loadedSchedule[index] || {
-    date: String(row?.[`date_${index + 1}`] || '').trim(),
-    performed: 'no',
-    note: ''
+  const savedSlots = Array.from({ length: 35 }, (_, index) => index + 1).filter((slot) => row[`date_${slot}`]);
+  const slotSchedule = new Map(loadedSchedule.map((item, index) => [item.slot || savedSlots[index] || index + 1, item]));
+  const lastDatedSlot = Math.max(0, ...slotSchedule.keys());
+  const schedule = Array.from({ length: isOnce ? 1 : Math.max(total, lastDatedSlot) }, (_, index) => {
+    const slot = index + 1;
+    const item = slotSchedule.get(slot);
+    const date = String(item?.date || row?.[`date_${slot}`] || '').trim();
+    return { ...item, slot, date, cancelled: Boolean(date && row.billing_cancelled_meetings?.[slot] === date) };
   });
   const loadingAttr = datesLoading ? ' data-dates-loading="true"' : '';
 
@@ -1042,6 +1049,7 @@ function blockDates(row, { canEdit = false, canDirectEdit = false, datesLoading 
           type: 'date',
           attrs: 'data-role="meeting-date" data-meeting-index="0" data-meeting-idx="0" data-oneday-date',
         })}
+        ${canEdit ? meetingCancellationCheckboxHtml(firstMeeting) : ''}
         <input type="hidden" name="meeting_performed_0" value="${escapeHtml(String(firstMeeting?.performed || 'no'))}">
         ${is2027 ? `<textarea class="ds-input" name="meeting_note_0" rows="1" placeholder="הערה לתאריך זה" data-meeting-note-idx="0" style="margin-top:4px;font-size:0.85em;resize:vertical">${escapeHtml(String(firstMeeting?.note || ''))}</textarea>` : ''}
       </div>
@@ -1052,7 +1060,7 @@ function blockDates(row, { canEdit = false, canDirectEdit = false, datesLoading 
           <h3 class="activity-drawer__section-title">מועד הפעילות</h3>
         </div>`}
         ${buildOneDayViewHtml(schedule, row, datesLoading)}
-        ${viewOnly ? '' : `<div class="activity-drawer__dates activity-drawer__dates--edit" data-mode="edit" data-meeting-dates-edit hidden>
+        ${viewOnly ? '' : `<div class="activity-drawer__dates activity-drawer__dates--edit" data-mode="edit" data-meeting-dates-edit${canEdit ? ' data-meeting-cancellation-editor' : ''} hidden>
           ${oneDayEditCard}
         </div>`}
       </section>
@@ -1084,6 +1092,7 @@ function blockDates(row, { canEdit = false, canDirectEdit = false, datesLoading 
           type: 'date',
           attrs: `data-role="meeting-date" data-meeting-index="${i}" data-meeting-idx="${i}"`,
         })}
+        ${canEdit ? meetingCancellationCheckboxHtml(item) : ''}
         <input type="hidden" name="meeting_performed_${i}" value="${escapeHtml(String(item?.performed || 'no'))}">
         ${is2027 ? `<textarea class="ds-input" name="meeting_note_${i}" rows="1" placeholder="הערה למפגש זה" data-meeting-note-idx="${i}" style="margin-top:4px;font-size:0.85em;resize:vertical">${escapeHtml(String(item?.note || ''))}</textarea>` : ''}
       </div>
@@ -1134,7 +1143,7 @@ function blockDates(row, { canEdit = false, canDirectEdit = false, datesLoading 
       </div>
       ${progressHtml}
       <div data-dates-management-summary data-mode="view">${datesLoading ? 'טוען תמונת מצב לפי לוח…' : activityPlanningFactsHtml({ ...row, sessions: total, meeting_schedule: schedule })}</div>
-      ${viewOnly ? '' : `<div class="activity-drawer__dates activity-drawer__dates--edit" data-mode="edit" data-meeting-dates-edit hidden>
+      ${viewOnly ? '' : `<div class="activity-drawer__dates activity-drawer__dates--edit" data-mode="edit" data-meeting-dates-edit${canEdit ? ' data-meeting-cancellation-editor' : ''} hidden>
         ${datePickers}
       </div>
       <div class="activity-drawer__date-mode" data-mode="edit" data-chain-toggle hidden>
@@ -1184,19 +1193,25 @@ function blockEditActions({ canEdit = false, canDirectEdit = false, canRequestAl
  */
 export function patchDrawerDatesSection(sectionEl, datesData) {
   if (!sectionEl) return;
-  const schedule = Array.isArray(datesData?.meeting_schedule) ? datesData.meeting_schedule : [];
+  const schedule = Array.isArray(datesData?.meeting_schedule) ? datesData.meeting_schedule.map((item, index) => {
+    const slot = item.slot || index + 1;
+    return { ...item, slot, cancelled: datesData.billing_cancelled_meetings?.[slot] === item.date };
+  }) : [];
   const activityType = normalizeActivityTypeKey(datesData?.activity_type || datesData?.item_type || '');
   const isOnce = ONCE_TYPES.includes(activityType);
 
   if (isOnce) {
     const firstMeeting = schedule[0] || {};
     const dateVal = String(firstMeeting?.date || '').trim();
-    const dateEl = sectionEl.querySelector('[data-oneday-date-display]');
-    if (dateEl) dateEl.textContent = dateVal ? formatDateHe(dateVal) : '';
-    const weekdayEl = sectionEl.querySelector('[data-oneday-weekday-display]');
-    if (weekdayEl) weekdayEl.textContent = dateVal ? fmtWeekdayShort(dateVal) : '';
+    const dateView = sectionEl.querySelector('[data-dates-view-chips]');
+    if (dateView) dateView.outerHTML = buildOneDayViewHtml(schedule, datesData, false);
     const oneDayInput = sectionEl.querySelector('[data-meeting-dates-edit] input[data-meeting-idx="0"]');
     if (oneDayInput) oneDayInput.value = dateVal;
+    const checkbox = sectionEl.querySelector('[data-meeting-cancelled]');
+    if (checkbox) {
+      checkbox.disabled = !dateVal;
+      checkbox.defaultChecked = checkbox.checked = firstMeeting.cancelled === true;
+    }
     const oneDayNoteEl = sectionEl.querySelector('[data-meeting-dates-edit] textarea[data-meeting-note-idx="0"]');
     if (oneDayNoteEl) oneDayNoteEl.value = String(firstMeeting?.note || '').trim();
     const form = sectionEl.closest('[data-drawer-form]');
@@ -1249,17 +1264,24 @@ export function patchDrawerDatesSection(sectionEl, datesData) {
 
   const editGrid = sectionEl.querySelector('[data-meeting-dates-edit]');
   if (editGrid) {
-    while (editGrid.children.length < total) {
+    while (editGrid.children.length < Math.max(total, ...schedule.map((item) => item.slot))) {
       const index = editGrid.children.length;
       const card = editGrid.ownerDocument.createElement('div');
       card.className = 'activity-drawer__date-card';
       card.dataset.meetingIndex = String(index);
-      card.innerHTML = `<div class="activity-drawer__date-card-top"><span class="activity-drawer__meeting-index">מפגש ${index + 1}</span><span class="activity-drawer__date-card-top-aside"><button type="button" class="activity-drawer__date-remove" data-action="remove-meeting" aria-label="הסר מפגש">🗑</button><span class="activity-drawer__weekday"></span></span></div>${inputHtml({ name: `meeting_date_${index}`, value: '', type: 'date', attrs: `data-role="meeting-date" data-meeting-index="${index}" data-meeting-idx="${index}"` })}<input type="hidden" name="meeting_performed_${index}" value="no">`;
+      card.innerHTML = `<div class="activity-drawer__date-card-top"><span class="activity-drawer__meeting-index">מפגש ${index + 1}</span><span class="activity-drawer__date-card-top-aside"><button type="button" class="activity-drawer__date-remove" data-action="remove-meeting" aria-label="הסר מפגש">🗑</button><span class="activity-drawer__weekday"></span></span></div>${inputHtml({ name: `meeting_date_${index}`, value: '', type: 'date', attrs: `data-role="meeting-date" data-meeting-index="${index}" data-meeting-idx="${index}"` })}<input type="hidden" name="meeting_performed_${index}" value="no">${editGrid.hasAttribute('data-meeting-cancellation-editor') ? meetingCancellationCheckboxHtml() : ''}`;
       editGrid.append(card);
     }
-    schedule.forEach((item, index) => {
-      const input = editGrid.querySelector(`input[data-meeting-idx="${index}"]`);
-      if (input) input.value = String(item?.date || '').trim();
+    const bySlot = new Map(schedule.map((item) => [item.slot, item]));
+    editGrid.querySelectorAll('input[data-meeting-idx]').forEach((input) => {
+      const index = Number(input.dataset.meetingIdx);
+      const item = bySlot.get(index + 1);
+      input.value = String(item?.date || '').trim();
+      const checkbox = input.closest('.activity-drawer__date-card')?.querySelector('[data-meeting-cancelled]');
+      if (checkbox) {
+        checkbox.disabled = !input.value;
+        checkbox.defaultChecked = checkbox.checked = item?.cancelled === true;
+      }
       const noteEl = editGrid.querySelector(`textarea[data-meeting-note-idx="${index}"]`);
       if (noteEl) noteEl.value = String(item?.note || '').trim();
     });

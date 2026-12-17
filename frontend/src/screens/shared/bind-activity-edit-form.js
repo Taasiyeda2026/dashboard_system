@@ -1,3 +1,4 @@
+import { meetingCancellationCheckboxHtml, meetingCancellationsFromForm } from './activity-meeting-cancellation.js';
 import { removeActivity } from '../../activity-removal.js';
 import { bindCourseFormPricing, courseFormPricing } from '../../course-hourly-pricing.js';
 import { translateApiErrorForUser } from './ui-hebrew.js';
@@ -373,7 +374,8 @@ function buildMeetingPickerCell(form, idx, dateValue) {
       </span>
     </div>
     <input class="ds-input" type="date" name="meeting_date_${idx}" data-role="meeting-date" data-meeting-index="${idx}" data-meeting-idx="${idx}" value="${escapeHtml(String(dateValue || ''))}">
-    <input type="hidden" name="meeting_performed_${idx}" value="no">`;
+    <input type="hidden" name="meeting_performed_${idx}" value="no">
+    ${form.querySelector('[data-meeting-cancellation-editor]') ? meetingCancellationCheckboxHtml({ date: dateValue }) : ''}`;
   return cell;
 }
 
@@ -540,6 +542,9 @@ function captureFormInitialValues(form) {
   form._originalFunding = funding && [...funding.selectedOptions].map(option => ({
     funding_source_id: option.value, amount: option.dataset.fundingAmount ? Number(option.dataset.fundingAmount) : null
   })).sort((a,b) => a.funding_source_id.localeCompare(b.funding_source_id));
+  if (form.querySelector('[data-meeting-cancellation-editor]')) {
+    initialValues.billing_cancelled_meetings = meetingCancellationsFromForm(form);
+  }
   form._initialValues = initialValues;
   return initialValues;
 }
@@ -568,8 +573,9 @@ function verifyMeetingDateChangesApplied(changes, row = {}) {
   }
 }
 
-function collectMeetingDateChanges(form, initialValues = {}, changes = {}) {
+function collectMeetingDateChanges(form, initialValues = {}, changes = {}, { onlyWhenDatesChange = false } = {}) {
   const pickerValues = readMeetingDatePickerValues(form);
+  if (onlyWhenDatesChange && !pickerValues.some((date, index) => date !== initialMeetingDateValue(initialValues, index))) return;
   const isOnce = form.dataset.isOnce === 'yes';
   let prevEndDate = '';
   for (let j = 34; j >= 0; j--) {
@@ -720,7 +726,15 @@ export function bindActivityEditForm(contentRoot, {
       await syncCatalogMeetingDates(form, catalogSelection);
     }
 
-    collectMeetingDateChanges(form, initialValues, changes);
+    if (initialValues.billing_cancelled_meetings) {
+      const cancellations = meetingCancellationsFromForm(form);
+      if (JSON.stringify(cancellations) !== JSON.stringify(initialValues.billing_cancelled_meetings)) {
+        changes.billing_cancelled_meetings = cancellations;
+      }
+    }
+    collectMeetingDateChanges(form, initialValues, changes, {
+      onlyWhenDatesChange: Object.hasOwn(changes, 'billing_cancelled_meetings')
+    });
 
     if (catalogSelectionChanged) {
       Object.assign(changes, catalogActivityChangesFromSelection(catalogSelection, {
@@ -878,6 +892,9 @@ export function bindActivityEditForm(contentRoot, {
       });
 
       const debugPayload = { source_sheet: sourceSheet, source_row_id: sourceRowId, changes };
+      if (Object.hasOwn(changes, 'billing_cancelled_meetings')) {
+        debugPayload.original = { billing_cancelled_meetings: initialValues.billing_cancelled_meetings };
+      }
 
       if (!canDirectEdit && !canRequestEdit) {
         setStatus(statusEl, 'is-error', 'אין לך הרשאה לערוך פעילות זו');
@@ -1197,6 +1214,10 @@ export function bindActivityEditForm(contentRoot, {
     form.addEventListener(
       'change',
       (ev) => {
+        if (ev.target.matches('[data-meeting-idx]')) {
+          const checkbox = ev.target.closest('.activity-drawer__date-card')?.querySelector('[data-meeting-cancelled]');
+          if (checkbox) checkbox.disabled = !ev.target.value;
+        }
         const isApprovedTimeEditor = Boolean(ev.target.closest?.('[data-activity-time-editor-enhanced="true"]'));
         if (ev.target.matches('[name="start_time"]') && !isApprovedTimeEditor) {
           syncActivityEndTimeOptions(ev.target, form.querySelector('[name="end_time"]'));
