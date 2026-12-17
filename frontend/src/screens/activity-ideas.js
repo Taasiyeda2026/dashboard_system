@@ -201,17 +201,19 @@ function openState(idea, fallback) {
   return view.expanded.get(idea.id) === true;
 }
 
+const formText = (he, ar) => view.formLanguage === 'ar' ? ar : he;
+
 function instructorGroupHtml(activity, idea, fields) {
   const editable = ideaIsEditable(idea);
   const payload = view.drafts[idea.id] || idea.payload || {};
   const decision = idea.decision && idea.decision.released ? idea.decision : null;
   const canDelete = idea.status === 'draft' && idea.version_no === 0;
   const body = editable
-    ? `${decisionLine(decision)}<div lang="${view.formLanguage}" dir="rtl"><p class="ai-form-hint">${view.formLanguage === 'ar' ? 'أجيبوا باختصار، بجملة أو جملتين لكل سؤال.' : 'יש למלא בקצרה, במשפט אחד או שניים לכל שאלה.'}</p><div class="ai-form-sections">${groupedFields(fields, payload, idea.id)}</div></div>
-       <div class="ai-group__actions">
-         <button type="button" class="ds-btn ds-btn--sm" data-ai-save="${escapeHtml(idea.id)}">שמירת טיוטה</button>${view.saved.has(idea.id) ? '<span class="ai-muted" data-ai-saved>הטיוטה נשמרה</span>' : ''}
-         <button type="button" class="ds-btn ds-btn--sm ds-btn--primary" data-ai-submit="${escapeHtml(idea.id)}">הגשת הקבוצה לבדיקה</button>
-         ${canDelete ? `<button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-ai-delete="${escapeHtml(idea.id)}">מחיקה</button>` : ''}
+    ? `${decisionLine(decision)}<div class="ai-local-form" lang="${view.formLanguage}" dir="rtl"><p class="ai-form-hint">${view.formLanguage === 'ar' ? 'أجيبوا باختصار، بجملة أو جملتين لكل سؤال.' : 'יש למלא בקצרה, במשפט אחד או שניים לכל שאלה.'}</p><div class="ai-form-sections">${groupedFields(fields, payload, idea.id)}</div></div>
+       <div class="ai-group__actions ai-local-actions" lang="${view.formLanguage}" dir="rtl">
+         <button type="button" class="ds-btn ds-btn--sm" data-ai-save="${escapeHtml(idea.id)}">${formText('שמירת טיוטה', 'حفظ المسودة')}</button>${view.saved.has(idea.id) ? `<span class="ai-muted" data-ai-saved>${formText('הטיוטה נשמרה', 'تم حفظ المسودة')}</span>` : ''}
+         <button type="button" class="ds-btn ds-btn--sm ds-btn--primary" data-ai-submit="${escapeHtml(idea.id)}">${formText('הגשת הקבוצה לבדיקה', 'إرسال المجموعة للمراجعة')}</button>
+         ${canDelete ? `<button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-ai-delete="${escapeHtml(idea.id)}">${formText('מחיקה', 'حذف')}</button>` : ''}
        </div>`
     : `${decisionLine(decision)}${fieldsReadonly(fields, idea.payload)}`;
   return `<details class="ai-group" data-idea="${escapeHtml(idea.id)}" ${openState(idea, editable) ? 'open' : ''}>
@@ -512,7 +514,7 @@ function bindOnce(root) {
     const activity = currentActivity();
     if (!activity) return;
     const save = hit('[data-ai-save]');
-    if (save) { void guarded(root, async () => { await saveIdeaNow(activity, save.dataset.aiSave); view.saved.add(save.dataset.aiSave); }, 'הטיוטה נשמרה'); return; }
+    if (save) { void guarded(root, async () => { await saveIdeaNow(activity, save.dataset.aiSave); view.saved.add(save.dataset.aiSave); }, formText('הטיוטה נשמרה', 'تم حفظ المسودة')); return; }
     if (hit('[data-ai-add]')) {
       void guarded(root, async () => {
         const created = await ideasApi.saveIdea(activity.row_id, null, {});
@@ -523,8 +525,8 @@ function bindOnce(root) {
     }
     const del = hit('[data-ai-delete]');
     if (del) {
-      if (!window.confirm('למחוק את הקבוצה?')) return;
-      void guarded(root, () => ideasApi.deleteIdea(del.dataset.aiDelete), 'הקבוצה נמחקה');
+      if (!window.confirm(formText('למחוק את הקבוצה?', 'هل تريدون حذف المجموعة؟'))) return;
+      void guarded(root, () => ideasApi.deleteIdea(del.dataset.aiDelete), formText('הקבוצה נמחקה', 'تم حذف المجموعة'));
       return;
     }
     const submit = hit('[data-ai-submit]');
@@ -536,7 +538,7 @@ function bindOnce(root) {
         await ideasApi.submit(activity.row_id, id);
         clearActivityInputs({ideas:[{id}]});
         void ideasApi.sendPendingMail();
-      }, 'הקבוצה הוגשה לבדיקה');
+      }, formText('הקבוצה הוגשה לבדיקה', 'تم إرسال المجموعة للمراجعة'));
       return;
     }
     const decide = hit('[data-ai-save-decision]');
