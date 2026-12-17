@@ -1,3 +1,5 @@
+import { activeContact, directoryContact } from './screens/shared/school-2027-contact.js';
+import { persistNewClientContact } from './client-contact-persistence.js';
 import { activityGrant, activityKeys, activityUserForPeriod } from './activity-policy.js';
 import { canUpdateClientContacts, canManageClientContacts } from './client-contact-owner.js';
 import { notifyWorkflowChanged } from './notifications/events.js';
@@ -164,7 +166,7 @@ const ACTIVITY_TABLE_COLUMNS = [
   'sessions', 'funding', 'start_time', 'end_time', 'emp_id', 'instructor_name', 'emp_id_2', 'instructor_name_2',
   'draft_emp_id', 'draft_instructor_name',
   'start_date', 'end_date', 'status', 'price', 'notes', 'israa_shared',
-  'school_contact_id', 'contact_name', 'contact_phone', 'contact_email',
+  'school_contact_id', 'client_contact_ref', 'contact_name', 'contact_phone', 'contact_email',
   ...ACTIVITY_MEETING_DATE_COLUMNS
 ].join(',');
 const ACTIVITY_CALENDAR_COLUMNS = [
@@ -194,7 +196,7 @@ const ACTIVITY_OPERATIONS_COLUMNS = [
   'start_time', 'end_time', 'start_date', 'end_date', 'status', 'participants_count', 'sessions',
   ...ACTIVITY_MEETING_DATE_COLUMNS
 ].join(',');
-const INSTRUCTOR_PORTAL_ACTIVITY_COLUMNS = `${ACTIVITY_OPERATIONS_COLUMNS},activity_manager,school_contact_id,contact_name,contact_phone,contact_email`;
+const INSTRUCTOR_PORTAL_ACTIVITY_COLUMNS = `${ACTIVITY_OPERATIONS_COLUMNS},activity_manager`;
 // Work-schedule filter controls need only descriptive fields. Keep this projection
 // separate from the substantially wider results payload (notably meeting dates).
 const ACTIVITY_SCHEDULE_FILTER_OPTION_COLUMNS = [
@@ -3219,7 +3221,7 @@ function invalidateScreenDataByAction(action) {
     addContact: ['contacts', 'instructor-contacts'],
     saveContact: ['contacts', 'instructor-contacts'],
     deleteSchoolContact: ['contacts', 'instructor-contacts', 'proposals-agreements'],
-    updateUnifiedContactRecord: ['contacts', 'instructor-contacts', 'proposals-agreements', 'activities:', 'activityDetail:'],
+    updateUnifiedContactRecord: ['contacts', 'instructor-contacts', 'proposals-agreements', 'activities:', 'activityDetail:', 'operations-management', 'instructor-portal'],
     saveSheetMapping: ['adminSettings', 'listSheets', 'dashboard:', 'activities:', 'week:', 'month:'],
     saveClientSetting: ['adminSettings', 'dashboard:', 'activities:', 'week:', 'month:'],
     addProposalAgreement: ['proposals-agreements'],
@@ -3326,16 +3328,16 @@ function normalizeData(data) {
 }
 
 
-const PROPOSALS_AGREEMENTS_COLUMNS = 'id,client_type,client_name,authority_id,authority_code,school_id,semel_mosad,contact_school_id,client_authority,school_framework,document_type,activity_type_group,proposal_domain,proposal_date,activity_names,contact_name,contact_role,phone,email,contact_phone,contact_email,notes,status,approval_note,total_amount,custom_document_sections,include_catalog,signature_meta,approved_by,approved_at,sent_by,sent_at,locked_at,locked_by,locked_reason,final_pdf_path,final_pdf_file_name,final_pdf_created_at,final_pdf_created_by,final_pdf_generation_status,final_pdf_generation_error,final_pdf_generation_attempts,document_snapshot,document_html_snapshot,proposal_series_id,version_number,supersedes_proposal_id,archived_at,quote_number,valid_until,combine_gefen_approval,gfen_signed_or_ordered,created_at,updated_at';
+const PROPOSALS_AGREEMENTS_COLUMNS = 'id,client_type,client_name,authority_id,authority_code,school_id,semel_mosad,contact_school_id,client_contact_ref,client_authority,school_framework,document_type,activity_type_group,proposal_domain,proposal_date,activity_names,contact_name,contact_role,phone,email,contact_phone,contact_email,notes,status,approval_note,total_amount,custom_document_sections,include_catalog,signature_meta,approved_by,approved_at,sent_by,sent_at,locked_at,locked_by,locked_reason,final_pdf_path,final_pdf_file_name,final_pdf_created_at,final_pdf_created_by,final_pdf_generation_status,final_pdf_generation_error,final_pdf_generation_attempts,document_snapshot,document_html_snapshot,proposal_series_id,version_number,supersedes_proposal_id,archived_at,quote_number,valid_until,combine_gefen_approval,gfen_signed_or_ordered,created_at,updated_at';
 // List/directory projection — no snapshots/HTML/signature payloads.
-const PROPOSALS_AGREEMENTS_LIST_COLUMNS = 'id,authority_id,authority_code,school_id,contact_school_id,semel_mosad,authority_name,legacy_client_authority,contact_client_type,contact_client_name,school_name,legacy_school_framework,document_type,activity_type_group,proposal_domain,proposal_date,activity_names,contact_name,contact_role,phone,email,notes,status,approval_note,total_amount,include_catalog,has_approval_signature,approved_by,approved_at,sent_by,sent_at,locked_at,locked_by,locked_reason,final_pdf_path,final_pdf_file_name,final_pdf_created_at,final_pdf_created_by,proposal_series_id,version_number,supersedes_proposal_id,archived_at,quote_number,valid_until,combine_gefen_approval,gfen_signed_or_ordered,created_at,updated_at';
+const PROPOSALS_AGREEMENTS_LIST_COLUMNS = 'id,authority_id,authority_code,school_id,contact_school_id,client_contact_ref,semel_mosad,authority_name,legacy_client_authority,contact_client_type,contact_client_name,school_name,legacy_school_framework,document_type,activity_type_group,proposal_domain,proposal_date,activity_names,contact_name,contact_role,phone,email,notes,status,approval_note,total_amount,include_catalog,has_approval_signature,approved_by,approved_at,sent_by,sent_at,locked_at,locked_by,locked_reason,final_pdf_path,final_pdf_file_name,final_pdf_created_at,final_pdf_created_by,proposal_series_id,version_number,supersedes_proposal_id,archived_at,quote_number,valid_until,combine_gefen_approval,gfen_signed_or_ordered,created_at,updated_at';
 const PROPOSALS_AGREEMENTS_DIRECTORY_COLUMNS = PROPOSALS_AGREEMENTS_LIST_COLUMNS;
-const PROPOSALS_AGREEMENTS_DETAIL_COLUMNS = 'id,authority_id,authority_code,school_id,contact_school_id,semel_mosad,authority_name,legacy_client_authority,contact_client_type,contact_client_name,school_name,legacy_school_framework,document_type,activity_type_group,proposal_domain,proposal_date,activity_names,contact_name,contact_role,phone,email,notes,status,approval_note,total_amount,custom_document_sections,include_catalog,signature_meta,approved_by,approved_at,sent_by,sent_at,locked_at,locked_by,locked_reason,final_pdf_path,final_pdf_file_name,final_pdf_created_at,final_pdf_created_by,document_snapshot,document_html_snapshot,proposal_series_id,version_number,supersedes_proposal_id,archived_at,quote_number,valid_until,combine_gefen_approval,gfen_signed_or_ordered,created_at,updated_at';
+const PROPOSALS_AGREEMENTS_DETAIL_COLUMNS = 'id,authority_id,authority_code,school_id,contact_school_id,client_contact_ref,semel_mosad,authority_name,legacy_client_authority,contact_client_type,contact_client_name,school_name,legacy_school_framework,document_type,activity_type_group,proposal_domain,proposal_date,activity_names,contact_name,contact_role,phone,email,notes,status,approval_note,total_amount,custom_document_sections,include_catalog,signature_meta,approved_by,approved_at,sent_by,sent_at,locked_at,locked_by,locked_reason,final_pdf_path,final_pdf_file_name,final_pdf_created_at,final_pdf_created_by,document_snapshot,document_html_snapshot,proposal_series_id,version_number,supersedes_proposal_id,archived_at,quote_number,valid_until,combine_gefen_approval,gfen_signed_or_ordered,created_at,updated_at';
 const PROPOSAL_FINAL_PDF_BUCKET = 'proposal-final-pdfs';
 const GEFEN_APPROVAL_DOCUMENT_TYPE = 'gefen_approval';
 const IDAN_NAHUM_AUTH_USER_ID = 'e9ca304a-4e66-4774-830e-14f1318c4908';
 const PROPOSALS_AGREEMENTS_WRITABLE_COLUMNS = new Set([
-  'authority_id', 'school_id', 'contact_school_id', 'client_authority', 'school_framework',
+  'authority_id', 'school_id', 'contact_school_id', 'client_contact_ref', 'client_authority', 'school_framework',
   'client_type', 'client_name', 'authority_code', 'semel_mosad',
   'document_type', 'activity_type_group', 'proposal_date', 'activity_names', 'contact_name',
   'contact_role', 'phone', 'email', 'contact_phone', 'contact_email', 'notes', 'status', 'approval_note', 'total_amount',
@@ -3525,6 +3527,7 @@ function normalizeProposalAgreementRow(row = {}) {
     authority_id:        row.authority_id ?? null,
     school_id:           row.school_id ?? null,
     contact_school_id:   row.contact_school_id ?? null,
+    client_contact_ref: row.client_contact_ref ?? null,
     authority_code:      cleanProposalAgreementText(row.authority_code),
     semel_mosad:         cleanProposalAgreementText(row.semel_mosad),
     authority:           authorityName,
@@ -3929,6 +3932,7 @@ function sanitizeProposalAgreementPayload(payload = {}, groupLookup = proposalGr
     school_id:           clientType === 'school' ? bigintIdOrNull(payload.school_id) : null,
     semel_mosad:         clientType === 'school' ? bigintIdOrNull(payload.semel_mosad) : null,
     contact_school_id:   bigintIdOrNull(payload.contact_school_id),
+    client_contact_ref: cleanProposalAgreementText(payload.client_contact_ref) || null,
     client_authority:    clientAuthority,
     school_framework:    schoolFramework,
     document_type:       cleanProposalAgreementText(payload.document_type) || 'הצעת מחיר',
@@ -5357,6 +5361,7 @@ const ALLOWED_ACTIVITY_COLUMNS = new Set([
   'finance_notes',
   'participants_count',
   'school_contact_id',
+  'client_contact_ref',
   'contact_name',
   'contact_phone',
   'contact_email',
@@ -5475,7 +5480,9 @@ function sanitizeActivityPayloadForSupabase(payload = {}, { includeRowId = true 
     if (!ALLOWED_ACTIVITY_COLUMNS.has(key)) continue;
     if (!includeRowId && key === 'row_id') continue;
     let nextValue = rawValue;
-    if (key === 'start_date' || key === 'end_date' || /^date_\d+$/.test(key)) {
+    if (key === 'client_contact_ref') {
+      nextValue = String(rawValue ?? '').trim() || null;
+    } else if (key === 'start_date' || key === 'end_date' || /^date_\d+$/.test(key)) {
       nextValue = normalizeDateFieldForSupabase(rawValue);
     } else if (key === 'activity_season') {
       nextValue = normalizeActivitySeason(rawValue);
@@ -5771,82 +5778,73 @@ function assertSupabaseActivityUpdateApplied(operation, requestedChanges = {}, r
 }
 
 
-function normalizedContactPairPart(value) {
-  return String(value || '').normalize('NFKC').trim().replace(/\s+/g, ' ').toLocaleLowerCase('he');
+// Cap URL size for archived-state keys and UUIDs on larger schedules.
+async function contactBatches(keys, fetchBatch) {
+  const reads = [];
+  for (let offset = 0; offset < keys.length; offset += 90) {
+    reads.push(fetchBatch(keys.slice(offset, offset + 90)));
+  }
+  const pages = await Promise.all(reads);
+  return { data: pages.flatMap(page => page.data || []), error: pages.find(page => page.error)?.error };
 }
 
 export async function readContactsForSchool2027Activities(rows = [], { client = supabase } = {}) {
-  if (!client) return [];
-  const school2027Rows = (Array.isArray(rows) ? rows : []).filter((row) => normalizeActivitySeason(row?.activity_season) === ACTIVITY_SEASON_SCHOOL_2027);
-  if (!school2027Rows.length) return [];
-  try {
-    const schoolIds = [...new Set(school2027Rows.map((row) => String(row?.school_id || '').trim()).filter(Boolean))];
-    const contactIds = [...new Set(school2027Rows.map((row) => String(row?.school_contact_id || '').trim()).filter(Boolean))];
-    const pairsByKey = new Map();
-    school2027Rows
-      .filter((row) => !String(row?.school_id || '').trim())
-      .map((row) => ({ authority: String(row?.authority || '').trim(), school: String(row?.school || '').trim() }))
-      .filter((pair) => pair.authority && pair.school)
-      .forEach((pair) => {
-        const key = `${normalizedContactPairPart(pair.authority)}|${normalizedContactPairPart(pair.school)}`;
-        if (key !== '|' && !pairsByKey.has(key)) pairsByKey.set(key, pair);
-      });
-    const pairs = [...pairsByKey.values()];
-    const requests = [];
-    if (contactIds.length) {
-      requests.push(
-        client
-          .from('contacts_schools')
-          .select('id,school_id,authority,school,contact_name,contact_role,phone,mobile,email,active')
-          .in('id', contactIds)
-          .neq('active', 'לא פעיל')
-          .limit(1000)
-      );
-    }
-    if (schoolIds.length) {
-      requests.push(
-        client
-          .from('contacts_schools')
-          .select('id,school_id,authority,school,contact_name,contact_role,phone,mobile,email,active')
-          .in('school_id', schoolIds)
-          .neq('active', 'לא פעיל')
-          .limit(1000)
-      );
-    }
-    for (const pair of pairs) {
-      requests.push(
-        client
-          .from('contacts_schools')
-          .select('id,school_id,authority,school,contact_name,contact_role,phone,mobile,email,active')
-          .eq('authority', pair.authority)
-          .eq('school', pair.school)
-          .neq('active', 'לא פעיל')
-          .limit(200)
-      );
-    }
-    if (!requests.length) return [];
-    const results = await Promise.allSettled(requests);
-    const byId = new Map();
-    for (const settled of results) {
-      if (settled.status === 'rejected') {
-        console.warn('[contacts] partial school activity contact read failed', settled.reason?.message || settled.reason);
-        continue;
-      }
-      const result = settled.value;
-      if (result?.error) {
-        console.warn('[contacts] partial school activity contact read failed', result.error?.message || result.error);
-        continue;
-      }
-      for (const contact of (Array.isArray(result?.data) ? result.data : [])) byId.set(String(contact.id), contact);
-    }
-    return [...byId.values()];
-  } catch (err) {
-    console.warn('[contacts] readContactsForSchool2027Activities failed', err?.message || err);
-    return [];
+  const activities = rows.filter(r => normalizeActivitySeason(r.activity_season) === ACTIVITY_SEASON_SCHOOL_2027);
+  if (!client || !activities.length) return [];
+  const ids = [...new Set(activities.map(r => r.school_contact_id).filter(Boolean))];
+  const refs = [...new Set(activities.map(r => r.client_contact_ref).filter(Boolean))];
+  const reads = [];
+  if (ids.length) {
+    reads.push(contactBatches(ids, batch => client.from('contacts_schools')
+      .select('id,school_id,authority,school,contact_name,contact_role,phone,mobile,email,active')
+      .in('id', batch)));
   }
+  // Only fetch explicitly assigned references. Never load an entire client
+  // directory to display an instructor's schedule.
+  const sources = [
+    ['schools','source_id','school_id,contact_name,contact_role,phone,authority,school'],
+    ['proposal_row','id','school_id,authority:client_authority,school:school_framework,contact_name,contact_role,phone,email,archived_at,contact_school_id,client_contact_ref'],
+    ['finance_school_invoice_recipients','school_id','school_id,contact_name:recipient_name,mobile:recipient_mobile,email:recipient_email']
+  ];
+  for (const [source, key, cols] of sources) {
+    const keys = refs.filter(ref => ref.startsWith(source + ':')).map(ref => ref.split(':')[1]);
+    if (!keys.length) continue;
+    reads.push(contactBatches(keys, async batch => {
+      const query = source === 'schools'
+        ? client.from('contacts_unified_view').select('source_id,' + cols).eq('source_table', 'schools')
+        : client.from(source === 'proposal_row' ? 'proposals_agreements' : source).select('source_id:' + key + ',' + cols);
+      const {data, error} = await query.in(key, batch);
+      if (error?.code === '42501') return { data: [] };
+      if (error) throw error;
+      const visible = (data || []).filter(c => !c.archived_at && !c.contact_school_id && !c.client_contact_ref);
+      // An archived proposal contact can still have a visible historical document.
+      const rows = await Promise.all(visible.map(async c => {
+        const id = source + ':' + c.source_id;
+        if (source === 'proposal_row') {
+          const check = await client.rpc('client_contact_archived', {p_ref:id});
+          if (check.error || check.data !== false) return null;
+        }
+        return { contact_role:'מנהלן/ית', ...c, id };
+      }));
+      return { data: rows.filter(Boolean) };
+    }));
+  }
+  if (!reads.length) return [];
+  const states = contactBatches([...ids.map(id => 'contacts_schools:' + id), ...refs],
+    batch => client.from('client_contact_state').select('ref,fields,archived').in('ref', batch));
+  const [overrides, ...results] = await Promise.all([states, ...reads]);
+  if (overrides.error) throw overrides.error;
+  const overlay = new Map((overrides.data || []).map(s => [s.ref, s]));
+  return results.flatMap(({data, error}) => {
+    if (error) throw error;
+    return (data || []).map(c => {
+      const state = overlay.get(String(c.id).includes(':') ? c.id : 'contacts_schools:' + c.id);
+      return { ...c, ...state?.fields, archived: state?.archived };
+    }).filter(activeContact);
+  });
 }
 
-export async function enrichSchool2027ActivityContacts(payload = {}) {
+async function enrichSchool2027ActivityContacts(payload = {}) {
   if (!Array.isArray(payload?.rows)) return payload;
   const contactRows = await readContactsForSchool2027Activities(payload.rows);
   return {
@@ -5855,52 +5853,30 @@ export async function enrichSchool2027ActivityContacts(payload = {}) {
   };
 }
 
-async function readContactsForSchoolActivity(schoolId, school, authority) {
-  if (!supabase) return [];
-  try {
-    let query = supabase
-      .from('contacts_schools')
-      .select('id,contact_name,contact_role,phone,mobile,email')
-      .neq('active', 'לא פעיל')
-      .order('contact_name', { ascending: true })
-      .limit(200);
-    if (schoolId && String(schoolId).trim()) {
-      query = query.eq('school_id', String(schoolId).trim());
-    } else if (school && String(school).trim()) {
-      query = query.eq('school', String(school).trim());
-      if (authority && String(authority).trim()) query = query.eq('authority', String(authority).trim());
-    } else {
-      return [];
-    }
-    const { data, error } = await query;
+async function readContactsForSchoolActivity(schoolId, school, authority, authorityId = null) {
+  if (!supabase) throw new Error('supabase_not_initialized');
+  if (!schoolId && school && authority) {
+    const { data, error } = await supabase.from('schools').select('id')
+      .eq('school_name', school.trim()).eq('authority', authority.trim()).limit(2);
     if (error) throw error;
-    return Array.isArray(data) ? data : [];
-  } catch (err) {
-    console.warn('[contacts] readContactsForSchoolActivity failed', err?.message || err);
-    return [];
+    if (data.length !== 1) return [];
+    schoolId = data[0].id;
   }
+  if (!schoolId && !authorityId) return [];
+  const { data, error } = await api.clientFileContacts({ p_school: schoolId || null,
+    p_authority: authorityId || null, p_label: school || authority || null, p_proposals: [] });
+  if (error) throw error;
+  return (data || []).filter(activeContact).map(directoryContact);
 }
 
-async function createSchoolContactForActivity({ school_id, school, authority, contact_name, contact_role, phone, email } = {}) {
-  if (!supabase) throw new Error('supabase_not_initialized');
-  const row = {
-    school_id: school_id || null,
-    school: String(school || '').trim(),
-    authority: String(authority || '').trim(),
-    contact_name: String(contact_name || '').trim(),
-    contact_role: String(contact_role || '').trim(),
-    phone: String(phone || '').trim(),
-    mobile: String(phone || '').trim(),
-    email: String(email || '').trim(),
-    active: 'פעיל'
-  };
-  const { data, error } = await supabase
-    .from('contacts_schools')
-    .insert(row)
-    .select('id,contact_name,contact_role,phone,mobile,email')
-    .single();
-  if (error) throw new Error(error.message || 'create_contact_failed');
-  return data;
+async function createSchoolContactForActivity(fields) {
+  const saved = await persistNewClientContact(api, { ...fields, active: 'פעיל',
+    client_type: fields.school_id ? 'school' : 'authority',
+    client_name: fields.school || fields.authority, authority_id: fields.authority_id || null,
+    school_id: fields.school_id || null, mobile: fields.mobile || '' });
+  if (saved.already_existed) throw new Error('איש הקשר כבר קיים. יש לבחור אותו מהרשימה.');
+  if (!activeContact(saved)) throw new Error('איש הקשר אינו פעיל');
+  return saved;
 }
 
 async function upsertMeetingNotesToSupabase(rowId, notesMap = {}) {
@@ -8090,7 +8066,7 @@ export const api = {
   },
   activityDetail: (source_row_id, source_sheet) => readActivityDetailFromSupabase(source_row_id, source_sheet),
   activityDates: (source_row_id, source_sheet) => readActivityDatesFromSupabase(source_row_id, source_sheet),
-  contactsForSchool: (schoolId, school, authority) => readContactsForSchoolActivity(schoolId, school, authority),
+  contactsForSchool: readContactsForSchoolActivity,
   createSchoolContact: (params) => createSchoolContactForActivity(params),
   week: async (params) => {
     const resolved = (params && typeof params === 'object') ? params : {};
@@ -8170,7 +8146,18 @@ export const api = {
     const openRows = includeClosedForApprovals
       ? periodRows.filter((row) => !isActivityDeleted(row) && !isActivityCancelled(row))
       : periodRows.filter((row) => !isActivityClosed(row));
-    const instructorRows = openRows.filter((row) => isInstructorAssignedRow(row, idsSet));
+    const assigned = openRows.filter((row) => isInstructorAssignedRow(row, idsSet));
+    const employeeIds = [...idsSet].filter(id => /^\d+$/.test(id)).join(',');
+    const links = new Map();
+    if (employeeIds && assigned.length) {
+      const {data, error} = await contactBatches(assigned.map(r => r.row_id), batch => supabase.from('activities')
+        .select('row_id,school_contact_id,client_contact_ref,contact_name,contact_phone,contact_email')
+        .or(`emp_id.in.(${employeeIds}),emp_id_2.in.(${employeeIds})`)
+        .in('row_id', batch));
+      if (error) throw error;
+      for (const row of data) links.set(row.row_id, row);
+    }
+    const instructorRows = assigned.map(row => ({ ...row, ...links.get(row.row_id) }));
     const contactRows = await readContactsForSchool2027Activities(instructorRows);
     const rows = instructorRows.map((row) => withResolvedSchool2027Contact(row, contactRows));
     return { rows, teamGroups: buildInstructorTeamGroups(openRows, rows, contactResponsibles), summerContacts: summerPrintContactRows, contactRows: summerPrintContactRows, _source: 'supabase' };
@@ -8598,6 +8585,7 @@ export const api = {
     if (!allowed) throw new Error('contact_forbidden');
     const result = await supabase.rpc('manage_client_contact', params);
     if (!result.error) {
+      invalidateAllActivitiesRowsCache();
       invalidateScreenDataByAction('updateUnifiedContactRecord');
       if (typeof window !== 'undefined') window.dispatchEvent(new window.Event('client-contacts-changed'));
     }

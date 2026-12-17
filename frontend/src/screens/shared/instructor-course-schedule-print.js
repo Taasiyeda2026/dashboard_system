@@ -40,7 +40,9 @@ function activityCardHtml(row) {
         ${fieldRowHtml('בית ספר', row.school)}
         ${fieldRowHtml('כיתה', row.grade)}
         ${fieldRowHtml('שם איש הקשר', row.contactName)}
+        ${row.contactRole ? fieldRowHtml('תפקיד', row.contactRole) : ''}
         ${fieldRowHtml('טלפון איש הקשר', row.contactPhone)}
+        ${row.contactEmail ? fieldRowHtml('דוא״ל', row.contactEmail) : ''}
       </section>
       <section class="cs-card__section">
         <h2 class="cs-card__section-title">פרטים תפעוליים</h2>

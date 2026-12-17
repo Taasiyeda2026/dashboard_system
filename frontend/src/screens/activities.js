@@ -1,5 +1,5 @@
 import { activityGrant, activityUserForPeriod } from '../activity-policy.js';
-import { canCreateClientContacts } from '../client-contact-owner.js';
+import { canCreateClientContacts, canUpdateClientContacts } from '../client-contact-owner.js';
 import { bindCourseFormPricing, courseFormPricing } from '../course-hourly-pricing.js';
 import { ensureActivityManagement, cachedManagement, managementFilterMatches } from './shared/activity-management-data.js';
 import { activityManagementPanelHtml, activityManagementIndicatorsHtml, activityPlanningFactsHtml } from './shared/activity-management-summary.js';
@@ -2731,6 +2731,7 @@ export const activitiesScreen = {
 
       const drawerForm = contentRoot.querySelector('[data-drawer-form]');
       const currentClient = () => ({
+        authority_id: drawerForm?.querySelector('[name="authority_id"]')?.value || section.dataset.authorityId || null,
         school_id: drawerForm?.querySelector('[name="school_id"]')?.value ?? section.dataset.schoolId ?? '',
         school: drawerForm?.querySelector('[name="school"]')?.value ?? section.dataset.school ?? '',
         authority: drawerForm?.querySelector('[name="authority"]')?.value ?? section.dataset.authority ?? ''
@@ -2750,11 +2751,15 @@ export const activitiesScreen = {
       const hiddenEmail  = section.querySelector('[data-contact-2027-hidden-email]');
       const errorEl      = section.querySelector('[data-new-contact-error]');
 
+      const refInput = section.querySelector('[data-contact-2027-ref]');
+      const edit = section.querySelector('[data-contact-2027-edit]');
       let loadedContacts = [];
 
-      const updatePreview = () => {
+      const updatePreview = (explicit = false) => {
         const val = select ? select.value : '';
         const c = loadedContacts.find((x) => String(x.id) === val);
+        if (edit) edit.hidden = !c || !canUpdateClientContacts(state);
+        if (explicit) section.dataset.changed = 'yes';
         if (c) {
           const ph = String(c.mobile || c.phone || '').trim();
           const em = String(c.email || '').trim();
@@ -2764,13 +2769,17 @@ export const activitiesScreen = {
           section.querySelector('[data-contact-2027-pphone]').textContent = ph;
           section.querySelector('[data-contact-2027-pemail]').textContent = em;
           if (preview) preview.style.display = 'block';
-          if (idInput)    idInput.value    = String(c.id);
+          if (!explicit) return;
+          if (refInput) refInput.value = val.includes(':') ? val : '';
+          if (idInput) idInput.value = val.includes(':') ? '' : val;
           if (hiddenName) hiddenName.value = String(c.contact_name || '').trim();
           if (hiddenPhone) hiddenPhone.value = ph;
           if (hiddenEmail) hiddenEmail.value = em;
         } else {
           if (preview) preview.style.display = 'none';
-          if (idInput)    idInput.value    = '';
+          if (!explicit) return;
+          if (refInput) refInput.value = '';
+          if (idInput) idInput.value = '';
           if (hiddenName) hiddenName.value = '';
           if (hiddenPhone) hiddenPhone.value = '';
           if (hiddenEmail) hiddenEmail.value = '';
@@ -2780,13 +2789,9 @@ export const activitiesScreen = {
       const populateSelect = (contacts, currentId) => {
         if (!select) return;
         select.innerHTML = '';
-        if (!contacts.length) {
-          select.innerHTML = '<option value="">לא נמצא איש קשר לבית הספר</option>';
-          return;
-        }
         const placeholder = document.createElement('option');
         placeholder.value = '';
-        placeholder.textContent = '— בחר איש קשר —';
+        placeholder.textContent = contacts.length ? '— בחר איש קשר —' : 'לא נמצא איש קשר לבית הספר';
         select.appendChild(placeholder);
         contacts.forEach((c) => {
           const opt = document.createElement('option');
@@ -2797,8 +2802,13 @@ export const activitiesScreen = {
         });
         if (currentId && contacts.find((c) => String(c.id) === String(currentId))) {
           select.value = String(currentId);
-        } else if (contacts.length === 1) {
-          select.value = String(contacts[0].id);
+        } else if (currentId) {
+          const missing = document.createElement('option');
+          missing.textContent = 'שיוך קיים שאינו זמין לבחירה';
+          missing.value = currentId;
+          missing.disabled = true;
+          select.appendChild(missing);
+          select.value = currentId;
         }
         updatePreview();
       };
@@ -2812,10 +2822,10 @@ export const activitiesScreen = {
         select.innerHTML = '<option value="">טוען...</option>';
         if (preview) preview.style.display = 'none';
         try {
-          const contacts = await api.contactsForSchool(client.school_id, client.school, client.authority);
+          const contacts = await api.contactsForSchool(client.school_id, client.school, client.authority, client.authority_id);
           if (version !== loadVersion) return;
           loadedContacts = contacts;
-          const currentId = idInput ? idInput.value : section.dataset.currentContactId || '';
+          const currentId = refInput?.value || (idInput ? idInput.value : section.dataset.currentContactId || '');
           populateSelect(contacts, currentId);
         } catch (_) {
           if (version === loadVersion) select.innerHTML = '<option value="">שגיאה בטעינה</option>';
@@ -2824,7 +2834,17 @@ export const activitiesScreen = {
         }
       };
 
-      select?.addEventListener('change', updatePreview);
+      select?.addEventListener('change', () => updatePreview(true));
+      section.querySelector('[data-contact-2027-unlink]')?.addEventListener('click', () => {
+        select.value = '';
+        updatePreview(true);
+      });
+      edit?.addEventListener('click', async () => {
+        const c = loadedContacts.find(item => String(item.id) === select.value);
+        if (!c || !canUpdateClientContacts(state)) return;
+        const { editDirectoryContact } = await import('../contact-editor.js');
+        await editDirectoryContact(c, loadContacts);
+      });
 
       addBtn?.addEventListener('click', () => {
         if (addForm) addForm.style.display = 'block';
@@ -2854,11 +2874,7 @@ export const activitiesScreen = {
           (emailVal && String(c.email||'') === emailVal)
         );
         if (dup) {
-          if (errorEl) errorEl.textContent = `קיים איש קשר עם פרטים אלו: ${dup.contact_name}. בוחר אותו.`;
-          if (select) select.value = String(dup.id);
-          updatePreview();
-          if (addForm) addForm.style.display = 'none';
-          if (addBtn)  addBtn.style.display  = '';
+          if (errorEl) errorEl.textContent = `קיים איש קשר עם פרטים אלו: ${dup.contact_name}. יש לבחור אותו מהרשימה.`;
           return;
         }
 
@@ -2869,7 +2885,7 @@ export const activitiesScreen = {
             ...currentClient(),
             contact_name: nameVal,
             contact_role: roleVal,
-            phone: phoneVal,
+            mobile: phoneVal,
             email: emailVal
           });
           if (version !== loadVersion) return;
@@ -2879,7 +2895,7 @@ export const activitiesScreen = {
           const ph = String(newC.mobile || newC.phone || '').trim();
           opt.textContent = [String(newC.contact_name||'').trim(), String(newC.contact_role||'').trim(), ph].filter(Boolean).join(' — ');
           if (select) { select.appendChild(opt); select.value = String(newC.id); }
-          updatePreview();
+          updatePreview(true);
           if (addForm) addForm.style.display = 'none';
           if (addBtn)  addBtn.style.display  = '';
           addForm.querySelector('[data-new-contact-name]').value  = '';
@@ -2895,8 +2911,6 @@ export const activitiesScreen = {
 
       drawerForm?.addEventListener('change', (ev) => {
         if (ev.target.name === 'school' || ev.target.name === 'authority') {
-          if (select) select.value = '';
-          updatePreview();
           queueMicrotask(loadContacts);
         }
       });

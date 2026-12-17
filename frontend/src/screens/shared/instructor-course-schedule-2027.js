@@ -92,6 +92,8 @@ export function buildWorkScheduleRow(activity) {
     school: schoolName === 'לא משויך' ? '' : cleanActivitySchoolName(schoolName, authority),
     instructorNames: getWorkScheduleInstructorNames(activity),
     grade: getActivityGradeLabel(activity) || '',
+    contactEmail: String(activity?.resolved_contact_email ?? '').trim(),
+    contactRole: String(activity?.resolved_contact_role ?? '').trim(),
     contactName: String(activity?.resolved_contact_name ?? activity?.resolved_school_2027_contact?.name ?? activity?.contact_name ?? '').trim(),
     contactPhone: String(activity?.resolved_contact_phone ?? activity?.resolved_school_2027_contact?.phone ?? activity?.contact_phone ?? activity?.phone ?? '').trim(),
     dates,

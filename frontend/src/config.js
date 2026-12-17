@@ -838,3 +838,4 @@ config.HOTFIX_VERSION += "-activity-ideas-compact-20261216-v1";
 config.HOTFIX_VERSION += "-finance-controls-20261216-v1";
 config.HOTFIX_VERSION += "-staff-feedback-delivery-recovery-20261216-v1";
 config.HOTFIX_VERSION += "-feedback-reads-20261217-v1";
+config.HOTFIX_VERSION += "-client-contact-links-20261217-v1";

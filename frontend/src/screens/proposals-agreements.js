@@ -950,6 +950,7 @@ export function normalizeProposalAgreementRow(row = {}) {
     authority_id:        row.authority_id ?? null,
     school_id:           row.school_id ?? null,
     contact_school_id:   row.contact_school_id ?? null,
+    client_contact_ref: row.client_contact_ref ?? null,
     client_authority:    text(row.client_authority),
     school_framework:    text(row.school_framework),
     authority_code:      text(row.authority_code),
@@ -4785,11 +4786,12 @@ function buildContactSourceFromRow(row = {}) {
       contact_name: text(row.contact_name), contact_role: text(row.contact_role), phone: text(row.phone), email: text(row.email), mobile: ''
     };
   }
-  if (!row.authority_id) return null;
+  if (!row.authority_id && !row.school_id) return null;
   const school = text(row.school_framework) !== text(row.client_authority) ? text(row.school_framework) : '';
   return {
-    id:           text(row.contact_school_id) || null,
-    source_table: row.contact_school_id ? 'contacts_schools' : '',
+    id:           text(row.contact_school_id) || text(row.client_contact_ref).split(':')[1] || null,
+    ref:          row.client_contact_ref,
+    source_table: row.contact_school_id ? 'contacts_schools' : text(row.client_contact_ref).split(':')[0],
     authority_id: row.authority_id,
     school_id:    row.school_id || null,
     semel_mosad:  text(row.semel_mosad),
@@ -4938,6 +4940,7 @@ function stepComplete(form) {
 function contactSourceInputsHtml(contact = {}) {
   const source = contact || {};
   return `
+    <input type="hidden" name="client_contact_ref" value="${escapeHtml(source.source_table === 'contacts_schools' ? '' : text(source.ref))}">
     <input type="hidden" name="contact_source_id" value="${escapeHtml(text(source.id))}">
     <input type="hidden" name="contact_source_authority_id" value="${escapeHtml(text(source.authority_id))}">
     <input type="hidden" name="contact_source_school_id" value="${escapeHtml(text(source.school_id))}">
@@ -6123,6 +6126,7 @@ function payloadFromForm(form) {
     payload.contact_school_id = text(formData.get('contact_source_table')) === 'contacts_schools'
       ? text(formData.get('contact_source_id')) || null : null;
   }
+  payload.client_contact_ref = payload.contact_school_id ? null : text(formData.get('client_contact_ref')) || null;
   payload._contact_selection_mode = text(formData.get('contact_selection_mode'));
   payload._contact_original = {
     id:           text(formData.get('contact_source_id')),
@@ -6925,7 +6929,15 @@ export const proposalsAgreementsScreen = {
       // Only project the live directory into the detail view. Leave the
       // proposal document and its historical contact snapshot intact.
       let displayRow = row;
-      if (row.contact_school_id && api.currentSchoolContact) {
+      if (row.client_contact_ref || (row.contact_school_id && row.school_id)) {
+        try {
+          const options = await api.contactsForSchool(row.school_id, row.school_framework, row.client_authority, row.authority_id);
+          const chosen = options.find(c => c.ref === (row.client_contact_ref || 'contacts_schools:' + row.contact_school_id));
+          displayRow = chosen ? { ...row, contact_name: chosen.contact_name, contact_role: chosen.contact_role,
+            mobile: chosen.mobile, phone: chosen.phone, email: chosen.email } : { ...row, contactUnavailable: true };
+        } catch { displayRow = { ...row, contactUnavailable: true }; }
+        if (text(proposalDetailContext?.proposalId) !== text(row.id)) return;
+      } else if (row.contact_school_id && api.currentSchoolContact) {
         let contact;
         try { contact = await api.currentSchoolContact(row.contact_school_id); }
         catch { showToast('טעינת איש הקשר נכשלה', 'error'); }
@@ -7137,11 +7149,7 @@ export const proposalsAgreementsScreen = {
       school_framework: file.school || file.authority,
       semel_mosad: file.semel_mosad,
       proposal_domain: file.domain || 'Y',
-      contact_name: text(file.contacts[0]?.contact_name),
-      contact_role: text(file.contacts[0]?.contact_role),
-      phone: text(file.contacts[0]?.mobile || file.contacts[0]?.phone),
-      email: text(file.contacts[0]?.email),
-      contact_school_id: file.contacts[0]?.source_table === 'contacts_schools' ? (file.contacts[0]?.source_id || null) : null
+      contact_name: '', contact_role: '', phone: '', email: '', contact_school_id: null
     });
 
     const refreshTable = () => {
@@ -7643,12 +7651,15 @@ export const proposalsAgreementsScreen = {
       if (!canUpdateClientContacts(state)) return;
       const sourceId = text(form?.querySelector('input[name="contact_source_id"]')?.value);
       const sourceTable = text(form?.querySelector('input[name="contact_source_table"]')?.value);
-      if (sourceTable !== 'contacts_schools') return;
-      if (!sourceId || !sourceTable || typeof api.updateUnifiedContactRecord !== 'function') return;
+      const ref = text(form.querySelector('[name="client_contact_ref"]')?.value);
+      if (!ref && (sourceTable !== 'contacts_schools' || !sourceId)) return;
       const emailVal = text(form.querySelector('input[name="email"]')?.value);
       const mobileVal = text(form.querySelector('input[name="phone"]')?.value);
       try {
-        await api.updateUnifiedContactRecord({ source_table: sourceTable, source_id: sourceId, fields: { mobile: mobileVal, email: emailVal } });
+        if (ref) {
+          const { error } = await api.manageClientContact({ p_action: 'edit', p_ref: ref, p_fields: { mobile: mobileVal, email: emailVal } });
+          if (error) throw error;
+        } else await api.updateUnifiedContactRecord({ source_table: sourceTable, source_id: sourceId, fields: { mobile: mobileVal, email: emailVal } });
         const match = contactOptions.find((c) => text(c.id) === sourceId && text(c.source_table) === sourceTable);
         if (match) { match.mobile = mobileVal; match.email = emailVal; }
         showToast('פרטי הקשר עודכנו במקור', 'success', 1800);
@@ -7717,8 +7728,71 @@ export const proposalsAgreementsScreen = {
     const setupContactPicker = (container, form) => {
       const contactSelect = container?.querySelector?.('[data-pa-contact-select]');
       if (!contactSelect) return;
+      const client = contactSourceFromForm(form);
+      if (client.school_id || client.authority_id) {
+        contactSelect.disabled = true;
+        const saved = form.elements.client_contact_ref?.value ||
+          (form.elements.contact_source_id?.value && form.elements.contact_source_table?.value === 'contacts_schools'
+            ? 'contacts_schools:' + form.elements.contact_source_id.value : '');
+        contactSelect.replaceChildren(new Option('טוען אנשי קשר…', ''));
+        api.contactsForSchool(client.school_id, client.school, client.authority, client.authority_id).then(items => {
+          if (!form.contains(contactSelect) || signal?.aborted) return;
+          contactSelect.replaceChildren(new Option('— בחרו איש קשר —', ''));
+          for (const item of items) {
+            if (item.ref === 'proposal_row:' + form.elements.id?.value) continue;
+            const c = { ...client, ...item, id: item.source_id };
+            const option = new Option([c.contact_name, c.contact_role, c.mobile].filter(Boolean).join(' — '), item.ref);
+            option.dataset.paContactOption = encodeURIComponent(JSON.stringify(c));
+            contactSelect.add(option);
+            if (saved === item.ref) option.selected = true;
+          }
+          if (saved && !contactSelect.value) {
+            const unavailable = new Option('שיוך קיים שאינו זמין לבחירה', saved, true, true);
+            unavailable.disabled = true;
+            contactSelect.add(unavailable);
+          }
+          if (canUpdateClientContacts(state)) {
+            const edit = document.createElement('button');
+            edit.type = 'button';
+            edit.className = 'ds-btn ds-btn--sm';
+            edit.textContent = 'עריכה במאגר הלקוח';
+            const selected = () => items.find(item => item.ref === contactSelect.value);
+            edit.hidden = !selected();
+            contactSelect.addEventListener('change', () => { edit.hidden = !selected(); }, {signal});
+            edit.onclick = async () => {
+              const item = selected();
+              if (!item || !canUpdateClientContacts(state)) return;
+              const {editDirectoryContact} = await import('../contact-editor.js');
+              editDirectoryContact(item, async () => {
+                const contacts = await api.contactsForSchool(client.school_id, client.school, client.authority, client.authority_id);
+                const fresh = contacts.find(c => c.ref === item.ref);
+                if (!fresh || selected() !== item || !form.contains(contactSelect)) return;
+                Object.assign(item, fresh);
+                const option = contactSelect.selectedOptions[0];
+                option.dataset.paContactOption = encodeURIComponent(JSON.stringify({...client,...fresh,id:fresh.source_id}));
+                option.textContent = [fresh.contact_name, fresh.contact_role, fresh.mobile].filter(Boolean).join(' — ');
+                contactSelect.dispatchEvent(new Event('change', { bubbles:true }));
+              });
+            };
+            contactSelect.after(edit);
+          }
+          setAddContactRowState(form, {visible: !!client.school_id && !items.length, showNoContactNote: !items.length});
+          contactSelect.add(new Option('אחר', '__pa_other_contact__'));
+          contactSelect.add(new Option('הסרת שיוך מההצעה', '__unlink__'));
+          contactSelect.disabled = false;
+        }).catch(() => contactSelect.replaceChildren(new Option('טעינת אנשי הקשר נכשלה', '')));
+      }
       contactSelect.addEventListener('change', () => {
         const key = contactSelect.value;
+        if (key === '__unlink__') {
+          setContactSource(form, contactSourceFromForm(form));
+          fillContactFields(form, {});
+          setContactSelectionMode(form, '');
+          contactSelect.value = '';
+          lockClientFields(form, client.authority, client.school, '', '', '', '', client.client_name, client,
+            {clientType:client.client_type, schoolId:client.school_id, authorityCode:client.authority_code});
+          return;
+        }
         if (key === '__pa_other_contact__') {
           lockClientFields(
             form,
@@ -10386,6 +10460,7 @@ export const proposalsAgreementsScreen = {
             phone: text(sourceRow.phone),
             email: text(sourceRow.email),
             contact_school_id: sourceRow.contact_school_id || null,
+            client_contact_ref: sourceRow.client_contact_ref || null,
             document_type: text(sourceRow.document_type),
             activity_type_group: text(sourceRow.activity_type_group),
             proposal_date: text(sourceRow.proposal_date),

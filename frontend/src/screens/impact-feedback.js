@@ -2236,6 +2236,7 @@ function slotCardHtml(group, slot, user) {
   }
   const isStudent = slot.audience === 'student';
   const live = status.key === 'active' || status.key === 'collecting' || status.key === 'scheduled';
+  const shareContact = campaign.share_contact;
   const recipient = campaign.recipient;
   const meta = `
     <dl class="ifb-meta">
@@ -2258,8 +2259,11 @@ function slotCardHtml(group, slot, user) {
     actions = '<span class="ifb-muted">המשוב הושלם ונעול</span>';
   } else if (earlyFinal) {
     actions = '<span class="ifb-muted">קישור משוב הסיום נשמר אך אינו פעיל עד לסיום הקורס. אין לשתף אותו כעת.</span>';
+  } else if (slot.audience === 'educational_staff' && (!group.has_contact || !shareContact)) {
+    actions = '<span class="ifb-muted">אין שיוך פעיל התואם לנמען. לא ניתן לשתף קישור זה.</span>';
   } else {
-    const links = personalShareLinks(campaign, { programTitle: programTitle(group.program_key), schoolName: group.school });
+    const links = personalShareLinks({ ...campaign, recipient: { ...recipient, ...shareContact } },
+      { programTitle: programTitle(group.program_key), schoolName: group.school });
     actions = `
       <a class="ifb-btn ifb-btn--whatsapp${live ? '' : ' is-disabled'}" href="${esc(links.whatsapp)}" target="_blank" rel="noopener" data-ifb-share="whatsapp" data-campaign="${id}"${live ? '' : ' aria-disabled="true"'}>WhatsApp</a>
       <a class="ifb-btn${live && links.hasEmail ? '' : ' is-disabled'}" href="${esc(links.email)}" data-ifb-share="email" data-campaign="${id}" title="${links.hasEmail ? '' : 'לא קיימת כתובת מייל לנמען'}"${live && links.hasEmail ? '' : ' aria-disabled="true"'}>מייל</a>
@@ -2268,7 +2272,7 @@ function slotCardHtml(group, slot, user) {
   }
   // The stored recipient token is the canonical link, independent of mail dispatch status.
   // Never generate a new token on render or resend merely to show a link.
-  if (slot.audience === 'educational_staff' && status.key !== 'completed') {
+  if (slot.audience === 'educational_staff' && group.has_contact && shareContact && status.key !== 'completed') {
     const existingUrl = campaignLink(campaign);
     if (existingUrl) {
       actions += `<div class="ifb-feedback-permalink"><span>קישור המשוב הקבוע:</span> <a href="${esc(existingUrl)}" target="_blank" rel="noopener noreferrer" dir="ltr">פתיחת קישור המשוב</a></div>`;
@@ -2375,7 +2379,7 @@ function groupViewHtml(group, user) {
           <div><dt>רשות</dt><dd>${esc(group.authority || 'לא הוגדרה')}</dd></div>
           <div><dt>${group.grade && group.class_group ? 'שכבה / קבוצה' : group.class_group ? 'קבוצה' : 'שכבה'}</dt><dd>${esc(groupLevel || 'לא הוגדרה')}</dd></div>
           <div><dt>מדריך/ה</dt><dd>${esc(group.instructor_name || 'לא שובץ/ה')}</dd></div>
-          <div><dt>איש/אשת קשר</dt><dd>${esc(group.contact_name || (group.has_contact ? 'מוגדר/ת' : 'לא הוגדר/ה'))}</dd></div>
+          <div><dt>איש/אשת קשר</dt><dd>${esc(group.contact_name || (group.has_contact ? 'מוגדר/ת' : 'לא הוגדר/ה'))}${staffView && !feedbackReadOnly ? ' <button type="button" class="ifb-back" data-ifb-contact>פרטי איש קשר</button>' : ''}</dd></div>
           <div class="ifb-group-head__date"><dt>תחילת קורס</dt><dd>${fmtDate(group.start_date)}</dd></div>
           <div class="ifb-group-head__date"><dt>סיום קורס</dt><dd>${fmtDate(group.end_date)}</dd></div>
         </dl>
@@ -2704,6 +2708,21 @@ function handleTabKeys(host, event) {
 
 async function handleClick(host, event) {
   const t = event.target;
+  if (t.closest('[data-ifb-contact]') && !feedbackReadOnly && ui.tab === 'staff' && ui.groupRowId) {
+    const rowId = ui.groupRowId;
+    try {
+      const { openStaffContact } = await import('../contact-editor.js');
+      await openStaffContact(rowId, feedbackViewerUser, async () => {
+        invalidateActivityReads();
+        ui.staffDeliveryLoaded = false;
+        staffDeliveryGeneration += 1;
+        inflight.staffDelivery = null;
+        await Promise.all([refreshGroup(rowId), ensureStaffDelivery(true)]);
+        if (host.isConnected) paint(host);
+      });
+    } catch (err) { window.alert(err.message || 'טעינת איש הקשר נכשלה'); }
+    return;
+  }
   // Read-only viewers remain blocked; an assigned activity manager may only create/share staff links.
   const allowedStaffShareClick = Boolean(t.closest('[data-ifb-staff-share-enabled="true"]')
     && t.closest('[data-ifb-show-open], [data-ifb-cancel-open], [data-ifb-share], [data-ifb-copy]'));
