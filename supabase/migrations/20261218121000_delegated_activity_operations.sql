@@ -166,10 +166,30 @@ returns jsonb language sql immutable set search_path='' as $$
     'scheduling_conflict_detected','scheduling_full_day_tour_conflict','scheduling_transition_insufficient',
     'scheduling_school_calendar_blocked','scheduling_saturday_blocked','scheduling_friday_not_allowed',
     'scheduling_instructor_unavailable','scheduling_course_blocked','scheduling_authority_blocked',
-    'scheduling_language_mismatch','scheduling_gender_mismatch','instructor_inactive'
+    'scheduling_language_mismatch','scheduling_gender_mismatch','instructor_inactive','scheduling_activity_not_open'
   )
 $$;
 revoke all on function scheduling_manual_private.delegated_blockers(jsonb) from public,anon,authenticated;
+
+-- The existing manual policy treats manager instructors, home travel from
+-- 60 km and a verified transition beyond 20 km as manager decisions.
+create function scheduling_manual_private.delegated_exception(a public.activities,p_emp_id bigint,checked jsonb)
+returns text language plpgsql stable set search_path='' as $$
+begin
+  if (checked->>'managementInstructor')::boolean then return 'שיבוץ מדריך בתפקיד ניהולי'; end if;
+  if exists(select from jsonb_array_elements(checked->'warnings') w
+    where w->>'code'='manual_home_distance' and (w->>'km')::numeric>=60)
+  then return 'מרחק הנסיעה לבית הספר מחייב אישור'; end if;
+  if not coalesce(a.instructor_assignment_locked,false) and a.emp_id is null
+     and public.scheduling_manual_draft_requires_manager_approval(a.row_id,p_emp_id,'בחירה ידנית') then
+    return 'מרחק המעבר בין פעילויות מחייב אישור';
+  end if;
+  if exists(select from jsonb_array_elements(checked->'warnings') w
+    where w->>'code'='manual_transition_distance' and (w->>'km')::numeric>20)
+  then return 'מרחק המעבר בין פעילויות מחייב אישור'; end if;
+  return null;
+end $$;
+revoke all on function scheduling_manual_private.delegated_exception(public.activities,bigint,jsonb) from public,anon,authenticated;
 
 do $manual_preview$
 declare
@@ -180,12 +200,152 @@ begin
   if fn is null then raise exception 'Expected manual scheduling preparation function'; end if;
   def:=pg_get_functiondef(fn);
   if strpos(def,mark)=0 then raise exception 'Unexpected manual scheduling result'; end if;
+  if strpos(def,'''reasonRequired'',scheduling_manual_private.is_management_employee(p_emp_id)')>0 then
+    def:=replace(def,'''reasonRequired'',scheduling_manual_private.is_management_employee(p_emp_id)',
+      '''reasonRequired'',result->>''delegatedApprovalReason'' is not null or scheduling_manual_private.is_management_employee(p_emp_id)');
+  end if;
   execute replace(def,mark,$patch$
     if public.is_delegated_activity_operator() then
       result:=jsonb_set(result,'{blockers}',(result->'blockers')||scheduling_manual_private.delegated_blockers(result));
+      -- A manager-only confirmation is handled by the existing approval queue.
+      if p_action='confirm' and jsonb_array_length((result->'blockers')-'scheduling_manager_instructor_admin_approval_required')=0 then
+        result:=jsonb_set(result,'{blockers}',(result->'blockers')-'scheduling_manager_instructor_admin_approval_required')
+          ||jsonb_build_object('delegatedApprovalReason',scheduling_manual_private.delegated_exception(a,p_emp_id,
+            result||jsonb_build_object('managementInstructor',scheduling_manual_private.is_management_employee(p_emp_id))));
+      end if;
     end if;
     $patch$||mark);
 end $manual_preview$;
+
+-- Store a protected preview in the existing scheduling approval queue. The
+-- confirmation itself still runs through the normal scheduling gateway.
+create function public.submit_delegated_scheduling_exception(
+  p_activity_id text,p_emp_id bigint,p_meetings jsonb,p_start_time time,p_end_time time,
+  p_action text,p_effective_from date,p_expected_updated_at timestamptz,p_preview_hash text,
+  p_acknowledge_warnings boolean default false,p_reason text default null)
+returns public.edit_requests language plpgsql security definer set search_path='' as $$
+declare
+  a public.activities;
+  u public.users;
+  preview jsonb;
+  existing public.edit_requests;
+  result public.edit_requests;
+  payload jsonb;
+begin
+  if not public.is_delegated_activity_operator() or p_action is distinct from 'confirm' then
+    raise exception 'scheduling_permission_denied' using errcode='42501';
+  end if;
+  select * into strict a from public.activities where row_id=p_activity_id for update;
+  preview:=scheduling_manual_private.prepare(p_activity_id,p_emp_id,p_meetings,p_start_time,p_end_time,
+    p_action,p_effective_from,p_expected_updated_at);
+  if jsonb_array_length(preview->'blockers')>0 then raise exception '%',preview->'blockers'->>0; end if;
+  if preview->>'delegatedApprovalReason' is null then raise exception 'scheduling_manager_approval_not_required'; end if;
+  if p_preview_hash is distinct from md5(preview::text) then
+    raise exception 'scheduling_manual_preview_changed' using errcode='PT409';
+  end if;
+  if jsonb_array_length(preview->'warnings')>0 and p_acknowledge_warnings is distinct from true then
+    raise exception 'scheduling_manual_acknowledgement_required';
+  end if;
+  if nullif(btrim(p_reason),'') is null then raise exception 'scheduling_reason_required'; end if;
+  select * into strict u from public.users where auth_user_id=auth.uid() and is_active;
+  payload:=jsonb_build_object('manual_approval_version',1,'draft_emp_id',p_emp_id,'draft_instructor_name',preview->>'instructorName',
+    'draft_proposed_meetings',preview->'meetings','activity_id',a.row_id,
+    'previous_instructor_name',preview->>'previousInstructorName',
+    'exception_reason',preview->>'delegatedApprovalReason','effective_from',preview->'effectiveFrom',
+    'expected_updated_at',a.updated_at,'warnings',preview->'warnings');
+  select * into existing from public.edit_requests
+    where request_type='course_assignment_exception' and source_row_id=a.row_id and status='pending'
+      and requested_by_user_id=u.user_id and requested_payload=payload;
+  if found then return existing; end if;
+  insert into public.edit_requests(request_id,request_type,source_sheet,source_row_id,activity_name,school,authority,
+    requested_by_user_id,requested_by_name,requested_at,status,active,request_note,requested_payload)
+  values(gen_random_uuid()::text,'course_assignment_exception','activities',a.row_id,a.activity_name,a.school,a.authority,
+    u.user_id,coalesce(u.full_name,u.name),now()::text,'pending','yes',btrim(p_reason),payload)
+  returning * into result;
+  return result;
+end $$;
+revoke all on function public.submit_delegated_scheduling_exception(text,bigint,jsonb,time,time,text,date,timestamptz,text,boolean,text)
+  from public,anon;
+grant execute on function public.submit_delegated_scheduling_exception(text,bigint,jsonb,time,time,text,date,timestamptz,text,boolean,text)
+  to authenticated;
+
+create function activity_workflow.review_manual_scheduling_exception(r public.edit_requests,decision text)
+returns public.edit_requests language plpgsql set search_path='' as $$
+declare
+  a public.activities;
+  u public.users;
+  preview jsonb;
+  result public.edit_requests;
+  person bigint := (r.requested_payload->>'draft_emp_id')::bigint;
+  revision timestamptz := (r.requested_payload->>'expected_updated_at')::timestamptz;
+  effective date := (r.requested_payload->>'effective_from')::date;
+begin
+  if not activity_workflow.is_designated_reviewer() or r.status is distinct from 'pending'
+    or r.requested_by_user_id not in ('1500','5000','6000') then
+    raise exception 'designated_activity_reviewer_required' using errcode='42501';
+  end if;
+  select * into strict u from public.users where auth_user_id=auth.uid() and is_active;
+  if decision='approved' then
+    begin
+      perform pg_advisory_xact_lock(hashtext('scheduling_planning_run'),hashtext('year|'));
+      perform public.scheduling_lock_instructor_for_write(person);
+      select * into strict a from public.activities where row_id=r.source_row_id for update;
+      preview:=scheduling_manual_private.prepare(a.row_id,person,null,null,null,'confirm',effective,revision);
+      if preview->'warnings' is distinct from r.requested_payload->'warnings'
+        or (preview->'blockers')||scheduling_manual_private.delegated_blockers(preview)<>'[]'::jsonb
+        or preview->'meetings' is distinct from r.requested_payload->'draft_proposed_meetings'
+        or scheduling_manual_private.delegated_exception(a,person,preview) is null then
+        raise exception 'scheduling_manual_preview_changed' using errcode='PT409';
+      end if;
+      perform public.commit_scheduling_manual_assignment(a.row_id,person,null,null,null,'confirm',effective,revision,
+        md5(preview::text),true,r.request_note);
+    exception when sqlstate 'PT409' then
+      decision:='conflict';
+    end;
+  end if;
+  update public.edit_requests set status=decision,reviewer_user_id=u.user_id,
+    reviewed_by=coalesce(u.full_name,u.name),reviewed_at=now()::text
+    where id=r.id and status='pending' returning * into strict result;
+  return result;
+end $$;
+revoke all on function activity_workflow.review_manual_scheduling_exception(public.edit_requests,text)
+  from public,anon,authenticated;
+
+do $manual_review$
+declare
+  def text:=pg_get_functiondef('public.review_course_assignment_manager_approval(text,text)'::regprocedure);
+  find_request constant text:='if not found then raise exception ''edit_request_not_found''; end if;';
+  commit_def text:=pg_get_functiondef('public.commit_scheduling_manual_assignment(text,bigint,jsonb,time,time,text,date,timestamptz,text,boolean,text)'::regprocedure);
+  commit_guard constant text:='if p_preview_hash is null or md5(preview::text) is distinct from p_preview_hash then';
+begin
+  if strpos(def,find_request)=0 or strpos(commit_def,commit_guard)=0 then raise exception 'Unexpected manual approval gateway'; end if;
+  execute replace(def,find_request,find_request||$patch$
+    if request_row.requested_payload->>'manual_approval_version'='1' then
+      return activity_workflow.review_manual_scheduling_exception(request_row,next_status);
+    end if;$patch$);
+  execute replace(commit_def,commit_guard,$patch$
+    if p_action='confirm' and public.is_delegated_activity_operator() and preview->>'delegatedApprovalReason' is not null then
+      raise exception 'scheduling_manager_approval_required' using errcode='42501';
+    end if;
+    $patch$||commit_guard);
+end $manual_review$;
+
+-- Existing single-meeting RPCs retain their own availability, overlap and
+-- attendance checks. Extend only the operator check on their mutation paths.
+do $direct_substitution$
+declare
+  fn regprocedure;
+  def text;
+  mark constant text:='if not public.app_is_admin_or_operation_manager()';
+begin
+  for fn in select p.oid::regprocedure from pg_proc p where p.pronamespace='public'::regnamespace
+    and p.proname in ('set_course_meeting_substitute','clear_course_meeting_substitute')
+  loop
+    def:=pg_get_functiondef(fn);
+    if strpos(def,mark)=0 then raise exception 'Unexpected single-meeting authorization in %',fn; end if;
+    execute replace(def,mark,'if not (public.app_is_admin_or_operation_manager() or public.is_delegated_activity_operator())');
+  end loop;
+end $direct_substitution$;
 
 -- Request ownership is checked independently of the caller's default role and
 -- also covers security-definer approval functions.
@@ -235,9 +395,14 @@ do $scheduling_review$
 declare
   def text:=pg_get_functiondef('public.course_assignment_manager_approval_requests()'::regprocedure);
   mark constant text:='where er.request_type=''course_assignment_exception''';
+  substitute_def text:=pg_get_functiondef('public.course_meeting_substitute_requests()'::regprocedure);
+  substitute_mark constant text:='where er.request_type=''course_meeting_substitution''';
 begin
   if strpos(def,mark)=0 then raise exception 'Unexpected scheduling request list'; end if;
   execute replace(def,mark,mark||' and public.activity_request_delegation_visible(er.request_type,er.requested_by_user_id)');
+  if strpos(substitute_def,substitute_mark)=0 then raise exception 'Unexpected substitution request list'; end if;
+  execute replace(substitute_def,substitute_mark,substitute_mark
+    ||' and public.activity_request_delegation_visible(er.request_type,er.requested_by_user_id)');
 end $scheduling_review$;
 
 -- Request forms reuse the activity validator. Only the authorized review

@@ -1,8 +1,9 @@
 -- Run through activity-role-requests.sql with -v delegated_test=1 in a disposable database.
 create schema scheduling_manual_private;
-create function scheduling_manual_private.prepare(text,bigint,jsonb,time,time,text,date,timestamptz)
+create function scheduling_manual_private.prepare(p_activity_id text,p_emp_id bigint,p_meetings jsonb,
+  p_start_time time,p_end_time time,p_action text,p_effective_from date,p_expected_updated_at timestamptz)
 returns jsonb language plpgsql security definer as $$
-declare result jsonb;
+declare result jsonb; a public.activities;
 begin
   result:='{"blockers":[],"warnings":[{"code":"scheduling_conflict_detected"},{"code":"manual_home_distance"}]}';
   return result||jsonb_build_object('fixture',true);
@@ -13,6 +14,26 @@ create function public.course_assignment_manager_approval_requests()
 returns setof public.edit_requests language sql security definer as $$
   select er.* from public.edit_requests er where er.request_type='course_assignment_exception'
 $$;
+create function public.course_meeting_substitute_requests()
+returns setof public.edit_requests language sql security definer as $$
+  select er.* from public.edit_requests er where er.request_type='course_meeting_substitution'
+$$;
+create function public.review_course_assignment_manager_approval(p_request_id text,p_status text)
+returns public.edit_requests language plpgsql security definer as $$
+declare request_row public.edit_requests; next_status text:=p_status;
+begin
+  select * into request_row from public.edit_requests where request_id=p_request_id for update;
+  if not found then raise exception 'edit_request_not_found'; end if;
+  return request_row;
+end $$;
+create function public.commit_scheduling_manual_assignment(p_activity_id text,p_emp_id bigint,p_meetings jsonb,p_start_time time,p_end_time time,
+  p_action text,p_effective_from date,p_expected_updated_at timestamptz,p_preview_hash text,p_acknowledge_warnings boolean,p_reason text)
+returns public.activities language plpgsql security definer as $$
+declare a public.activities; preview jsonb;
+begin
+  if p_preview_hash is null or md5(preview::text) is distinct from p_preview_hash then raise exception 'fixture'; end if;
+  return a;
+end $$;
 create function public.cancel_course_assignment_draft(p_id text)
 returns void language plpgsql security definer as $$
 begin

@@ -16,6 +16,7 @@ function assertDisposable(url) {
 const columns = Array.from({ length: 35 }, (_, i) => 'date_' + (i + 1) + ' date').join(',');
 const bootstrap = `
 drop schema if exists scheduling_manual_private cascade;
+drop schema if exists activity_workflow cascade;
 drop schema public cascade;
 create schema public;
 create schema if not exists auth;
@@ -172,9 +173,10 @@ test('manual operations gateway on isolated local PostgreSQL', { skip: !connecti
       p_expected_updated_at: (await client.query("select updated_at::text as updated_at from public.activities where row_id='manual-a'")).rows[0].updated_at,
       ...changes
     });
-    const rpc = async (name, args) => {
+    const rpc = async (name, args, composite = false) => {
       const entries = Object.entries(args);
-      const query = 'select public.'+name+'('+entries.map(([key],index) => key+' => $'+(index+1)).join(',')+') as result';
+      const call = 'public.'+name+'('+entries.map(([key],index) => key+' => $'+(index+1)).join(',')+')';
+      const query = 'select '+(composite ? 'to_jsonb('+call+')' : call)+' as result';
       return (await client.query(query,entries.map(([,value]) => Array.isArray(value) ? JSON.stringify(value) : value))).rows[0].result;
     };
     const preview = args => rpc('get_scheduling_manual_assignment_preview',args);
@@ -378,15 +380,38 @@ test('manual operations gateway on isolated local PostgreSQL', { skip: !connecti
     await t.test('delegated assignment uses the manual gateway but cannot acknowledge a real overlap', async () => {
       await reset();
       await client.query(`
-        create function public.is_delegated_activity_operator() returns boolean language sql stable as $$
-          select exists(select from public.users where auth_user_id=auth.uid() and emp_id='1500')
+        alter table public.users add column user_id text;
+        alter table public.edit_requests
+          add column id bigserial primary key,add column request_id text unique,add column source_sheet text,
+          add column activity_name text,add column school text,add column authority text,
+          add column requested_by_user_id text,add column requested_by_name text,add column requested_at text,
+          add column active text,add column request_note text,add column reviewer_user_id text,add column reviewed_by text,
+          add column reviewed_at text,add column review_note text,add column created_at timestamptz default now();
+        alter table public.activities add column activity_name text;
+        create schema activity_workflow;
+        create function public.app_current_user_id() returns text language sql stable as $$
+          select user_id from public.users where auth_user_id=auth.uid() and is_active
         $$;
-        update public.users set emp_id='1500';
+        create function public.app_current_role() returns text language sql stable as $$
+          select role from public.users where auth_user_id=auth.uid() and is_active
+        $$;
+        create function activity_workflow.is_designated_reviewer() returns boolean language sql stable as $$
+          select public.app_current_user_id()='8000' and public.app_current_role()='admin'
+        $$;
+        create function public.is_delegated_activity_operator() returns boolean language sql stable as $$
+          select exists(select from public.users where auth_user_id=auth.uid() and user_id='1500')
+        $$;
+        create or replace function public.scheduling_manual_draft_requires_manager_approval(text,bigint,text)
+          returns boolean language sql stable as $$select false$$;
+        update public.users set user_id='1500';
         insert into public.fixture_routes values('home-a','school-10',10,20);
       `);
       const delegation = await readFile(new URL('../supabase/migrations/20261218121000_delegated_activity_operations.sql', import.meta.url), 'utf8');
       const start = delegation.indexOf('create function scheduling_manual_private.delegated_blockers(');
-      const end = delegation.indexOf('end $manual_preview$;', start) + 'end $manual_preview$;'.length;
+      const anchor = 'end $manual_review$;';
+      const end = delegation.indexOf(anchor, start) + anchor.length;
+      const approval = await readFile(new URL('../supabase/migrations/20260907232146_scheduling_approvals_admin_only.sql', import.meta.url), 'utf8');
+      await client.query(approval);
       assert.ok(start >= 0 && end > start);
       await client.query(delegation.slice(start, end));
 
@@ -409,6 +434,46 @@ test('manual operations gateway on isolated local PostgreSQL', { skip: !connecti
       const confirmed = await client.query("select emp_id,instructor_assignment_status from public.activities where row_id='manual-a'");
       assert.equal(confirmed.rows[0].emp_id, '1507');
       assert.equal(confirmed.rows[0].instructor_assignment_status, 'שובץ');
+    });
+
+
+    await t.test('a delegated manager exception stays pending until Idan approves through the existing queue', async () => {
+      const idan = '00000000-0000-4000-8000-000000000008';
+      const anotherAdmin = '00000000-0000-4000-8000-000000000009';
+      const auth = actorId => client.query("select set_config('request.jwt.claim.sub',$1,false)", [actorId]);
+      await reset();
+      await client.query(`update public.users set user_id='1500';
+        insert into public.users(auth_user_id,is_active,role,emp_id,full_name,user_id) values
+          ('${idan}',true,'admin',null,'עידן','8000'),('${anotherAdmin}',true,'admin',null,'אדמין נוסף','9000'),
+          ('00000000-0000-4000-8000-000000000010',true,'activities_manager','5000','מדריך מנהל','5000');
+        insert into public.contacts_instructors values(5000,'מדריך מנהל','home-c','yes');
+        insert into public.fixture_routes values('home-c','school-10',10,20);
+        insert into public.instructor_scheduling_profiles values(5000,'male',array['he'],'all','{}','{}',true);
+        insert into public.instructor_availability_rules select 5000,day,true,time '08:00',time '20:00' from generate_series(0,6) day;
+      `);
+      const args = await params({p_emp_id:5000});
+      const plan = await preview(args);
+      assert.equal(plan.reasonRequired,true);
+      assert.ok(plan.delegatedApprovalReason);
+      assert.deepEqual(plan.blockers,[]);
+      await assert.rejects(commit(args,plan),/scheduling_manager_approval_required/);
+      const queue = () => rpc('submit_delegated_scheduling_exception',{
+        ...args,p_preview_hash:plan.previewHash,p_acknowledge_warnings:true,p_reason:'שיבוץ במסגרת התוכנית'
+      },true);
+      const queued = await queue();
+      const duplicate = await queue();
+      assert.equal(duplicate.request_id,queued.request_id);
+      assert.equal(queued.status,'pending');
+      const assignment = async () => (await client.query("select emp_id from public.activities where row_id='manual-a'")).rows[0].emp_id;
+      assert.equal(await assignment(),null);
+      const review = () => rpc('review_course_assignment_manager_approval',{p_request_id:queued.request_id,p_status:'approved'},true);
+      await assert.rejects(review(),/scheduling_permission_denied/);
+      await auth(anotherAdmin);
+      await assert.rejects(review(),/designated_activity_reviewer_required/);
+      assert.equal(await assignment(),null);
+      await auth(idan);
+      assert.equal((await review()).status,'approved');
+      assert.equal(await assignment(),'5000');
     });
 
   } finally { await client.end(); }
