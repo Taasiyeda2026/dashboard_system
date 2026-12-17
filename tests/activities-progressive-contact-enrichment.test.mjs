@@ -175,7 +175,7 @@ function fakeContactsClient({ rejectFallbackSchool = '' } = {}) {
   };
 }
 
-test('contact enrichment batches ids and schools and deduplicates normalized fallback pairs', async () => {
+test('contact enrichment batches only assigned ids and their state without school-wide fallback', async () => {
   const client = fakeContactsClient();
   const rows = [
     school2027Row({ row_id: '1', school_contact_id: 'contact-1', school_id: 'school-1' }),
@@ -188,12 +188,11 @@ test('contact enrichment batches ids and schools and deduplicates normalized fal
   await readContactsForSchool2027Activities(rows, { client });
 
   assert.equal(client.calls.filter((call) => call.in.some((entry) => entry.column === 'id')).length, 1);
-  assert.equal(client.calls.filter((call) => call.in.some((entry) => entry.column === 'school_id')).length, 1);
-  assert.equal(client.calls.filter((call) => call.eq.some((entry) => entry.column === 'authority')).length, 1);
-  assert.equal(client.calls.length, 3);
+  assert.equal(client.calls.filter((call) => call.in.some((entry) => entry.column === 'ref')).length, 1);
+  assert.equal(client.calls.length, 2);
 });
 
-test('one failed fallback preserves successful contact results and usable stored fields', async () => {
+test('unlinked rows preserve usable stored fields without fallback queries', async () => {
   const client = fakeContactsClient({ rejectFallbackSchool: 'בית ספר נכשל' });
   const rows = [
     school2027Row({ row_id: '1', school_contact_id: 'contact-1', school_id: 'school-1' }),

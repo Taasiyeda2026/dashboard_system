@@ -26,9 +26,14 @@ test('school-2027 manager rows carry the same activity manager required by instr
     read('../frontend/src/api.js')
   ]);
 
-  assert.match(runtimeSource, /row_id,school_contact_id,contact_name,contact_phone,contact_email,activity_manager,activity_domain,israa_shared/);
+  assert.match(runtimeSource, /row_id,school_contact_id,client_contact_ref,contact_name,contact_phone,contact_email,activity_manager,activity_domain,israa_shared/);
   assert.match(runtimeSource, /activity_manager:\s*text\(meta\.activity_manager\) \|\| text\(row\.activity_manager\)/);
-  assert.match(apiSource, /INSTRUCTOR_PORTAL_ACTIVITY_COLUMNS[^;]+activity_manager,school_contact_id,contact_name,contact_phone,contact_email/);
+  assert.match(apiSource, /const INSTRUCTOR_PORTAL_ACTIVITY_COLUMNS[^;]+activity_manager/);
+  assert.doesNotMatch(apiSource, /const INSTRUCTOR_PORTAL_ACTIVITY_COLUMNS[^;]+contact_/);
+  const scoped = apiSource.slice(apiSource.indexOf('const assigned = openRows.filter'), apiSource.indexOf('const contactRows = await readContactsForSchool2027Activities(instructorRows)'));
+  assert.match(scoped, /row_id,school_contact_id,client_contact_ref,contact_name,contact_phone,contact_email/);
+  assert.match(scoped, /emp_id\.in\..*emp_id_2\.in\./);
+  assert.match(scoped, /\.in\('row_id', batch\)/);
 });
 
 test('canonical printable document keeps the approved three-column layout and meeting-date section', async () => {

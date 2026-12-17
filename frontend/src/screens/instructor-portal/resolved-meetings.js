@@ -184,8 +184,10 @@ export function buildWorkScheduleRowsFromResolvedMeetings(meetings = [], enrichm
         school: text(activity.school),
         instructorNames: [],
         grade: text(activity.grade || activity.class_group),
-        contactName: text(activity.resolved_contact_name || activity.contact_name),
-        contactPhone: text(activity.resolved_contact_phone || activity.contact_phone),
+        contactRole: text(activity.resolved_contact_role),
+        contactEmail: text(activity.resolved_contact_email ?? activity.contact_email),
+        contactName: text(activity.resolved_contact_name ?? activity.contact_name),
+        contactPhone: text(activity.resolved_contact_phone ?? activity.contact_phone),
         dates,
         weekday: '',
         timeRange: activity.start_time && activity.end_time

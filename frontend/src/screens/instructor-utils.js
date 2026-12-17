@@ -89,6 +89,10 @@ function cleanDetailValue(value) {
 }
 
 function schoolContactDetailHtml(row) {
+  if (row?.resolved_school_2027_contact) {
+    const {name, role, phone, email} = row.resolved_school_2027_contact;
+    return [name, role, phone, email].filter(Boolean).map(escapeHtml).join('<br>');
+  }
   const name = cleanDetailValue(row?.school_contact_name || row?.contact_name);
   const phone = cleanDetailValue(row?.school_contact_phone || row?.contact_phone || row?.mobile || row?.phone);
   const role = cleanDetailValue(row?.school_contact_role || row?.contact_role);

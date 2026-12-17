@@ -615,6 +615,10 @@ function getActivityContactOptions(activity, directory, contactsIndex, summerPri
     findSummerPrintContactsForActivity(activity, summerPrintContactsIndex).forEach((c) => add(c.name || c.contact_name, c.phone || c.contact_phone, c.role || ''));
     return options;
   }
+  if (normalizeActivitySeason(activity.activity_season ?? activity.activitySeason) === 'school_2027') {
+    add(activity.resolved_contact_name, activity.resolved_contact_phone, activity.resolved_contact_role);
+    return options;
+  }
   // 2. מהפעילות עצמה (לא לפעילות קיץ)
   add(getActivityContactName(activity), getActivityContactPhone(activity));
   // 3. מספריית בתי הספר (מנהל + טלפון) — לא לפעילות קיץ
@@ -644,6 +648,9 @@ function getOpsActivityKey(activity = {}, date = '') {
 function getSelectedContact(state, activity, date, directory, contactsIndex, summerPrintContactsIndex = new Map()) {
   const ops = ensureOpsState(state);
   ops.selectedContacts = ops.selectedContacts || {};
+  if (activity.resolved_school_2027_contact && !Object.hasOwn(ops.selectedContacts, getOpsActivityKey(activity, date))) {
+    return getActivityContactOptions(activity, directory, contactsIndex, summerPrintContactsIndex)[0] || null;
+  }
   const selectedKey = ops.selectedContacts[getOpsActivityKey(activity, date)] || '';
   if (!selectedKey) return null;
   return getActivityContactOptions(activity, directory, contactsIndex, summerPrintContactsIndex).find((option) => option.key === selectedKey) || null;

@@ -4,16 +4,17 @@ function text(value) {
   return String(value ?? '').trim();
 }
 
-function contactPhone(contact = {}, activity = {}) {
-  return text(contact.mobile) || text(contact.phone) || text(activity.contact_phone);
+export function activeContact(row) {
+  return !row.archived && !['לא פעיל', 'no', '0', 'false'].includes(text(row.active).toLowerCase());
 }
 
-function activeContacts(rows = []) {
-  return (Array.isArray(rows) ? rows : []).filter((row) => text(row.active) !== 'לא פעיל');
+export function contactKey(row) {
+  return text(row.client_contact_ref) || text(row.school_contact_id);
 }
 
-function sameText(a, b) {
-  return text(a) && text(a) === text(b);
+export function directoryContact(row) {
+  const [source_table, source_id] = row.ref.split(':');
+  return { ...row, source_table, source_id, id: source_table === 'contacts_schools' ? source_id : row.ref };
 }
 
 export function isSchool2027Activity(activity = {}) {
@@ -38,43 +39,24 @@ export function resolveSchool2027Contact(activity = {}, contacts = []) {
     };
   }
 
-  const active = activeContacts(contacts);
-  const savedId = text(activity.school_contact_id);
-  let selected = null;
-  let source = '';
-  if (savedId) {
-    selected = active.find((contact) => text(contact.id) === savedId) || null;
-    source = selected ? 'school_contact_id' : '';
-  }
+  const id = contactKey(activity);
+  const selected = id && contacts.find(c => activeContact(c) && text(c.id) === id && (
+    text(activity.school_id) ? text(c.school_id) === text(activity.school_id) :
+      text(activity.authority) && text(activity.authority) === text(c.authority) &&
+      text(activity.school) === text(c.school)
+  ));
   if (!selected) {
-    const schoolId = text(activity.school_id);
-    const matches = schoolId
-      ? active.filter((contact) => sameText(contact.school_id, schoolId))
-      : active.filter((contact) => sameText(contact.authority, activity.authority) && sameText(contact.school, activity.school));
-    if (matches.length === 1) {
-      selected = matches[0];
-      source = schoolId ? 'single_school_id' : 'single_authority_school';
-    }
+    // Keep old text-only rows visible. A broken/archived link never falls
+    // through to another person or to stale channels.
+    return { id, source: id ? 'unavailable' : 'activity',
+      name: id ? '' : text(activity.contact_name), phone: id ? '' : text(activity.contact_phone),
+      email: id ? '' : text(activity.contact_email), role: id ? '' : text(activity.contact_role) };
   }
-
-  if (!selected) {
-    return {
-      name: text(activity.contact_name),
-      phone: text(activity.contact_phone),
-      email: text(activity.contact_email),
-      role: text(activity.contact_role),
-      id: savedId,
-      source: 'activity'
-    };
-  }
-
   return {
-    name: text(selected.contact_name) || text(activity.contact_name),
-    phone: contactPhone(selected, activity),
-    email: text(selected.email) || text(activity.contact_email),
-    role: text(selected.contact_role) || text(activity.contact_role),
-    id: text(selected.id) || savedId,
-    source
+    mobile: text(selected.mobile), landline: text(selected.phone),
+    name: text(selected.contact_name), phone: text(selected.mobile) || text(selected.phone),
+    email: text(selected.email), role: text(selected.contact_role), id,
+    source: activity.client_contact_ref ? 'client_contact_ref' : 'school_contact_id'
   };
 }
 

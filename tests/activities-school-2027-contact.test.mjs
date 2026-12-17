@@ -16,14 +16,14 @@ test('school_2027 contact resolver uses saved school_contact_id', () => {
   assert.equal(resolved.source, 'school_contact_id');
 });
 
-test('school_2027 contact resolver uses only active single contact when school_contact_id is missing', () => {
+test('school_2027 contact resolver never auto-selects a single contact when school_contact_id is missing', () => {
   const resolved = resolveSchool2027Contact(
     { activity_season: 'school_2027', school_id: '20', school_contact_id: '', contact_name: '', contact_phone: '' },
     [{ id: '3', school_id: '20', contact_name: 'יחיד פעיל', phone: '03-3333333', active: 'פעיל' }]
   );
-  assert.equal(resolved.name, 'יחיד פעיל');
-  assert.equal(resolved.phone, '03-3333333');
-  assert.equal(resolved.source, 'single_school_id');
+  assert.equal(resolved.name, '');
+  assert.equal(resolved.phone, '');
+  assert.equal(resolved.source, 'activity');
 });
 
 test('school_2027 contact resolver does not auto-pick among multiple contacts without school_contact_id', () => {
@@ -57,14 +57,14 @@ test('school_2027 contact resolver ignores inactive contacts and retains stored 
   assert.equal(resolved.source, 'activity');
 });
 
-test('school_2027 contact resolver prefers mobile over phone and exact authority plus school fallback', () => {
+test('school_2027 contact resolver prefers mobile over phone and exact authority plus school for an explicit link', () => {
   const resolved = resolveSchool2027Contact(
-    { activity_season: 'school_2027', school_id: '', authority: 'רשות א', school: 'בית ספר א', school_contact_id: '', contact_phone: '03-activity' },
+    { activity_season: 'school_2027', school_id: '', authority: 'רשות א', school: 'בית ספר א', school_contact_id: '6', contact_phone: '03-activity' },
     [{ id: '6', authority: 'רשות א', school: 'בית ספר א', contact_name: 'התאמה מדויקת', mobile: '050-mobile', phone: '03-phone', active: 'פעיל' }]
   );
   assert.equal(resolved.name, 'התאמה מדויקת');
   assert.equal(resolved.phone, '050-mobile');
-  assert.equal(resolved.source, 'single_authority_school');
+  assert.equal(resolved.source, 'school_contact_id');
 });
 
 test('school_2027 contact resolver does not affect regular or summer_2026 activities', () => {
@@ -73,5 +73,14 @@ test('school_2027 contact resolver does not affect regular or summer_2026 activi
     const resolved = withResolvedSchool2027Contact(activity, [{ id: '7', school_id: '40', contact_name: 'לא אמור להופיע', mobile: '050-7777777', active: 'פעיל' }]);
     assert.equal(resolved.resolved_contact_name, undefined);
     assert.equal(resolved.contact_name, '');
+  }
+});
+
+test('qualified contacts require a live exact school link and never reuse stale details', () => {
+  const row = {activity_season:'school_2027',school_id:5,client_contact_ref:'schools:5',contact_email:'old@test'};
+  const item = {id:'schools:5',school_id:5,email:'live@test',contact_name:'new'};
+  assert.equal(resolveSchool2027Contact(row,[item]).email,'live@test');
+  for (const patch of [{archived:true},{active:'no'},{school_id:6},{id:5}]) {
+    assert.equal(resolveSchool2027Contact(row,[{...item,...patch}]).email,'');
   }
 });

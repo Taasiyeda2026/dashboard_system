@@ -715,9 +715,9 @@ function blockExtraEditInfo(row, { settings = {} } = {}) {
 
 function blockContact2027(row, { viewOnly = false } = {}) {
   const resolvedContact = row.resolved_school_2027_contact || resolveSchool2027Contact(row, []);
-  const contactName  = String(resolvedContact.name || row.contact_name || '').trim();
-  const contactPhone = String(resolvedContact.phone || row.contact_phone || '').trim();
-  const contactEmail = String(resolvedContact.email || row.contact_email || '').trim();
+  const contactName  = String(resolvedContact.name || '').trim();
+  const contactPhone = String(resolvedContact.phone || '').trim();
+  const contactEmail = String(resolvedContact.email || '').trim();
   const schoolContactId = String(row.school_contact_id || '').trim();
   const schoolId   = String(row.school_id  || '').trim();
   const school     = String(row.school     || '').trim();
@@ -725,6 +725,7 @@ function blockContact2027(row, { viewOnly = false } = {}) {
 
   const viewParts = [
     contactName  ? `<span class="activity-view-field__value">${escapeHtml(contactName)}</span>`  : '',
+    resolvedContact.role ? `<span class="activity-view-field__value">${escapeHtml(resolvedContact.role)}</span>` : '',
     contactPhone ? `<a class="activity-view-field__value" href="tel:${escapeHtml(contactPhone)}">${escapeHtml(contactPhone)}</a>` : '',
     contactEmail ? `<a class="activity-view-field__value" href="mailto:${escapeHtml(contactEmail)}">${escapeHtml(contactEmail)}</a>` : ''
   ].filter(Boolean);
@@ -735,11 +736,12 @@ function blockContact2027(row, { viewOnly = false } = {}) {
       data-school-id="${escapeHtml(schoolId)}"
       data-school="${escapeHtml(school)}"
       data-authority="${escapeHtml(authority)}"
+      data-authority-id="${escapeHtml(String(row.authority_id || ''))}"
       data-current-contact-id="${escapeHtml(schoolContactId)}">
 
       <h3 class="activity-drawer__section-title">איש קשר</h3>
 
-      <!-- Always-present hidden inputs — submitted with every form save -->
+      <input type="hidden" name="client_contact_ref" data-contact-2027-ref value="${escapeHtml(row.client_contact_ref || '')}">
       <input type="hidden" name="school_contact_id" data-contact-2027-id-input value="${escapeHtml(schoolContactId)}">
       <input type="hidden" name="contact_name"      data-contact-2027-hidden-name  value="${escapeHtml(contactName)}">
       <input type="hidden" name="contact_phone"     data-contact-2027-hidden-phone value="${escapeHtml(contactPhone)}">
@@ -763,6 +765,8 @@ function blockContact2027(row, { viewOnly = false } = {}) {
           </select>
 
           <!-- Preview of selected contact -->
+          <button type="button" class="ds-btn ds-btn--sm" data-contact-2027-unlink>הסרת שיוך מהפעילות</button>
+          <button type="button" class="ds-btn ds-btn--sm" data-contact-2027-edit hidden>עריכה במאגר הלקוח</button>
           <div data-contact-2027-preview style="display:none;margin-top:6px;font-size:0.85em;padding:6px 10px;background:var(--color-bg-secondary,#f1f5f9);border-radius:6px;line-height:1.5">
             <div data-contact-2027-pname style="font-weight:600"></div>
             <div data-contact-2027-prole style="color:var(--color-text-muted,#64748b)"></div>

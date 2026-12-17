@@ -865,6 +865,14 @@ export function bindActivityEditForm(contentRoot, {
       return;
     }
 
+    const contactSection = form.querySelector('[data-contact-2027-section]');
+    if (contactSection) {
+      for (const key of ['school_contact_id', 'client_contact_ref', 'contact_name', 'contact_phone', 'contact_email']) {
+        if (contactSection.dataset.changed === 'yes') changes[key] = form.elements[key]?.value || null;
+        else delete changes[key];
+      }
+    }
+
     let persistenceSucceeded = false;
     try {
       if (!Object.keys(changes).length) {

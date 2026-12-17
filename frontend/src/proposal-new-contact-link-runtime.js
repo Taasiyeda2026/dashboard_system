@@ -17,7 +17,7 @@ export function newProposalContactCandidate(payload = {}) {
   if (!original || (original.source_table && original.source_table !== 'contacts_schools')) return null;
   if (clean(payload.supersedes_proposal_id)) return null;
   if (clean(payload.client_type) !== 'school') return null;
-  if (clean(payload.contact_school_id)) return null;
+  if (clean(payload.contact_school_id) || clean(payload.client_contact_ref)) return null;
 
   const authorityId = payload.authority_id ?? original.authority_id ?? null;
   const schoolId = payload.school_id ?? original.school_id ?? null;

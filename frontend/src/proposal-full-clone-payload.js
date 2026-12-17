@@ -4,6 +4,7 @@ const EDITABLE_PROPOSAL_FIELDS = Object.freeze([
   'school_id',
   'semel_mosad',
   'contact_school_id',
+  'client_contact_ref',
   'client_authority',
   'school_framework',
   'document_type',

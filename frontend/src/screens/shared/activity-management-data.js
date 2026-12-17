@@ -149,7 +149,7 @@ export function managementScope(user) {
 }
 
 export function managementRevision(row) {
-  return JSON.stringify([row.updated_at, row.status, row.emp_id, row.emp_id_2, row.sessions, row.start_date, row.end_date, row.school_id, row.school_contact_id, row.activity_name, row.activity_manager, ...Array.from({ length: 35 }, (_, i) => row[`date_${i + 1}`]), row.meeting_dates]);
+  return JSON.stringify([row.updated_at, row.status, row.emp_id, row.emp_id_2, row.sessions, row.start_date, row.end_date, row.school_id, row.school_contact_id, row.client_contact_ref, row.activity_name, row.activity_manager, ...Array.from({ length: 35 }, (_, i) => row[`date_${i + 1}`]), row.meeting_dates]);
 }
 
 export function cachedManagement(row, state) {

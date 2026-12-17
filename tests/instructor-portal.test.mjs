@@ -284,7 +284,8 @@ test('instructor and manager activity paths use the same shared contact result',
 
 test('my-data projection carries the persisted manager and exact contact id', () => {
   const source = fs.readFileSync(new URL('../frontend/src/api.js', import.meta.url), 'utf8');
-  assert.match(source, /INSTRUCTOR_PORTAL_ACTIVITY_COLUMNS[^;]+activity_manager,school_contact_id,contact_name,contact_phone,contact_email/);
+  assert.doesNotMatch(source, /const INSTRUCTOR_PORTAL_ACTIVITY_COLUMNS[^;]+contact_/);
+  assert.match(source, /contactBatches\(assigned\.map[\s\S]+row_id,school_contact_id,client_contact_ref,contact_name,contact_phone,contact_email[\s\S]+emp_id\.in\.[\s\S]+emp_id_2\.in\./);
   assert.match(source, /readAllActivitiesRowsSupabase\(\{ select: INSTRUCTOR_PORTAL_ACTIVITY_COLUMNS \}\)/);
   assert.match(source, /readContactsForSchool2027Activities\(instructorRows\)/);
   assert.match(source, /withResolvedSchool2027Contact\(row, contactRows\)/);
