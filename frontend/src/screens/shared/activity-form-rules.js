@@ -1,3 +1,13 @@
+import { escapeHtml } from './html.js';
+
+export function school2027ActivityStatusSelect(status = 'פתוח') {
+  const selected = ['סגור', 'closed'].includes(text(status).toLowerCase()) ? 'סגור' : 'פתוח';
+  const options = ['פתוח', 'סגור'].map((value) => (
+    `<option value="${escapeHtml(value)}"${value === selected ? ' selected' : ''}>${escapeHtml(value)}</option>`
+  ));
+  return `<select class="ds-input" name="status">${options.join('')}</select>`;
+}
+
 function text(value) {
   return String(value ?? '').trim();
 }

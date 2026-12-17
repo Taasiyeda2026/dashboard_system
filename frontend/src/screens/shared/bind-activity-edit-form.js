@@ -1,3 +1,4 @@
+import { meetingCancellationCheckboxHtml, meetingCancellationsFromForm } from './activity-meeting-cancellation.js';
 import { removeActivity } from '../../activity-removal.js';
 import { bindCourseFormPricing, courseFormPricing } from '../../course-hourly-pricing.js';
 import { translateApiErrorForUser } from './ui-hebrew.js';
@@ -8,7 +9,7 @@ import { syncActivityEndTimeOptions } from './activity-time-options.js';
 import { applyActivityDrawerLayoutPipeline } from '../../activity-drawer-layout-pipeline.js';
 import { guardInitialValueRefreshWhileEditing } from '../../activity-drawer-edit-dedup.js';
 import { applyApprovedDrawerFixes } from '../../activity-drawer-approved-fixes.js';
-import { activityTypeMatches, getValidInstructorUsers, humanDisplayText, INSTRUCTOR_CONTACTS_MISSING_ERROR_MESSAGE, INSTRUCTOR_IDENTITY_ERROR_MESSAGE, isCanonicalActivityTypeKey, normalizeActivityTypeKey, normalizeOneDayActivityType, resolveInstructorSelectionByEmpId, validateInstructorIdentityPayload } from './activity-options.js';
+import { activityTypeMatches, getValidInstructorUsers, humanDisplayText, INSTRUCTOR_CONTACTS_MISSING_ERROR_MESSAGE, INSTRUCTOR_IDENTITY_ERROR_MESSAGE, isCanonicalActivityTypeKey, normalizeActivityTypeKey, normalizeOneDayActivityType, resolveInstructorSelectionByEmpId } from './activity-options.js';
 import { catalogActivityChangesFromSelection, selectedActivityCatalogIdentity, syncActivityCatalogIdentityFromName } from '../../activity-catalog-identity.js';
 import { validateCourseFundingSplit } from '../../activity-funding-picker-compact.js';
 import { generateSessionDatesFromFirstMeeting } from './school-calendar-form-guard.js';
@@ -373,7 +374,8 @@ function buildMeetingPickerCell(form, idx, dateValue) {
       </span>
     </div>
     <input class="ds-input" type="date" name="meeting_date_${idx}" data-role="meeting-date" data-meeting-index="${idx}" data-meeting-idx="${idx}" value="${escapeHtml(String(dateValue || ''))}">
-    <input type="hidden" name="meeting_performed_${idx}" value="no">`;
+    <input type="hidden" name="meeting_performed_${idx}" value="no">
+    ${form.querySelector('[data-meeting-cancellation-editor]') ? meetingCancellationCheckboxHtml({ date: dateValue }) : ''}`;
   return cell;
 }
 
@@ -540,6 +542,9 @@ function captureFormInitialValues(form) {
   form._originalFunding = funding && [...funding.selectedOptions].map(option => ({
     funding_source_id: option.value, amount: option.dataset.fundingAmount ? Number(option.dataset.fundingAmount) : null
   })).sort((a,b) => a.funding_source_id.localeCompare(b.funding_source_id));
+  if (form.querySelector('[data-meeting-cancellation-editor]')) {
+    initialValues.billing_cancelled_meetings = meetingCancellationsFromForm(form);
+  }
   form._initialValues = initialValues;
   return initialValues;
 }
@@ -568,8 +573,9 @@ function verifyMeetingDateChangesApplied(changes, row = {}) {
   }
 }
 
-function collectMeetingDateChanges(form, initialValues = {}, changes = {}) {
+function collectMeetingDateChanges(form, initialValues = {}, changes = {}, { onlyWhenDatesChange = false } = {}) {
   const pickerValues = readMeetingDatePickerValues(form);
+  if (onlyWhenDatesChange && !pickerValues.some((date, index) => date !== initialMeetingDateValue(initialValues, index))) return;
   const isOnce = form.dataset.isOnce === 'yes';
   let prevEndDate = '';
   for (let j = 34; j >= 0; j--) {
@@ -720,7 +726,15 @@ export function bindActivityEditForm(contentRoot, {
       await syncCatalogMeetingDates(form, catalogSelection);
     }
 
-    collectMeetingDateChanges(form, initialValues, changes);
+    if (initialValues.billing_cancelled_meetings) {
+      const cancellations = meetingCancellationsFromForm(form);
+      if (JSON.stringify(cancellations) !== JSON.stringify(initialValues.billing_cancelled_meetings)) {
+        changes.billing_cancelled_meetings = cancellations;
+      }
+    }
+    collectMeetingDateChanges(form, initialValues, changes, {
+      onlyWhenDatesChange: Object.hasOwn(changes, 'billing_cancelled_meetings')
+    });
 
     if (catalogSelectionChanged) {
       Object.assign(changes, catalogActivityChangesFromSelection(catalogSelection, {
@@ -829,40 +843,22 @@ export function bindActivityEditForm(contentRoot, {
       }
     }
 
-    const roster = getValidInstructorUsers(appState?.clientSettings || {});
-    const selectedInstructorEmpId = Object.prototype.hasOwnProperty.call(changes, 'emp_id')
-      ? changes.emp_id
-      : String(form.querySelector('[name="emp_id"]')?.value ?? initialValues.emp_id ?? '').trim();
-    const selectedInstructor2EmpId = Object.prototype.hasOwnProperty.call(changes, 'emp_id_2')
-      ? changes.emp_id_2
-      : String(form.querySelector('[name="emp_id_2"]')?.value ?? initialValues.emp_id_2 ?? '').trim();
-    const instructor1 = resolveInstructorSelectionByEmpId(selectedInstructorEmpId, roster);
-    const instructor2 = resolveInstructorSelectionByEmpId(selectedInstructor2EmpId, roster);
-    if (instructor1.error || instructor2.error) {
-      const message = instructor1.error === 'instructor_not_in_contacts' || instructor2.error === 'instructor_not_in_contacts' ? INSTRUCTOR_CONTACTS_MISSING_ERROR_MESSAGE : INSTRUCTOR_IDENTITY_ERROR_MESSAGE;
-      setStatus(statusEl, 'is-error', message);
-      showToast(message, 'error', 2600);
-      return;
-    }
-    if (Object.prototype.hasOwnProperty.call(changes, 'emp_id')) {
-      changes.instructor_name = instructor1.name;
-      changes.emp_id = instructor1.emp_id;
-    }
-    if (Object.prototype.hasOwnProperty.call(changes, 'emp_id_2')) {
-      changes.instructor_name_2 = instructor2.name;
-      changes.emp_id_2 = instructor2.emp_id;
-    }
-    const instructorGuardPayload = {
-      instructor_name: Object.prototype.hasOwnProperty.call(changes, 'instructor_name') ? changes.instructor_name : initialValues.instructor_name,
-      emp_id: Object.prototype.hasOwnProperty.call(changes, 'emp_id') ? changes.emp_id : initialValues.emp_id,
-      instructor_name_2: Object.prototype.hasOwnProperty.call(changes, 'instructor_name_2') ? changes.instructor_name_2 : initialValues.instructor_name_2,
-      emp_id_2: Object.prototype.hasOwnProperty.call(changes, 'emp_id_2') ? changes.emp_id_2 : initialValues.emp_id_2
-    };
-    const instructorGuard = validateInstructorIdentityPayload(instructorGuardPayload, roster);
-    if (!instructorGuard.valid) {
-      setStatus(statusEl, 'is-error', INSTRUCTOR_CONTACTS_MISSING_ERROR_MESSAGE);
-      showToast(INSTRUCTOR_CONTACTS_MISSING_ERROR_MESSAGE, 'error', 2600);
-      return;
+    if (Object.hasOwn(changes, 'emp_id') || Object.hasOwn(changes, 'emp_id_2')) {
+      const roster = getValidInstructorUsers(appState?.clientSettings || {});
+      for (const [empKey, nameKey] of [['emp_id', 'instructor_name'], ['emp_id_2', 'instructor_name_2']]) {
+        if (!Object.hasOwn(changes, empKey)) continue;
+        const instructor = resolveInstructorSelectionByEmpId(changes[empKey], roster);
+        if (instructor.error) {
+          const message = instructor.error === 'instructor_not_in_contacts'
+            ? INSTRUCTOR_CONTACTS_MISSING_ERROR_MESSAGE
+            : INSTRUCTOR_IDENTITY_ERROR_MESSAGE;
+          setStatus(statusEl, 'is-error', message);
+          showToast(message, 'error', 2600);
+          return;
+        }
+        changes[empKey] = instructor.emp_id;
+        changes[nameKey] = instructor.name;
+      }
     }
 
     const contactSection = form.querySelector('[data-contact-2027-section]');
@@ -896,6 +892,9 @@ export function bindActivityEditForm(contentRoot, {
       });
 
       const debugPayload = { source_sheet: sourceSheet, source_row_id: sourceRowId, changes };
+      if (Object.hasOwn(changes, 'billing_cancelled_meetings')) {
+        debugPayload.original = { billing_cancelled_meetings: initialValues.billing_cancelled_meetings };
+      }
 
       if (!canDirectEdit && !canRequestEdit) {
         setStatus(statusEl, 'is-error', 'אין לך הרשאה לערוך פעילות זו');
@@ -1030,6 +1029,32 @@ export function bindActivityEditForm(contentRoot, {
     (ev) => {
       const form = ev.target.closest('[data-drawer-form]');
       if (!form) return;
+
+      if (ev.target.closest('[data-open-activity-scheduling]')) {
+        const activityId = String(form?.dataset.rowId || '').trim();
+        if (!activityId) return;
+        let activity = {};
+        try { activity = JSON.parse(form?.dataset.exportRow || '{}'); } catch { activity = {}; }
+        const dates = [
+          ...Array.from({ length: 35 }, (_, index) => String(activity?.[`date_${index + 1}`] || '').trim()),
+          String(activity?.start_date || '').trim()
+        ].filter((value) => /^\d{4}-\d{2}-\d{2}$/.test(value)).sort();
+        const firstDate = dates[0] || '';
+        appState.courseSchedulingSelectedId = activityId;
+        appState.courseSchedulingFocusMode = true;
+        appState.courseSchedulingFocusSelectedCard = true;
+        appState.courseSchedulingListSearch = '';
+        appState.courseSchedulingTab = '';
+        appState.courseSchedulingDistrict = '';
+        appState.courseSchedulingAuthority = '';
+        appState.activitySchedulingType = 'all';
+        appState.courseSchedulingBusinessStatus = 'all';
+        appState.courseSchedulingSimulationView = false;
+        appState.courseSchedulingPeriodKey = firstDate && firstDate >= '2027-01-31' ? 'second' : 'first';
+        ui?.closeDrawer?.();
+        document.dispatchEvent(new CustomEvent('app:navigate', { detail: { route: 'course-scheduling' } }));
+        return;
+      }
 
       if (ev.target.closest('[data-action="start-edit"]')) {
         if (blockReadOnlyActivityMutation(form, appState)) return;
@@ -1189,6 +1214,10 @@ export function bindActivityEditForm(contentRoot, {
     form.addEventListener(
       'change',
       (ev) => {
+        if (ev.target.matches('[data-meeting-idx]')) {
+          const checkbox = ev.target.closest('.activity-drawer__date-card')?.querySelector('[data-meeting-cancelled]');
+          if (checkbox) checkbox.disabled = !ev.target.value;
+        }
         const isApprovedTimeEditor = Boolean(ev.target.closest?.('[data-activity-time-editor-enhanced="true"]'));
         if (ev.target.matches('[name="start_time"]') && !isApprovedTimeEditor) {
           syncActivityEndTimeOptions(ev.target, form.querySelector('[name="end_time"]'));

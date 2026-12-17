@@ -70,8 +70,8 @@ function findNamedControl(form, names) {
   return null;
 }
 
-function extractFieldControls(form, names) {
-  const control = findNamedControl(form, names);
+function extractFieldControls(form, names, fallbackSelector = null) {
+  const control = findNamedControl(form, names) || (fallbackSelector && form.querySelector(fallbackSelector));
   const field = control?.closest('.activity-drawer__field');
   if (!field) return null;
 
@@ -269,7 +269,7 @@ function coreDetails(form, body, row, existingValues) {
   const instructorLimited = form.dataset.instructorLimited === 'yes';
 
   const managerControls = extractFieldControls(form, ['activity_manager']);
-  const instructorControls = extractFieldControls(form, ['emp_id']);
+  const instructorControls = extractFieldControls(form, ['emp_id'], '[data-current-instructor]');
   const classControls = extractFieldControls(form, ['grade', 'class_group']);
   const tourLocationControls = extractFieldControls(form, ['tour_location']);
   const timeControls = extractFieldControls(form, ['start_time', 'end_time']);

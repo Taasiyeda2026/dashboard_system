@@ -224,7 +224,8 @@ const ACTIVITY_INSTRUCTOR_HISTORY_COLUMNS = [
   'start_date', 'end_date', 'status',
   ...ACTIVITY_MEETING_DATE_COLUMNS
 ].join(',');
-const ACTIVITY_DATES_ONLY_COLUMNS = ['row_id', 'start_date', 'end_date', ...ACTIVITY_MEETING_DATE_COLUMNS].join(',');
+const ACTIVITY_DATES_ONLY_COLUMNS = ['row_id', 'start_date', 'end_date', 'activity_type', 'item_type', 'sessions',
+  'billing_cancelled_meetings', ...ACTIVITY_MEETING_DATE_COLUMNS].join(',');
 const COMPLETION_APPROVAL_METADATA_COLUMNS = 'id,activity_row_id,activity_date,instructor_emp_id,instructor_name,authority,school,file_path,file_name,mime_type,file_size,uploaded_by_user_id,uploaded_at,status,reviewed_by,reviewed_at,review_note';
 const COMPLETION_APPROVAL_EXCEPTIONS_COLUMNS = 'id,activity_row_id,activity_date,instructor_name,school,file_path,file_name,status';
 const PHOTO_APPROVAL_METADATA_COLUMNS = 'id,instructor_emp_id,instructor_name,authority,school,school_id,file_path,file_name,mime_type,file_size,uploaded_at,status';
@@ -743,6 +744,14 @@ function getActivityDateColumns(row = {}) {
     if (dateKey) dates.push(dateKey);
   }
   return dates;
+}
+
+function activityMeetingSchedule(row, notes = {}) {
+  return Array.from({ length: 35 }, (_, index) => {
+    const slot = index + 1;
+    const date = normalizeSupabaseDate(row[`date_${slot}`]);
+    return date ? { slot, date, performed: 'no', note: notes[index] || '' } : null;
+  }).filter(Boolean);
 }
 
 function calculatedEndDateFromActivityDates(row = {}) {
@@ -5323,6 +5332,7 @@ function sanitizeActivityPayload(act = {}) {
 }
 
 const ALLOWED_ACTIVITY_COLUMNS = new Set([
+  'billing_cancelled_meetings',
   'row_id',
   'activity_family',
   'activity_manager',
@@ -5756,6 +5766,14 @@ function assertSupabaseActivityUpdateApplied(operation, requestedChanges = {}, r
     throw err;
   }
   for (const [key, expectedRaw] of Object.entries(requestedChanges || {})) {
+    if (key === 'billing_cancelled_meetings') {
+      const actual = returnedRow[key] || {};
+      if (Object.keys(expectedRaw).length !== Object.keys(actual).length ||
+        Object.entries(expectedRaw).some(([slot, date]) => actual[slot] !== date)) {
+        throw new Error(`activity_update_not_applied:${key}`);
+      }
+      continue;
+    }
     const isDate = key === 'start_date' || key === 'end_date' || /^date_\d+$/.test(key);
     const isCatalogIdentity = ['activity_name', 'activity_no', 'gefen_number', 'sessions'].includes(key);
     const isSchedulingRequirement = ['instruction_language', 'required_instructor_gender'].includes(key);
@@ -6057,7 +6075,8 @@ async function updateActivityInSupabase(payload = {}) {
       mappedChanges.tour_location = null;
     }
   }
-  await validateActivityInstructorBindingsOrThrow({ ...(existingInstructorRow || {}), ...rawChanges });
+  const cancellationOnly = Object.keys(rawChanges).length === 1 && Object.hasOwn(rawChanges, 'billing_cancelled_meetings');
+  if (!cancellationOnly) await validateActivityInstructorBindingsOrThrow({ ...(existingInstructorRow || {}), ...rawChanges });
   let existingForNormalization = null;
   const needsExisting = Object.keys(mappedChanges).some((key) => ['activity_type', 'item_type', 'activity_family', 'activity_name', 'activity_no', 'gefen_number', 'sessions', 'start_date', 'end_date', 'date_1', 'status'].includes(key) || /^date_\d+$/.test(key));
   if (needsExisting) {
@@ -6148,12 +6167,12 @@ async function updateActivityInSupabase(payload = {}) {
   }
   logActivityMutationDebug('request', 'saveActivity', debugPayload, { table: 'activities' });
   console.info('[activity-date-save-proof:before-update]', { rowId, changes });
-  const { data, error } = await supabase
-    .from('activities')
-    .update(changes)
-    .eq('row_id', rowId)
-    .select('*')
-    .maybeSingle();
+  let update = supabase.from('activities').update(changes).eq('row_id', rowId);
+  const originalCancellations = payload?.original?.billing_cancelled_meetings;
+  if (originalCancellations && Object.hasOwn(changes, 'billing_cancelled_meetings')) {
+    update = update.eq('billing_cancelled_meetings', JSON.stringify(originalCancellations));
+  }
+  const { data, error } = await update.select('*').maybeSingle();
   if (error) {
     const authContext = await buildActivityMutationAuthContext();
     // eslint-disable-next-line no-console
@@ -6177,6 +6196,7 @@ async function updateActivityInSupabase(payload = {}) {
     });
     throw buildSupabaseMutationError('saveActivity', error, 'save_failed');
   }
+  if (!data && originalCancellations) throw new Error('activity_meeting_cancellation_changed');
   if (!data) {
     const notFound = new Error('activity_not_found_or_forbidden');
     notFound.status = 404;
@@ -6187,7 +6207,7 @@ async function updateActivityInSupabase(payload = {}) {
   }
   const { data: freshDbRow, error: freshDbError } = await supabase
     .from('activities')
-    .select(`${activityDateSelectColumns()},activity_name,activity_no,gefen_number,sessions,price,course_hourly_rate,instruction_language,required_instructor_gender,tour_location`)
+    .select(`${activityDateSelectColumns()},activity_name,activity_no,gefen_number,sessions,price,course_hourly_rate,instruction_language,required_instructor_gender,tour_location,billing_cancelled_meetings`)
     .eq('row_id', rowId)
     .maybeSingle();
   if (freshDbError) throw buildSupabaseMutationError('saveActivity', freshDbError, 'save_failed');
@@ -6267,12 +6287,18 @@ async function readActivityDatesFromSupabase(source_row_id, source_sheet) {
       if (Number.isFinite(idx) && idx >= 0) notesMap[idx] = String(m.notes || '');
     });
   }
-  const meeting_schedule = meeting_dates.map((d, i) => ({ date: d, performed: 'no', note: notesMap[i] || '' }));
+  const meeting_schedule = activityMeetingSchedule(row, notesMap);
   return {
     meeting_dates,
     date_cols: meeting_dates,
     meeting_schedule,
-    rows: meeting_dates.map((dateKey, index) => ({ source_row_id: rowId, meeting_no: String(index + 1), meeting_date: dateKey })),
+    billing_cancelled_meetings: row.billing_cancelled_meetings,
+    activity_type: row.activity_type,
+    item_type: row.item_type,
+    sessions: row.sessions,
+    start_date: row.start_date,
+    end_date: row.end_date,
+    rows: meeting_schedule.map(({ slot, date }) => ({ source_row_id: rowId, meeting_no: String(slot), meeting_date: date })),
     source_row_id: rowId,
     source_sheet: 'activities'
   };

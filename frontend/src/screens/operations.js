@@ -109,6 +109,7 @@ export const operationsScreen = {
       bindActivityEditFormShared(contentRoot, {
         api,
         ui,
+        appState: state,
         clearScreenDataCache,
         rerender,
         onRowSaved: ({ sourceRowId, changes, row }) => {
@@ -144,6 +145,8 @@ export const operationsScreen = {
           canEdit: canEditActivity,
           canDirectEdit,
           canRequestEdit: !!state?.user?.can_request_edit,
+          user: state?.user,
+          canSchedule: hasPermission(state?.user, 'view_operations_scheduling'),
           canDeleteActivity: activityGrant(state?.user, 'can_delete_activity'),
           hideEmpIds,
           hideRowId,
