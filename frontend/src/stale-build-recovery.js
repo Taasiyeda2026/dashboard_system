@@ -75,8 +75,9 @@ export function installStaleBuildRecovery(win = globalThis.window, recover = rec
   if (!win?.addEventListener || win.__DASHBOARD_STALE_BUILD_RECOVERY_BOUND__) return false;
   win.__DASHBOARD_STALE_BUILD_RECOVERY_BOUND__ = true;
 
-  win.addEventListener('vite:preloadError', (event) => {
-    event?.preventDefault?.();
+  win.addEventListener('vite:preloadError', () => {
+    // Vite 6 resolves a failed dynamic import to undefined if this event is canceled.
+    // Keep recovery active, but let the original rejection reach the route loader.
     void recover({ win });
   });
 
