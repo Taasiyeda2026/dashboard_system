@@ -35,7 +35,7 @@ test('binds Vite preload recovery and the unhandled-rejection fallback', async (
   });
   await Promise.resolve();
   assert.equal(recoveries, 2);
-  assert.equal(prevented, 2);
+  assert.equal(prevented, 1);
 });
 
 test('recovery purges only dashboard static caches, refreshes the worker and reloads once per build', async () => {
@@ -73,4 +73,30 @@ test('recovery purges only dashboard static caches, refreshes the worker and rel
   assert.equal(reloads, 1);
   assert.equal(await recoverFromStaleBuild({ win, cacheStorage, serviceWorker }), false);
   assert.equal(reloads, 1);
+});
+
+
+test('preserves Vite dynamic-import rejection instead of returning undefined to the screen loader', async () => {
+  const handlers = new Map();
+  let recoveries = 0;
+  const win = { addEventListener(name, handler) { handlers.set(name, handler); } };
+  installStaleBuildRecovery(win, async () => { recoveries += 1; });
+
+  // Vite 6.4.2 importAnalysisBuild: baseModule().catch(handlePreloadError).
+  // A canceled preload event causes handlePreloadError to return undefined.
+  function handlePreloadError(error) {
+    const event = new Event('vite:preloadError', { cancelable: true });
+    event.payload = error;
+    handlers.get(event.type)(event);
+    if (!event.defaultPrevented) throw error;
+  }
+
+  const original = new TypeError('Failed to fetch dynamically imported module: impact-feedback-old.js');
+  const load = (importModule) => importModule().catch(handlePreloadError).then((module) => module.impactFeedbackScreen);
+  await assert.rejects(load(() => Promise.reject(original)), (error) => error === original);
+  assert.equal(recoveries, 1);
+
+  const screen = { render() {} };
+  assert.equal(await load(() => Promise.resolve({ impactFeedbackScreen: screen })), screen);
+  assert.equal(recoveries, 1);
 });
