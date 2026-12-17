@@ -111,3 +111,64 @@ test('opening feedback in school_2026 works without a delivery Promise or delive
   assert.equal(x.ui.error,'');assert.deepEqual(x.calls,{status:0,plan:0});
   assert.equal(x.ui.staffDeliveryLoading,false);assert.ok(paints.length>=2);
 });
+
+function syncScreen(tab) {
+  const { context, ui, calls, status, plan } = setup();
+  const rows = deferred();
+  const host = { isConnected: true };
+  ui.tab = tab;
+  let check;
+  let reads = 0;
+  const fetchRows = () => { reads++; return rows.promise; };
+  Object.assign(context, {
+    AbortController, activitySyncController: null, activitySyncTimer: null,
+    ACTIVITY_SYNC_INTERVAL_MS: 60000, ACTIVITY_SYNC_MIN_GAP_MS: 12000,
+    document: { addEventListener() {}, visibilityState: 'visible' },
+    window: { addEventListener() {}, setInterval(fn) { check = fn; } },
+    fetchGroups: fetchRows, fetchInstructorAssignments: fetchRows,
+    groupsSyncFingerprint: JSON.stringify, assignmentsSyncFingerprint: JSON.stringify,
+    paint() {}, refreshStaffDeliveryInBackground: () => { calls.refresh++; }
+  });
+  calls.refresh = 0;
+  const section = (a, b) => source.slice(source.indexOf(a), source.indexOf(b, source.indexOf(a)));
+  vm.runInContext(section('let activityReads =', 'let staffDeliveryGeneration =') +
+    section('async function ensureInstructorAssignments', 'async function ensureSummary') +
+    section('function installActivityDateSync', '/**'), context);
+  context.installActivityDateSync(host);
+  return { context, ui, calls, status, plan, rows, check, reads: () => reads };
+}
+
+test('date sync shares foreground rows in either order and skips an overlapping delivery refresh', async () => {
+  const staff = syncScreen('staff');
+  const sync = staff.check();
+  const load = staff.context.ensureGroups(true);
+  const delivery = staff.context.ensure(true);
+  staff.status.resolve([]); staff.plan.resolve([]);
+  await delivery;
+  staff.rows.resolve([{ row_id: 'a' }]);
+  await Promise.all([sync, load]);
+  assert.equal(staff.reads(), 1);
+  assert.equal(staff.calls.refresh, 0);
+  assert.equal(staff.ui.groups[0].row_id, 'a');
+
+  const teachers = syncScreen('instructors');
+  const assignment = teachers.context.ensureInstructorAssignments(true);
+  const tick = teachers.check();
+  teachers.rows.resolve([{ instructor_emp_id: '1' }]);
+  await Promise.all([assignment, tick]);
+  assert.equal(teachers.reads(), 1);
+  assert.equal(teachers.ui.instructorAssignments[0].instructor_emp_id, '1');
+});
+
+test('obsolete sync cannot refresh staff or overwrite rows after a campaign change', async () => {
+  const x = syncScreen('staff');
+  const sync = x.check();
+  const load = x.context.ensureGroups(true);
+  x.context.invalidateActivityReads();
+  x.context.fetchGroups = async () => [{ row_id: 'new' }];
+  await x.context.ensureGroups(true);
+  x.rows.resolve([{ row_id: 'old' }]);
+  await Promise.all([sync, load]);
+  assert.equal(x.calls.refresh, 0);
+  assert.equal(x.ui.groups[0].row_id, 'new');
+});

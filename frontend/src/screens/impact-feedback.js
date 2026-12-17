@@ -320,14 +320,36 @@ async function ensureDefinitions() {
   return task;
 }
 
+// Foreground loads and date sync consume the same rows, but commit them
+// differently. Share only the pending RPC, never a previous result.
+let activityReads = new Map();
+
+function readActivityRows(fetchRows, year) {
+  const scope = activityReads;
+  const pending = scope.get(fetchRows);
+  if (pending?.year === year) return pending.task;
+  const task = fetchRows(year).finally(() => {
+    if (scope.get(fetchRows)?.task === task) scope.delete(fetchRows);
+  });
+  scope.set(fetchRows, { year, task });
+  return task;
+}
+
+function invalidateActivityReads() {
+  activityReads = new Map();
+  inflight.groups = null;
+  inflight.assignments = null;
+}
+
 async function ensureGroups(force = false) {
   if (!force && ui.groups && ui.groupsYear === ui.year) return;
   if (inflight.groups) return inflight.groups;
   const year = ui.year;
   const task = (async () => {
     try {
-      const rows = await fetchGroups(year);
-      if (year !== ui.year) return;
+      const scope = activityReads;
+      const rows = await readActivityRows(fetchGroups, year);
+      if (scope !== activityReads || year !== ui.year) return;
       ui.groups = rows;
       ui.groupsYear = year;
     } finally {
@@ -339,12 +361,14 @@ async function ensureGroups(force = false) {
 }
 
 let staffDeliveryGeneration = 0;
+let staffDeliveryReads = 0;
 
 async function ensureStaffDelivery(force = false) {
   if (ui.year !== 'school_2027') return;
   if (inflight.staffDelivery) return inflight.staffDelivery;
   if (!force && ui.staffDeliveryLoaded) return;
   const generation = staffDeliveryGeneration;
+  staffDeliveryReads += 1;
   ui.staffDeliveryLoading = true;
   const task = (async () => {
     try {
@@ -440,8 +464,9 @@ async function ensureInstructorAssignments(force = false) {
   const year = ui.year;
   const task = (async () => {
     try {
-      const rows = await fetchInstructorAssignments(year);
-      if (year !== ui.year) return;
+      const scope = activityReads;
+      const rows = await readActivityRows(fetchInstructorAssignments, year);
+      if (scope !== activityReads || year !== ui.year) return;
       ui.instructorAssignments = rows;
       ui.instructorAssignmentsYear = year;
     } finally {
@@ -2631,6 +2656,7 @@ async function refreshAggregates() {
 }
 
 async function afterCampaignChange(host, rowId) {
+  invalidateActivityReads();
   await refreshGroup(rowId);
   invalidateAggregates();
   await refreshAggregates();
@@ -2638,6 +2664,7 @@ async function afterCampaignChange(host, rowId) {
 }
 
 async function afterInstructorCampaignChange(host) {
+  invalidateActivityReads();
   await ensureInstructorAssignments(true);
   invalidateAggregates();
   await refreshAggregates();
@@ -3056,6 +3083,7 @@ async function handleSubmit(host, event) {
 }
 
 function resetYearScopedState() {
+  invalidateActivityReads();
   ui.groupRowId = null;
   ui.groupFacts.clear();
   ui.groups = null;
@@ -3078,8 +3106,6 @@ function resetYearScopedState() {
   ui.instructorOpenForms.clear();
   ui.openForms.clear();
   inflight.definitions = null;
-  inflight.groups = null;
-  inflight.assignments = null;
   inflight.summary = null;
   inflight.facts = null;
 }
@@ -3161,21 +3187,27 @@ function installActivityDateSync(host) {
     pending = true;
     const year = ui.year;
     const tab = ui.tab;
+    const scope = activityReads;
+    const deliveryReads = staffDeliveryReads;
+    const deliveryPending = Boolean(inflight.staffDelivery);
+    const stale = () => controller.signal.aborted || !host.isConnected ||
+      scope !== activityReads || year !== ui.year || tab !== ui.tab || ui.groupRowId;
     try {
       if (tab === 'instructors') {
-        const assignments = await fetchInstructorAssignments(year);
-        if (controller.signal.aborted || !host.isConnected || year !== ui.year ||
-            tab !== ui.tab || ui.groupRowId) return;
+        const assignments = await readActivityRows(fetchInstructorAssignments, year);
+        if (stale()) return;
         if (assignmentsSyncFingerprint(assignments) !== assignmentsSyncFingerprint(ui.instructorAssignments)) {
           ui.instructorAssignments = assignments;
           ui.instructorAssignmentsYear = year;
           paint(host);
         }
       } else {
-        const groups = await fetchGroups(year);
-        if (tab === 'staff') refreshStaffDeliveryInBackground(host, true);
-        if (controller.signal.aborted || !host.isConnected || year !== ui.year ||
-            tab !== ui.tab || ui.groupRowId) return;
+        const groups = await readActivityRows(fetchGroups, year);
+        if (stale()) return;
+        // A foreground refresh may have completed while groups were loading.
+        if (tab === 'staff' && !deliveryPending && deliveryReads === staffDeliveryReads) {
+          refreshStaffDeliveryInBackground(host, true);
+        }
         if (groupsSyncFingerprint(groups) !== groupsSyncFingerprint(ui.groups)) {
           ui.groups = groups;
           ui.groupsYear = year;
@@ -3377,6 +3409,10 @@ function mountInstructorFeedback(host) {
 }
 
 function mount(host, state) {
+  if (feedbackViewerUser && (feedbackViewerUser.user_id !== state?.user?.user_id ||
+      feedbackViewerUser.role !== state?.user?.role)) {
+    resetYearScopedState();
+  }
   feedbackViewerUser = state?.user ?? null;
   if (isFeedbackInstructor(state?.user)) {
     mountInstructorFeedback(host);

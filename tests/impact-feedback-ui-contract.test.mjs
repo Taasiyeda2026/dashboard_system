@@ -174,7 +174,7 @@ test('feedback uses fresh activity data on entry and while active without a dupl
   assert.match(screen, /async function ensureGroups\(force = false\)/);
   assert.match(screen, /ui\.groups = rows/);
   assert.match(screen, /ACTIVITY_SYNC_INTERVAL_MS = 60 \* 1000/);
-  assert.match(screen, /const groups = await fetchGroups\(year\)/);
+  assert.match(screen, /const groups = await readActivityRows\(fetchGroups, year\)/);
   assert.match(screen, /window\.addEventListener\('focus', check/);
   assert.match(screen, /document\.addEventListener\('visibilitychange'/);
   assert.match(screen, /window\.addEventListener\('israa-activities-changed'/);
@@ -183,7 +183,7 @@ test('feedback uses fresh activity data on entry and while active without a dupl
   assert.match(screen, /activitySyncController\?\.abort\(\)/);
   assert.match(screen, /installActivityDateSync\(host\)/);
   assert.match(screen, /\['students', 'staff', 'instructors'\]\.includes\(ui\.tab\)/);
-  assert.match(screen, /const assignments = await fetchInstructorAssignments\(year\)/);
+  assert.match(screen, /const assignments = await readActivityRows\(fetchInstructorAssignments, year\)/);
   assert.match(screen, /ui\.instructorAssignments = assignments/);
 });
 
@@ -347,7 +347,7 @@ test('staff opening is tracked from course start while closing requires a known 
   assert.match(table, /scope === 'students'\s*\? courseScopedGroups\(\)\.filter\(hasCourseStartDate\)/);
   assert.match(table, /ממתין לתאריך סיום/);
   assert.match(screen, /slot\.stage === 'final' && !hasCourseEndDate\(group\)/);
-  assert.match(screen, /const groups = await fetchGroups\(year\)/);
+  assert.match(screen, /const groups = await readActivityRows\(fetchGroups, year\)/);
 });
 
 test('staff group detail focuses on staff questionnaires, data and open answers', () => {
