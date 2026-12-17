@@ -2930,30 +2930,6 @@ export const activitiesScreen = {
       if (coordinationAction && coordinationItem) {
         coordinationAction.innerHTML = coordinationDrawerActionHtml(coordinationItem);
       }
-      contentRoot.querySelector('[data-open-activity-scheduling]')?.addEventListener('click', () => {
-        const activityId = String(form?.dataset.rowId || '').trim();
-        if (!activityId) return;
-        let activity = {};
-        try { activity = JSON.parse(form?.dataset.exportRow || '{}'); } catch { activity = {}; }
-        const dates = [
-          ...Array.from({ length: 35 }, (_, index) => String(activity?.[`date_${index + 1}`] || '').trim()),
-          String(activity?.start_date || '').trim()
-        ].filter((value) => /^\d{4}-\d{2}-\d{2}$/.test(value)).sort();
-        const firstDate = dates[0] || '';
-        state.courseSchedulingSelectedId = activityId;
-        state.courseSchedulingFocusMode = true;
-        state.courseSchedulingFocusSelectedCard = true;
-        state.courseSchedulingListSearch = '';
-        state.courseSchedulingTab = '';
-        state.courseSchedulingDistrict = '';
-        state.courseSchedulingAuthority = '';
-        state.activitySchedulingType = 'all';
-        state.courseSchedulingBusinessStatus = 'all';
-        state.courseSchedulingSimulationView = false;
-        state.courseSchedulingPeriodKey = firstDate && firstDate >= '2027-01-31' ? 'second' : 'first';
-        ui.closeDrawer?.();
-        document.dispatchEvent(new CustomEvent('app:navigate', { detail: { route: 'course-scheduling' } }));
-      });
       contentRoot.querySelector('[data-coordination-approval]')?.addEventListener('click', async (event) => {
         const form = event.currentTarget.closest('[data-drawer-form]');
         const rowId = String(form?.dataset.rowId || '');

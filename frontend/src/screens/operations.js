@@ -146,6 +146,7 @@ export const operationsScreen = {
           canDirectEdit,
           canRequestEdit: !!state?.user?.can_request_edit,
           user: state?.user,
+          canSchedule: hasPermission(state?.user, 'view_operations_scheduling'),
           canDeleteActivity: activityGrant(state?.user, 'can_delete_activity'),
           hideEmpIds,
           hideRowId,

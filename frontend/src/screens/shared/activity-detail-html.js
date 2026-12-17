@@ -1368,7 +1368,7 @@ function activitySchedulingStatusCardHtml(row, { canSchedule = false, planningRo
   </div>`;
 }
 
-function singleForm(row, { settings = {}, privateNote = null, canEdit = false, canDirectEdit = false, canRequestEdit = false, canDeleteActivity = false, canRequestDeleteActivity = false, canRequestAlternativeEdit = false, canAssignInstructor = false, canSchedule = false, showPrivateNote = false, idx = 0, datesLoading = false, instructorLimited = false, currentInstructorIds = [], currentInstructorName = '', planningRow = null } = {}) {
+function singleForm(row, { settings = {}, privateNote = null, canEdit = false, canDirectEdit = false, canRequestEdit = false, canDeleteActivity = false, canRequestDeleteActivity = false, canRequestAlternativeEdit = false, canSchedule = false, showPrivateNote = false, idx = 0, datesLoading = false, instructorLimited = false, currentInstructorIds = [], currentInstructorName = '', planningRow = null } = {}) {
   if (instructorLimited && currentInstructorName) {
     const ids = new Set((Array.isArray(currentInstructorIds) ? currentInstructorIds : [currentInstructorIds])
       .map((value) => String(value || '').trim()).filter(Boolean));
@@ -1443,7 +1443,7 @@ function singleForm(row, { settings = {}, privateNote = null, canEdit = false, c
       ${blockPrivateNote(row, { privateNote, showPrivateNote })}
       ${instructorLimited ? '' : blockActivityDetails(row, { settings })}
       ${instructorLimited ? '' : blockAssignment(row, { settings })}
-      ${instructorLimited ? '' : blockTeamTimes(row, { settings, schedulingManaged: is2027 && !canAssignInstructor })}
+      ${instructorLimited ? '' : blockTeamTimes(row, { settings, schedulingManaged: is2027 })}
       ${instructorLimited ? '' : blockExtraEditInfo(row, { settings })}
       ${is2027 ? blockContact2027(row, { viewOnly: instructorLimited }) : ''}
       ${blockEditActions({ canEdit, canDirectEdit, canDeleteActivity,
@@ -1486,9 +1486,7 @@ export function activityWorkDrawerHtml(row, opts = {}) {
       canSchedule: opts.canSchedule === true
     }, { activity: activityRow }),
     canRequestDeleteActivity: !isReadOnlyActivityRow(activityRow) && activityGrant(opts.user, 'can_request_delete_activity') === true,
-    canRequestAlternativeEdit: opts.canRequestEdit === true && opts.user?.role !== 'admin',
-    canAssignInstructor: opts.canEdit === true && opts.canDirectEdit === true
-      && opts.user?.role === 'admin' && activityGrant(opts.user, 'can_edit_direct') === true
+    canRequestAlternativeEdit: opts.canRequestEdit === true && opts.user?.role !== 'admin'
   });
   if (mode === 'summary') {
     const rows = Array.isArray(row) ? row : [];
