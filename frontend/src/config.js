@@ -846,4 +846,4 @@ config.HOTFIX_VERSION += "-coordination-workspace-table-20261218-v1";
 config.HOTFIX_VERSION += "-activity-meeting-cancellation-v1";
 config.HOTFIX_VERSION += "-delegated-activity-operations-20261218-v1";
 config.HOTFIX_VERSION += "-activity-closure-deletion-20261218-v1";
-config.HOTFIX_VERSION += "-research-group-workspace-20261218-v2";
+config.HOTFIX_VERSION += "-research-group-workspace-20261219-v3";

@@ -163,7 +163,7 @@ function formFieldLabel(field) {
   if (field.key === 'topic_fit' && field.label.includes(': ')) return label + ': ' + field.label.split(': ').slice(1).join(': ');
   return label;
 }
-const arabicProductOptions = {'מוצר פיזי חכם':'منتج مادي ذكي','מוצר דיגיטלי':'منتج رقمي','מוצר משולב':'منتج هجين','מוצר פיזי':'منتج مادي','אפליקציה':'تطبيق','משחק':'لعبة','אתר אינטרנט':'موقع إلكتروني','מערכת חכמה':'نظام ذكي','אחר':'أخرى'};
+const arabicProductOptions = {'מוצר חכם':'منتج ذكي','מערכת דיגיטלית':'نظام رقمي','מוצר פיזי חכם':'منتج مادي ذكي','מוצר דיגיטלי':'منتج رقمي','מוצר משולב':'منتج هجين','מוצר פיזי':'منتج مادي','אפליקציה':'تطبيق','משחק':'لعبة','אתר אינטרנט':'موقع إلكتروني','מערכת חכמה':'نظام ذكي','אחר':'أخرى'};
 function fieldInput(field, value, ideaId) {
   const label = formFieldLabel(field);
   const hint = field.key === 'solution' && field.label === 'תיאור הרעיון' ? formText('הסבירו את הרעיון וכיצד המוצר יעבוד','اشرحوا الفكرة وكيف سيعمل المنتج') : (view.formLanguage === 'ar' ? arabicFieldCopy : fieldCopy)[field.key]?.[1] || '';
@@ -236,18 +236,30 @@ function instructorGroupHtml(activity, idea, fields) {
   const payload = view.drafts[idea.id] || idea.payload || {};
   const decision = idea.decision && idea.decision.released ? idea.decision : null;
   const canDelete = !idea.researchGroup && idea.status === 'draft' && idea.version_no === 0;
-  const portzotTypes = ['מוצר פיזי חכם', 'מוצר דיגיטלי', 'מוצר משולב'];
-  const missing = idea.researchGroup ? fields.filter(field => {
-    const options = idea.researchGroup.portzotCard && field.key === 'product_type' ? portzotTypes : field.options;
-    return field.required && (!String(payload[field.key] ?? '').trim() ||
-      (field.type === 'select' && !options?.includes(payload[field.key])));
-  }) : [];
+  const researchFields = fields.map(field => {
+    if (field.key !== 'product_type' || !idea.researchGroup) return field;
+    if (idea.researchGroup.portzotCard) {
+      return { ...field, options: ['מוצר פיזי חכם', 'מוצר דיגיטלי', 'מוצר משולב'] };
+    }
+    const imported = idea.researchGroup.importedProductType;
+    return ['מוצר חכם','מערכת דיגיטלית'].includes(imported)
+      ? { ...field, options: [...(field.options || []), imported] } : field;
+  });
   const linkedDraft = idea.researchGroup && editable;
+  const blank = field => !String(idea.payload?.[field.key] ?? '').trim();
+  const missing = linkedDraft ? researchFields.filter(field => field.required && blank(field)) : [];
+  const invalidType = linkedDraft && researchFields.some(field => field.required && field.type === 'select'
+    && !blank(field) && !field.options?.includes(idea.payload[field.key]));
   const body = linkedDraft
-    ? `${decisionLine(decision)}${fieldsReadonly(fields, idea.payload, { localized: true })}
-       ${missing.length ? `<p class="ai-muted">${formText('חסרים', 'الحقول الناقصة')} — ${missing.map(field => escapeHtml(formFieldLabel(field))).join(', ')}</p>` : ''}
+    ? `${decisionLine(decision)}${fieldsReadonly(fields.filter(field => !missing.some(m => m.key === field.key)), idea.payload, { localized: true })}
+       ${missing.length ? `<div class="ai-local-form" lang="${view.formLanguage}" dir="rtl">
+         <p class="ai-muted">${formText('שדות להשלמה', 'حقول يجب إكمالها')}</p>
+         <div class="ai-fields">${missing.map(field => fieldInput(field, payload[field.key] || '', idea.id)).join('')}</div>
+       </div>` : ''}
+       ${invalidType ? `<p class="ai-muted">${formText('יש לבדוק את סוג המוצר בכרטיס הקבוצה.', 'يجب مراجعة نوع المنتج في بطاقة المجموعة.')}</p>` : ''}
        <div class="ai-group__actions">
-         <button type="button" class="ds-btn ds-btn--sm ds-btn--primary" data-ai-submit="${escapeHtml(idea.id)}" ${missing.length ? 'disabled' : ''}>${formText('הגשת הקבוצה לבדיקה', 'إرسال المجموعة للمراجعة')}</button>
+         ${missing.length ? `<button type="button" class="ds-btn ds-btn--sm" data-ai-save="${escapeHtml(idea.id)}">${formText('שמירת טיוטה', 'حفظ المسودة')}</button>` : ''}
+         <button type="button" class="ds-btn ds-btn--sm ds-btn--primary" data-ai-submit="${escapeHtml(idea.id)}" ${invalidType ? 'disabled' : ''}>${formText('הגשת הקבוצה לבדיקה', 'إرسال المجموعة للمراجعة')}</button>
        </div>`
     : editable
     ? `${decisionLine(decision)}<div class="ai-local-form" lang="${view.formLanguage}" dir="rtl"><p class="ai-form-hint">${view.formLanguage === 'ar' ? 'أجيبوا باختصار، بجملة أو جملتين لكل سؤال.' : 'יש למלא בקצרה, במשפט אחד או שניים לכל שאלה.'}</p><div class="ai-form-sections">${groupedFields(fields, payload, idea.id)}</div></div>
@@ -576,11 +588,14 @@ function bindOnce(root) {
     const submit = hit('[data-ai-submit]');
     if (submit) {
       const id = submit.dataset.aiSubmit;
-      if (!activity.ideas.some(idea => idea.id === id && ideaIsEditable(idea))) return;
+      const idea = activity.ideas.find(entry => entry.id === id && ideaIsEditable(entry));
+      if (!idea) return;
       const fields = visibleFields(activity);
-      if (fields.some(f=>f.key==='technology')) {
+      if (idea.researchGroup || fields.some(f=>f.key==='technology')) {
         const group = submit.closest('[data-idea]');
-        const missing = [...group.querySelectorAll('[data-ai-field][aria-required="true"]')].filter(el=>!el.value.trim() || (el.tagName==='SELECT' && !fields.find(f=>f.key===el.dataset.aiField)?.options?.includes(el.value)));
+        const missing = [...group.querySelectorAll('[data-ai-field][aria-required="true"]')].filter(el=>!el.value.trim() || (el.tagName==='SELECT' && (idea.researchGroup
+          ? !Array.from(el.options).some(option => option.value === el.value && option.value)
+          : !fields.find(f=>f.key===el.dataset.aiField)?.options?.includes(el.value))));
         group.querySelectorAll('[aria-invalid="true"]').forEach(el=>el.removeAttribute('aria-invalid'));
         if(missing.length){missing.forEach(el=>el.setAttribute('aria-invalid','true'));missing[0].focus();showToast(formText('יש להשלים את כל השדות','يرجى إكمال جميع الحقول'),'error');return;}
       }
