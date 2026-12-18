@@ -17,10 +17,11 @@ returns jsonb language sql immutable set search_path=pg_catalog as $$
   with source as (
     select coalesce(state->'values','{}') as v,
       coalesce(state#>'{modules,product,state}',state#>'{modules,product}','{}') as product,
-      coalesce(state#>'{modules,research,state}',state#>'{modules,research}','{}') as research
+      coalesce(state#>'{modules,research,state}',state#>'{modules,research}','{}') as research,
+      case when state->>'language'='ar' then 'ar' else 'he' end as language
   ), project_answers as (
     select source.*, case when course='biomimicry-elementary' then (
-      select case when count(*)=1 then min(i.item->>'idea') end
+      select case when count(*)=1 then (jsonb_agg(i.item)->0) end
       from jsonb_array_elements(case when jsonb_typeof(coalesce(product->'ideas',research->'ideas'))='array'
         then coalesce(product->'ideas',research->'ideas') else '[]' end) i(item)
       where i.item->>'id'=coalesce(product->>'finalIdeaId',research->>'selectedIdea')
@@ -30,7 +31,8 @@ returns jsonb language sql immutable set search_path=pg_catalog as $$
     select jsonb_build_object(
       'name', case when course='portzot-derech' then v->'projectName'
         else coalesce(nullif(v->'poster-project','""'),product->'name') end,
-      'product_type', case coalesce(nullif(v->>'solution-type',''),v->>'productType',state->>'productType')
+      'product_type', case coalesce(nullif(v->>'solution-type',''),nullif(v->>'productType',''),
+        nullif(product->>'productType',''),state->>'productType')
         when 'physical' then 'מוצר פיזי'
         when 'app' then 'אפליקציה'
         when 'web' then 'אתר אינטרנט'
@@ -43,18 +45,24 @@ returns jsonb language sql immutable set search_path=pg_catalog as $$
       'solution', case when course='rokhim-olam'
         then coalesce(nullif(v->'sol','""'),v->'c-sol')
         when course='biomimicry-elementary'
-        then coalesce(nullif(v->'short-desc','""'),nullif(product->'ideaUpdate','""'),to_jsonb(selected_idea))
+        then coalesce(nullif(v->'short-desc','""'),nullif(product->'ideaUpdate','""'),
+          nullif(selected_idea->'idea','""'),product->'function')
         else coalesce(nullif(v->'solution','""'),nullif(v->'c-solution','""'),v->'short-desc') end,
       'technology', coalesce(nullif(v->'technology','""'),product->'technology'),
       'organism', case when course in ('biomimicry-elementary','biomimicry-middle')
         then coalesce(nullif(v->'organism','""'),nullif(v->'c-organism','""'),
-          research#>array['organism','name',case when state->>'language'='ar' then 'ar' else 'he' end],
+          research#>array['organism','name',language],
           research#>'{organism,name}',research->'organism') end,
       'inspiration', case when course='biomimicry-elementary'
-        then coalesce(nullif(v->'solution','""'),nullif(v->'c-solution','""'),product->'natureLink')
+        then coalesce(nullif(v->'solution','""'),nullif(v->'c-solution','""'),nullif(product->'natureLink','""'),
+          product#>array['choiceLabels','natureLink',language])
         when course='biomimicry-middle' then coalesce(nullif(v->'inspiration','""'),product->'natureLink') end,
-      'mechanism', coalesce(nullif(v->'mechanism','""'),v->'c-mechanism'),
-      'problem', coalesce(nullif(v->'problem','""'),nullif(v->'c-problem','""'),nullif(v->'prob','""'),v->'c-prob'),
+      'mechanism', coalesce(nullif(v->'mechanism','""'),nullif(v->'c-mechanism','""'),
+        case when course in ('biomimicry-elementary','biomimicry-middle') then research->'mechanism' end),
+      'problem', coalesce(nullif(v->'problem','""'),nullif(v->'c-problem','""'),nullif(v->'prob','""'),
+        nullif(v->'c-prob','""'),nullif(product->'problem','""'),selected_idea->'problem'),
+      'how_it_works', coalesce(nullif(v->'how-it-works','""'),nullif(v->'c-how-it-works','""'),
+        nullif(product->'howWorks','""'),product->'physicalMechanism'),
       'ai_application', case when course in ('artificial-intelligence','applied-ai')
         then coalesce(nullif(v->'ai-integration','""'),v->'c-ai-integration') end,
       'safety_fit', v->'safety_fit', 'spinoff', v->'spinoff', 'topic_fit', v->'topic_fit'
