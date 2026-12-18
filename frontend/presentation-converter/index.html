@@ -4160,7 +4160,7 @@ if (typeof window !== 'undefined') {
     overviewOpen: false,
     sessionStart: Date.now(),
     slideStart: Date.now(),
-    presenterWin: null, zoom:1, ink:[]
+    presenterWin: null, presenterWatch: null, cleanAudience: false, zoom:1, ink:[]
   };
 
   let bc = null;
@@ -4180,7 +4180,7 @@ if (typeof window !== 'undefined') {
   const stepBadge = document.getElementById('step-badge');
   const notesDrawer = document.getElementById('notes-drawer');
   const notesBody = document.getElementById('notes-body');
-  const overview = document.getElementById('overview'); new ResizeObserver(()=>{if(state.notesOpen){document.body.style.setProperty('--notes-height',notesDrawer.offsetHeight+'px');fitStage();}}).observe(notesDrawer); document.addEventListener('fullscreenchange',()=>{document.body.classList.toggle('audience',!!document.fullscreenElement);fitStage();});
+  const overview = document.getElementById('overview'); new ResizeObserver(()=>{if(state.notesOpen){document.body.style.setProperty('--notes-height',notesDrawer.offsetHeight+'px');fitStage();}}).observe(notesDrawer); document.addEventListener('fullscreenchange',updateAudienceMode);
   const ovGrid = document.getElementById('ov-grid');
   const toastEl = document.getElementById('toast');
   const btnPrev = document.getElementById('btn-prev');
@@ -4353,18 +4353,27 @@ if (typeof window !== 'undefined') {
     renderCurrent(false);
   }
 
+  function presenterActive(){return !!(state.presenterWin&&!state.presenterWin.closed);}
+  function updateAudienceMode(){
+    const clean=!!document.fullscreenElement||presenterActive()||state.cleanAudience;
+    document.body.classList.toggle('audience',clean);
+    if(clean&&state.notesOpen)toggleNotes();
+    fitStage();
+  }
   function toggleFullscreen() {
     if (!document.fullscreenElement) {
-      document.documentElement.requestFullscreen && document.documentElement.requestFullscreen().catch(function() {
-        showToast('הדפדפן חסם מעבר אוטומטי למסך מלא. נסו ללחוץ F11.');
-      });
-    } else {
-      document.exitFullscreen && document.exitFullscreen();
+      if(document.documentElement.requestFullscreen){
+        document.documentElement.requestFullscreen().catch(function(){
+          if(!presenterActive())showToast('לא ניתן לעבור למסך מלא. לחצו F11.');
+        });
+      }
+    } else if(document.exitFullscreen){
+      document.exitFullscreen().catch(function(){});
     }
   }
 
   function toggleNotes() {
-    if (!DATA.enableNotes) return;
+    if (!DATA.enableNotes || (!state.notesOpen&&(presenterActive()||document.fullscreenElement||state.cleanAudience))) return;
     state.notesOpen = !state.notesOpen;
     notesDrawer.classList.toggle('open', state.notesOpen); document.body.classList.toggle('notes-open', state.notesOpen); fitStage();
     btnNotes.classList.toggle('active', state.notesOpen);
@@ -4502,7 +4511,7 @@ if (typeof window !== 'undefined') {
       '<div class="card" style="flex:1;"><div class="card-head"><span id="cur-label">שקופית נוכחית</span><span><span id="planned-time"></span><span id="p-online" style="color:#fbbf24"></span> <span id="slide-timer" style="direction:ltr;color:#CBD5E1;">00:00</span></span></div><div class="preview-slot" id="cur-slot"><div class="preview-scale" id="cur-scale"></div></div></div>' +
       '<div class="controls">' +
       '<div class="ctrl-grp"><button class="nav-btn sec" id="p-prev-slide">שקופית קודמת</button><button class="nav-btn sec" id="p-prev">צעד קודם</button><button class="nav-btn" id="p-next">הבא ◄</button><button class="nav-btn sec" id="p-next-slide">שקופית הבאה</button></div>' +
-      '<div class="ctrl-grp"><button class="mini-btn" hidden id="p-black">מסך שחור (B)</button><button class="mini-btn" hidden id="p-dir">הפוך חצים</button><button class="mini-btn" hidden id="p-audience">מקרן נקי</button><button class="mini-btn" id="p-grid">כל השקופיות</button><button class="mini-btn" hidden id="p-zoom">הגדלה</button><button class="mini-btn" id="p-ink">סימון</button><button class="mini-btn" id="p-clear">נקה סימונים</button></div>' +
+      '<div class="ctrl-grp"><button class="mini-btn" hidden id="p-black">מסך שחור (B)</button><button class="mini-btn" hidden id="p-dir">הפוך חצים</button><button class="mini-btn" id="p-audience" title="עברו לחלון ההקרנה ולחצו F למסך מלא">מסך הקרנה (F)</button><button class="mini-btn" id="p-grid">כל השקופיות</button><button class="mini-btn" hidden id="p-zoom">הגדלה</button><button class="mini-btn" id="p-ink">סימון</button><button class="mini-btn" id="p-clear">נקה סימונים</button></div>' +
       '</div>' +
       '<div class="strip" hidden id="p-strip"></div>' +
       '</div>' +
@@ -4559,22 +4568,46 @@ if (typeof window !== 'undefined') {
       '})();<\\/script></body></html>';
   }
 
+  function closePresenterState(){
+    if(state.presenterWatch!==null){clearInterval(state.presenterWatch);state.presenterWatch=null;}
+    state.presenterWin=null;
+    state.cleanAudience=false;
+    updateAudienceMode();
+  }
+
   function openPresenter() {
-    const win = window.open('', 'shakuf_presenter_win', 'width=1200,height=760,menubar=no,toolbar=no,location=no,status=no,resizable=yes');
-    if (!win) {
-      showToast('הדפדפן חסם פתיחת חלון קופץ. אפשרו חלונות קופצים עבור קובץ זה כדי לפתוח את מסך המציג.');
+    // Open synchronously inside the user's click/key event, before any fullscreen promise.
+    if(presenterActive()){state.presenterWin.focus();syncOut('state');return true;}
+    const wasFullscreen=!!document.fullscreenElement;
+    const win=window.open('', '_blank', 'width=1200,height=760,menubar=no,toolbar=no,location=no,status=no,resizable=yes');
+    if(!win){
+      if(wasFullscreen&&document.exitFullscreen)document.exitFullscreen().catch(function(){});
+      state.cleanAudience=true;updateAudienceMode();
+      // A blocked popup must never expose notes on the projected window.
+      window.alert('חלון המציג נחסם. אפשרו חלונות קופצים ולחצו P או N שוב.');
       return false;
     }
-    state.presenterWin = win; if(state.notesOpen)toggleNotes(); document.body.classList.add('audience');fitStage(); const watch=setInterval(()=>{if(win.closed){clearInterval(watch);document.body.classList.remove('audience');fitStage();}},500);
-    win.document.open();
-    win.document.write(buildPresenterHtml());
-    win.document.close();
-    showToast('מסך המציג נפתח! גררו את החלון החדש למסך שלכם ולחצו F במסך המקרן למסך מלא.', 5000);
-    setTimeout(function() { syncOut('state'); }, 350);
+    state.presenterWin=win;
+    if(state.notesOpen)toggleNotes();
+    if(state.overviewOpen)toggleOverview();
+    updateAudienceMode();
+    try{
+      win.document.open();win.document.write(buildPresenterHtml());win.document.close();
+    }catch(err){
+      win.close();closePresenterState();showToast('לא ניתן לפתוח את מסך המציג. נסו שוב.');return false;
+    }
+    // Browser fullscreen and clean audience are independent: leaving fullscreen
+    // must not bring back the toolbar or the private notes while presenting.
+    if(wasFullscreen&&document.fullscreenElement&&document.exitFullscreen){
+      document.exitFullscreen().then(function(){updateAudienceMode();if(!win.closed)win.focus();}).catch(function(){if(!win.closed)win.focus();});
+    }else win.focus();
+    if(state.presenterWatch!==null)clearInterval(state.presenterWatch);
+    state.presenterWatch=setInterval(function(){if(win.closed&&state.presenterWin===win)closePresenterState();},500);
+    syncOut('state');
     return true;
   }
 
-  function openNotesPresenter(){if(!DATA.enableNotes)return;if(state.presenterWin&&!state.presenterWin.closed){state.presenterWin.focus();return;}if(!openPresenter()&&!state.notesOpen)toggleNotes();}
+  function openNotesPresenter(){if(DATA.enableNotes)openPresenter();}
 
   function handleSyncMessage(msg) {
     if (!msg || msg.source !== 'shakuf_presenter') return;
@@ -4585,7 +4618,8 @@ if (typeof window !== 'undefined') {
     else if (msg.cmd === 'prevSlide') prevAction(true);
     else if (msg.cmd === 'goto') goToSlide(Number(msg.idx) || 0, 0);
     else if (msg.cmd === 'black') toggleBlackout(false);
-    else if(msg.cmd==='audience'||msg.cmd==='audienceOff'){document.body.classList.toggle('audience',msg.cmd==='audience'?!document.body.classList.contains('audience'):false);fitStage();}
+    else if(msg.cmd==='audienceOff'){closePresenterState();} 
+    else if(msg.cmd==='audience'){state.cleanAudience=true;updateAudienceMode();window.focus();}
     else if(msg.cmd==='overview')toggleOverview();
     else if(msg.cmd==='zoom'){state.zoom=state.zoom>1?1:1.45;fitStage();syncOut('state');}
     else if(msg.cmd==='clearInk'){state.ink=[];drawInk(stageScaler,state.ink);syncOut('state');}
@@ -4658,13 +4692,19 @@ if (typeof window !== 'undefined') {
   document.getElementById('print-cancel').addEventListener('click',function(){document.getElementById('print-options').close();});
   // Keyboard shortcuts
   document.addEventListener('keydown', function(e) {
-    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.closest('a,button,dialog'))) return;
+    if (e.ctrlKey||e.altKey||e.metaKey||e.repeat) return;
+    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.isContentEditable || e.target.closest('dialog'))) return;
+    // Physical key codes also work when the Hebrew keyboard layout is active.
+    if(e.code==='KeyP'||e.key==='p'||e.key==='P'){e.preventDefault();openPresenter();return;}
+    if(e.code==='KeyN'||e.key==='n'||e.key==='N'){e.preventDefault();openNotesPresenter();return;}
+    if(e.code==='KeyF'||e.key==='f'||e.key==='F'){e.preventDefault();toggleFullscreen();return;}
+    if(e.target&&e.target.closest('a,button')&&(e.key===' '||e.key==='Enter'))return;
     wakeHud();
     if (e.key === 'Escape') {
       if (state.overviewOpen) toggleOverview();
       else if (state.notesOpen) toggleNotes();
       else if (state.blackout || state.whiteout) { state.blackout = false; state.whiteout = false; renderCurrent(false); }
-      else if(document.body.classList.contains('audience')){document.body.classList.remove('audience');fitStage();}
+      else if(!presenterActive()){state.cleanAudience=false;updateAudienceMode();}
       return;
     }
     if (state.overviewOpen) return;
@@ -4676,9 +4716,6 @@ if (typeof window !== 'undefined') {
     else if (e.key === 'ArrowUp') { e.preventDefault(); prevAction(false); }
     else if (e.key === 'Home') { e.preventDefault(); goToSlide(0, 0); }
     else if (e.key === 'End') { e.preventDefault(); goToSlide(DATA.slides.length - 1, 0); }
-    else if (e.key === 'f' || e.key === 'F') { toggleFullscreen(); }
-    else if (e.key === 'n' || e.key === 'N') { openNotesPresenter(); }
-    else if (e.key === 'p' || e.key === 'P') { openPresenter(); }
     else if (e.key === 'g' || e.key === 'G') { toggleOverview(); }
     else if (e.key === 'b' || e.key === 'B') { toggleBlackout(false); }
     else if (e.key === 'w' || e.key === 'W') { toggleBlackout(true); }
