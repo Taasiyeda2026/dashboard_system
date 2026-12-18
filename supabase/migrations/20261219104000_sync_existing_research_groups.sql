@@ -62,14 +62,20 @@ returns jsonb language sql immutable set search_path=pg_catalog as $$
     from project_answers
   ), names as (
     select coalesce(jsonb_agg(name order by first_seen),'[]') as members from (
-      select btrim(name) as name,min(array[pos,part]) as first_seen
-      from source cross join lateral jsonb_array_elements_text(
-        (case when jsonb_typeof(state->'participants')='array' then state->'participants' else '[]' end)
+      select btrim(name) as name,min(array[pos,person_pos,part]) as first_seen
+      from source cross join lateral jsonb_array_elements(case when state->'rosterEdited'='true'::jsonb then
+        jsonb_build_array(coalesce(nullif(v->'poster-students','null'),state->'participants'))
+        else jsonb_build_array(state->'participants')
         || jsonb_build_array(v->'poster-students',v->'students',v->'studentNames')
         || coalesce((select jsonb_agg(value order by length(key),key) from jsonb_each_text(v)
-          where key ~ '^student[0-9]+$'),'[]')
+          where key ~ '^student[0-9]+$'),'[]') end
       ) with ordinality as raw(value,pos)
-      cross join lateral regexp_split_to_table(raw.value,E'[,،;\n]+') with ordinality as parts(name,part)
+      cross join lateral jsonb_array_elements(case when jsonb_typeof(raw.value)='array'
+        then raw.value else jsonb_build_array(raw.value) end) with ordinality as person(value,person_pos)
+      cross join lateral regexp_split_to_table(case jsonb_typeof(person.value)
+        when 'string' then person.value #>> '{}'
+        when 'object' then coalesce(person.value->>'name',person.value->>'fullName') end,E'[,،;\n]+')
+        with ordinality as parts(name,part)
       where btrim(name) ~ '[^[:space:]]'
       group by btrim(name)
     ) roster
@@ -216,6 +222,7 @@ declare
   idea public.activity_ideas;
   answers jsonb;
   roster jsonb;
+  idea_roster jsonb;
   next_no integer;
   v_group_name text;
   source_fields jsonb;
@@ -254,10 +261,20 @@ begin
   answers := saved_fields || writable_fields;
   select coalesce(jsonb_object_agg(f.key,f.value),'{}') into new_source
   from jsonb_each(previous_source || writable_fields) f where answers->f.key=f.value;
-  roster := coalesce(nullif(g.members,'[]'),nullif(plan.sources->'members','[]'),
-    (select jsonb_agg(btrim(name) order by pos) from regexp_split_to_table(idea.payload->>'members',E'[,،;\n]+')
-      with ordinality as names(name,pos) where btrim(name)<>''),'[]'::jsonb);
-  v_group_name := coalesce(nullif(g.group_name,''),plan.sources->>'groupName','');
+  select jsonb_agg(btrim(name) order by pos) into idea_roster
+    from regexp_split_to_table(idea.payload->>'members',E'[,،;\n]+')
+    with ordinality as names(name,pos) where btrim(name)<>'';
+  roster := coalesce(nullif(g.members,'[]'),idea_roster,'[]');
+  if plan.sources->'members'<>'[]' and (roster='[]' or (roster=previous_source->'_members'
+    and (idea_roster is null or idea_roster=roster))) then
+    roster := plan.sources->'members';
+    new_source := new_source || jsonb_build_object('_members',roster);
+  end if;
+  v_group_name := coalesce(g.group_name,'');
+  if plan.sources->>'groupName'<>'' and (v_group_name='' or v_group_name=previous_source->>'_group_name') then
+    v_group_name := plan.sources->>'groupName';
+    new_source := new_source || jsonb_build_object('_group_name',v_group_name);
+  end if;
   if g.poster_id is null then
     select greatest(
       coalesce((select max(r.group_no) from central_poster_private.research_groups r where r.activity_row_id=plan.activity_row_id),0),
@@ -284,7 +301,8 @@ begin
       select coalesce(jsonb_object_agg(f.key,f.value),'{}') into writable_fields
       from jsonb_each(central_poster_private.nonempty_idea_fields(answers)) f
       where not central_poster_private.nonempty_idea_fields(idea.payload) ? f.key
-        or (idea.payload->f.key=previous_source->f.key and new_source->f.key=f.value);
+        or (idea.payload->f.key=previous_source->f.key and new_source->f.key=f.value)
+        or (f.key='members' and idea_roster=previous_source->'_members' and roster=new_source->'_members');
       answers := idea.payload || writable_fields;
       update public.activity_ideas i set payload=answers,updated_at=now()
         where i.id=idea.id and i.payload is distinct from answers;

@@ -110,7 +110,8 @@ if (phase === 'sql') {
   const before = await query(inventory, true);
   const mapped = await query(mappingQuery(), true);
   if (!Array.isArray(mapped) || !mapped[0]?.report) throw Error('No result from the read-only mapping.');
-  report({phase, before, mapped});
+  const shapes = await query(readFileSync(root + '/shapes.sql','utf8'),true);
+  report({phase, before, mapped, shapes});
 } else {
   throw Error('Unsupported phase');
 }

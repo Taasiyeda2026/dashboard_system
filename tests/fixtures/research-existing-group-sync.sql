@@ -88,12 +88,19 @@ select pg_temp.eq('instructor can fill gaps only',(select payload->>'name' from 
   where id=(select idea_id from first_link)),'מוצר 1');
 update central_poster_private.posters set state=jsonb_set(
   jsonb_set(state,'{values,poster-project}','"תיקון שם"'),'{values,technology}','"Poster answer"')
+  || '{"rosterEdited":true,"groupName":"שם קבוצה מעודכן"}'
+  where id='04000000-0000-0000-0000-000000000001';
+update central_poster_private.posters set state=jsonb_set(state,'{values,poster-students}','"שם מעודכן"')
   where id='04000000-0000-0000-0000-000000000001';
 select central_poster_private.drain_research_sync();
 select pg_temp.eq('changed source answer updates the owned field',(select payload->>'name' from public.activity_ideas
   where id=(select idea_id from first_link)),'תיקון שם');
 select pg_temp.eq('source does not replace an instructor answer',(select payload->>'technology' from public.activity_ideas
   where id=(select idea_id from first_link)),'Instructor answer');
+select pg_temp.eq('explicit roster edit refreshes the imported names',(select payload->>'members' from public.activity_ideas
+  where id=(select idea_id from first_link)),'שם מעודכן');
+select pg_temp.eq('source group name is not discarded',(select group_name from central_poster_private.research_groups
+  where idea_id=(select idea_id from first_link)),'שם קבוצה מעודכן');
 select pg_temp.eq('code remains stable',(select code from central_poster_private.posters where id='04000000-0000-0000-0000-000000000001'),'410001');
 set local role authenticated;
 select public.submit_activity_idea_group('bloom',(select idea_id from first_link));
