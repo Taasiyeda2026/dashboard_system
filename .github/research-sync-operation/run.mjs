@@ -16,8 +16,13 @@ function report(result) {
   const cipher = createCipheriv('aes-256-gcm', key, iv);
   const data = Buffer.concat([cipher.update(JSON.stringify(result), 'utf8'), cipher.final()]);
   const [envelope, tag] = [publicEncrypt({key: publicKey, oaepHash: 'sha256'}, key), cipher.getAuthTag()];
-  console.log('RESEARCH_SYNC_REPORT ' + [envelope, iv, tag, data].map(x => x.toString('base64')).join('.'));
+  const encoded = [envelope, iv, tag, data].map(x => x.toString('base64')).join('.');
+  const serial = ++report.serial;
+  for (const [index, part] of [...encoded.matchAll(/.{1,2500}/g)].entries())
+    console.log('::notice title=Research ' + serial + '-' + index + '::' + part[0]);
 }
+
+report.serial = 0;
 
 async function query(sql, readOnly) {
   const response = await fetch(endpoint, {
@@ -51,7 +56,7 @@ const inventory = `
    ) report
 `;
 
-if (phase === 'inspect') {
+if (phase === 'inspect' || phase === 'rehearse') {
   const before = await query(inventory, true);
   report({phase, before});
   const sql = `
