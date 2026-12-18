@@ -1,0 +1,21 @@
+name: Research sync production operation
+on:
+  push:
+    branches: [ops/research-sync-production-access]
+permissions:
+  contents: read
+concurrency:
+  group: research-sync-production-operation
+  cancel-in-progress: false
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run the selected research sync operation
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: node .github/research-sync-operation/run.mjs
