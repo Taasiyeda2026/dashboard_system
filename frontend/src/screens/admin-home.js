@@ -128,7 +128,7 @@ function tileButton({ title, description, icon, route = '', url = '', managerTab
 
   return `
     <button type="button" class="admin-management-tile" ${attrs.join(' ')}>
-      <span class="admin-management-tile__icon">${iconSvg(icon)}</span>
+      <span class="admin-management-tile__icon" data-management-icon="${icon}">${iconSvg(icon)}</span>
       <span class="admin-management-tile__content">
         <strong>${title}</strong>
         <small>${description}</small>
@@ -371,6 +371,55 @@ function stylesHtml() {
         .admin-management-grid { grid-template-columns: 1fr; gap: 10px; }
         .admin-management-tile { min-height: 88px; padding: 12px; }
       }
+
+      /* Only the administrator's top-level management grid; not its subviews. */
+      .admin-management-grid--admin-compact {
+        gap: 9px;
+        padding-bottom: 14px;
+      }
+      .admin-management-grid--admin-compact > .admin-management-tile {
+        min-height: 72px;
+        padding: 8px 12px;
+        grid-template-columns: 32px minmax(0, 1fr) 12px;
+        gap: 8px;
+        border-radius: 13px;
+      }
+      .admin-management-grid--admin-compact .admin-management-tile__icon {
+        width: 32px;
+        height: 32px;
+        border-radius: 10px;
+      }
+      .admin-management-grid--admin-compact .admin-management-tile__icon svg {
+        width: 21px;
+        height: 21px;
+        color: #137b8e;
+        fill: none;
+        stroke: currentColor;
+      }
+      .admin-management-grid--admin-compact .admin-management-tile__content { gap: 2px; }
+      .admin-management-grid--admin-compact .admin-management-tile__content strong { font-size: 15px; line-height: 1.2; }
+      .admin-management-grid--admin-compact .admin-management-tile__content small { font-size: 12px; line-height: 1.25; }
+      .admin-management-grid--admin-compact .admin-management-tile__arrow { font-size: 21px; }
+      .admin-management-grid--admin-compact [data-management-icon="finance"] svg,
+      .admin-management-grid--admin-compact [data-management-icon="pricing"] svg { color: #168052; }
+      .admin-management-grid--admin-compact [data-management-icon="posters"] svg,
+      .admin-management-grid--admin-compact [data-management-icon="presentation"] svg { color: #7652bc; }
+      .admin-management-grid--admin-compact [data-management-icon="control"] svg,
+      .admin-management-grid--admin-compact [data-management-icon="attendance"] svg { color: #176caa; }
+      .admin-management-grid--admin-compact [data-management-icon="reports"] svg,
+      .admin-management-grid--admin-compact [data-capability-id="admin.data"] .admin-management-tile__icon svg { color: #007f92; }
+      .admin-management-grid--admin-compact [data-management-icon="israa"] svg,
+      .admin-management-grid--admin-compact [data-management-icon="team"] svg { color: #a63e78; }
+      .admin-management-grid--admin-compact [data-management-icon="summer"] svg { color: #ac6a0c; }
+      .admin-management-grid--admin-compact [data-management-icon="permissions"] svg { color: #247a58; }
+      .admin-management-grid--admin-compact [data-management-icon="dates"] svg,
+      .admin-management-grid--admin-compact [data-management-icon="workshops"] svg { color: #b65b23; }
+      .admin-management-grid--admin-compact [data-management-icon="keyboard"] svg,
+      .admin-management-grid--admin-compact [data-capability-id="admin.messages"] .admin-management-tile__icon svg { color: #4e63bd; }
+      @media (min-width: 1051px) and (max-height: 740px) {
+        .admin-management-grid--admin-compact { gap: 7px; }
+        .admin-management-grid--admin-compact > .admin-management-tile { min-height: 64px; padding-block: 6px; }
+      }
     </style>`;
 }
 
@@ -382,7 +431,7 @@ export const adminHomeScreen = {
       <section class="admin-management-home" dir="rtl">
         ${dsPageHeader('ניהול')}
         <div data-course-results-main>
-          <div class="admin-management-grid" aria-label="כלי ניהול">
+          <div class="admin-management-grid${canViewAdminOnlyTools() ? ' admin-management-grid--admin-compact' : ''}" aria-label="כלי ניהול">
             ${managementTilesHtml()}
           </div>
         </div>
