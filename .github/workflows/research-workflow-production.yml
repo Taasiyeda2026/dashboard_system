@@ -1,0 +1,21 @@
+name: Research workflow production check
+on:
+  push:
+    branches: [ops/research-workflow-production]
+permissions:
+  contents: read
+concurrency:
+  group: research-workflow-production
+  cancel-in-progress: false
+jobs:
+  update:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check the activity funding and migration access
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: node .github/research-workflow-operation/check.mjs
