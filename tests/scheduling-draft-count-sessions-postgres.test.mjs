@@ -163,19 +163,46 @@ test('PostgreSQL: full lifecycle against disposable isolated database',{skip:!db
      create function public.is_delegated_activity_operator() returns boolean language sql stable as $$
        select exists(select from public.users where auth_user_id=auth.uid() and is_active and user_id in ('1500','5000','6000'))
      $$;`);
+   await q(`alter table public.activities add column authority_id bigint;
+     alter table public.contacts_instructors add column address text;
+     create table public.instructor_assignment_audit(activity_id text,selected_emp_id text,selected_instructor_name text,
+       decision_type text,reason text,previous_status text,new_status text);
+     create function public.scheduling_school_location(bigint,text,bigint,text) returns text language sql as $$select 'test-location'$$;
+     create function public.scheduling_cached_travel_distance_km(text,text) returns numeric language sql as $$select 10::numeric$$;
+     create function public.scheduling_course_conflict_exists(text,bigint) returns boolean language sql as $$select false$$;
+     create function public.scheduling_manual_assignment_hard_violations(text,bigint) returns text[] language sql as $$select '{}'::text[]$$;`);
+   const stage=readFileSync(new URL('../supabase/migrations/20261017100000_scheduling_agent_team_schedule_batch.sql',import.meta.url),'utf8')
+     .match(/create or replace function public.scheduling_agent_team_stage_schedule_batch[\s\S]*?\$\$;/i)?.[0];
+   assert.ok(stage);
+   await q(stage);
+   await q(`create or replace function public.scheduling_agent_team_assert_member() returns void language plpgsql as $$
+     begin
+       if auth.uid() is null or public.app_current_role() <> 'admin' then
+         raise exception 'scheduling_agent_team_permission_denied';
+       end if;
+     end $$;`);
    const patch=readFileSync(new URL('../supabase/migrations/20261218121000_delegated_activity_operations.sql',import.meta.url),'utf8')
      .match(/do \$delegated_group_scheduling\$[\s\S]*?end \$delegated_group_scheduling\$;/)?.[0];
    assert.ok(patch);
    await q(patch);
    const submit=ids=>q('select public.scheduling_agent_team_confirm_schedule_batch($1::jsonb) result',
      [JSON.stringify(ids.map(id=>({activityId:id,draftCreatedAt:stamp,activityUpdatedAt:modified})))]);
+   await q("select set_config('test.role','activities_manager',false)");
+   await assert.rejects(submit(['case-batch']),/scheduling_agent_team_permission_denied/);
    for(const [index,userId] of ['1500','5000','6000'].entries()){
     const uid='22222222-2222-4222-8222-22222222222'+index;
     await q('insert into public.users(auth_user_id,is_active,user_id) values($1,true,$2)',[uid,userId]);
     await q("select set_config('test.uid',$1,false),set_config('test.role','activities_manager',false)",[uid]);
     const ids=['delegated-'+userId+'-a','delegated-'+userId+'-b'];
-    for(const id of ids) await makeCourse(id,'10',{owner:uid});
-    assert.equal((await submit(ids))[0].result.items.length,2);
+    for(const id of ids) await makeCourse(id,'10',{draft:false});
+    await q('update activities set start_time=null,end_time=null where row_id=any($1)',[ids]);
+    const staged=(await q('select public.scheduling_agent_team_stage_schedule_batch($1::jsonb) result',
+      [JSON.stringify(ids.map(id=>({activityId:id,instructorId:1528,startTime:'12:00',endTime:'14:00',dates:proposed.map(item=>item.date)})))]))[0].result;
+    assert.equal(staged.items.length,2);
+    assert.equal((await q('select count(*)::integer n from activities where row_id=any($1) and emp_id is null and date_1 is null',[ids]))[0].n,2);
+    const confirmed=(await q('select public.scheduling_agent_team_confirm_schedule_batch($1::jsonb) result',
+      [JSON.stringify(staged.items.map(({activityId,draftCreatedAt,activityUpdatedAt})=>({activityId,draftCreatedAt,activityUpdatedAt})))]))[0].result;
+    assert.equal(confirmed.items.length,2);
     assert.equal((await q('select count(*)::integer n from activities where row_id=any($1) and date_10 is not null and emp_id=1528',[ids]))[0].n,2);
     const clean='delegated-'+userId+'-c';
     const hard='delegated-'+userId+'-d';
