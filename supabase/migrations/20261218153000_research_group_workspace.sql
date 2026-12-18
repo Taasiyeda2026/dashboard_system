@@ -168,7 +168,9 @@ begin
     end if;
     loaded := central_poster_private.research_poster(course,'resume',p);
     if loaded ? 'error' then return loaded; end if;
-    return jsonb_build_object('program',course,'id',loaded->>'id');
+    return jsonb_build_object('program',course,'id',loaded->>'id','linked',exists (
+      select 1 from central_poster_private.research_groups r
+      where r.poster_id=(loaded->>'id')::uuid and r.program=course));
   end if;
 
   if p_action='approvals' then
@@ -340,5 +342,24 @@ end $$;
 
 revoke all on function public.research_group_workspace(text,jsonb) from public, anon, authenticated;
 grant execute on function public.research_group_workspace(text,jsonb) to anon, authenticated;
+-- Linked source fields stay in the student workspace. The existing manual
+-- endpoint continues to serve activities and ideas without a group link.
+alter function public.save_activity_idea(text,uuid,jsonb) rename to save_manual_activity_idea;
+alter function public.save_manual_activity_idea(text,uuid,jsonb) set schema activity_workflow;
+revoke all on function activity_workflow.save_manual_activity_idea(text,uuid,jsonb) from public, anon, authenticated;
+create function public.save_activity_idea(p_activity_row_id text,p_idea_id uuid,p_payload jsonb)
+returns jsonb language plpgsql security definer set search_path = pg_catalog as $$
+begin
+  if exists (
+    select 1 from central_poster_private.research_groups r
+    where r.idea_id=p_idea_id and r.activity_row_id=p_activity_row_id
+  ) then
+    raise exception 'activity_ideas_locked' using errcode='42501';
+  end if;
+  return activity_workflow.save_manual_activity_idea(p_activity_row_id,p_idea_id,p_payload);
+end $$;
+revoke all on function public.save_activity_idea(text,uuid,jsonb) from public, anon, authenticated;
+grant execute on function public.save_activity_idea(text,uuid,jsonb) to authenticated;
+
 notify pgrst,'reload schema';
 commit;
