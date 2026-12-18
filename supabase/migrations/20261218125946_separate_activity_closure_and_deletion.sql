@@ -42,6 +42,9 @@ begin
   if new.status='סגור' and old.status is distinct from new.status then
     insert into activity_workflow.archives(activity_id,row_id,snapshot,event_type)
       values(old.id,old.row_id,to_jsonb(old),'close');
+  elsif old.status='סגור' and new.status is distinct from old.status then
+    update activity_workflow.archives set restored_by=auth.uid(),restored_at=now()
+      where activity_id=old.id and event_type='close' and restored_at is null;
   end if;
 $new$||end_guard);
   execute definition;
@@ -82,10 +85,39 @@ end $remove$;
 do $restore$
 declare
   definition text:=pg_get_functiondef('public.restore_activity(text)'::regprocedure);
+  previous_audit text:='update activity_workflow.archives set restored_by=auth.uid(),restored_at=now() where activity_id=a.id and restored_at is null;';
 begin
+  if strpos(definition,previous_audit)=0 then raise exception 'Unexpected activity restore definition'; end if;
+  definition:=replace(definition,previous_audit,'');
   execute replace(definition,'where activity_id=a.id and restored_at is null',
     'where activity_id=a.id and event_type=''close'' and restored_at is null');
 end $restore$;
+
+-- A delegated operator can still request reopening. Its designated reviewer
+-- remains the only approver, and the approved transition updates the archive.
+do $delegation$
+declare
+  previous_archive_lookup text:='where activity_id=a.id and restored_at is null';
+  deletion_lookup text:='where activity_id=a.id and event_type=''delete'' and restored_at is null';
+  previous_cleanup text:=$cleanup$if r.requested_by_user_id in ('1500','5000','6000') and patch ? 'status' then
+      delete from activity_workflow.transitions where xid=txid_current() and activity_id=a.id;
+    end if;$cleanup$;
+  review_end text:='update public.edit_requests set status=decision';
+  definition text;
+begin
+  if to_regprocedure('activity_workflow.delegated_patch(public.activities,jsonb,boolean)') is not null then
+    definition:=pg_get_functiondef('public.submit_activity_request(text,text,jsonb,jsonb,text,uuid,jsonb)'::regprocedure);
+    if strpos(definition,previous_archive_lookup)=0 then raise exception 'Unexpected delegated submission definition'; end if;
+    execute replace(definition,previous_archive_lookup,deletion_lookup);
+
+    definition:=pg_get_functiondef('public.review_activity_request(text,text,text,text)'::regprocedure);
+    if strpos(definition,previous_archive_lookup)=0 or strpos(definition,previous_cleanup)=0 or strpos(definition,review_end)=0
+      then raise exception 'Unexpected delegated review definition'; end if;
+    definition:=replace(definition,previous_archive_lookup,deletion_lookup);
+    definition:=replace(definition,previous_cleanup,'');
+    execute replace(definition,review_end,previous_cleanup||E'\n  '||review_end);
+  end if;
+end $delegation$;
 
 -- Correct old, still-effective deletions. Restored events are kept as history.
 update public.activities a set status='נמחק'
