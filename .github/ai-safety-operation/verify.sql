@@ -9,6 +9,10 @@ with scope as (
 )
 select jsonb_build_object(
   'activity1394',(select to_jsonb(scope) from scope where id=1394),
+  'samples',(select jsonb_agg(to_jsonb(scope) order by id) from scope where id in (1394,1455,1515)),
+  'ai_with_unexpected_template',(select count(*) from scope where is_required and template_key is distinct from 'ai'),
+  'rule_installed',to_regprocedure('activity_workflow.keep_hidden_idea_answers(jsonb,jsonb,boolean)') is not null,
+  'templates_with_technology',(select count(*) from public.activity_idea_templates where fields @> '[{"key":"technology"}]'),
   'ideas1394',(select jsonb_agg(jsonb_build_object('name',payload->>'name','status',status) order by group_no)
     from public.activity_ideas where activity_id=1394),
   'funding',(select jsonb_agg(to_jsonb(f)) from

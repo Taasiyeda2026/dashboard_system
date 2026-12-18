@@ -28,6 +28,11 @@ const query=sql=>post('query',{read_only:true,query:sql});
 if(readFileSync(root+'/phase','utf8').trim()==='inspect') {
   report(await query(readFileSync(root+'/verify.sql','utf8')));
 } else {
+  const before=(await query(readFileSync(root+'/verify.sql','utf8')))[0]?.result;
+  if(!before?.immediate_sync || before.activity1394?.template_key!=='ai')
+    throw Error('Existing production submission or activity configuration differs from the reviewed update');
+  report(before);
+  if(before.rule_installed) process.exit(0);
   const migration=readFileSync('supabase/migrations/20261219130000_ai_safety_funding_rule.sql','utf8')
     .replace(/^begin;\s*/,'').replace(/\s*commit;\s*$/,'');
   await post('migrations',{name:'ai_safety_funding_rule',query:migration},

@@ -20,8 +20,8 @@ export const ideaIsEditable = (idea) => EDITABLE.has(idea?.status);
 export function visibleFields(activity) {
   const topics = Array.isArray(activity?.topics) ? activity.topics : [];
   return (activity?.template?.fields || [])
-    .filter((field) => field.conditional !== 'topic' || topics.length > 0)
-    .map((field) => (field.conditional === 'topic'
+    .filter((field) => field.key !== 'technology' && (field.conditional !== 'topic' || topics.length > 0))
+    .map((field) => (field.key === 'topic_fit' && field.conditional === 'topic'
       ? { ...field, label: `${field.label}: ${topics.join(', ')}` }
       : field));
 }
