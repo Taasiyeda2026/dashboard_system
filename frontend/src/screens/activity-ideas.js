@@ -351,15 +351,15 @@ function reviewListHtml(list) {
   const txt = v => escapeHtml(v || '—');
   return `<section class="ai-review" aria-label="פעילויות לבדיקה">
     <div class="ai-review-summary">${statuses.map(([key,label]) => `<button type="button" class="ai-review-filter${view.reviewFilters.status===key?' is-active':''}" data-ai-review-status="${key}" aria-pressed="${view.reviewFilters.status===key}"><strong>${key==='all'?list.length:list.filter(a=>statusOf(a)===key).length}</strong><span>${label}</span></button>`).join('')}</div>
-    <div class="ai-review-toolbar"><input type="search" class="ds-input" data-ai-review-search placeholder="חיפוש בית ספר, קורס, מדריך או מאשר" aria-label="חיפוש פעילויות לבדיקה" value="${escapeHtml(view.reviewFilters.q)}"><span class="ai-muted">${filtered.length} מתוך ${list.length} פעילויות</span></div>
-    ${filtered.length ? `<ul class="ai-review-grid">${filtered.map(a=>{
+    <div class="ai-review-toolbar"><input type="search" class="ds-input" data-ai-review-search placeholder="חיפוש בית ספר, קורס, מדריך או מאשר" aria-label="חיפוש פעילויות לבדיקה" value="${escapeHtml(view.reviewFilters.q)}"><span class="ai-muted" data-ai-review-count>${filtered.length} מתוך ${list.length} פעילויות</span></div>
+    <div data-ai-review-results>${filtered.length ? `<ul class="ai-review-grid">${filtered.map(a=>{
       const c=statusCounts(a.ideas||[]), status=statusOf(a);
       const meta=[a.activity_name,[a.grade,a.class_group].filter(Boolean).join(' ')].filter(Boolean).join(' · ');
       return `<li class="ai-review-card ai-review-card--${status}"><div class="ai-review-card__heading"><strong>${txt(a.school)}</strong><span class="ai-review-status ai-review-status--${status}">${labels[status]}</span></div>
       <div class="ai-review-card__course">${txt(meta)}${a.authority?' · '+txt(a.authority):''}</div>
       <div class="ai-review-card__staff"><span>מדריך: <b>${txt(a.instructors)}</b></span><span>מאשר: <b>${txt(a.approver_name)}</b></span></div>
       <div class="ai-review-card__footer"><div class="ai-review-card__counts">${c.groups ? `<span>${c.groups} קבוצות שהוגשו</span>${c.submitted?`<span class="ai-review-pending">${c.submitted} ממתינות</span>`:''}${c.approved?`<span>${c.approved} מאושרות</span>`:''}${c.needs_fix+c.rejected?`<span>${c.needs_fix+c.rejected} לטיפול</span>`:''}`:'<span>אין רעיונות שהוגשו</span>'}</div><button type="button" class="ds-btn ds-btn--sm ${c.submitted?'ds-btn--primary':'ds-btn--ghost'}" data-ai-open="${escapeHtml(a.row_id)}">${c.submitted?'בדיקת רעיונות':'פרטי הפעילות'} <span aria-hidden="true">‹</span></button></div></li>`;
-    }).join('')}</ul>`:dsEmptyState('אין פעילויות תואמות לסינון')}
+    }).join('')}</ul>`:dsEmptyState('אין פעילויות תואמות לסינון')}</div>
     </section>`;
 }
 
@@ -414,22 +414,25 @@ function trackingHtml() {
   const rows = filterTracking(view.tracking, view.filters);
   const select = (key, label) => `<select class="ds-input ds-input--sm" data-ai-filter="${key}" aria-label="${label}">
     <option value="">${label}</option>${options[key].map((value) => `<option value="${escapeHtml(value)}"${view.filters[key] === value ? ' selected' : ''}>${escapeHtml(value)}</option>`).join('')}</select>`;
-  const sum = key => rows.reduce((total, row) => total + (Number(row[key]) || 0), 0);
-  const summary = [[rows.length,'פעילויות'],[sum('groups'),'קבוצות'],[sum('submitted'),'הוגשו'],[sum('pending'),'ממתינים'],[sum('approved'),'מאושרים'],[sum('needs_fix')+sum('rejected'),'לטיפול']];
-  const metrics = [['groups','קבוצות'],['submitted','הוגשו'],['pending','ממתינים'],['approved','מאושרים'],['needs_fix','לתיקון'],['rejected','לא אושרו']];
+  // submitted counts distinct groups with at least one submitted version, not drafts.
+  const metrics = [['submitted','קבוצות'],['pending','ממתינים לבדיקה'],['approved','מאושרים'],['attention','לטיפול']];
+  const metricValue = (row, key) => key === 'attention'
+    ? (Number(row.needs_fix) || 0) + (Number(row.rejected) || 0)
+    : Number(row[key]) || 0;
+  const summary = [[rows.length,'פעילויות','activities'], ...metrics.map(([key,label]) => [rows.reduce((total,row) => total + metricValue(row,key),0),label,key])];
   const txt = value => escapeHtml(value || '—');
-  return `<div class="ai-tracking-counts">${summary.map(([n,label])=>`<div class="ai-count"><strong>${n}</strong><span>${label}</span></div>`).join('')}</div>
+  return `<div class="ai-tracking-counts">${summary.map(([n,label,key])=>`<div class="ai-count ai-track-summary--${key}${n===0?' ai-track-zero':''}"><strong>${n}</strong><span>${label}</span></div>`).join('')}</div>
     <div class="ai-filters ai-tracking-filters">
     <input type="search" class="ds-input ds-input--sm" data-ai-filter="q" value="${escapeHtml(view.filters.q)}" placeholder="חיפוש בית ספר, מדריך או קורס" aria-label="חיפוש">
     ${select('school', 'בית ספר')}${select('activity_name', 'קורס')}${select('approver_name', 'מנהל מאשר')}
     <label class="ai-check"><input type="checkbox" data-ai-filter="pendingOnly" ${view.filters.pendingOnly ? 'checked' : ''}> ממתינים בלבד</label>
     <button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-ai-export ${rows.length ? '' : 'disabled'}>ייצוא לאקסל</button></div>
-    ${rows.length ? `<div class="ai-tracking-scroll" tabindex="0" aria-label="טבלת מעקב פעילויות"><table class="ds-table ai-table ai-tracking-table" dir="rtl"><thead><tr><th>פעילות</th><th>צוות</th><th>מימון</th><th>מצב הקבוצות</th></tr></thead>
+    <div data-ai-tracking-results>${rows.length ? `<div class="ai-tracking-scroll" tabindex="0" aria-label="טבלת מעקב פעילויות"><table class="ds-table ai-table ai-tracking-table" dir="rtl"><thead><tr><th>פעילות</th><th>מדריך</th><th>מימון</th><th>מצב הקבוצות</th></tr></thead>
       <tbody>${rows.map(row => `<tr><td><strong>${txt(row.school)}</strong><span class="ai-track-sub">${txt(row.activity_name)} · ${txt(row.grade)}</span></td>
-      <td><span class="ai-track-sub">מדריך</span>${txt(row.instructors)}<span class="ai-track-sub">מאשר</span>${txt(row.approver_name)}</td>
+      <td>${txt(row.instructors)}</td>
       <td>${txt(cleanTrackingFunding(row.funding))}</td>
-      <td><div class="ai-track-metrics">${metrics.map(([key,label])=>`<span class="ai-track-metric ai-track-metric--${key}"><strong>${Number(row[key])||0}</strong><small>${label}</small></span>`).join('')}</div></td></tr>`).join('')}</tbody></table></div>`
-    : dsEmptyState('אין נתונים להצגה')}`;
+      <td><div class="ai-track-metrics">${metrics.map(([key,label])=>`<span class="ai-track-metric ai-track-metric--${key}${metricValue(row,key)===0?' ai-track-zero':''}"><strong>${metricValue(row,key)}</strong><small>${label}</small></span>`).join('')}</div></td></tr>`).join('')}</tbody></table></div>`
+    : dsEmptyState('אין נתונים להצגה')}</div>`;
 
 }
 
@@ -537,6 +540,29 @@ function exportTracking() {
   downloadBlob(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `אישור_רעיונות_${stamp}.xlsx`);
 }
 
+// Refresh only the result regions; leave the live search and filter controls intact.
+function refreshSearchResults(root, kind) {
+  const template = document.createElement('template');
+  if (kind === 'review') {
+    if (view.tab !== 'approver' || view.openRow) return;
+    template.innerHTML = reviewListHtml(view.work.approver || []);
+    for (const selector of ['[data-ai-review-results]', '[data-ai-review-count]']) {
+      const current = root.querySelector(selector), next = template.content.querySelector(selector);
+      if (current && next) current.replaceWith(next);
+    }
+    return;
+  }
+  if (view.tab !== 'tracking') return;
+  template.innerHTML = trackingHtml();
+  for (const selector of ['.ai-tracking-counts', '[data-ai-tracking-results]']) {
+    const current = root.querySelector(selector), next = template.content.querySelector(selector);
+    if (current && next) current.replaceWith(next);
+  }
+  const button = root.querySelector('[data-ai-export]');
+  const nextButton = template.content.querySelector('[data-ai-export]');
+  if (button && nextButton) button.disabled = nextButton.disabled;
+}
+
 function bindOnce(root) {
   if (root.__aiBound) return;
   root.__aiBound = true;
@@ -556,7 +582,8 @@ function bindOnce(root) {
     if (filter) {
       const key = filter.dataset.aiFilter;
       view.filters[key] = filter.type === 'checkbox' ? filter.checked : filter.value;
-      if (key !== 'q') view.rerender?.();
+      clearTimeout(view.searchTimer);
+      refreshSearchResults(root, 'tracking');
       return;
     }
     const pick = event.target.closest('[data-ai-pick]');
@@ -573,18 +600,14 @@ function bindOnce(root) {
     if (reviewSearch) {
       view.reviewFilters.q = reviewSearch.value;
       clearTimeout(view.searchTimer);
-      view.searchTimer = setTimeout(() => { if (view.tab !== 'approver' || view.openRow) return; view.rerender?.(); const input=root.querySelector('[data-ai-review-search]'); if(input){input.focus();input.setSelectionRange(input.value.length,input.value.length);} },200);
+      view.searchTimer = setTimeout(() => refreshSearchResults(root, 'review'), 200);
       return;
     }
     const filter = event.target.closest('[data-ai-filter="q"]');
     if (!filter) return;
     view.filters.q = filter.value;
     clearTimeout(view.searchTimer);
-    view.searchTimer = setTimeout(() => {
-      view.rerender?.();
-      const input = root.querySelector('[data-ai-filter="q"]');
-      if (input) { input.focus(); input.setSelectionRange(input.value.length, input.value.length); }
-    }, 200);
+    view.searchTimer = setTimeout(() => refreshSearchResults(root, 'tracking'), 200);
   });
 
   root.addEventListener('click', (event) => {

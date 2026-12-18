@@ -222,10 +222,58 @@ test('tracking compacts columns and removes duplicate funding from display and e
   fakeApi({ tracker:true }, {}, [row]);
   const root = await mount();
   assert.equal(root.querySelectorAll('.ai-tracking-table th').length,4);
-  assert.equal(root.querySelectorAll('.ai-tracking-counts .ai-count').length,6);
+  assert.equal(root.querySelectorAll('.ai-tracking-counts .ai-count').length,5);
+  const metrics = [...root.querySelectorAll('.ai-track-metric')];
+  assert.deepEqual(metrics.map(el => el.querySelector('small').textContent), ['קבוצות','ממתינים לבדיקה','מאושרים','לטיפול']);
+  assert.deepEqual(metrics.map(el => Number(el.querySelector('strong').textContent)), [2,1,1,0]);
+  assert.ok(metrics[3].classList.contains('ai-track-zero'));
+  assert.deepEqual([...root.querySelectorAll('.ai-tracking-counts .ai-count strong')].map(el => Number(el.textContent)), [1,2,1,1,0]);
   assert.match(root.querySelector('tbody').textContent,/גפן · עירייה/);
   assert.doesNotMatch(root.querySelector('tbody').textContent,/גפן · גפן/);
   assert.equal(logic.trackingExportRows([row])[1][5],'גפן · עירייה');
+});
+
+test('tracking counts only submitted groups and combines returned and rejected decisions', async () => {
+  fakeApi({ tracker:true }, {}, [{school:'א',groups:8,submitted:5,pending:2,approved:1,needs_fix:1,rejected:1}]);
+  const root = await mount();
+  assert.deepEqual([...root.querySelectorAll('.ai-track-metric strong')].map(el => Number(el.textContent)), [5,2,1,2]);
+  assert.deepEqual([...root.querySelectorAll('.ai-tracking-counts .ai-count strong')].map(el => Number(el.textContent)), [1,5,2,1,2]);
+});
+
+test('tracking search preserves input identity and manager filter while hiding manager in rows', async () => {
+  fakeApi({ tracker:true }, {}, [{school:'אלון',approver_name:'מנהל א',submitted:1,pending:1},{school:'ברוש',approver_name:'מנהל ב'}]);
+  const root = await mount();
+  const input = root.querySelector('[data-ai-filter="q"]');
+  const manager = root.querySelector('[data-ai-filter="approver_name"]');
+  assert.match(manager.textContent,/מנהל א/);
+  assert.doesNotMatch(root.querySelector('tbody').textContent,/מנהל א|מנהל ב/);
+  input.focus();
+  input.value = 'אל';
+  input.dispatchEvent(new dom.window.Event('input',{bubbles:true}));
+  await new Promise(resolve => setTimeout(resolve,260));
+  assert.equal(root.querySelector('[data-ai-filter="q"]'),input);
+  assert.equal(root.querySelector('[data-ai-filter="approver_name"]'),manager);
+  assert.equal(document.activeElement,input);
+  assert.equal(root.querySelectorAll('tbody tr').length,1);
+  assert.match(root.querySelector('tbody').textContent,/אלון/);
+  input.value = '';
+  input.dispatchEvent(new dom.window.Event('input',{bubbles:true}));
+  await new Promise(resolve => setTimeout(resolve,260));
+  assert.equal(root.querySelectorAll('tbody tr').length,2);
+});
+
+test('review search preserves input while updating cards', async () => {
+  fakeApi({ approver:true }, {approver:[activity({row_id:'R1',school:'אלון'}),activity({row_id:'R2',school:'ברוש'})]});
+  const root = await mount();
+  const input = root.querySelector('[data-ai-review-search]');
+  input.focus();
+  input.value = 'אל';
+  input.dispatchEvent(new dom.window.Event('input',{bubbles:true}));
+  await new Promise(resolve => setTimeout(resolve,260));
+  assert.equal(root.querySelector('[data-ai-review-search]'),input);
+  assert.equal(document.activeElement,input);
+  assert.equal(root.querySelectorAll('.ai-review-card').length,1);
+  assert.match(root.querySelector('[data-ai-review-count]').textContent,/1 מתוך 2/);
 });
 
 test('tracking removes dates from screen and deduplicates composite funding', async () => {
