@@ -55,6 +55,9 @@ mkdirSync(join(dist, 'assets'), { recursive: true });
 cpSync(join(root, 'frontend', 'assets'), join(dist, 'assets'), { recursive: true });
 cpSync(join(root, 'frontend', 'public'), dist, { recursive: true });
 
+// The converter is a self-contained static HTML file; preserve it verbatim.
+cpSync(join(root, 'frontend', 'presentation-converter'), join(dist, 'presentation-converter'), { recursive: true });
+
 // Attendance V2 is an independent static PWA (own manifest/sw.js, no Vite processing) — copy verbatim.
 const attendanceDir = join(root, 'attendance');
 if (existsSync(attendanceDir)) {

@@ -1181,7 +1181,7 @@ function shell(content) {
   // This is limited to authorized users; the feedback server enforces read-only.
   const regularNav = effectiveRoutes()
     .filter((route) =>
-      routeAllowedByRole(route) && (
+      routeAllowedByRole(route) && !(isAdminUser && ['impact-feedback', ACTIVITY_IDEAS_ROUTE].includes(route)) && (
         route === 'impact-feedback' || route === PERSONAL_EDUCATION_ROUTE || route === GEFEN_TENDER_ROUTE || (
           !hiddenSet.has(route) &&
           !contextualSet.has(route) &&
@@ -1206,7 +1206,7 @@ function shell(content) {
   }).join('');
   const nav = isInstructorUser ? instructorNav : regularNav;
   const posterPlacement = posterNavigationPlacement(state.user);
-  const posterNavBtn = ['admin-management', 'manager-sidebar', 'instructor-spacetech', 'logo-management'].includes(posterPlacement)
+  const posterNavBtn = !isAdminUser && ['admin-management', 'manager-sidebar', 'instructor-spacetech', 'logo-management'].includes(posterPlacement)
     ? '<button type="button" class="shell-nav__btn" data-poster-manager-nav="true">פוסטרים</button>'
     : '';
   const attendanceNavBtn = isAdminUser

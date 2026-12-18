@@ -12,7 +12,9 @@ const ADMIN_HUB_ROUTES = new Set([
   'israa-management',
   'personal-reports',
   'finance',
-  'permissions'
+  'permissions',
+  'impact-feedback',
+  'activity-ideas'
 ]);
 
 function normalize(value) {
