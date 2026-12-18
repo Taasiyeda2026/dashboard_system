@@ -49,9 +49,23 @@ async function rpc(name, args = {}) {
   return data;
 }
 
+let scopedWorkspaceSupported = true;
+async function workspace(view, activityId = null) {
+  if (!scopedWorkspaceSupported) return rpc('activity_ideas_workspace', { p_view: view });
+  const { data, error } = await (await client()).rpc('activity_ideas_workspace', {
+    p_view: view, p_activity_row_id: activityId
+  });
+  if (error?.code === 'PGRST202') {
+    scopedWorkspaceSupported = false;
+    return rpc('activity_ideas_workspace', { p_view: view });
+  }
+  if (error) throw new Error(translateIdeasError(error), { cause: error });
+  return data;
+}
+
 export const ideasApi = {
   access: () => rpc('activity_ideas_access'),
-  workspace: (view) => rpc('activity_ideas_workspace', { p_view: view }),
+  workspace,
   async researchGroups() {
     const { data, error } = await (await client()).rpc('research_group_workspace', { p_action: 'approvals' });
     if (error?.code === 'PGRST202') return {};

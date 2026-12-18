@@ -10,6 +10,9 @@ select jsonb_build_object(
     'id',a.id,'code',a.gefen_number,'funding',a.funding,'funding_sources',a.funding_sources,'needs_review',a.is_required,
     'active_groups',(select count(*) from central_poster_private.research_groups g join central_poster_private.posters p on p.id=g.poster_id
       where g.activity_row_id=a.row_id and p.deleted_at is null and p.archived_at is null),
+    'unlinked_posters',(select count(*) from central_poster_private.posters p where p.activity_id=a.row_id
+      and p.deleted_at is null and p.archived_at is null
+      and not exists (select 1 from central_poster_private.research_groups g where g.poster_id=p.id)),
     'members',(select coalesce(sum(jsonb_array_length(g.members)),0) from central_poster_private.research_groups g
       join central_poster_private.posters p on p.id=g.poster_id where g.activity_row_id=a.row_id and p.deleted_at is null and p.archived_at is null),
     'unique_codes',(select count(distinct code) from central_poster_private.posters p
@@ -22,5 +25,6 @@ select jsonb_build_object(
     where program='portzot-derech' and season='school_2027'),
   'tech_fields',(select count(*) from public.activity_idea_templates where fields @> '[{"key":"technology"}]'),
   'safety_conditional',(select fields @> '[{"key":"safety_fit","conditional":"topic"}]' from public.activity_idea_templates where template_key='ai'),
+  'scoped_refresh',to_regprocedure('public.activity_ideas_workspace(text,text)') is not null,
   'on_submit',to_regprocedure('public.submit_activity_idea_group(text,uuid,boolean)') is not null
 ) result

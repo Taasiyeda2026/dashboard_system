@@ -32,13 +32,18 @@ if(phase==='audit') {
   report(await query(readFileSync(root+'/verify.sql','utf8')));
 } else {
   const before=(await query(readFileSync(root+'/verify.sql','utf8')))[0]?.result;
-  if(!before?.immediate_sync || before.activity1394?.template_key!=='ai')
-    throw Error('Existing production submission or activity configuration differs from the reviewed update');
+  if(!before?.on_submit || before.tech_fields!==0 || before.safety_conditional!==true)
+    throw Error('Production prerequisites differ from the reviewed approval workflow');
   report(before);
-  if(before.rule_installed) process.exit(0);
-  const migration=readFileSync('supabase/migrations/20261219130000_ai_safety_funding_rule.sql','utf8')
+  try {
+    report({schedule:await query("select schedule,active from cron.job where jobname='research-group-sync'")});
+  } catch {
+    console.log('Existing connection did not expose the scheduler row');
+  }
+  if(before.scoped_refresh) process.exit(0);
+  const migration=readFileSync('supabase/migrations/20261219143000_research_approval_workflow.sql','utf8')
     .replace(/^begin;\s*/,'').replace(/\s*commit;\s*$/,'');
-  await post('migrations',{name:'ai_safety_funding_rule',query:migration},
-    {'Idempotency-Key':'20261219130000-ai-safety-funding'});
+  await post('migrations',{name:'research_approval_workflow',query:"set local lock_timeout='4s';\n"+migration},
+    {'Idempotency-Key':'20261219143000-research-approval-workflow'});
   report(await query(readFileSync(root+'/verify.sql','utf8')));
 }

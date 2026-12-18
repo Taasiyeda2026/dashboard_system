@@ -328,10 +328,11 @@ test('local form language switches without losing drafts or changing activity de
   await tick();
   assert.equal(calls[0][3].name, 'مشروع جديد');
 });
-test('language selector is absent from approver view', async () => {
+test('the approver can switch the review fields to Arabic', async () => {
   fakeApi({ approver: true }, { approver: [activity({ ideas: [idea({status:'submitted'})] })] });
   const root = await mount();
-  assert.equal(root.querySelector('[data-ai-language]'), null);
+  root.querySelector('[data-ai-language="ar"]').click();
+  assert.match(root.textContent, /بانتظار المراجعة/);
 });
 
 test('unified fields use stable bilingual product values and block incomplete submission', async () => {
@@ -448,7 +449,7 @@ test('linked submission failure does not send notifications', async () => {
   const root = await mount();
   root.querySelector('[data-ai-submit]').click();
   await tick();
-  assert.deepEqual(calls.map(([action]) => action), ['saveIdea', 'submit']);
+  assert.deepEqual(calls.map(([action]) => action), ['submit']);
   assert.match(document.body.textContent, /לא ניתן היה לעדכן את הרעיון/);
 });
 
@@ -473,4 +474,30 @@ test('AI safety is one funding-dependent field in the instructor and manager vie
   root.querySelector('[data-ai-language="ar"]').click();
   assert.match(root.textContent, /العلاقة بمجال السلامة/);
   assert.doesNotMatch(root.textContent, /טכנולוגיה ישנה/);
+});
+
+test('a second click during submission does not submit again or load other activities', async () => {
+  const row = activity({ ideas: [idea({ researchGroup: { groupNo: 1, groupName: 'הקבוצה' },
+    payload: { members: 'שם לבדיקה', name: 'מיזם לבדיקה' } })] });
+  fakeApi({ instructor: true });
+  const reads = [];
+  ideasApi.workspace = async (role, id) => {
+    reads.push([role, id]);
+    return { activities: [row], includes_research_groups: true };
+  };
+  ideasApi.researchGroups = async () => assert.fail('linked information is already present');
+  let completeSubmission;
+  ideasApi.submit = async (...args) => {
+    calls.push(['submit', ...args]);
+    return new Promise(resolve => { completeSubmission = resolve; });
+  };
+  const root = await mount();
+  assert.match(root.textContent, /שם לבדיקה/);
+  root.querySelector('[data-ai-submit]').click();
+  root.querySelector('[data-ai-submit]').click();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.deepEqual(calls, [['submit', 'R1', 'i1']]);
+  completeSubmission({ submitted: 1 });
+  await tick();
+  assert.deepEqual(reads, [['instructor', null], ['instructor', 'R1']]);
 });
