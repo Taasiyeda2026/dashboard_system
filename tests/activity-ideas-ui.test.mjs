@@ -385,3 +385,24 @@ test('Portzot linked draft keeps its actual type and can submit before the full 
   await tick();
   assert.deepEqual(calls, [['submit', 'R1', 'i1']]);
 });
+
+test('an imported draft shows the existing answers and the instructor completes the gaps', async () => {
+  const product = { key: 'product_type', label: 'סוג המוצר', type: 'select', required: true, options: ['מוצר פיזי'] };
+  const technology = { key: 'technology', label: 'טכנולוגיה', type: 'text', required: true };
+  const group = { groupNo: 6, groupName: 'קבוצה מחוברת', posterId: 'poster-3', importedProductType: 'מוצר חכם' };
+  fakeApi({ instructor: true }, { instructor: [activity({
+    template: { label: 'פורצות דרך', fields: [...fields, product, technology] },
+    ideas: [idea({ payload: { name: 'תשובת תלמידים', members: 'שם לדוגמה', product_type: 'מוצר חכם' } })],
+  })] }, [], { i1: group });
+  const root = await mount();
+  assert.match(root.textContent, /תשובת תלמידים/);
+  assert.match(root.textContent, /מוצר חכם/);
+  assert.equal(root.querySelector('[data-ai-field="name"]'), null);
+  assert.equal(root.querySelector('[data-ai-field="product_type"]'), null);
+  root.querySelector('[data-ai-field="technology"]').value = 'חיישן';
+  root.querySelector('[data-ai-submit]').click();
+  await tick();
+  assert.equal(calls[0][0], 'saveIdea');
+  assert.equal(calls[0][3].technology, 'חיישן');
+  assert.deepEqual(calls.at(-1), ['submit', 'R1', 'i1']);
+});
