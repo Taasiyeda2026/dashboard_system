@@ -341,3 +341,38 @@ test('status-only close ignores catalog metadata drift until the user actually c
     assert.equal(Object.hasOwn(saved[0].changes, key), false, `${key} must not be synthesized by a status-only save`);
   }
 });
+
+test('editor loads the canonical schools when the summary opens with an empty catalog', async () => {
+  const row = {
+    row_id: 'qa-beer-sheva', activity_season: 'school_2027', activity_type: 'course',
+    activity_name: 'פעילות בדיקה', status: 'פתוח', school: 'עירוני ג׳ מקיף',
+    school_id: 244, authority: 'באר שבע', authority_id: 271
+  };
+  document.body.innerHTML = `<main>${activityWorkDrawerHtml(row, {
+    canEdit: true, canDirectEdit: true, settings: { dropdown_options: {} }
+  })}</main>`;
+  const root = document.querySelector('main');
+  const form = root.querySelector('[data-drawer-form]');
+  assert.equal(form.querySelector('[data-school-link-error]').hidden, true);
+
+  const api = {
+    activityLocationCatalog: async () => ({
+      authorities: ['באר שבע'],
+      authority_records: [{ id: '271', name: 'באר שבע' }],
+      school_records: [
+        { school_id: '244', authority_id: '271', name: 'עירוני ג׳ מקיף' },
+        { school_id: '245', authority_id: '271', name: 'בית ספר נוסף' },
+        { school_id: '246', authority_id: '272', name: 'בית ספר מרשות אחרת' }
+      ]
+    })
+  };
+  bindActivityEditForm(root, { api, appState: { activityPeriodTab: 'school_2027' } });
+  form.querySelector('[data-action="start-edit"]').click();
+  await Promise.resolve();
+  assert.equal(form.querySelector('[data-school-link-error]').hidden, true);
+  assert.equal(form.querySelector('[name="school_id"]').value, '244');
+  assert.deepEqual(
+    Array.from(form.querySelectorAll('[data-role="activity-school-options"] [data-school-id]'), (option) => option.dataset.schoolId),
+    ['244', '245']
+  );
+});

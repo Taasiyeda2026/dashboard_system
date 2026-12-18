@@ -1,3 +1,4 @@
+import { ensureSchoolAuthorityCatalogInState } from './school-catalog-bootstrap-hotfix.js';
 import { activeContact, directoryContact } from './screens/shared/school-2027-contact.js';
 import { persistNewClientContact } from './client-contact-persistence.js';
 import { activityGrant, activityKeys, activityUserForPeriod } from './activity-policy.js';
@@ -536,15 +537,20 @@ async function enrichActivitiesWithFundingSources(rows = []) {
   });
 }
 
-async function saveActivityFundingSources(activityRow = {}, source = {}) {
-  if (!Object.prototype.hasOwnProperty.call(source, 'funding_sources')) return;
-  const activityId = String(activityRow?.id || '').trim();
-  if (!activityId) throw new Error('activity_funding_missing_activity_id');
-  const requested = (Array.isArray(source.funding_sources) ? source.funding_sources : [])
+function normalizeActivityFundingChange(fundingSources) {
+  const requested = (Array.isArray(fundingSources) ? fundingSources : [])
     .map((item) => typeof item === 'string' ? { funding_source_id: item, amount: null } : item)
     .map((item) => ({ funding_source_id: String(item?.funding_source_id || item?.id || '').trim(), amount: item?.amount === '' || item?.amount == null ? null : Number(item.amount) }))
     .filter((item) => item.funding_source_id);
   if (new Set(requested.map((item) => item.funding_source_id)).size !== requested.length) throw new Error('duplicate_activity_funding_source');
+  return requested;
+}
+
+async function saveActivityFundingSources(activityRow = {}, source = {}) {
+  if (!Object.prototype.hasOwnProperty.call(source, 'funding_sources')) return;
+  const activityId = String(activityRow?.id || '').trim();
+  if (!activityId) throw new Error('activity_funding_missing_activity_id');
+  const requested = normalizeActivityFundingChange(source.funding_sources);
   const ids = requested.map((item) => item.funding_source_id);
   if (ids.length) {
     const { data: sources, error: sourceError } = await supabase.from('funding_sources').select('id,name,is_active').in('id', ids);
@@ -586,7 +592,7 @@ async function readActivitiesFromSupabase(filters = {}) {
 
 export function filterCoreActivitiesRows(rows = [], filters = {}) {
   return (Array.isArray(rows) ? rows : [])
-      .filter((row) => !isPrivateIsraaActivity(row))
+      .filter((row) => !isPrivateIsraaActivity(row) && !isActivityDeleted(row))
       .filter((row) => filters?.include_all_periods ? true : activityMatchesPeriodKey(row, filters?.activity_period || currentGlobalActivityPeriod()))
       .filter((row) => filters?.include_inactive ? true : !isActivityInactive(row))
       .filter((row) => rowMatchesActivitiesFilters(row, filters));
@@ -6035,7 +6041,8 @@ async function updateActivityInSupabase(payload = {}) {
   const sourceSheet = String(payload?.source_sheet || 'activities').trim() || 'activities';
   if (!rowId) throw new Error('missing_row_id');
   const submittedChanges = payload?.changes || {};
-  if (Object.keys(submittedChanges).length === 1 && Object.prototype.hasOwnProperty.call(submittedChanges, 'status')) {
+  if (!Object.hasOwn(payload || {}, 'closingPrivateNote') && Object.keys(submittedChanges).length === 1
+      && Object.prototype.hasOwnProperty.call(submittedChanges, 'status')) {
     const status = String(submittedChanges.status || '').trim();
     if (!status) throw new Error('invalid_activity_status');
     return updateActivityStatusOnly({ rowId, status });
@@ -6136,6 +6143,7 @@ async function updateActivityInSupabase(payload = {}) {
     const notesOnlyNormalized = normalizeActivityRow(notesOnlyRow || {});
     return { ok: true, RowID: rowId, row_id: rowId, source_sheet: 'activities', row: notesOnlyNormalized };
   }
+  const closing = is2027Activity && changes.status === CLOSED_STATUS;
   const debugPayload = { source_sheet: sourceSheet, source_row_id: rowId, changes };
   const { data: rowIdMatches, error: rowIdMatchesError } = await supabase
     .from('activities')
@@ -6172,7 +6180,16 @@ async function updateActivityInSupabase(payload = {}) {
   if (originalCancellations && Object.hasOwn(changes, 'billing_cancelled_meetings')) {
     update = update.eq('billing_cancelled_meetings', JSON.stringify(originalCancellations));
   }
-  const { data, error } = await update.select('*').maybeSingle();
+  const { data, error } = closing
+    ? await supabase.rpc('save_and_close_activity', {
+        p_row_id: rowId,
+        p_changes: changes,
+        p_meeting_notes: meetingNotes,
+        p_funding_sources: fundingSourcesChange === undefined ? null : normalizeActivityFundingChange(fundingSourcesChange),
+        p_original_cancellations: originalCancellations ?? null,
+        p_private_note: payload.closingPrivateNote ?? null
+      }).single()
+    : await update.select('*').maybeSingle();
   if (error) {
     const authContext = await buildActivityMutationAuthContext();
     // eslint-disable-next-line no-console
@@ -6224,8 +6241,9 @@ async function updateActivityInSupabase(payload = {}) {
     throw dbVerifyError;
   }
   const normalized = normalizeActivityRow({ ...(data || {}), ...(freshDbRow || {}) });
-  if (fundingSourcesChange !== undefined) await saveActivityFundingSources(data || {}, { funding_sources: fundingSourcesChange });
-  if (hasMeetingNotes) {
+  if (closing && Object.hasOwn(payload, 'closingPrivateNote')) normalized.private_note = payload.closingPrivateNote;
+  if (!closing && fundingSourcesChange !== undefined) await saveActivityFundingSources(data || {}, { funding_sources: fundingSourcesChange });
+  if (!closing && hasMeetingNotes) {
     await upsertMeetingNotesToSupabase(rowId, meetingNotes);
   }
   invalidateAllActivitiesRowsCache();
@@ -8090,6 +8108,7 @@ export const api = {
     deletePersistedCacheByPrefixes(['activities:']);
     return { ok: true, row: data || row };
   },
+  activityLocationCatalog: () => ensureSchoolAuthorityCatalogInState(state),
   activityDetail: (source_row_id, source_sheet) => readActivityDetailFromSupabase(source_row_id, source_sheet),
   activityDates: (source_row_id, source_sheet) => readActivityDatesFromSupabase(source_row_id, source_sheet),
   contactsForSchool: readContactsForSchoolActivity,
@@ -9500,8 +9519,12 @@ export const api = {
     if (hasPrivateNote && userRole !== 'operation_manager') throw new Error('forbidden_private_note');
     const privateNote = changes.operations_private_notes;
     delete changes.operations_private_notes;
-    const result = await updateActivityInSupabase({ ...payload, changes });
-    if (hasPrivateNote) {
+    const closingWithPrivateNote = hasPrivateNote && String(changes.status || '').trim() === CLOSED_STATUS
+      && normalizeActivitySeason((await activityRowSeasonSnapshot(payload?.source_row_id || payload?.row_id || payload?.RowID))?.activity_season) === ACTIVITY_SEASON_SCHOOL_2027;
+    const result = await updateActivityInSupabase({
+      ...payload, changes, ...(closingWithPrivateNote ? { closingPrivateNote: String(privateNote || '') } : {})
+    });
+    if (hasPrivateNote && !closingWithPrivateNote) {
       await api.savePrivateNote({ source_row_id: payload?.source_row_id || payload?.row_id || payload?.RowID, note: privateNote });
       if (result?.row) result.row.private_note = String(privateNote || '');
     }

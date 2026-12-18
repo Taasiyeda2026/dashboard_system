@@ -145,6 +145,7 @@ export async function ensureSchoolAuthorityCatalogInState(state) {
         d.school = catalog.schools;
         d.schools = catalog.schools;
         d.school_records = catalog.school_records;
+        d.school_catalog_loaded = true;
       }
       if (catalog.authority_records.length) {
         d.authority = catalog.authorities;

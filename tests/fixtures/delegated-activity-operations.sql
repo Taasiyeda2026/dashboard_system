@@ -63,6 +63,11 @@ create function qa_preview() returns jsonb language sql security definer as $$
   select scheduling_manual_private.prepare('DELEGATED',100,'[]',null,null,'confirm',null,null)
 $$;
 create function qa_assert(p boolean) returns void language plpgsql as $$begin if p is distinct from true then raise exception 'failed QA assertion'; end if; end$$;
+\if :{?lifecycle_test}
+drop trigger trg_hard_delete_activity_after_deleted_status on public.activities;
+\ir ../../supabase/migrations/20261218125946_separate_activity_closure_and_deletion.sql
+select set_config('qa.lifecycle','true',true);
+\endif
 set local role authenticated;
 do $$
 declare actor text; rid text; result jsonb; new_row text;
@@ -137,9 +142,21 @@ begin
     exception when insufficient_privilege then null; end;
     perform qa_actor('8000');
     perform public.review_activity_request(result->>'request_id','approved');
-    perform qa_assert((select status='סגור' from activities where row_id=new_row));
+    if current_setting('qa.lifecycle',true)='true' then
+      perform qa_assert(not exists(select from activities where row_id=new_row));
+    else
+      perform qa_assert((select status='סגור' from activities where row_id=new_row));
+    end if;
   end loop;
   perform qa_actor('6000');
   perform qa_assert(public.app_has_permission('view_operations_management'));
 end $$;
+\if :{?lifecycle_test}
+reset role;
+do $$begin
+  assert (select count(*)=3 from activity_workflow.archives
+    where row_id='DELEGATED' and event_type='close' and restored_at is not null);
+  assert (select count(*)=3 from activities where activity_name like 'New %' and status='נמחק');
+end$$;
+\endif
 rollback;

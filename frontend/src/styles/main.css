@@ -3844,8 +3844,18 @@ select.ds-input {
   color: var(--ds-success);
 }
 
-.ds-activity-edit-status.is-error {
-  color: var(--ds-danger);
+.ds-activity-edit-status.is-error,
+.activity-school-picker__error {
+  color: #fff0f2;
+  background-color: #671e31;
+  border: 1px solid #ec8a9e;
+  border-radius: 6px;
+  padding: 5px 8px;
+  line-height: 1.45;
+}
+
+.activity-school-picker__error {
+  margin: 5px 0 0;
 }
 
 .ds-activity-edit-status.is-warning {
