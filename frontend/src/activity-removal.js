@@ -19,7 +19,7 @@ export function describeImpact(impact = {}) {
   return [impact.school, impact.activity_name, impact.row_id, impact.status,
     'מועדי מפגשים שחלפו ' + (impact.past_dates || 0),
     'מפגשים עם דיווח נוכחות ' + (impact.reported_meetings || 0),
-    ...labels, 'גם אישורים, נוכחות ונתוני כספים קיימים יישמרו. מסמכי תיאום והיסטוריית השליחה יישמרו. ההסרה אינה מבטלת הודעה שכבר נשלחה לבית הספר.', 'העברה לארכיון תסיר את הפעילות מהרשימות הפעילות ותשמור על ההיסטוריה והשיוכים.']
+    ...labels, 'גם אישורים, נוכחות ונתוני כספים קיימים יישמרו. מסמכי תיאום והיסטוריית השליחה יישמרו. ההסרה אינה מבטלת הודעה שכבר נשלחה לבית הספר.', 'הפעילות תוסר לצמיתות מהדשבורד ומהארכיון.']
     .filter(Boolean).join(' · ');
 }
 
@@ -29,7 +29,7 @@ export async function removeActivity({ api, button, rowId, request }) {
   let pending = false;
   try {
     const impact = await api.activityRemovalImpact(rowId);
-    const title = request ? 'בקשת מחיקת פעילות' : 'העברת פעילות לארכיון';
+    const title = request ? 'בקשת מחיקת פעילות' : 'מחיקת פעילות';
     const reason = window.prompt([title,describeImpact(impact),'סיבת המחיקה (חובה)'].join('\n'));
     if (reason === null) return false;
     if (!reason.trim()) {
@@ -43,7 +43,7 @@ export async function removeActivity({ api, button, rowId, request }) {
       showToast('בקשת המחיקה נשלחה לאישור', 'success');
       return false;
     }
-    if (!window.confirm('להעביר את הפעילות לארכיון? רק מנהל המערכת יוכל לשחזר אותה.')) return false;
+    if (!window.confirm('למחוק את הפעילות לצמיתות מהדשבורד ומהארכיון?')) return false;
     await api.deleteActivity(rowId,reason.trim());
     return true;
   } finally {

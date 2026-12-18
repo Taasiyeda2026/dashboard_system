@@ -635,9 +635,14 @@ export const exceptionsScreen = {
         appState: state,
         clearScreenDataCache,
         rerender,
-        onSaveSuccess: async ({ sourceSheet, sourceRowId, form }) => {
+        onSaveSuccess: async ({ sourceSheet, sourceRowId, changes, form }) => {
           detailCache.delete(`${sourceSheet || ''}|${sourceRowId || ''}`);
           clearScreenDataCache?.();
+          if (changes.status === 'סגור' || changes.status === 'נמחק') {
+            ui.closeDrawer?.();
+            rerender();
+            return;
+          }
           const statusEl = form?.querySelector?.('.ds-activity-edit-status');
           if (statusEl) {
             statusEl.textContent = 'הפעילות נשמרה בהצלחה. החריגה תוקנה ולכן הפעילות הוסרה ממסך החריגות.';

@@ -248,6 +248,8 @@ create temp table qa_history as select to_jsonb(a) val from activities a where i
 \ir ../../supabase/migrations/20261215131500_activity_role_requests.sql
 \if :{?delegated_test}
 \ir delegated-activity-operations.sql
+\elif :{?lifecycle_test}
+\ir activity-closure-deletion.sql
 \else
 insert into users(user_id,role,permissions) select k,k,'{"can_edit_direct":"yes","can_review_requests_2":"yes","can_request_edit_2":"yes"}' from unnest(array['admin','operation_manager','activities_manager','domain_manager','finance','business_development_manager','authorized_user','instructor']) k;
 insert into activities(row_id,activity_season,status,activity_name,notes,school,price) values('A','school_2027','פתוח','Program','first','School',120);

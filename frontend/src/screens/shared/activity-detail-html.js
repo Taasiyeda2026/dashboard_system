@@ -4,7 +4,7 @@ import { activityManagementPanelHtml, activityPlanningFactsHtml } from './activi
 import { escapeHtml } from './html.js';
 import { formatDateHe, formatDateHeWithWeekday, formatTimeShort, formatTimeRangeShort, formatActivityDateColumnsHe } from './format-date.js';
 import { activityManagerDisplayName, activityTypeDisplayLabel, activityTypeMatches, cleanActivityManagerName, getActivityCatalog, getManagerUsers, getContactsInstructorUsers, getRosterUsers, getValidInstructorUsers, humanDisplayText, INVALID_ACTIVITY_INSTRUCTOR_STATUS, validateInstructorBinding, NO_ACTIVITY_MANAGER_LABEL, normalizeActivityTypeKey, normalizeOneDayActivityType, resolveActivityInstructorName, resolveGradeOptions } from './activity-options.js';
-import { activityAllowsSecondInstructor, school2027ActivityStatusSelect, schoolBelongsToAuthority, schoolsForAuthority } from './activity-form-rules.js';
+import { activityAllowsSecondInstructor, school2027ActivityStatusSelect, schoolsForAuthority } from './activity-form-rules.js';
 import { resolveSchool2027Contact } from './school-2027-contact.js';
 import { ACTIVITY_SEASON_OPTIONS, ACTIVITY_SEASON_SCHOOL_2027, activityPeriodDisplayLabel, activitySeasonLabel, normalizeActivitySeason } from './summer-activity.js';
 import {
@@ -583,7 +583,10 @@ function blockAssignment(row, { settings = {} } = {}) {
   const grades = resolveGradeOptions(settings);
   const authorityId = String(row.authority_id || '').trim();
   const schools = schoolsForAuthority(schoolRecords, authorityId).map((school) => school.name || school.value).filter(Boolean);
-  const invalidSchoolLink = Boolean(row.school_id && authorityId && !schoolBelongsToAuthority(schoolRecords, row.school_id, authorityId));
+  const savedSchool = options.school_catalog_loaded
+    ? schoolRecords.find((school) => String(school.school_id) === String(row.school_id))
+    : null;
+  const invalidSchoolLink = Boolean(savedSchool && authorityId && String(savedSchool.authority_id) !== authorityId);
 
   return `
     <section class="activity-drawer__section activity-drawer__section--edit-group" data-mode="edit" hidden>
@@ -602,7 +605,7 @@ function blockAssignment(row, { settings = {} } = {}) {
             ${inputHtml({ name: 'school', value: row.school, type: 'search', attrs: `autocomplete="off" placeholder="חיפוש בית ספר…" data-role="activity-school" aria-autocomplete="list" aria-expanded="false"` })}
             <div class="activity-school-picker__menu" data-role="activity-school-options" role="listbox" hidden>${schools.map((school) => `<button type="button" role="option" data-school-name="${escapeHtml(school)}">${escapeHtml(school)}</button>`).join('')}</div>
           </div>
-          ${invalidSchoolLink ? '<p class="ds-error-text" role="alert">בית הספר השמור אינו שייך לרשות של הפעילות. יש לתקן את השיוך לפני השמירה.</p>' : ''}`
+          <p class="activity-school-picker__error" data-school-link-error role="alert"${invalidSchoolLink ? '' : ' hidden'}>${invalidSchoolLink ? 'בית הספר השמור משויך לרשות אחרת. יש לבחור בית ספר מהרשימה.' : ''}</p>`
         )}
         <input type="hidden" name="school_id" value="${escapeHtml(String(row.school_id || ''))}" data-role="activity-school-id">
         ${normalizeActivitySeason(row.activity_season) === ACTIVITY_SEASON_SCHOOL_2027 ? `

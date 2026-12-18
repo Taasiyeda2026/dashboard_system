@@ -1315,13 +1315,14 @@ function planningRowForActivity(state, row = {}) {
 
 function activityDrawerContent(row, canSeePrivateNotes, canEdit, canDirectEdit, canRequestEdit, canDeleteActivity, hideEmpIds, hideRowId, hideActivityNo, settings, { datesLoading = false, canSchedule = false, planningRow = null, state = null } = {}) {
   const privateNote = canSeePrivateNotes ? row.private_note || '—' : null;
+  const readOnlyArchive = activityPeriodKey(row) === ACTIVITY_SEASON_SCHOOL_2027 && isClosedActivity(row);
   return activityWorkDrawerHtml(row, {
     privateNote,
-    canEdit,
-    canDirectEdit,
-    canRequestEdit,
-    canDeleteActivity,
-    user: state?.user,
+    canEdit: canEdit && !readOnlyArchive,
+    canDirectEdit: canDirectEdit && !readOnlyArchive,
+    canRequestEdit: canRequestEdit && !readOnlyArchive,
+    canDeleteActivity: canDeleteActivity && !readOnlyArchive,
+    user: readOnlyArchive ? null : state?.user,
     canSchedule,
     canManagePhotoConsents: [true, 'true', 'yes', '1', 1].includes(state?.user?.permissions?.manage_photo_consents),
     hideEmpIds: !!hideEmpIds,
@@ -2635,6 +2636,13 @@ export const activitiesScreen = {
           if (entry?.data && typeof entry.data === 'object') Object.assign(entry.data, row || changes || {});
         },
         onSaveSuccess: async ({ sourceSheet, sourceRowId, changes, contentRoot }) => {
+          if (changes.status === 'סגור' || changes.status === 'נמחק') {
+            patchLocalRowFromSave({ sourceRowId, changes });
+            ui.closeDrawer?.();
+            rerenderLocal();
+            void scheduleQuietRefresh();
+            return;
+          }
           try {
             const rsp = await api.activityDetail(sourceRowId, sourceSheet || 'activities');
             const freshRow = rsp?.row;
@@ -2959,14 +2967,9 @@ export const activitiesScreen = {
           confirmBtn.disabled = true;
           confirmBtn.textContent = 'שומר…';
           try {
-            await api.saveActivity({
-              source_sheet: row.source_sheet || 'activities',
-              source_row_id: row.RowID || row.row_id,
-              changes: { status: 'פתוח' }
-            });
+            await api.restoreActivity(row.RowID || row.row_id);
             ui.closeModal?.();
             ui.closeDrawer?.();
-            patchLocalRowFromSave({ sourceRowId: row.RowID || row.row_id, changes: { status: 'פתוח' } });
             rerenderLocal();
             void scheduleQuietRefresh();
           } catch (_e) {
@@ -2987,9 +2990,9 @@ export const activitiesScreen = {
       const cachedDates  = getCachedActivityDates(summaryRow, state);
       const canDirectEdit = canDirectManageActivities(state);
       const canRequestEdit = canRequestActivityChanges(state);
-      const canReopenActivity = canDirectManageActivities(state)
-        && state.activityPeriodTab === 'archive'
-        && !isReadOnlyActivityRow(summaryRow);
+      const canReopenActivity = activityGrant(state.user, 'manage_activity_archive')
+        && activityPeriodKey(summaryRow) === ACTIVITY_SEASON_SCHOOL_2027
+        && isClosedActivity(summaryRow) && !isReadOnlyActivityRow(summaryRow);
       const settings = mergeSettingsWithFallback(
         state?.clientSettings || {},
         buildFallbackOptionsFromRows(activitiesRows)

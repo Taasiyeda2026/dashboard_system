@@ -85,7 +85,7 @@ function decodeFormRecords(value) {
   }
 }
 
-export function syncActivityEditLocation(form, { resetInvalidSchool = false } = {}) {
+export function syncActivityEditLocation(form, { resetInvalidSchool = false, selectedSchoolId = '' } = {}) {
   const authorityInput = form?.querySelector?.('[data-role="activity-authority"]');
   const authorityIdInput = form?.querySelector?.('[data-role="activity-authority-id"]');
   const schoolInput = form?.querySelector?.('[data-role="activity-school"]');
@@ -95,7 +95,10 @@ export function syncActivityEditLocation(form, { resetInvalidSchool = false } = 
 
   const authorityRecords = decodeFormRecords(form.dataset.authorityRecords);
   const schoolRecords = decodeFormRecords(form.dataset.schoolRecords);
-  const authority = resolveAuthorityRecord(authorityRecords, authorityInput.value);
+  const storedAuthority = form._initialLocationValues?.authority === authorityInput.value
+    ? form._initialLocationValues.authority_id
+    : '';
+  const authority = resolveAuthorityRecord(authorityRecords, storedAuthority || authorityInput.value);
   const authorityId = String(authority?.id || '').trim();
   authorityIdInput.value = authorityId;
 
@@ -104,12 +107,14 @@ export function syncActivityEditLocation(form, { resetInvalidSchool = false } = 
     schoolList.innerHTML = filteredSchools
       .map((school) => {
         const name = humanDisplayText(school?.name || school?.value);
-        return `<button type="button" role="option" data-school-name="${escapeHtml(name)}">${escapeHtml(name)}</button>`;
+        return `<button type="button" role="option" data-school-name="${escapeHtml(name)}" data-school-id="${escapeHtml(school.school_id ?? school.id ?? '')}">${escapeHtml(name)}</button>`;
       })
       .join('');
   }
 
-  let school = resolveSchoolRecord(schoolRecords, schoolInput.value || schoolIdInput.value, authorityId);
+  const storedSchool = resolveSchoolRecord(schoolRecords, schoolIdInput.value, authorityId);
+  const lookupSchool = selectedSchoolId || (storedSchool?.name === schoolInput.value ? schoolIdInput.value : schoolInput.value);
+  const school = resolveSchoolRecord(schoolRecords, lookupSchool, authorityId);
   if (!school && resetInvalidSchool) {
     schoolInput.value = '';
     schoolIdInput.value = '';
@@ -118,7 +123,6 @@ export function syncActivityEditLocation(form, { resetInvalidSchool = false } = 
     if (school) schoolInput.value = humanDisplayText(school?.name || school?.value);
   }
 
-  school = resolveSchoolRecord(schoolRecords, schoolInput.value || schoolIdInput.value, authorityId);
   const hasAuthorityText = Boolean(humanDisplayText(authorityInput.value));
   const hasSchoolText = Boolean(humanDisplayText(schoolInput.value));
   return {
@@ -177,7 +181,7 @@ export function activityEditLocationForSave(form) {
     .every((key) => Boolean(String(initialValues[key] || '').trim()));
   const locationNamesChanged = ['authority', 'school'].some((key) => (
     humanDisplayText(currentValues[key]) !== humanDisplayText(initialValues[key])
-  ));
+  )) || Boolean(currentValues.school_id && currentValues.school_id !== initialValues.school_id);
 
   if (hasCanonicalInitialLocation && !locationNamesChanged) {
     Object.entries(initialValues).forEach(([name, value]) => {
@@ -188,6 +192,51 @@ export function activityEditLocationForSave(form) {
   }
 
   return syncActivityEditLocation(form);
+}
+
+async function loadActivityEditLocationCatalog(form, loadCatalog) {
+  const authority = form.querySelector('[data-role="activity-authority"]');
+  const schoolInput = form.querySelector('[data-role="activity-school"]');
+  if (!authority || !schoolInput || form.dataset.locationCatalogLoading === 'yes'
+      || form.getAttribute('data-activity-season') !== 'school_2027') return;
+  form.dataset.locationCatalogLoading = 'yes';
+  authority.disabled = schoolInput.disabled = true;
+  let catalog;
+  try {
+    catalog = await loadCatalog();
+  } finally {
+    delete form.dataset.locationCatalogLoading;
+    authority.disabled = schoolInput.disabled = false;
+  }
+  if (!form.isConnected) return;
+  const warning = form.querySelector('[data-school-link-error]');
+  if (!catalog?.school_records.length || !catalog.authority_records.length) {
+    if (warning) {
+      warning.hidden = false;
+      warning.textContent = 'רשימת בתי הספר לא נטענה. ניתן לשמור שינויים ללא שינוי השיוך.';
+    }
+    form.dataset.locationCatalogUnavailable = 'yes';
+    return;
+  }
+  form.dataset.locationCatalogUnavailable = 'no';
+  form.dataset.authorityRecords = encodeURIComponent(JSON.stringify(catalog.authority_records));
+  form.dataset.schoolRecords = encodeURIComponent(JSON.stringify(catalog.school_records));
+  const current = captureActivityEditLocationValues(form);
+  if (authority.tagName === 'SELECT') {
+    const names = [...new Set([current.authority, ...catalog.authorities].filter(Boolean))];
+    const Option = form.ownerDocument.defaultView.Option;
+    authority.replaceChildren(new Option('—', ''), ...names.map((name) => new Option(name, name)));
+    authority.value = current.authority;
+  }
+  syncActivityEditLocation(form);
+  Object.entries(current).forEach(([name, value]) => { form.elements.namedItem(name).value = value; });
+  const savedSchool = catalog.school_records.find((school) => school.school_id === current.school_id);
+  const mismatch = Boolean(savedSchool && current.authority_id && savedSchool.authority_id !== current.authority_id);
+  if (warning) {
+    warning.hidden = !mismatch;
+    warning.textContent = mismatch ? 'בית הספר השמור משויך לרשות אחרת. יש לבחור בית ספר מהרשימה.' : '';
+  }
+  form.dataset.locationMismatch = mismatch ? 'yes' : 'no';
 }
 
 function drawerExportRow(form) {
@@ -659,8 +708,12 @@ export function bindActivityEditForm(contentRoot, {
     const changes = {};
     const initialValues = form._initialValues || {};
     const location = activityEditLocationForSave(form);
-    if (!location.valid) {
-      const message = 'יש לבחור רשות ובית ספר תקינים מתוך הרשימות המסוננות';
+    const locationChanged = Object.keys(activityEditLocationChanges(form._initialLocationValues, location.values)).length > 0;
+    if (!location.valid || (locationChanged && form.dataset.locationCatalogUnavailable === 'yes')
+        || (!locationChanged && form.dataset.locationMismatch === 'yes')) {
+      const message = form.dataset.locationCatalogUnavailable === 'yes'
+        ? 'לא ניתן לאמת שינוי בשיוך. יש לפתוח מחדש את העריכה ולנסות שוב.'
+        : 'יש לבחור רשות ובית ספר תקינים מתוך הרשימות המסוננות';
       setStatus(statusEl, 'is-error', message);
       showToast(message, 'error', 3000);
       return;
@@ -927,6 +980,9 @@ export function bindActivityEditForm(contentRoot, {
       // direct save) the returned row has passed the persistence verification.
       // Any later failure is a UI refresh failure, not a server/save failure.
       persistenceSucceeded = true;
+      const savedMessage = requestResult?.row?.status === 'סגור' && changes.status === 'סגור'
+        ? 'הפעילות נסגרה והועברה לארכיון'
+        : 'הפעילות נשמרה בהצלחה';
       const requestId = String(requestResult?.request_id || '').trim();
       const requestStatusText = requestId
         ? `✅ הבקשה נשלחה לאישור. סטטוס: ממתין לאישור · מזהה בקשה: ${requestId}`
@@ -934,11 +990,11 @@ export function bindActivityEditForm(contentRoot, {
       setStatus(
         statusEl,
         'is-success',
-        canDirectEdit ? '✅ הפעילות נשמרה בהצלחה' : requestStatusText
+        canDirectEdit ? savedMessage : requestStatusText
       );
       if (!canDirectEdit) form.dataset.lastEditRequestId = requestId;
       showToast(
-        canDirectEdit ? 'הפעילות נשמרה בהצלחה' : 'הבקשה נשלחה לאישור · סטטוס: ממתין לאישור',
+        canDirectEdit ? savedMessage : 'הבקשה נשלחה לאישור · סטטוס: ממתין לאישור',
         'success',
         3000
       );
@@ -1064,6 +1120,9 @@ export function bindActivityEditForm(contentRoot, {
         applyApprovedDrawerFixes(form);
         ensureExistingActivityNameSelected(form);
         captureFormInitialValues(form);
+        if (typeof api.activityLocationCatalog === 'function') {
+          void loadActivityEditLocationCatalog(form, api.activityLocationCatalog);
+        }
         const nameSel = form.querySelector('[data-role="activity-name-select"]');
         if (nameSel && nameSel.options.length < 2) {
           // eslint-disable-next-line no-console
@@ -1103,11 +1162,11 @@ export function bindActivityEditForm(contentRoot, {
         removeActivity({api, button:removalButton, rowId, request:removalButton.dataset.action==='request-delete'})
           .then(async removed => {
             if (!removed) return;
-            showToast('הפעילות הוסרה מהמסכים הפעילים', 'success', 2400);
+            showToast('הפעילות נמחקה מהדשבורד', 'success', 2400);
             clearScreenDataCache?.();
             ui?.closeDrawer?.();
             if (typeof onSaveSuccess === 'function') {
-              await onSaveSuccess({ sourceSheet: form.getAttribute('data-source-sheet') || '', sourceRowId: rowId, changes: { status: 'סגור' }, form, contentRoot });
+              await onSaveSuccess({ sourceSheet: form.getAttribute('data-source-sheet') || '', sourceRowId: rowId, changes: { status: 'נמחק' }, form, contentRoot });
             } else if (typeof rerender === 'function') {
               rerender();
             }
@@ -1198,7 +1257,7 @@ export function bindActivityEditForm(contentRoot, {
       const option = event.target.closest('[data-school-name]');
       if (!option || !schoolInput) return;
       schoolInput.value = option.dataset.schoolName || '';
-      syncActivityEditLocation(form);
+      syncActivityEditLocation(form, { selectedSchoolId: option.dataset.schoolId });
       setActivitySchoolPickerOpen(form, false);
     }, { signal });
     form._initialLocationValues = captureActivityEditLocationValues(form);
