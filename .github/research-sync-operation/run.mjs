@@ -1,14 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { createCipheriv, publicEncrypt, randomBytes } from 'node:crypto';
 
-const root = '.github/research-sync-operation';
+const root = process.env.RESEARCH_OP_ROOT || '.github/research-sync-operation';
 const publicKey = readFileSync(root + '/report-public.pem');
 const token = process.env.SUPABASE_ACCESS_TOKEN;
 const phase = readFileSync(root + '/phase.txt', 'utf8').trim();
 const migration = readFileSync('supabase/migrations/20261219104000_sync_existing_research_groups.sql', 'utf8');
 const migrationBody = migration.replace(/^begin;\s*/, '').replace(/\s*commit;\s*$/, '');
 const endpoint = 'https://api.supabase.com/v1/projects/szinlhjuwyiyszdpsdop/database/query';
-if (!token) throw Error('Existing Supabase binding is unavailable.');
+if (!token && phase !== 'sql') throw Error('Existing Supabase binding is unavailable.');
 
 function report(result) {
   const key = randomBytes(32);
@@ -56,39 +56,59 @@ const inventory = `
    ) report
 `;
 
-if (phase === 'inspect' || phase === 'rehearse') {
+function definition(name) {
+  return migration.split('create function '+name+'(')[1].split('as $$\n')[1].split('\n$$;')[0].trim();
+}
+
+function mappingQuery() {
+  const sourceMapper = definition('central_poster_private.poster_idea_fields')
+    .replace('with source as (', 'with args as (select n.program as course,n.state as state),source as (')
+    .replace(" as research\n  ),", " as research from args\n  ),")
+    .replace('from source\n', 'from source cross join args\n')
+    .replace('from project_answers\n','from project_answers cross join args\n')
+    .replace('from source cross join lateral','from source cross join args cross join lateral')
+    .replace("central_poster_private.nonempty_idea_fields(extracted.proposal)",
+      "(select coalesce(jsonb_object_agg(key,value),'{}') from jsonb_each(extracted.proposal) where jsonb_typeof(value)='string' and value #>> '{}' ~ '[^[:space:]]')");
+  const plan = definition('central_poster_private.research_sync_plan')
+    .replaceAll('target_poster','null::uuid').replaceAll('target_activity','null::bigint')
+    .replace("central_poster_private.poster_idea_fields(n.program,n.state) as sources", "mapped.sources")
+    .replace('    from native n', () => '    from native n cross join lateral ('+sourceMapper+') as mapped(sources)');
+  return `
+    with plan(poster_id,program,activity_id,activity_row_id,required,idea_id,decision,sources) as materialized (REPLACE_PLAN),
+    summary as (select program,decision,count(*) as groups,
+      count(*) filter (where required and idea_id is null and decision='eligible') as new_drafts,
+      count(*) filter (where required and idea_id is not null and decision='eligible') as existing_ideas,
+      count(*) filter (where required and idea_id is not null and decision='eligible'
+        and sources#>>'{group,idea}' is null) as new_links
+      from plan group by program,decision)
+    select jsonb_build_object(
+      'full',jsonb_build_object(
+        'fingerprint',encode(sha256(convert_to(coalesce((select jsonb_agg(to_jsonb(p)
+          order by p.poster_id,p.program,p.sources::text)::text from plan p),'[]'),'UTF8')),'hex'),
+        'groups',(select coalesce(jsonb_agg(to_jsonb(s) order by s.program,s.decision),'[]') from summary s)
+      ),
+      'groups1592',(select coalesce(jsonb_agg(jsonb_build_object(
+        'poster', p.poster_id, 'decision', p.decision, 'required',p.required,
+        'fields', (select coalesce(jsonb_agg(k order by k),'[]') from jsonb_object_keys(p.sources->'proposal') k),
+        'members', jsonb_array_length(p.sources->'members'), 'groupNamePresent',p.sources->>'groupName'<>''
+      ) order by p.poster_id),'[]') from plan p where p.activity_id=1592),
+      'migrationCompatibility',jsonb_build_object(
+        'approvalsProjection',strpos(pg_get_functiondef('public.research_group_workspace(text,jsonb)'::regprocedure),
+          $expected$'portzotCard',r.program='portzot-derech' and r.portzot_card is not null$expected$)>0,
+        'migrationHistory',to_regclass('supabase_migrations.schema_migrations') is not null,
+        'scheduler',to_regprocedure('cron.schedule(text,text,text)') is not null
+      )
+    ) report
+  `.replace('REPLACE_PLAN',() => plan);
+}
+
+if (phase === 'sql') {
+  process.stdout.write(mappingQuery());
+} else if (phase === 'map') {
   const before = await query(inventory, true);
-  report({phase, before});
-  const access = await query("select current_setting('transaction_read_only') as transaction_read_only,current_setting('default_transaction_read_only') as default_transaction_read_only,current_user,session_user", false);
-  report({phase, access});
-  const sql = `
-    do $rehearse$
-    declare
-      report jsonb;
-    begin
-      begin
-        set local lock_timeout = '2s';
-        execute $migration$${migrationBody}$migration$;
-        select jsonb_build_object(
-          'full',public.research_sync_preview(),
-          'activity1592',public.research_sync_preview(1592),
-          'groups1592',(select coalesce(jsonb_agg(jsonb_build_object(
-            'poster', p.poster_id, 'decision', p.decision, 'fields', jsonb_object_keys_in(p.sources->'proposal'),
-            'members', jsonb_array_length(p.sources->'members'), 'groupNamePresent',p.sources->>'groupName'<>''
-          ) order by p.poster_id),'[]') from central_poster_private.research_sync_plan(1592) p)
-        ) into report;
-        raise exception using errcode='RS001',message='Rollback research sync rehearsal';
-      exception when sqlstate 'RS001' then
-        perform set_config('research.production_rehearsal',report::text,false);
-      end;
-    end
-    $rehearse$;
-    select current_setting('research.production_rehearsal')::jsonb as report
-  `.replace("jsonb_object_keys_in(p.sources->'proposal')", "(select coalesce(jsonb_agg(k order by k),'[]') from jsonb_object_keys(p.sources->'proposal') k)");
-  const preview = await query(sql, false);
-  if (!Array.isArray(preview) || !preview[0]?.report)
-    throw Error('No result was returned from the rollback rehearsal.');
-  report({phase, preview});
+  const mapped = await query(mappingQuery(), true);
+  if (!Array.isArray(mapped) || !mapped[0]?.report) throw Error('No result from the read-only mapping.');
+  report({phase, before, mapped});
 } else {
   throw Error('Unsupported phase');
 }
