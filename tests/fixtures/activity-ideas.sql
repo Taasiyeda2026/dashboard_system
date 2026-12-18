@@ -286,10 +286,10 @@ select qa_eq('existing self-managed obligations disabled',(select count(*)::int 
 select qa_eq('historical idea preserved',(select count(*)::int from public.activity_ideas),2);
 select qa_as('00000000-0000-4000-8000-000000006000');
 select qa_eq('Eden access denied',public.activity_ideas_access(),'{"instructor":false,"approver":false,"tracker":false,"configurator":false,"pending_mail":0}'::jsonb);
-select qa_throws($select public.activity_ideas_tracking()$,'activity_ideas_forbidden');
-select qa_throws($select public.activity_ideas_workspace('approver')$,'activity_ideas_forbidden');
-select qa_throws($select public.activity_idea_config_options()$,'activity_ideas_forbidden');
-select qa_throws($select public.set_activity_idea_settings(array['R3'],'{"is_required":true}')$,'activity_ideas_forbidden');
+select qa_throws($$select public.activity_ideas_tracking()$$,'activity_ideas_forbidden');
+select qa_throws($$select public.activity_ideas_workspace('approver')$$,'activity_ideas_forbidden');
+select qa_throws($$select public.activity_idea_config_options()$$,'activity_ideas_forbidden');
+select qa_throws($$select public.set_activity_idea_settings(array['R3'],'{"is_required":true}')$$,'activity_ideas_forbidden');
 select qa_eq('Eden direct settings blocked',(select count(*)::int from public.activity_idea_settings),0);
 select qa_eq('Eden direct versions blocked',(select count(*)::int from public.activity_idea_versions),0);
 select qa_as('00000000-0000-4000-8000-000000000001');
@@ -300,7 +300,7 @@ select qa_eq('reenabling excluded settings blocked',(select count(*)::int from p
 update public.activities set activity_manager='Instructor Two' where row_id='R3';
 select qa_eq('future source assignment auto-excludes',(select s.is_required from public.activity_idea_settings s join public.activities a on a.id=s.activity_id where a.row_id='R3'),false);
 select qa_as('00000000-0000-4000-8000-000000000012');
-select qa_throws($select public.save_activity_idea('R3',null,'{}')$,'activity_ideas_forbidden');
+select qa_throws($$select public.save_activity_idea('R3',null,'{}')$$,'activity_ideas_forbidden');
 reset role;
 -- Preserve the complete authorization outcome when optimizing the hot path.
 reset role;
@@ -319,7 +319,7 @@ insert into qa_ctx select 'ind_a',public.save_activity_idea('R2',null,'{"members
 insert into qa_ctx select 'ind_b',public.save_activity_idea('R2',null,'{"name":"unfinished"}')->>'id';
 select qa_eq('one complete group submits despite incomplete draft',(public.submit_activity_idea_group('R2',(select v::uuid from qa_ctx where k='ind_a'))->>'submitted')::int,1);
 select qa_eq('other group stays draft',(select status from public.activity_ideas where id=(select v::uuid from qa_ctx where k='ind_b')),'draft');
-select qa_throws($select public.submit_activity_idea_group('R2',(select v::uuid from qa_ctx where k='ind_b'))$,'activity_ideas_incomplete');
+select qa_throws($$select public.submit_activity_idea_group('R2',(select v::uuid from qa_ctx where k='ind_b'))$$,'activity_ideas_incomplete');
 select public.save_activity_idea('R2',(select v::uuid from qa_ctx where k='ind_b'),'{"members":"b","name":"Bee","problem":"p","audience":"k","organism":"bee","mechanism":"m","solution":"s","how_it_works":"h","inspiration":"i"}');
 select public.submit_activity_idea_group('R2',(select v::uuid from qa_ctx where k='ind_b'));
 select qa_as('00000000-0000-4000-8000-000000000003');
@@ -329,7 +329,7 @@ reset role;
 select qa_eq('other group remains submitted',(select status from public.activity_ideas where id=(select v::uuid from qa_ctx where k='ind_b')),'submitted');
 select qa_eq('selected group approved',(select status from public.activity_ideas where id=(select v::uuid from qa_ctx where k='ind_a')),'approved');
 select qa_as('00000000-0000-4000-8000-000000006000');
-select qa_throws($select public.release_activity_idea_group('R2',(select v::uuid from qa_ctx where k='ind_b'))$,'activity_ideas_forbidden');
+select qa_throws($$select public.release_activity_idea_group('R2',(select v::uuid from qa_ctx where k='ind_b'))$$,'activity_ideas_forbidden');
 reset role;
 select 'ACTIVITY_IDEAS_OK' as result;
 rollback;

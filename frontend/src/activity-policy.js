@@ -16,13 +16,22 @@ const grants = {
   manage_activity_archive: ['admin']
 };
 export const activityKeys = Object.freeze(Object.keys(grants));
+const delegatedUserIds = new Set(['1500', '5000', '6000']);
+
+export function isDelegatedActivityManager(user) {
+  return user?.is_active !== false && delegatedUserIds.has(String(user?.user_id ?? ''));
+}
+
 export function activityGrant(user, permission) {
-  if (user?.activityPolicySeason && user.activityPolicySeason !== 'school_2027') return undefined;
+  const delegated = isDelegatedActivityManager(user);
+  if (delegated && ['view_operations_scheduling', 'send_activity_coordination_approvals'].includes(permission)) return true;
+  if (!delegated && user?.activityPolicySeason && user.activityPolicySeason !== 'school_2027') return undefined;
+  const role = delegated ? 'activities_manager' : user?.role;
   const key = permission === 'can_request_edit_2' ? 'can_request_edit'
     : permission === 'can_review_requests_2' ? 'can_review_requests' : permission;
   if (!Object.hasOwn(grants, key)) return undefined;
-  if (key === 'view_activities' && !grants[key].includes(user?.role)) return undefined;
-  return user?.is_active !== false && grants[key].includes(user?.role);
+  if (key === 'view_activities' && !grants[key].includes(role)) return undefined;
+  return user?.is_active !== false && grants[key].includes(role);
 }
 
 export function effectiveActivityUser(user) {

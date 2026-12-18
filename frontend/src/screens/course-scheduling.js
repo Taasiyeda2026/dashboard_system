@@ -1,3 +1,4 @@
+import { isDelegatedActivityManager } from '../activity-policy.js';
 import { createManualOperationsController, manualOperationsDialogHtml, bindManualOperationsEditor } from './course-scheduling-manual-operations.js';
 import { createAgentAssignmentClient, manualInstructorResult } from './course-scheduling-agent-selection.js';
 import { reusablePointWorkspace, refreshCommittedPointWorkspace } from './course-scheduling-point-workspace.js';
@@ -248,7 +249,8 @@ export function scheduleCoursePlanningStart({
 
 export function singleMeetingSubstitutionAccess(user = {}) {
   const role = text(user?.role).toLowerCase();
-  const canDirect = DIRECT_SINGLE_SUBSTITUTE_ROLES.has(role);
+  const canDirect = DIRECT_SINGLE_SUBSTITUTE_ROLES.has(role)
+    || (isDelegatedActivityManager(user) && hasPermission(user, 'view_operations_scheduling'));
   const canRequest = !canDirect
     && REQUEST_SINGLE_SUBSTITUTE_ROLES.has(role)
     && hasPermission(user, 'view_operations_scheduling');
@@ -570,7 +572,7 @@ export function isAssignedCourseSchedulingManageable(activity = {}) {
 }
 
 export function canManuallySchedule(user = {}) {
-  return ['admin', 'operation_manager'].includes(text(user.role))
+  return (isDelegatedActivityManager(user) || ['admin', 'operation_manager'].includes(text(user.role)))
     && user.is_active !== false && hasPermission(user, 'view_operations_scheduling');
 }
 
@@ -2584,6 +2586,10 @@ export const courseSchedulingScreen = {
         applyReturnedSchedulingActivity(data.activities, row);
         return row;
       },
+      onRequested: () => {
+        document.dispatchEvent(new CustomEvent('app:edit-requests-updated'));
+        showToast('נשלח לאישור', 'success');
+      },
       onSaved: row => {
         applyReturnedSchedulingActivity(data.activities, row);
         state.courseSchedulingResults = (state.courseSchedulingResults || []).filter(item => idOf(item.course) !== idOf(row));
@@ -2608,7 +2614,8 @@ export const courseSchedulingScreen = {
       state.courseSchedulingCandidateRequestId = (state.courseSchedulingCandidateRequestId || 0) + 1;
       state.courseSchedulingSelectedId = idOf(course);
       state.courseSchedulingLoading = false;
-      manualOperations.open(course, (data.manualInstructors || data.instructors || []).filter(instructor => text(instructor.emp_id)), initial);
+      manualOperations.open(course, (data.manualInstructors || data.instructors || []).filter(instructor => text(instructor.emp_id)),
+        isDelegatedActivityManager(state.user) ? { action: 'confirm', ...initial } : initial);
       return true;
     };
 

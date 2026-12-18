@@ -1,4 +1,4 @@
-import { activityGrant, activityUserForPeriod } from '../activity-policy.js';
+import { activityGrant, activityUserForPeriod, isDelegatedActivityManager } from '../activity-policy.js';
 import { canCreateClientContacts, canUpdateClientContacts } from '../client-contact-owner.js';
 import { bindCourseFormPricing, courseFormPricing } from '../course-hourly-pricing.js';
 import { ensureActivityManagement, cachedManagement, managementFilterMatches } from './shared/activity-management-data.js';
@@ -48,7 +48,7 @@ import {
   NO_ACTIVITY_MANAGER_LABEL,
   resolveGradeOptions
 } from './shared/activity-options.js';
-import { deriveActivityMeetingRange, resolveAuthorityRecord, resolveSchoolRecord, schoolBelongsToAuthority, schoolsForAuthority } from './shared/activity-form-rules.js';
+import { deriveActivityMeetingRange, resolveAuthorityRecord, resolveSchoolRecord, school2027ActivityStatusSelect, schoolBelongsToAuthority, schoolsForAuthority } from './shared/activity-form-rules.js';
 import { generateSessionDatesFromFirstMeeting } from './shared/school-calendar-form-guard.js';
 import { loadSchoolCalendarRows } from './shared/school-calendar-data.js';
 import { filterSchoolCalendarRowsBySector } from './shared/school-calendar-logic.js';
@@ -336,6 +336,10 @@ function summer2026Rows(rows) {
 
 function canAccessActivityCoordination(state = {}) {
   return hasPermission(state?.user, 'send_activity_coordination_approvals');
+}
+
+function normalizeCoordinationActivityRow(activity) {
+  return { ...activity, RowID: activity.row_id || activity.RowID, source_sheet: 'activities' };
 }
 
 function activityInnerTabsForYear(yearKey, state = {}) {
@@ -1004,7 +1008,7 @@ function addActivityModalHtml(settings, activityPeriodTab = '') {
   const managerOptions = managerRoleNames.length
     ? managerRoleNames
     : mergeOptions(settings, ['activity_manager', 'activity_managers']);
-  const initialType = '';
+  const fundingRecords = settings?.dropdown_options?.funding_source_records || [];
   const initialActivityNames = [];
   const sessionsList = Array.from({ length: 35 }, (_, i) => String(i + 1));
   const initialSeason = activityPeriodTab === 'school_2027'
@@ -1012,10 +1016,9 @@ function addActivityModalHtml(settings, activityPeriodTab = '') {
     : activityPeriodTab === 'summer_2026'
       ? ACTIVITY_SEASON_SUMMER_2026
       : ACTIVITY_SEASON_REGULAR;
-  const statusOptions = initialSeason === ACTIVITY_SEASON_SCHOOL_2027
-    ? ['פתוח', 'בתהליך', 'סגור']
-    : ['פתוח', 'מאושר - ממתין לשיבוץ', 'סגור'];
-  const initialStatus = initialSeason === ACTIVITY_SEASON_SCHOOL_2027 ? 'בתהליך' : 'פתוח';
+  const statusField = initialSeason === ACTIVITY_SEASON_SCHOOL_2027
+    ? school2027ActivityStatusSelect()
+    : `<select class="ds-input" name="status">${optionsHtml(['פתוח', 'מאושר - ממתין לשיבוץ', 'סגור'], 'פתוח')}</select>`;
 
   const authorityField = `
     <div class="ds-activity-add-field ds-activity-add-field--entity" data-entity-field="authority">
@@ -1045,8 +1048,10 @@ function addActivityModalHtml(settings, activityPeriodTab = '') {
       data-add-school-records="${escapeHtml(encodeURIComponent(JSON.stringify(schoolRecords)))}"
       data-add-authority-records="${escapeHtml(encodeURIComponent(JSON.stringify(authorityRecords)))}">
       <input type="hidden" name="source" value="catalog">
-      <div class="ds-activity-add-grid">
-        <p class="ds-activity-add-section">פרטי פעילות</p>
+      <input type="hidden" name="activity_no" value="" data-add-activity-no>
+      <input type="hidden" name="start_date">
+      <input type="hidden" name="end_date">
+      <div class="ds-activity-add-grid ds-activity-add-grid--identity">
         <label class="ds-activity-add-field ds-activity-add-field--compact"><span>סוג פעילות</span>
           <select class="ds-input" name="activity_type" data-add-activity-type
             data-all-types="${escapeHtml(JSON.stringify(allTypes))}">
@@ -1058,51 +1063,50 @@ function addActivityModalHtml(settings, activityPeriodTab = '') {
             ${optionsHtml(initialActivityNames.map((o) => o.label), '', 'בחרו קודם סוג פעילות')}
           </select>
         </label>
-        <input type="hidden" name="activity_no" value="" data-add-activity-no>
-        <label class="ds-activity-add-field ds-activity-add-field--compact" data-field-sessions><span>מספר מפגשים</span><select class="ds-input" name="sessions" data-add-sessions>${optionsHtml(sessionsList, '1')}</select></label>
-        ${initialSeason === ACTIVITY_SEASON_SCHOOL_2027
-          ? `<input type="hidden" name="activity_season" value="${escapeHtml(ACTIVITY_SEASON_SCHOOL_2027)}">`
-          : `<label class="ds-activity-add-field ds-activity-add-field--compact"><span>עונת פעילות</span><select class="ds-input" name="activity_season">${activitySeasonSelectHtml(settings, initialSeason)}</select></label>`
-        }
-        <label class="ds-activity-add-field ds-activity-add-field--compact"><span>סטטוס</span><select class="ds-input" name="status">${optionsHtml(statusOptions, initialStatus)}</select></label>
         ${initialSeason === ACTIVITY_SEASON_SCHOOL_2027
           ? `<label class="ds-activity-add-field ds-activity-add-field--compact"><span>תחום פעילות</span><select class="ds-input" name="activity_domain" required><option value="">בחרו תחום</option><option value="E">E</option><option value="Y">Y</option><option value="EY">EY</option></select></label>`
           : ''
         }
+        ${initialSeason === ACTIVITY_SEASON_SCHOOL_2027
+          ? `<input type="hidden" name="activity_season" value="${escapeHtml(ACTIVITY_SEASON_SCHOOL_2027)}">`
+          : `<label class="ds-activity-add-field ds-activity-add-field--compact"><span>עונת פעילות</span><select class="ds-input" name="activity_season">${activitySeasonSelectHtml(settings, initialSeason)}</select></label>`
+        }
         <label class="ds-activity-add-field ds-activity-add-field--compact"><span>שפת הדרכה${initialSeason === ACTIVITY_SEASON_SCHOOL_2027 ? ' *' : ''}</span><select class="ds-input" name="instruction_language" ${initialSeason === ACTIVITY_SEASON_SCHOOL_2027 ? 'required' : ''}><option value="">בחרו שפת הדרכה</option><option value="he">עברית</option><option value="ar">ערבית</option></select></label>
-        <fieldset class="ds-activity-add-field ds-activity-add-field--span2" data-funding-picker><legend>מימון</legend><div style="display:grid;gap:6px">${(settings?.dropdown_options?.funding_source_records || []).map((source) => `<label style="display:grid;grid-template-columns:auto 1fr minmax(100px,140px);align-items:center;gap:8px"><input type="checkbox" data-funding-source-id="${escapeHtml(source.id)}" data-funding-name="${escapeHtml(source.name)}"><span>${escapeHtml(source.name)}</span><input class="ds-input" type="number" min="0" step="0.01" inputmode="decimal" data-funding-amount placeholder="סכום (רשות)"></label>`).join('')}</div></fieldset>
+        <label class="ds-activity-add-field"><span>מנהל פעילות</span><select class="ds-input" name="activity_manager">${optionsHtml(managerOptions, '', NO_ACTIVITY_MANAGER_LABEL)}</select></label>
+      </div>
+      <div class="ds-activity-add-grid ds-activity-add-grid--location">
+        ${authorityField}
+        ${schoolField}
+        <label class="ds-activity-add-field"><span>כיתה / שכבה</span><select class="ds-input" name="grade">${optionsHtml(gradeOptions, '', '— בחרו כיתה —')}</select></label>
+        <label class="ds-activity-add-field"><span>קבוצה / כיתה</span><input class="ds-input" name="class_group" type="text"></label>
+        <label class="ds-activity-add-field ds-activity-add-field--compact" data-tour-location-field hidden style="display:none!important"><span>מיקום הסיור</span><input class="ds-input" name="tour_location" type="text" maxlength="15" placeholder="מיקום הסיור" autocomplete="off" disabled></label>
+        <label class="ds-activity-add-field" data-participants-count-section hidden><span>מספר משתתפים מעודכן</span><input class="ds-input" name="participants_count" type="number" min="1" step="1" inputmode="numeric" data-participants-count-input></label>
+      </div>
+      <div class="ds-activity-add-grid ds-activity-add-grid--timing">
+        <label class="ds-activity-add-field ds-activity-add-field--compact" data-field-sessions><span>מספר מפגשים</span><select class="ds-input" name="sessions" data-add-sessions>${optionsHtml(sessionsList, '1')}</select></label>
+        <label class="ds-activity-add-field ds-activity-add-field--compact"><span>שעת התחלה</span><select class="ds-input" name="start_time">${optionsHtml(TIME_OPTIONS)}</select></label>
+        <label class="ds-activity-add-field ds-activity-add-field--compact"><span>שעת סיום</span><select class="ds-input" name="end_time">${optionsHtml(TIME_OPTIONS)}</select></label>
+        <label class="ds-activity-add-field ds-activity-add-field--compact" data-field-one-day-date style="display:none"><span>תאריך הפעילות</span><input class="ds-input" name="one_day_date" type="date"></label>
+        <div class="ds-activity-add-field ds-activity-add-field--span2" data-add-date-rows-wrap>
+          <div class="ds-activity-add-date-rows" data-add-date-rows data-meeting-dates-edit></div>
+        </div>
+      </div>
+      <div class="ds-activity-add-grid ds-activity-add-grid--money">
+        <div class="ds-activity-add-price">
+          <div class="ds-activity-add-hourly" data-course-pricing hidden><label class="ds-activity-add-field"><span>מחיר לשעה (₪)</span><input class="ds-input" name="course_hourly_rate" type="number" min="0.01" step="any" placeholder=" "></label><small>סה״כ שעות: <span data-course-hours>—</span></small></div>
+          <label class="ds-activity-add-field ds-activity-add-field--compact"><span>מחיר כולל (₪)</span><input class="ds-input" name="price" type="number" min="0" step="1"></label>
+        </div>
+        ${fundingRecords.length ? `<fieldset class="ds-activity-add-funding" data-funding-picker><legend>מימון</legend><div class="ds-activity-add-funding-options">${fundingRecords.map((source) => `<label class="ds-activity-add-funding-row"><input type="checkbox" data-funding-source-id="${escapeHtml(source.id)}" data-funding-name="${escapeHtml(source.name)}"><span>${escapeHtml(source.name)}</span><input class="ds-input" type="number" min="0" step="0.01" inputmode="decimal" data-funding-amount placeholder="סכום (₪)" aria-label="סכום עבור ${escapeHtml(source.name)}"></label>`).join('')}</div></fieldset>` : ''}
         <div class="ds-activity-add-field ds-activity-add-field--span2" data-add-gefen-order-host hidden>
           <input type="checkbox" name="exists_in_gefen" value="true" data-gefen-exists-checkbox hidden>
         </div>
-        <div class="ds-activity-add-field ds-activity-add-field--compact" data-course-pricing hidden><label><span>מחיר לשעה (₪)</span><input class="ds-input" name="course_hourly_rate" type="number" min="0.01" step="any"></label><small>סה״כ שעות: <span data-course-hours>—</span></small></div>
-        <label class="ds-activity-add-field ds-activity-add-field--compact"><span>מחיר</span><input class="ds-input" name="price" type="number" min="0" step="1"></label>
-        <label class="ds-activity-add-field"><span>קבוצה / כיתה</span><input class="ds-input" name="class_group" type="text"></label>
-        <label class="ds-activity-add-field"><span>כיתה / שכבה</span><select class="ds-input" name="grade">${optionsHtml(gradeOptions, '', '— בחרו כיתה —')}</select></label>
-        ${authorityField}
-        ${schoolField}
-        <label class="ds-activity-add-field ds-activity-add-field--compact" data-tour-location-field hidden style="display:none!important"><span>מיקום הסיור</span><input class="ds-input" name="tour_location" type="text" maxlength="15" placeholder="מיקום הסיור" autocomplete="off" disabled></label>
-
-        <label class="ds-activity-add-field" data-participants-count-section hidden><span>מספר משתתפים מעודכן</span><input class="ds-input" name="participants_count" type="number" min="1" step="1" inputmode="numeric" data-participants-count-input></label>
-
-        <p class="ds-activity-add-section">תאריכים ושעות</p>
-        <label class="ds-activity-add-field ds-activity-add-field--compact"><span>שעת התחלה</span><select class="ds-input" name="start_time">${optionsHtml(TIME_OPTIONS)}</select></label>
-        <label class="ds-activity-add-field ds-activity-add-field--compact"><span>שעת סיום</span><select class="ds-input" name="end_time">${optionsHtml(TIME_OPTIONS)}</select></label>
-        <label class="ds-activity-add-field ds-activity-add-field--compact" data-field-start-date><span>תאריך התחלה</span><input class="ds-input" name="start_date" type="date"></label>
-        <input name="end_date" type="hidden">
-        <label class="ds-activity-add-field ds-activity-add-field--compact" data-field-one-day-date style="display:none"><span>תאריך הפעילות</span><input class="ds-input" name="one_day_date" type="date"></label>
-        <div class="ds-activity-add-field ds-activity-add-field--span2" data-add-date-rows-wrap>
-          <span>תאריכי מפגשים</span>
-          <div class="ds-activity-add-date-rows" data-add-date-rows data-meeting-dates-edit></div>
-        </div>
-
-        <p class="ds-activity-add-section">צוות וניהול</p>
-        <label class="ds-activity-add-field"><span>מנהל פעילות</span><select class="ds-input" name="activity_manager">${optionsHtml(managerOptions, '', NO_ACTIVITY_MANAGER_LABEL)}</select></label>
-
-        <p class="ds-activity-add-section">הערות</p>
-        <label class="ds-activity-add-field ds-activity-add-field--span2"><span>הערות</span><textarea class="ds-input" name="notes" rows="2"></textarea></label>
+      </div>
+      <div class="ds-activity-add-grid ds-activity-add-grid--finish">
+        <label class="ds-activity-add-field ds-activity-add-field--compact"><span>סטטוס</span>${statusField}</label>
+        <label class="ds-activity-add-field ds-activity-add-notes"><span>הערות</span><textarea class="ds-input" name="notes" rows="2"></textarea></label>
       </div>
       <button type="submit" hidden aria-hidden="true"></button>
-      <p class="ds-muted" role="status" data-add-activity-status></p>
+      <p class="ds-muted ds-activity-add-status" role="status" data-add-activity-status></p>
     </form>
   `;
 }
@@ -1311,13 +1315,16 @@ function planningRowForActivity(state, row = {}) {
 
 function activityDrawerContent(row, canSeePrivateNotes, canEdit, canDirectEdit, canRequestEdit, canDeleteActivity, hideEmpIds, hideRowId, hideActivityNo, settings, { datesLoading = false, canSchedule = false, planningRow = null, state = null } = {}) {
   const privateNote = canSeePrivateNotes ? row.private_note || '—' : null;
+  const readOnlyArchive = activityPeriodKey(row) === ACTIVITY_SEASON_SCHOOL_2027 && isClosedActivity(row);
+  const canRequestReopen = readOnlyArchive && canRequestEdit && isDelegatedActivityManager(state?.user);
   return activityWorkDrawerHtml(row, {
     privateNote,
-    canEdit,
-    canDirectEdit,
-    canRequestEdit,
-    canDeleteActivity,
-    canSchedule,
+    canEdit: canEdit && (!readOnlyArchive || canRequestReopen),
+    canDirectEdit: canDirectEdit && !readOnlyArchive,
+    canRequestEdit: canRequestEdit && (!readOnlyArchive || canRequestReopen),
+    canDeleteActivity: canDeleteActivity && !readOnlyArchive,
+    user: readOnlyArchive ? null : state?.user,
+    canSchedule: canSchedule && !readOnlyArchive,
     canManagePhotoConsents: [true, 'true', 'yes', '1', 1].includes(state?.user?.permissions?.manage_photo_consents),
     hideEmpIds: !!hideEmpIds,
     hideRowId,
@@ -1937,7 +1944,10 @@ export const activitiesScreen = {
       const error = state.activityCoordinationError ? `<p class="ds-error-text" role="alert">לא ניתן לטעון את נתוני אישורי התיאום: ${escapeHtml(state.activityCoordinationError)}</p>` : '';
       const content = state.activityCoordinationLoading
         ? '<div class="ds-loading-card" data-activity-coordination-loading role="status"><div class="ds-spinner" aria-hidden="true"></div><p>טוען נתוני אישורי תיאום...</p></div>'
-        : renderCoordinationWorkspace(state.activityCoordination, { canManage: canDirectManageActivities(state) });
+        : renderCoordinationWorkspace(state.activityCoordination, {
+          canManage: canAccessActivityCoordination(state),
+          preferences: state.activityCoordinationWorkspace ??= {}
+        });
       return dsScreenStack(`<section class="ds-activities-screen"><h2 class="ds-activities-page-title">אישורי תיאום · תשפ״ז</h2>${periodTabs}${error}${content}</section>`);
     }
     state.allActivitiesStatusFilter = normalizeAllActivitiesStatusFilter(state.allActivitiesStatusFilter);
@@ -2305,50 +2315,6 @@ export const activitiesScreen = {
     }
 
     const coordinationRoot = root.querySelector('.coordination-workspace');
-    if (coordinationRoot) {
-      root.querySelectorAll('[data-activity-period-tab]').forEach((button) => button.addEventListener('click', () => {
-        state.activitiesInnerTab = normalizeActivitiesInnerTab(button.getAttribute('data-activity-period-tab'), state.activityPeriodTab, state);
-        rerender();
-      }));
-      const refresh = async () => {
-        await refreshCoordinationContext();
-        rerender();
-      };
-      bindCoordinationWorkspace(coordinationRoot, state.activityCoordination, {
-        loginHint: state?.user?.email || '',
-        onChanged: refresh,
-        beforePrepare: beforeCoordinationPrepare
-      });
-      const reconciliationOptions = {
-        loginHint: state?.user?.email || state?.user?.auth_email || '',
-        authUserId: state?.user?.auth_user_id || ''
-      };
-      const reconcileNow = async () => {
-        if (state.activityCoordinationReconciling) return;
-        state.activityCoordinationReconciling = true;
-        try {
-          const results = await reconcileVisibleDrafts(state.activityCoordination, reconciliationOptions);
-          if (results.some((item) => item.status === 'sent' || item.status === 'cancelled')) await refresh();
-        } catch {
-          // Reconciliation is opportunistic; the prepared Outlook draft remains intact.
-        } finally {
-          state.activityCoordinationReconciling = false;
-        }
-      };
-      reconcileNow();
-      if (state.activityCoordinationTimer) clearInterval(state.activityCoordinationTimer);
-      state.activityCoordinationTimer = setInterval(reconcileNow, 30000);
-
-      if (state.activityCoordinationFocusHandler) window.removeEventListener('focus', state.activityCoordinationFocusHandler);
-      if (state.activityCoordinationVisibilityHandler) document.removeEventListener('visibilitychange', state.activityCoordinationVisibilityHandler);
-      state.activityCoordinationFocusHandler = () => { reconcileNow(); };
-      state.activityCoordinationVisibilityHandler = () => {
-        if (document.visibilityState === 'visible') reconcileNow();
-      };
-      window.addEventListener('focus', state.activityCoordinationFocusHandler);
-      document.addEventListener('visibilitychange', state.activityCoordinationVisibilityHandler);
-      return;
-    }
     if (state.activityCoordinationTimer) { clearInterval(state.activityCoordinationTimer); state.activityCoordinationTimer = null; }
     if (state.activityCoordinationFocusHandler) {
       window.removeEventListener('focus', state.activityCoordinationFocusHandler);
@@ -2381,7 +2347,7 @@ export const activitiesScreen = {
     }());
 
     (function showOverdueWarningIfNeeded() {
-      if (!root) return;
+      if (!root || coordinationRoot) return;
       const today = new Date();
       today.setHours(0, 0, 0, 0);
       const allRows = Array.isArray(data?.rows) ? data.rows : [];
@@ -2671,10 +2637,21 @@ export const activitiesScreen = {
           if (entry?.data && typeof entry.data === 'object') Object.assign(entry.data, row || changes || {});
         },
         onSaveSuccess: async ({ sourceSheet, sourceRowId, changes, contentRoot }) => {
+          if (changes.status === 'סגור' || changes.status === 'נמחק') {
+            patchLocalRowFromSave({ sourceRowId, changes });
+            ui.closeDrawer?.();
+            rerenderLocal();
+            void scheduleQuietRefresh();
+            return;
+          }
           try {
             const rsp = await api.activityDetail(sourceRowId, sourceSheet || 'activities');
             const freshRow = rsp?.row;
             if (freshRow && contentRoot) {
+              if (Object.hasOwn(changes, 'billing_cancelled_meetings')) {
+                const dates = await api.activityDates(sourceRowId, sourceSheet || 'activities').catch(() => null);
+                if (dates?.meeting_schedule) freshRow.meeting_schedule = dates.meeting_schedule;
+              }
               putCachedActivityDetail({ RowID: sourceRowId, source_sheet: sourceSheet || 'activities' }, freshRow, state);
               contentRoot.innerHTML = activityDrawerContent(
                 freshRow, canSeePrivateNotes, canEditActivity, canDirectManageActivities(state), canRequestActivityChanges(state),
@@ -2929,30 +2906,6 @@ export const activitiesScreen = {
       if (coordinationAction && coordinationItem) {
         coordinationAction.innerHTML = coordinationDrawerActionHtml(coordinationItem);
       }
-      contentRoot.querySelector('[data-open-activity-scheduling]')?.addEventListener('click', () => {
-        const activityId = String(form?.dataset.rowId || '').trim();
-        if (!activityId) return;
-        let activity = {};
-        try { activity = JSON.parse(form?.dataset.exportRow || '{}'); } catch { activity = {}; }
-        const dates = [
-          ...Array.from({ length: 35 }, (_, index) => String(activity?.[`date_${index + 1}`] || '').trim()),
-          String(activity?.start_date || '').trim()
-        ].filter((value) => /^\d{4}-\d{2}-\d{2}$/.test(value)).sort();
-        const firstDate = dates[0] || '';
-        state.courseSchedulingSelectedId = activityId;
-        state.courseSchedulingFocusMode = true;
-        state.courseSchedulingFocusSelectedCard = true;
-        state.courseSchedulingListSearch = '';
-        state.courseSchedulingTab = '';
-        state.courseSchedulingDistrict = '';
-        state.courseSchedulingAuthority = '';
-        state.activitySchedulingType = 'all';
-        state.courseSchedulingBusinessStatus = 'all';
-        state.courseSchedulingSimulationView = false;
-        state.courseSchedulingPeriodKey = firstDate && firstDate >= '2027-01-31' ? 'second' : 'first';
-        ui.closeDrawer?.();
-        document.dispatchEvent(new CustomEvent('app:navigate', { detail: { route: 'course-scheduling' } }));
-      });
       contentRoot.querySelector('[data-coordination-approval]')?.addEventListener('click', async (event) => {
         const form = event.currentTarget.closest('[data-drawer-form]');
         const rowId = String(form?.dataset.rowId || '');
@@ -3015,14 +2968,9 @@ export const activitiesScreen = {
           confirmBtn.disabled = true;
           confirmBtn.textContent = 'שומר…';
           try {
-            await api.saveActivity({
-              source_sheet: row.source_sheet || 'activities',
-              source_row_id: row.RowID || row.row_id,
-              changes: { status: 'פתוח' }
-            });
+            await api.restoreActivity(row.RowID || row.row_id);
             ui.closeModal?.();
             ui.closeDrawer?.();
-            patchLocalRowFromSave({ sourceRowId: row.RowID || row.row_id, changes: { status: 'פתוח' } });
             rerenderLocal();
             void scheduleQuietRefresh();
           } catch (_e) {
@@ -3043,9 +2991,9 @@ export const activitiesScreen = {
       const cachedDates  = getCachedActivityDates(summaryRow, state);
       const canDirectEdit = canDirectManageActivities(state);
       const canRequestEdit = canRequestActivityChanges(state);
-      const canReopenActivity = canDirectManageActivities(state)
-        && state.activityPeriodTab === 'archive'
-        && !isReadOnlyActivityRow(summaryRow);
+      const canReopenActivity = activityGrant(state.user, 'manage_activity_archive')
+        && activityPeriodKey(summaryRow) === ACTIVITY_SEASON_SCHOOL_2027
+        && isClosedActivity(summaryRow) && !isReadOnlyActivityRow(summaryRow);
       const settings = mergeSettingsWithFallback(
         state?.clientSettings || {},
         buildFallbackOptionsFromRows(activitiesRows)
@@ -3156,6 +3104,54 @@ export const activitiesScreen = {
           applyDetailToOpenDrawer(row);
         })
         .catch(() => {});
+    }
+
+    if (coordinationRoot) {
+      root.querySelectorAll('[data-activity-period-tab]').forEach((button) => button.addEventListener('click', () => {
+        state.activitiesInnerTab = normalizeActivitiesInnerTab(button.getAttribute('data-activity-period-tab'), state.activityPeriodTab, state);
+        rerender();
+      }));
+      const refresh = async () => {
+        replaceCoordinationContext(await refreshCoordinationContext());
+      };
+      const replaceCoordinationContext = bindCoordinationWorkspace(coordinationRoot, state.activityCoordination, {
+        loginHint: state?.user?.email || '',
+        onChanged: refresh,
+        beforePrepare: beforeCoordinationPrepare,
+        preferences: state.activityCoordinationWorkspace ??= {},
+        onOpenActivity: (activity) => {
+          if (activity) void openActivityDetail(normalizeCoordinationActivityRow(activity));
+        }
+      });
+      const reconciliationOptions = {
+        loginHint: state?.user?.email || state?.user?.auth_email || '',
+        authUserId: state?.user?.auth_user_id || ''
+      };
+      const reconcileNow = async () => {
+        if (state.activityCoordinationReconciling) return;
+        state.activityCoordinationReconciling = true;
+        try {
+          const results = await reconcileVisibleDrafts(state.activityCoordination, reconciliationOptions);
+          if (results.some((item) => item.status === 'sent' || item.status === 'cancelled')) await refresh();
+        } catch {
+          // Reconciliation is opportunistic; the prepared Outlook draft remains intact.
+        } finally {
+          state.activityCoordinationReconciling = false;
+        }
+      };
+      reconcileNow();
+      if (state.activityCoordinationTimer) clearInterval(state.activityCoordinationTimer);
+      state.activityCoordinationTimer = setInterval(reconcileNow, 30000);
+
+      if (state.activityCoordinationFocusHandler) window.removeEventListener('focus', state.activityCoordinationFocusHandler);
+      if (state.activityCoordinationVisibilityHandler) document.removeEventListener('visibilitychange', state.activityCoordinationVisibilityHandler);
+      state.activityCoordinationFocusHandler = () => { reconcileNow(); };
+      state.activityCoordinationVisibilityHandler = () => {
+        if (document.visibilityState === 'visible') reconcileNow();
+      };
+      window.addEventListener('focus', state.activityCoordinationFocusHandler);
+      document.addEventListener('visibilitychange', state.activityCoordinationVisibilityHandler);
+      return;
     }
 
     const gapFromQuery = readActivitiesGapFromQuery();
@@ -3479,7 +3475,7 @@ export const activitiesScreen = {
     }
 
     async function submitAddActivityForm(form, submitBtn) {
-      const requestMode = isCreateRequestOnly || form.dataset.requestCreate === 'yes';
+      const requestMode = isCreateRequestOnly;
       const statusEl = form.querySelector('[data-add-activity-status]');
       if (isReadOnlyActivitiesPeriod(state)) {
         setAddActivityStatus(statusEl, READ_ONLY_ACTIVITY_PERIOD_MESSAGE, { isError: true });
@@ -3804,6 +3800,7 @@ export const activitiesScreen = {
         await ensureSchoolAuthorityCatalogInState(state);
         ui.openModal({
           title: isCreateRequestOnly ? 'בקשה להוספת פעילות' : 'הוספת פעילות',
+          modalClass: 'ds-modal--activity-add',
           // חשוב: חלון הוספת פעילות חייב להשתמש ב-client settings האחידים
           // (כמו admin), ללא בניית רשימות fallback מתוך rows חלקיים של המסך.
           content: addActivityModalHtml(state?.clientSettings || {}, state.activityPeriodTab),
@@ -3814,18 +3811,6 @@ export const activitiesScreen = {
         });
         const addActivityForm = document.querySelector('.ds-modal__content [data-add-activity-form]');
         const addActivitySubmit = document.querySelector('[data-add-activity-submit]');
-        if (addActivityForm && addActivitySubmit && canAddActivities(state) && canRequestActivityCreate(state)) {
-          const requestButton = document.createElement('button');
-          requestButton.type = 'button';
-          requestButton.className = 'ds-btn ds-btn--ghost';
-          requestButton.textContent = 'שליחת בקשת יצירה';
-          requestButton.onclick = () => {
-            if (addActivitySubmit.disabled) return;
-            addActivityForm.dataset.requestCreate = 'yes';
-            try { addActivityForm.requestSubmit(); } finally { delete addActivityForm.dataset.requestCreate; }
-          };
-          addActivitySubmit.after(requestButton);
-        }
         resetAddActivitySavingState(addActivityForm, addActivitySubmit);
         bindAddActivityForm();
         bindAddActivitySubmit(addActivityForm);

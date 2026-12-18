@@ -3844,8 +3844,18 @@ select.ds-input {
   color: var(--ds-success);
 }
 
-.ds-activity-edit-status.is-error {
-  color: var(--ds-danger);
+.ds-activity-edit-status.is-error,
+.activity-school-picker__error {
+  color: #fff0f2;
+  background-color: #671e31;
+  border: 1px solid #ec8a9e;
+  border-radius: 6px;
+  padding: 5px 8px;
+  line-height: 1.45;
+}
+
+.activity-school-picker__error {
+  margin: 5px 0 0;
 }
 
 .ds-activity-edit-status.is-warning {
@@ -9385,68 +9395,108 @@ select.ds-input {
   box-shadow: 0 4px 12px rgba(26, 51, 88, 0.1), 0 1px 4px rgba(0, 0, 0, 0.06);
 }
 
-/* ——— Add-activity form: compact responsive grid layout ——— */
+/* Add-activity dialog */
+.ds-ui-layer.is-modal-open .ds-modal.ds-modal--activity-add {
+  width: min(94vw, 880px);
+  max-width: 880px;
+  max-height: min(860px, calc(100dvh - 24px));
+  overflow: hidden;
+}
+
+.ds-modal--activity-add .ds-modal__header,
+.ds-modal--activity-add .ds-modal__footer {
+  flex: 0 0 auto;
+  padding: 9px 16px;
+}
+
+.ds-modal--activity-add .ds-modal__header [data-ui-close-modal] {
+  display: none;
+}
+
+.ds-modal--activity-add .ds-modal__content {
+  min-height: 0;
+  max-height: none;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 12px 16px;
+}
+
 .ds-activity-add-form {
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-}
-
-.ds-activity-add-grid {
   display: grid;
-  grid-template-columns: 1fr;
-  gap: 5px 8px;
-  margin-top: 2px;
+  gap: 10px;
 }
 
-.ds-activity-add-section {
+.ds-activity-add-form [hidden] {
+  display: none !important;
+}
+
+.ds-activity-add-form .ds-activity-add-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: end;
+  gap: 7px 10px;
+}
+
+.ds-activity-add-grid + .ds-activity-add-grid {
+  padding-top: 9px;
+  border-top: 1px solid var(--ds-border);
+}
+
+.ds-activity-add-form .ds-activity-add-field--wide,
+.ds-activity-add-price,
+.ds-activity-add-funding {
+  grid-column: span 2;
+}
+
+.ds-activity-add-form .ds-activity-add-field--span2 {
   grid-column: 1 / -1;
-  margin: 3px 0 0;
-  padding-top: 3px;
-  border-top: 1px solid rgba(15, 23, 42, 0.08);
-  font-size: 0.74rem;
-  font-weight: 700;
-  color: #334155;
 }
 
-.ds-activity-add-grid .ds-activity-add-section:first-child {
-  margin-top: 0;
-  padding-top: 0;
-  border-top: 0;
-}
-
-.ds-activity-add-field--span2 {
-  grid-column: 1 / -1;
-}
-
+.ds-activity-add-price,
 .ds-activity-add-date-rows {
   display: grid;
-  grid-template-columns: 1fr;
-  gap: 5px 8px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 136px), 1fr));
+  align-items: start;
+  gap: 6px 9px;
 }
 
-.ds-activity-add-field {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
+.ds-activity-add-form .ds-activity-add-grid--money {
+  align-items: start;
+}
+
+.ds-activity-add-field,
+.ds-activity-add-date-rows .ds-add-date-row {
+  display: grid;
+  gap: 4px;
   min-width: 0;
 }
 
-.ds-activity-add-field > span {
-  font-size: 0.7rem;
-  font-weight: 700;
-  color: #334155;
-  line-height: 1.2;
+.ds-activity-add-date-rows .ds-add-date-row {
+  padding: 0;
+  border: 0;
+  background: transparent;
 }
 
-.ds-activity-add-field .ds-input {
+.ds-activity-add-field > span,
+.ds-activity-add-date-rows .ds-add-date-row > span,
+.ds-activity-add-label-row > span,
+.ds-activity-add-funding legend {
+  font-size: .82rem;
+  font-weight: 700;
+  color: var(--ds-text-secondary);
+}
+
+.ds-activity-add-form .ds-input {
   width: 100%;
-  max-width: 250px;
-  min-height: 34px;
-  min-height: 31px;
-  font-size: 0.79rem;
-  line-height: 1.2;
-  padding: 3px 7px;
+  min-width: 0;
+  max-width: none;
+  min-height: 36px;
+  box-sizing: border-box;
+}
+
+.ds-activity-add-form textarea.ds-input {
+  min-height: 44px;
+  resize: vertical;
 }
 
 .ds-activity-add-label-row {
@@ -9454,55 +9504,89 @@ select.ds-input {
   align-items: center;
   justify-content: space-between;
   gap: 4px;
+  min-height: 20px;
 }
 
 .ds-activity-add-field--entity .ds-btn--xs {
-  padding: 2px 6px;
-  min-height: 24px;
-  font-size: 0.7rem;
-  line-height: 1.1;
+  min-height: 20px;
+  padding: 1px 4px;
+  font-size: .72rem;
 }
 
-.ds-activity-add-field.ds-activity-add-field--compact {
-  max-width: 100%;
+.ds-activity-add-funding {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
 }
 
-.ds-activity-add-field.ds-activity-add-field--wide {
-  grid-column: span 1;
+.ds-activity-add-funding-options {
+  display: grid;
+  gap: 4px;
+  margin-top: 3px;
 }
 
-.ds-activity-add-field textarea.ds-input {
-  resize: vertical;
-  min-height: 48px;
+.ds-activity-add-funding-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(82px, 1fr);
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
 }
 
-@media (min-width: 760px) {
-  .ds-activity-add-grid,
-  .ds-activity-add-date-rows {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 6px 8px;
-  }
+.ds-activity-add-funding-row input[type="checkbox"] {
+  margin: 0 4px;
 }
 
-@media (min-width: 1024px) {
-  .ds-activity-add-grid,
-  .ds-activity-add-date-rows {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 5px 9px;
-  }
+.ds-activity-add-funding-row:not(:has(:checked)) [data-funding-amount],
+.ds-activity-add-grid--money:has([data-course-pricing]:not([hidden]) [name="course_hourly_rate"]:not(:placeholder-shown))
+  .ds-activity-add-funding-options:not(:has(.ds-activity-add-funding-row:has(:checked) ~ .ds-activity-add-funding-row:has(:checked))) [data-funding-amount] {
+  display: none;
+}
+
+.ds-activity-add-notes {
+  grid-column: span 3;
+}
+
+.ds-activity-add-status {
+  margin: 0;
+}
+
+.ds-activity-add-status:empty {
+  display: none;
 }
 
 @media (max-width: 759px) {
-  .ds-activity-add-grid,
-  .ds-activity-add-date-rows {
-    grid-template-columns: 1fr;
-    gap: 4px;
+  :root .ds-ui-layer.is-modal-open .ds-modal.ds-modal--activity-add {
+    width: calc(100vw - 16px);
+    min-width: 0;
+    max-width: calc(100vw - 16px);
+    inset: 8px 8px auto;
+    max-height: calc(100dvh - 16px);
   }
 
-  .ds-activity-add-field.ds-activity-add-field--compact {
-    max-width: 100%;
+  .ds-modal--activity-add .ds-modal__content {
+    padding: 10px;
+  }
+
+  .ds-modal--activity-add .ds-activity-add-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ds-activity-add-form .ds-activity-add-notes {
+    grid-column: 1 / -1;
+  }
+
+  .ds-modal--activity-add .ds-activity-add-form .ds-input,
+  .ds-modal--activity-add .ds-modal__footer .ds-btn {
+    min-height: 40px;
+  }
+
+  .ds-activity-add-grid--identity .ds-activity-add-field--wide {
+    grid-column: span 1;
   }
 }
+
 /* keep modal compact for add-activity form */
 @media (min-width: 960px) {
   .ds-ui-layer.is-modal-open .ds-modal {

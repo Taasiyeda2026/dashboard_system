@@ -12,7 +12,7 @@ const detailHtml = await readFile(new URL('../frontend/src/screens/shared/activi
 
 test('2027 activities keep the coordination workspace but remove the permanent table column', () => {
   assert.match(activities, /ACTIVITIES_INNER_TAB_2027, label: 'פעילויות תשפ״ז'[\s\S]*ACTIVITIES_INNER_TAB_COORDINATION, label: 'אישורי תיאום'[\s\S]*ACTIVITIES_INNER_TAB_ARCHIVE/);
-  assert.match(activities, /<th>איש קשר<\/th><th>תאריך התחלה<\/th>/);
+  assert.match(activities, /<th>איש קשר<\/th>[\s\S]*<th>תאריך התחלה<\/th>/);
   assert.doesNotMatch(activities, /<th>אישור תיאום<\/th>/);
   assert.match(activities, /data-coordination-approval[\s\S]*openModal/);
   assert.match(activities, /modalClass: 'ds-modal--coordination-activity'[\s\S]*keepDrawerOpen: true/);
@@ -28,14 +28,15 @@ test('activities list projection includes activity_no for syllabus preparation m
   assert.match(api, /const ACTIVITY_TABLE_COLUMNS = \[[\s\S]*'activity_no'[\s\S]*\]\.join\(','\)/);
 });
 
-test('coordination tab badge counts only activities that are actually ready to send', () => {
-  assert.match(activities, /tabKey === ACTIVITIES_INNER_TAB_COORDINATION[\s\S]*coordinationUiStatus\(item\) === COORDINATION_STATUS\.READY/);
+test('coordination tab badge counts actionable updates as well as first sends', () => {
+  assert.match(activities, /tabKey === ACTIVITIES_INNER_TAB_COORDINATION[\s\S]*\[COORDINATION_STATUS\.READY, COORDINATION_STATUS\.CHANGED_SINCE_SENT\]\.includes\(coordinationUiStatus\(item\)\)/);
 });
 
-test('coordination selection keeps the existing ready-only group preparation flow', () => {
-  assert.match(view, /data-coordination-select-ready[\s\S]*row\?\.dataset\.status === COORDINATION_STATUS\.READY/);
-  assert.match(view, /groupActivitiesForDispatch\(selected\)/);
-  assert.match(view, /prepareCoordinationDrafts\(selected/);
+test('coordination prepares the existing grouped draft workflow from refreshed selections', () => {
+  assert.match(view, /selectable = .*COORDINATION_STATUS\.READY, COORDINATION_STATUS\.CHANGED_SINCE_SENT/);
+  assert.match(view, /const fresh = await beforePrepare\(activities\)/);
+  assert.match(view, /await run\(fresh,/);
+  assert.match(outlook, /prepareCoordinationDrafts\(items[\s\S]*const groups = dispatchGroups\(items\)/);
 });
 
 test('Graph helper creates drafts under me with immutable IDs and never requests Mail.Send', () => {

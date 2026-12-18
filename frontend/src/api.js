@@ -1,3 +1,4 @@
+import { ensureSchoolAuthorityCatalogInState } from './school-catalog-bootstrap-hotfix.js';
 import { activeContact, directoryContact } from './screens/shared/school-2027-contact.js';
 import { persistNewClientContact } from './client-contact-persistence.js';
 import { activityGrant, activityKeys, activityUserForPeriod } from './activity-policy.js';
@@ -224,7 +225,8 @@ const ACTIVITY_INSTRUCTOR_HISTORY_COLUMNS = [
   'start_date', 'end_date', 'status',
   ...ACTIVITY_MEETING_DATE_COLUMNS
 ].join(',');
-const ACTIVITY_DATES_ONLY_COLUMNS = ['row_id', 'start_date', 'end_date', ...ACTIVITY_MEETING_DATE_COLUMNS].join(',');
+const ACTIVITY_DATES_ONLY_COLUMNS = ['row_id', 'start_date', 'end_date', 'activity_type', 'item_type', 'sessions',
+  'billing_cancelled_meetings', ...ACTIVITY_MEETING_DATE_COLUMNS].join(',');
 const COMPLETION_APPROVAL_METADATA_COLUMNS = 'id,activity_row_id,activity_date,instructor_emp_id,instructor_name,authority,school,file_path,file_name,mime_type,file_size,uploaded_by_user_id,uploaded_at,status,reviewed_by,reviewed_at,review_note';
 const COMPLETION_APPROVAL_EXCEPTIONS_COLUMNS = 'id,activity_row_id,activity_date,instructor_name,school,file_path,file_name,status';
 const PHOTO_APPROVAL_METADATA_COLUMNS = 'id,instructor_emp_id,instructor_name,authority,school,school_id,file_path,file_name,mime_type,file_size,uploaded_at,status';
@@ -535,15 +537,20 @@ async function enrichActivitiesWithFundingSources(rows = []) {
   });
 }
 
-async function saveActivityFundingSources(activityRow = {}, source = {}) {
-  if (!Object.prototype.hasOwnProperty.call(source, 'funding_sources')) return;
-  const activityId = String(activityRow?.id || '').trim();
-  if (!activityId) throw new Error('activity_funding_missing_activity_id');
-  const requested = (Array.isArray(source.funding_sources) ? source.funding_sources : [])
+function normalizeActivityFundingChange(fundingSources) {
+  const requested = (Array.isArray(fundingSources) ? fundingSources : [])
     .map((item) => typeof item === 'string' ? { funding_source_id: item, amount: null } : item)
     .map((item) => ({ funding_source_id: String(item?.funding_source_id || item?.id || '').trim(), amount: item?.amount === '' || item?.amount == null ? null : Number(item.amount) }))
     .filter((item) => item.funding_source_id);
   if (new Set(requested.map((item) => item.funding_source_id)).size !== requested.length) throw new Error('duplicate_activity_funding_source');
+  return requested;
+}
+
+async function saveActivityFundingSources(activityRow = {}, source = {}) {
+  if (!Object.prototype.hasOwnProperty.call(source, 'funding_sources')) return;
+  const activityId = String(activityRow?.id || '').trim();
+  if (!activityId) throw new Error('activity_funding_missing_activity_id');
+  const requested = normalizeActivityFundingChange(source.funding_sources);
   const ids = requested.map((item) => item.funding_source_id);
   if (ids.length) {
     const { data: sources, error: sourceError } = await supabase.from('funding_sources').select('id,name,is_active').in('id', ids);
@@ -585,7 +592,7 @@ async function readActivitiesFromSupabase(filters = {}) {
 
 export function filterCoreActivitiesRows(rows = [], filters = {}) {
   return (Array.isArray(rows) ? rows : [])
-      .filter((row) => !isPrivateIsraaActivity(row))
+      .filter((row) => !isPrivateIsraaActivity(row) && !isActivityDeleted(row))
       .filter((row) => filters?.include_all_periods ? true : activityMatchesPeriodKey(row, filters?.activity_period || currentGlobalActivityPeriod()))
       .filter((row) => filters?.include_inactive ? true : !isActivityInactive(row))
       .filter((row) => rowMatchesActivitiesFilters(row, filters));
@@ -743,6 +750,14 @@ function getActivityDateColumns(row = {}) {
     if (dateKey) dates.push(dateKey);
   }
   return dates;
+}
+
+function activityMeetingSchedule(row, notes = {}) {
+  return Array.from({ length: 35 }, (_, index) => {
+    const slot = index + 1;
+    const date = normalizeSupabaseDate(row[`date_${slot}`]);
+    return date ? { slot, date, performed: 'no', note: notes[index] || '' } : null;
+  }).filter(Boolean);
 }
 
 function calculatedEndDateFromActivityDates(row = {}) {
@@ -4925,7 +4940,7 @@ function buildBootstrapFromUser(userRow, profileRow = null) {
   if (permissionFlagYes(flat.view_operations_management) && !allowedRoutes.includes('operations-management')) {
     allowedRoutes.push('operations-management');
   }
-  if (permissionFlagYes(flat.view_operations_scheduling) && !allowedRoutes.includes('course-scheduling')) {
+  if (hasPermission(flat, 'view_operations_scheduling') && !allowedRoutes.includes('course-scheduling')) {
     allowedRoutes.push('course-scheduling');
   }
   if (isKnownInstructorIdentity(flat)) {
@@ -5323,6 +5338,7 @@ function sanitizeActivityPayload(act = {}) {
 }
 
 const ALLOWED_ACTIVITY_COLUMNS = new Set([
+  'billing_cancelled_meetings',
   'row_id',
   'activity_family',
   'activity_manager',
@@ -5756,6 +5772,14 @@ function assertSupabaseActivityUpdateApplied(operation, requestedChanges = {}, r
     throw err;
   }
   for (const [key, expectedRaw] of Object.entries(requestedChanges || {})) {
+    if (key === 'billing_cancelled_meetings') {
+      const actual = returnedRow[key] || {};
+      if (Object.keys(expectedRaw).length !== Object.keys(actual).length ||
+        Object.entries(expectedRaw).some(([slot, date]) => actual[slot] !== date)) {
+        throw new Error(`activity_update_not_applied:${key}`);
+      }
+      continue;
+    }
     const isDate = key === 'start_date' || key === 'end_date' || /^date_\d+$/.test(key);
     const isCatalogIdentity = ['activity_name', 'activity_no', 'gefen_number', 'sessions'].includes(key);
     const isSchedulingRequirement = ['instruction_language', 'required_instructor_gender'].includes(key);
@@ -6017,7 +6041,8 @@ async function updateActivityInSupabase(payload = {}) {
   const sourceSheet = String(payload?.source_sheet || 'activities').trim() || 'activities';
   if (!rowId) throw new Error('missing_row_id');
   const submittedChanges = payload?.changes || {};
-  if (Object.keys(submittedChanges).length === 1 && Object.prototype.hasOwnProperty.call(submittedChanges, 'status')) {
+  if (!Object.hasOwn(payload || {}, 'closingPrivateNote') && Object.keys(submittedChanges).length === 1
+      && Object.prototype.hasOwnProperty.call(submittedChanges, 'status')) {
     const status = String(submittedChanges.status || '').trim();
     if (!status) throw new Error('invalid_activity_status');
     return updateActivityStatusOnly({ rowId, status });
@@ -6057,7 +6082,8 @@ async function updateActivityInSupabase(payload = {}) {
       mappedChanges.tour_location = null;
     }
   }
-  await validateActivityInstructorBindingsOrThrow({ ...(existingInstructorRow || {}), ...rawChanges });
+  const cancellationOnly = Object.keys(rawChanges).length === 1 && Object.hasOwn(rawChanges, 'billing_cancelled_meetings');
+  if (!cancellationOnly) await validateActivityInstructorBindingsOrThrow({ ...(existingInstructorRow || {}), ...rawChanges });
   let existingForNormalization = null;
   const needsExisting = Object.keys(mappedChanges).some((key) => ['activity_type', 'item_type', 'activity_family', 'activity_name', 'activity_no', 'gefen_number', 'sessions', 'start_date', 'end_date', 'date_1', 'status'].includes(key) || /^date_\d+$/.test(key));
   if (needsExisting) {
@@ -6117,6 +6143,7 @@ async function updateActivityInSupabase(payload = {}) {
     const notesOnlyNormalized = normalizeActivityRow(notesOnlyRow || {});
     return { ok: true, RowID: rowId, row_id: rowId, source_sheet: 'activities', row: notesOnlyNormalized };
   }
+  const closing = is2027Activity && changes.status === CLOSED_STATUS;
   const debugPayload = { source_sheet: sourceSheet, source_row_id: rowId, changes };
   const { data: rowIdMatches, error: rowIdMatchesError } = await supabase
     .from('activities')
@@ -6148,12 +6175,21 @@ async function updateActivityInSupabase(payload = {}) {
   }
   logActivityMutationDebug('request', 'saveActivity', debugPayload, { table: 'activities' });
   console.info('[activity-date-save-proof:before-update]', { rowId, changes });
-  const { data, error } = await supabase
-    .from('activities')
-    .update(changes)
-    .eq('row_id', rowId)
-    .select('*')
-    .maybeSingle();
+  let update = supabase.from('activities').update(changes).eq('row_id', rowId);
+  const originalCancellations = payload?.original?.billing_cancelled_meetings;
+  if (originalCancellations && Object.hasOwn(changes, 'billing_cancelled_meetings')) {
+    update = update.eq('billing_cancelled_meetings', JSON.stringify(originalCancellations));
+  }
+  const { data, error } = closing
+    ? await supabase.rpc('save_and_close_activity', {
+        p_row_id: rowId,
+        p_changes: changes,
+        p_meeting_notes: meetingNotes,
+        p_funding_sources: fundingSourcesChange === undefined ? null : normalizeActivityFundingChange(fundingSourcesChange),
+        p_original_cancellations: originalCancellations ?? null,
+        p_private_note: payload.closingPrivateNote ?? null
+      }).single()
+    : await update.select('*').maybeSingle();
   if (error) {
     const authContext = await buildActivityMutationAuthContext();
     // eslint-disable-next-line no-console
@@ -6177,6 +6213,7 @@ async function updateActivityInSupabase(payload = {}) {
     });
     throw buildSupabaseMutationError('saveActivity', error, 'save_failed');
   }
+  if (!data && originalCancellations) throw new Error('activity_meeting_cancellation_changed');
   if (!data) {
     const notFound = new Error('activity_not_found_or_forbidden');
     notFound.status = 404;
@@ -6187,7 +6224,7 @@ async function updateActivityInSupabase(payload = {}) {
   }
   const { data: freshDbRow, error: freshDbError } = await supabase
     .from('activities')
-    .select(`${activityDateSelectColumns()},activity_name,activity_no,gefen_number,sessions,price,course_hourly_rate,instruction_language,required_instructor_gender,tour_location`)
+    .select(`${activityDateSelectColumns()},activity_name,activity_no,gefen_number,sessions,price,course_hourly_rate,instruction_language,required_instructor_gender,tour_location,billing_cancelled_meetings`)
     .eq('row_id', rowId)
     .maybeSingle();
   if (freshDbError) throw buildSupabaseMutationError('saveActivity', freshDbError, 'save_failed');
@@ -6204,8 +6241,9 @@ async function updateActivityInSupabase(payload = {}) {
     throw dbVerifyError;
   }
   const normalized = normalizeActivityRow({ ...(data || {}), ...(freshDbRow || {}) });
-  if (fundingSourcesChange !== undefined) await saveActivityFundingSources(data || {}, { funding_sources: fundingSourcesChange });
-  if (hasMeetingNotes) {
+  if (closing && Object.hasOwn(payload, 'closingPrivateNote')) normalized.private_note = payload.closingPrivateNote;
+  if (!closing && fundingSourcesChange !== undefined) await saveActivityFundingSources(data || {}, { funding_sources: fundingSourcesChange });
+  if (!closing && hasMeetingNotes) {
     await upsertMeetingNotesToSupabase(rowId, meetingNotes);
   }
   invalidateAllActivitiesRowsCache();
@@ -6267,12 +6305,18 @@ async function readActivityDatesFromSupabase(source_row_id, source_sheet) {
       if (Number.isFinite(idx) && idx >= 0) notesMap[idx] = String(m.notes || '');
     });
   }
-  const meeting_schedule = meeting_dates.map((d, i) => ({ date: d, performed: 'no', note: notesMap[i] || '' }));
+  const meeting_schedule = activityMeetingSchedule(row, notesMap);
   return {
     meeting_dates,
     date_cols: meeting_dates,
     meeting_schedule,
-    rows: meeting_dates.map((dateKey, index) => ({ source_row_id: rowId, meeting_no: String(index + 1), meeting_date: dateKey })),
+    billing_cancelled_meetings: row.billing_cancelled_meetings,
+    activity_type: row.activity_type,
+    item_type: row.item_type,
+    sessions: row.sessions,
+    start_date: row.start_date,
+    end_date: row.end_date,
+    rows: meeting_schedule.map(({ slot, date }) => ({ source_row_id: rowId, meeting_no: String(slot), meeting_date: date })),
     source_row_id: rowId,
     source_sheet: 'activities'
   };
@@ -8064,6 +8108,7 @@ export const api = {
     deletePersistedCacheByPrefixes(['activities:']);
     return { ok: true, row: data || row };
   },
+  activityLocationCatalog: () => ensureSchoolAuthorityCatalogInState(state),
   activityDetail: (source_row_id, source_sheet) => readActivityDetailFromSupabase(source_row_id, source_sheet),
   activityDates: (source_row_id, source_sheet) => readActivityDatesFromSupabase(source_row_id, source_sheet),
   contactsForSchool: readContactsForSchoolActivity,
@@ -8518,7 +8563,7 @@ export const api = {
     const canReview = canReviewEditRequestsUser()
       && (role === 'admin' || role === 'operation_manager');
     const reviewScheduling = role === 'admin';
-    const reviewSubstitute = role === 'admin' || role === 'operation_manager';
+    const reviewSubstitute = activityGrant(state.user, 'can_review_requests') !== false && (role === 'admin' || role === 'operation_manager');
     const openStatuses = ['pending','open','awaiting approval','awaiting_approval','conflict'];
     const { data, error } = await supabase.from('edit_requests')
       .select('request_id,requested_by_user_id,request_type,status')
@@ -9474,8 +9519,12 @@ export const api = {
     if (hasPrivateNote && userRole !== 'operation_manager') throw new Error('forbidden_private_note');
     const privateNote = changes.operations_private_notes;
     delete changes.operations_private_notes;
-    const result = await updateActivityInSupabase({ ...payload, changes });
-    if (hasPrivateNote) {
+    const closingWithPrivateNote = hasPrivateNote && String(changes.status || '').trim() === CLOSED_STATUS
+      && normalizeActivitySeason((await activityRowSeasonSnapshot(payload?.source_row_id || payload?.row_id || payload?.RowID))?.activity_season) === ACTIVITY_SEASON_SCHOOL_2027;
+    const result = await updateActivityInSupabase({
+      ...payload, changes, ...(closingWithPrivateNote ? { closingPrivateNote: String(privateNote || '') } : {})
+    });
+    if (hasPrivateNote && !closingWithPrivateNote) {
       await api.savePrivateNote({ source_row_id: payload?.source_row_id || payload?.row_id || payload?.RowID, note: privateNote });
       if (result?.row) result.row.private_note = String(privateNote || '');
     }

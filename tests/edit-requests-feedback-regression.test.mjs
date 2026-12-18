@@ -1,3 +1,4 @@
+import { activityGrant } from '../frontend/src/activity-policy.js';
 import { headerNavGridHtml } from '../frontend/src/screens/shared/act-nav-grid.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -105,7 +106,7 @@ test('badge count deduplicates specialized requests and includes own pending sub
      : [{request_id:'sub-1',requested_by_user_id:'other',status:'pending',request_type:'course_meeting_substitution'}]})
  };
  const object=runInNewContext('({'+code+'})',{supabase,state:{user:{user_id:'u1',role:'admin'}},
-   canReviewEditRequestsUser:()=>true});
+   canReviewEditRequestsUser:()=>true, activityGrant});
  const counts=await object.editRequestsBadgeCounts();
  assert.deepEqual(JSON.parse(JSON.stringify(counts)),{incoming:3,sent:2,total:5});
 });
@@ -174,7 +175,7 @@ test('each manager sees only their own pending sent requests and actual reviewer
      from:()=>({select(){return this;},in(){return Promise.resolve({data,error:null});}}),
      rpc:async()=>({data:[],error:null})
    };
-   const context={state:{user:{user_id:id,role}},supabase,canReviewEditRequestsUser:()=>canReview};
+   const context={state:{user:{user_id:id,role}},supabase,canReviewEditRequestsUser:()=>canReview,activityGrant};
    const impl=runInNewContext('({'+code+'})',context);
    return impl.editRequestsBadgeCounts().then(counts=>
      assert.deepEqual(JSON.parse(JSON.stringify(counts)),expected,id));
@@ -193,8 +194,8 @@ test('each manager sees only their own pending sent requests and actual reviewer
    {request_id:'sched1',requested_by_user_id:'other',status:'pending',request_type:'course_assignment_exception'},
    {request_id:'sub1',requested_by_user_id:'other',status:'pending',request_type:'course_meeting_substitution'}
  ];
- await make({id:'6000',role:'operation_manager',canReview:true,
-   expected:{incoming:2,sent:1,total:3}});
+ await make({id:'6000',role:'operation_manager',canReview:false,
+   expected:{incoming:0,sent:1,total:1}});
 });
 test('non-reviewer with legacy flag gets requester-only approval data, not other users',async()=>{
  const source=await readFile(API_FILE,'utf8');

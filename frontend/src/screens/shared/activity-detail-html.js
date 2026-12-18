@@ -1,8 +1,10 @@
+import { activityGrant } from '../../activity-policy.js';
+import { meetingCancellationCheckboxHtml } from './activity-meeting-cancellation.js';
 import { activityManagementPanelHtml, activityPlanningFactsHtml } from './activity-management-summary.js';
 import { escapeHtml } from './html.js';
 import { formatDateHe, formatDateHeWithWeekday, formatTimeShort, formatTimeRangeShort, formatActivityDateColumnsHe } from './format-date.js';
 import { activityManagerDisplayName, activityTypeDisplayLabel, activityTypeMatches, cleanActivityManagerName, getActivityCatalog, getManagerUsers, getContactsInstructorUsers, getRosterUsers, getValidInstructorUsers, humanDisplayText, INVALID_ACTIVITY_INSTRUCTOR_STATUS, validateInstructorBinding, NO_ACTIVITY_MANAGER_LABEL, normalizeActivityTypeKey, normalizeOneDayActivityType, resolveActivityInstructorName, resolveGradeOptions } from './activity-options.js';
-import { activityAllowsSecondInstructor, schoolBelongsToAuthority, schoolsForAuthority } from './activity-form-rules.js';
+import { activityAllowsSecondInstructor, school2027ActivityStatusSelect, schoolsForAuthority } from './activity-form-rules.js';
 import { resolveSchool2027Contact } from './school-2027-contact.js';
 import { ACTIVITY_SEASON_OPTIONS, ACTIVITY_SEASON_SCHOOL_2027, activityPeriodDisplayLabel, activitySeasonLabel, normalizeActivitySeason } from './summer-activity.js';
 import {
@@ -134,8 +136,9 @@ function normStatus(v) {
   return 'open';
 }
 
-function statusText(status) {
-  return normStatus(status) === 'closed' ? 'הסתיים' : 'פתוח';
+function statusText(status, isSchool2027 = false) {
+  if (normStatus(status) !== 'closed') return 'פתוח';
+  return isSchool2027 ? 'סגור' : 'הסתיים';
 }
 
 function toOptions(values) {
@@ -213,11 +216,15 @@ function normalizeActivityNameOptions(raw) {
   return out;
 }
 
-function instructorSelectHtml({ name, value, rosterUsers, klass = 'ds-input', placeholder = '—', attrs = '' }) {
+function instructorSelectHtml({ name, value, selectedName, rosterUsers, klass = 'ds-input', placeholder = '—', attrs = '' }) {
   const safeValue = String(value || '').trim();
   const seen = new Set();
+  const roster = Array.isArray(rosterUsers) ? rosterUsers : [];
+  const current = safeValue && !roster.some((user) => String(user?.emp_id || '').trim() === safeValue)
+    ? [{ emp_id: safeValue, name: selectedName || safeValue }]
+    : [];
   const opts = [`<option value="">${escapeHtml(placeholder)}</option>`]
-    .concat((Array.isArray(rosterUsers) ? rosterUsers : [])
+    .concat([...current, ...roster]
       .map((u) => ({ name: humanDisplayText(u?.name), emp_id: String(u?.emp_id || '').trim() }))
       .filter((u) => u.name && u.emp_id)
       .filter((u) => {
@@ -491,7 +498,8 @@ function headerHtml(row, { mode = 'single', summaryDate = '', exportAction = tru
   }
   {
     const typeTag = activityTypeLabel(row?.activity_type);
-    const statusVal = statusText(row?.status);
+    const isSchool2027 = normalizeActivitySeason(row?.activity_season) === ACTIVITY_SEASON_SCHOOL_2027;
+    const statusVal = statusText(row?.status, isSchool2027);
     const domainRaw = String(row?.activity_domain || '').trim().toUpperCase();
     const domainVal = ['E', 'Y', 'EY'].includes(domainRaw) ? domainRaw : '';
     const schoolVal = humanDisplayText(row?.school) || '';
@@ -527,14 +535,11 @@ function blockActivityDetails(row, { settings = {} } = {}) {
   }
   const isOneDay = Boolean(normalizeOneDayActivityType(activityType));
   const is2027Row = normalizeActivitySeason(row.activity_season) === ACTIVITY_SEASON_SCHOOL_2027;
-  const statusOptions = is2027Row
-    ? ['פתוח', 'בתהליך', ...(row.status === 'סגור' ? ['סגור'] : [])]
-    : ['פתוח', 'מאושר - ממתין לשיבוץ', 'סגור'];
+  const statusOptions = ['פתוח', 'מאושר - ממתין לשיבוץ', 'סגור'];
   const rawStatus = String(row.status || '').trim();
-  const status2027Normalized = rawStatus === 'מוכן לשיבוץ' ? 'בתהליך' : rawStatus;
-  const normalizedStatus = statusOptions.includes(is2027Row ? status2027Normalized : rawStatus)
-    ? (is2027Row ? status2027Normalized : rawStatus)
-    : (is2027Row ? 'בתהליך' : (normStatus(row.status) === 'closed' ? 'סגור' : 'פתוח'));
+  const normalizedStatus = statusOptions.includes(rawStatus)
+    ? rawStatus
+    : (normStatus(row.status) === 'closed' ? 'סגור' : 'פתוח');
 
   return `
     <section class="activity-drawer__section activity-drawer__section--edit-group" data-mode="edit" hidden>
@@ -551,7 +556,9 @@ function blockActivityDetails(row, { settings = {} } = {}) {
         )}
         ${fieldEditOnly(
           'סטטוס',
-          selectHtml({ name: 'status', value: normalizedStatus, options: statusOptions, placeholder: 'פתוח' })
+          is2027Row
+            ? school2027ActivityStatusSelect(row.status)
+            : selectHtml({ name: 'status', value: normalizedStatus, options: statusOptions, placeholder: 'פתוח' })
         )}
         ${is2027Row ? fieldEditOnly(
           'תחום פעילות',
@@ -576,7 +583,10 @@ function blockAssignment(row, { settings = {} } = {}) {
   const grades = resolveGradeOptions(settings);
   const authorityId = String(row.authority_id || '').trim();
   const schools = schoolsForAuthority(schoolRecords, authorityId).map((school) => school.name || school.value).filter(Boolean);
-  const invalidSchoolLink = Boolean(row.school_id && authorityId && !schoolBelongsToAuthority(schoolRecords, row.school_id, authorityId));
+  const savedSchool = options.school_catalog_loaded
+    ? schoolRecords.find((school) => String(school.school_id) === String(row.school_id))
+    : null;
+  const invalidSchoolLink = Boolean(savedSchool && authorityId && String(savedSchool.authority_id) !== authorityId);
 
   return `
     <section class="activity-drawer__section activity-drawer__section--edit-group" data-mode="edit" hidden>
@@ -595,7 +605,7 @@ function blockAssignment(row, { settings = {} } = {}) {
             ${inputHtml({ name: 'school', value: row.school, type: 'search', attrs: `autocomplete="off" placeholder="חיפוש בית ספר…" data-role="activity-school" aria-autocomplete="list" aria-expanded="false"` })}
             <div class="activity-school-picker__menu" data-role="activity-school-options" role="listbox" hidden>${schools.map((school) => `<button type="button" role="option" data-school-name="${escapeHtml(school)}">${escapeHtml(school)}</button>`).join('')}</div>
           </div>
-          ${invalidSchoolLink ? '<p class="ds-error-text" role="alert">בית הספר השמור אינו שייך לרשות של הפעילות. יש לתקן את השיוך לפני השמירה.</p>' : ''}`
+          <p class="activity-school-picker__error" data-school-link-error role="alert"${invalidSchoolLink ? '' : ' hidden'}>${invalidSchoolLink ? 'בית הספר השמור משויך לרשות אחרת. יש לבחור בית ספר מהרשימה.' : ''}</p>`
         )}
         <input type="hidden" name="school_id" value="${escapeHtml(String(row.school_id || ''))}" data-role="activity-school-id">
         ${normalizeActivitySeason(row.activity_season) === ACTIVITY_SEASON_SCHOOL_2027 ? `
@@ -626,7 +636,6 @@ function blockTeamTimes(row, { settings = {}, schedulingManaged = false } = {}) 
   const instructor2Display = resolveActivityInstructorName(row, { secondary: true }) || resolveInstructorDisplayName(row.instructor_name_2, row.emp_id_2, instructorLookup);
   const instructor1EmpId = String(row.emp_id || '').trim();
   const instructor2EmpId = String(row.emp_id_2 || '').trim();
-  const activityType = normalizeActivityTypeKey(row.activity_type || row.item_type);
   const twoInstructors = activityAllowsSecondInstructor(row, getActivityCatalog(settings));
   try {
     console.info('[activity-edit][instructors-options]', {
@@ -644,16 +653,17 @@ function blockTeamTimes(row, { settings = {}, schedulingManaged = false } = {}) 
     ? '<p class="ds-error-text">בפעילות זו קיים שיוך למדריך שאינו קיים בטבלת המדריכים. יש לבחור מדריך מחדש.</p>'
     : '';
   const instructorEditHtml = schedulingManaged
-    ? `<div class="activity-drawer__view">${escapeHtml(instructor1Display || 'טרם שובץ')}</div>`
+    ? `<div class="activity-drawer__view" data-current-instructor="1">${escapeHtml(instructor1Display || 'טרם שובץ')}</div>
+       ${twoInstructors ? `<div class="activity-drawer__view" data-current-instructor="2">${escapeHtml(instructor2Display || 'טרם שובץ')}</div>` : ''}`
     : twoInstructors
     ? `<div class="activity-drawer__field-controls activity-drawer__field-controls--stacked">
         <input type="hidden" name="instructor_name" value="${escapeHtml(instructor1Display)}">
         <input type="hidden" name="instructor_name_2" value="${escapeHtml(instructor2Display)}">
-        ${instructorSelectHtml({ name: 'emp_id', value: instructor1EmpId, rosterUsers })}
-        ${instructorSelectHtml({ name: 'emp_id_2', value: instructor2EmpId, rosterUsers })}
+        ${instructorSelectHtml({ name: 'emp_id', value: instructor1EmpId, selectedName: instructor1Display, rosterUsers })}
+        ${instructorSelectHtml({ name: 'emp_id_2', value: instructor2EmpId, selectedName: instructor2Display, rosterUsers })}
         ${instructorBindingWarning}
       </div>`
-    : `<input type="hidden" name="instructor_name" value="${escapeHtml(instructor1Display)}">${instructorSelectHtml({ name: 'emp_id', value: instructor1EmpId, rosterUsers })}${instructorBindingWarning}`;
+    : `<input type="hidden" name="instructor_name" value="${escapeHtml(instructor1Display)}">${instructorSelectHtml({ name: 'emp_id', value: instructor1EmpId, selectedName: instructor1Display, rosterUsers })}${instructorBindingWarning}`;
 
   return `
     <section class="activity-drawer__section activity-drawer__section--edit-group" data-mode="edit" hidden>
@@ -936,11 +946,11 @@ function blockAdditionalSupplemental(row, { hideSeason = false } = {}) {
 
 function buildDateChipsHtml(schedule, isOnce) {
   const source = isOnce ? schedule.slice(0, 1) : schedule;
-  const nextDate = source.map((item) => String(item?.date || '').trim()).filter((date) => /^\d{4}-\d{2}-\d{2}$/.test(date) && date >= todayStr()).sort()[0] || '';
+  const nextDate = source.filter((item) => !item?.cancelled).map((item) => String(item?.date || '').trim()).filter((date) => /^\d{4}-\d{2}-\d{2}$/.test(date) && date >= todayStr()).sort()[0] || '';
   const grouped = source.reduce((acc, item) => {
     const date = String(item?.date || '').trim();
     if (!date) return acc;
-    const key = date;
+    const key = item?.cancelled ? `cancelled:${item.slot || acc.size}` : date;
     if (!acc.has(key)) {
       acc.set(key, { item, count: 0, doneCount: 0, notes: [] });
     }
@@ -957,16 +967,18 @@ function buildDateChipsHtml(schedule, isOnce) {
   return Array.from(grouped.values())
     .map(({ item, count, doneCount, notes }) => {
       const date = String(item?.date || '').trim();
-      const isDone = doneCount > 0;
+      const cancelled = item?.cancelled === true;
+      const isNext = !cancelled && date === nextDate;
+      const isDone = !cancelled && doneCount > 0;
       const countLabel = count > 1 ? ` · ${count} מפגשים` : '';
       const noteText = notes.join('\n');
       const noteIcon = noteText
         ? `<span class="activity-drawer__date-note-icon" role="img" tabindex="0" title="${escapeHtml(noteText)}" aria-label="הערה למפגש: ${escapeHtml(noteText)}">💬</span>`
         : '';
       return `
-        <div class="activity-drawer__date-chip${date === nextDate ? ' is-planned-next' : ''}"${isDone ? ' data-desktop-date-done' : ''} title="${isDone ? 'מועד שחלף או סומן בלוח; אינו אימות ביצוע' : 'מועד מתוכנן'}" data-date-card>
-          <span class="activity-drawer__date-line">${escapeHtml(formatDateHe(date))}<span aria-hidden="true"> · </span><span class="activity-drawer__weekday">${escapeHtml(fmtWeekdayShort(item?.date || ''))}</span>${escapeHtml(countLabel)}</span>
-          ${date === nextDate ? '<span class="activity-mobile-meeting-label">המפגש הבא לפי לוח</span>' : ''}
+        <div class="activity-drawer__date-chip${isNext ? ' is-planned-next' : ''}"${isDone ? ' data-desktop-date-done' : ''} title="${isDone ? 'מועד שחלף או סומן בלוח; אינו אימות ביצוע' : 'מועד מתוכנן'}" data-date-card>
+          <span class="activity-drawer__date-line">${cancelled ? `<s>${escapeHtml(formatDateHe(date))}</s> · בוטל` : escapeHtml(formatDateHe(date))}<span aria-hidden="true"> · </span><span class="activity-drawer__weekday">${escapeHtml(fmtWeekdayShort(item?.date || ''))}</span>${escapeHtml(countLabel)}</span>
+          ${isNext ? '<span class="activity-mobile-meeting-label">המפגש הבא לפי לוח</span>' : ''}
           ${noteIcon}
         </div>
       `;
@@ -996,7 +1008,7 @@ function buildOneDayViewHtml(schedule, row, datesLoading) {
     : '';
   return `<div class="activity-drawer__oneday-info" data-mode="view" data-dates-view-chips>
     ${dateDisplay || weekdayDisplay ? `<div class="activity-drawer__date-chip">
-      <span data-oneday-date-display>${escapeHtml(dateDisplay)}</span>
+      ${firstMeeting.cancelled ? `<s data-oneday-date-display>${escapeHtml(dateDisplay)}</s><span>בוטל</span>` : `<span data-oneday-date-display>${escapeHtml(dateDisplay)}</span>`}
       ${weekdayDisplay ? `<span class="activity-drawer__weekday" data-oneday-weekday-display>${escapeHtml(weekdayDisplay)}</span>` : `<span data-oneday-weekday-display></span>`}${noteIcon}
     </div>` : `<div class="activity-drawer__date-chip activity-drawer__date-chip--empty">
       <span data-oneday-date-display></span><span data-oneday-weekday-display></span>
@@ -1012,10 +1024,14 @@ function blockDates(row, { canEdit = false, canDirectEdit = false, datesLoading 
   const isAfterSchool = activityType === 'after_school';
   if (!isOnce && !isCourse && !isAfterSchool) return '';
   const total = resolveActivitySessionTotal(row, loadedSchedule);
-  const schedule = Array.from({ length: isOnce ? 1 : total }, (_, index) => loadedSchedule[index] || {
-    date: String(row?.[`date_${index + 1}`] || '').trim(),
-    performed: 'no',
-    note: ''
+  const savedSlots = Array.from({ length: 35 }, (_, index) => index + 1).filter((slot) => row[`date_${slot}`]);
+  const slotSchedule = new Map(loadedSchedule.map((item, index) => [item.slot || savedSlots[index] || index + 1, item]));
+  const lastDatedSlot = Math.max(0, ...slotSchedule.keys());
+  const schedule = Array.from({ length: isOnce ? 1 : Math.max(total, lastDatedSlot) }, (_, index) => {
+    const slot = index + 1;
+    const item = slotSchedule.get(slot);
+    const date = String(item?.date || row?.[`date_${slot}`] || '').trim();
+    return { ...item, slot, date, cancelled: Boolean(date && row.billing_cancelled_meetings?.[slot] === date) };
   });
   const loadingAttr = datesLoading ? ' data-dates-loading="true"' : '';
 
@@ -1036,6 +1052,7 @@ function blockDates(row, { canEdit = false, canDirectEdit = false, datesLoading 
           type: 'date',
           attrs: 'data-role="meeting-date" data-meeting-index="0" data-meeting-idx="0" data-oneday-date',
         })}
+        ${canEdit ? meetingCancellationCheckboxHtml(firstMeeting) : ''}
         <input type="hidden" name="meeting_performed_0" value="${escapeHtml(String(firstMeeting?.performed || 'no'))}">
         ${is2027 ? `<textarea class="ds-input" name="meeting_note_0" rows="1" placeholder="הערה לתאריך זה" data-meeting-note-idx="0" style="margin-top:4px;font-size:0.85em;resize:vertical">${escapeHtml(String(firstMeeting?.note || ''))}</textarea>` : ''}
       </div>
@@ -1046,7 +1063,7 @@ function blockDates(row, { canEdit = false, canDirectEdit = false, datesLoading 
           <h3 class="activity-drawer__section-title">מועד הפעילות</h3>
         </div>`}
         ${buildOneDayViewHtml(schedule, row, datesLoading)}
-        ${viewOnly ? '' : `<div class="activity-drawer__dates activity-drawer__dates--edit" data-mode="edit" data-meeting-dates-edit hidden>
+        ${viewOnly ? '' : `<div class="activity-drawer__dates activity-drawer__dates--edit" data-mode="edit" data-meeting-dates-edit${canEdit ? ' data-meeting-cancellation-editor' : ''} hidden>
           ${oneDayEditCard}
         </div>`}
       </section>
@@ -1078,6 +1095,7 @@ function blockDates(row, { canEdit = false, canDirectEdit = false, datesLoading 
           type: 'date',
           attrs: `data-role="meeting-date" data-meeting-index="${i}" data-meeting-idx="${i}"`,
         })}
+        ${canEdit ? meetingCancellationCheckboxHtml(item) : ''}
         <input type="hidden" name="meeting_performed_${i}" value="${escapeHtml(String(item?.performed || 'no'))}">
         ${is2027 ? `<textarea class="ds-input" name="meeting_note_${i}" rows="1" placeholder="הערה למפגש זה" data-meeting-note-idx="${i}" style="margin-top:4px;font-size:0.85em;resize:vertical">${escapeHtml(String(item?.note || ''))}</textarea>` : ''}
       </div>
@@ -1128,7 +1146,7 @@ function blockDates(row, { canEdit = false, canDirectEdit = false, datesLoading 
       </div>
       ${progressHtml}
       <div data-dates-management-summary data-mode="view">${datesLoading ? 'טוען תמונת מצב לפי לוח…' : activityPlanningFactsHtml({ ...row, sessions: total, meeting_schedule: schedule })}</div>
-      ${viewOnly ? '' : `<div class="activity-drawer__dates activity-drawer__dates--edit" data-mode="edit" data-meeting-dates-edit hidden>
+      ${viewOnly ? '' : `<div class="activity-drawer__dates activity-drawer__dates--edit" data-mode="edit" data-meeting-dates-edit${canEdit ? ' data-meeting-cancellation-editor' : ''} hidden>
         ${datePickers}
       </div>
       <div class="activity-drawer__date-mode" data-mode="edit" data-chain-toggle hidden>
@@ -1151,15 +1169,15 @@ function blockViewFooter({ canEdit = false, canDirectEdit = false } = {}) {
   `;
 }
 
-function blockEditActions({ canEdit = false, canDirectEdit = false, canRequestEdit = false, canDeleteActivity = false, canRequestDelete = false } = {}) {
-  if (!canEdit && !canDeleteActivity) return '';
+function blockEditActions({ canEdit = false, canDirectEdit = false, canRequestAlternativeEdit = false, canDeleteActivity = false, canRequestDelete = false } = {}) {
+  if (!canEdit && !canDeleteActivity && !canRequestDelete) return '';
   const requestOnlyEdit = canEdit && !canDirectEdit;
   return `
     <section class="activity-drawer__section activity-drawer__section--actions" data-mode="edit" hidden>
       <div class="activity-drawer__edit-actions">
         ${canEdit ? `<button type="button" class="activity-drawer__action activity-drawer__action--primary" data-action="save-edit">${requestOnlyEdit ? 'שליחת בקשת עריכה לאישור' : 'שמור'}</button>
         <button type="button" class="activity-drawer__action" data-action="cancel-edit">ביטול</button>` : ''}
-        ${canEdit && canDirectEdit && canRequestEdit ? '<button type="button" class="activity-drawer__action" data-action="request-edit">שליחת בקשת עדכון</button>' : ''}
+        ${canRequestAlternativeEdit ? '<button type="button" class="activity-drawer__action" data-action="request-edit">שליחת בקשת עדכון</button>' : ''}
         ${canRequestDelete ? '<button type="button" class="activity-drawer__action" data-action="request-delete">בקשת מחיקת פעילות</button>' : ''}
         ${canDeleteActivity ? '<button type="button" class="activity-drawer__action activity-drawer__action--danger" data-action="delete-activity">מחיקת פעילות</button>' : ''}
         <p class="ds-activity-edit-status ds-muted" role="status"></p>
@@ -1178,19 +1196,25 @@ function blockEditActions({ canEdit = false, canDirectEdit = false, canRequestEd
  */
 export function patchDrawerDatesSection(sectionEl, datesData) {
   if (!sectionEl) return;
-  const schedule = Array.isArray(datesData?.meeting_schedule) ? datesData.meeting_schedule : [];
+  const schedule = Array.isArray(datesData?.meeting_schedule) ? datesData.meeting_schedule.map((item, index) => {
+    const slot = item.slot || index + 1;
+    return { ...item, slot, cancelled: datesData.billing_cancelled_meetings?.[slot] === item.date };
+  }) : [];
   const activityType = normalizeActivityTypeKey(datesData?.activity_type || datesData?.item_type || '');
   const isOnce = ONCE_TYPES.includes(activityType);
 
   if (isOnce) {
     const firstMeeting = schedule[0] || {};
     const dateVal = String(firstMeeting?.date || '').trim();
-    const dateEl = sectionEl.querySelector('[data-oneday-date-display]');
-    if (dateEl) dateEl.textContent = dateVal ? formatDateHe(dateVal) : '';
-    const weekdayEl = sectionEl.querySelector('[data-oneday-weekday-display]');
-    if (weekdayEl) weekdayEl.textContent = dateVal ? fmtWeekdayShort(dateVal) : '';
+    const dateView = sectionEl.querySelector('[data-dates-view-chips]');
+    if (dateView) dateView.outerHTML = buildOneDayViewHtml(schedule, datesData, false);
     const oneDayInput = sectionEl.querySelector('[data-meeting-dates-edit] input[data-meeting-idx="0"]');
     if (oneDayInput) oneDayInput.value = dateVal;
+    const checkbox = sectionEl.querySelector('[data-meeting-cancelled]');
+    if (checkbox) {
+      checkbox.disabled = !dateVal;
+      checkbox.defaultChecked = checkbox.checked = firstMeeting.cancelled === true;
+    }
     const oneDayNoteEl = sectionEl.querySelector('[data-meeting-dates-edit] textarea[data-meeting-note-idx="0"]');
     if (oneDayNoteEl) oneDayNoteEl.value = String(firstMeeting?.note || '').trim();
     const form = sectionEl.closest('[data-drawer-form]');
@@ -1243,17 +1267,24 @@ export function patchDrawerDatesSection(sectionEl, datesData) {
 
   const editGrid = sectionEl.querySelector('[data-meeting-dates-edit]');
   if (editGrid) {
-    while (editGrid.children.length < total) {
+    while (editGrid.children.length < Math.max(total, ...schedule.map((item) => item.slot))) {
       const index = editGrid.children.length;
       const card = editGrid.ownerDocument.createElement('div');
       card.className = 'activity-drawer__date-card';
       card.dataset.meetingIndex = String(index);
-      card.innerHTML = `<div class="activity-drawer__date-card-top"><span class="activity-drawer__meeting-index">מפגש ${index + 1}</span><span class="activity-drawer__date-card-top-aside"><button type="button" class="activity-drawer__date-remove" data-action="remove-meeting" aria-label="הסר מפגש">🗑</button><span class="activity-drawer__weekday"></span></span></div>${inputHtml({ name: `meeting_date_${index}`, value: '', type: 'date', attrs: `data-role="meeting-date" data-meeting-index="${index}" data-meeting-idx="${index}"` })}<input type="hidden" name="meeting_performed_${index}" value="no">`;
+      card.innerHTML = `<div class="activity-drawer__date-card-top"><span class="activity-drawer__meeting-index">מפגש ${index + 1}</span><span class="activity-drawer__date-card-top-aside"><button type="button" class="activity-drawer__date-remove" data-action="remove-meeting" aria-label="הסר מפגש">🗑</button><span class="activity-drawer__weekday"></span></span></div>${inputHtml({ name: `meeting_date_${index}`, value: '', type: 'date', attrs: `data-role="meeting-date" data-meeting-index="${index}" data-meeting-idx="${index}"` })}<input type="hidden" name="meeting_performed_${index}" value="no">${editGrid.hasAttribute('data-meeting-cancellation-editor') ? meetingCancellationCheckboxHtml() : ''}`;
       editGrid.append(card);
     }
-    schedule.forEach((item, index) => {
-      const input = editGrid.querySelector(`input[data-meeting-idx="${index}"]`);
-      if (input) input.value = String(item?.date || '').trim();
+    const bySlot = new Map(schedule.map((item) => [item.slot, item]));
+    editGrid.querySelectorAll('input[data-meeting-idx]').forEach((input) => {
+      const index = Number(input.dataset.meetingIdx);
+      const item = bySlot.get(index + 1);
+      input.value = String(item?.date || '').trim();
+      const checkbox = input.closest('.activity-drawer__date-card')?.querySelector('[data-meeting-cancelled]');
+      if (checkbox) {
+        checkbox.disabled = !input.value;
+        checkbox.defaultChecked = checkbox.checked = item?.cancelled === true;
+      }
       const noteEl = editGrid.querySelector(`textarea[data-meeting-note-idx="${index}"]`);
       if (noteEl) noteEl.value = String(item?.note || '').trim();
     });
@@ -1362,7 +1393,7 @@ function activitySchedulingStatusCardHtml(row, { canSchedule = false, planningRo
   </div>`;
 }
 
-function singleForm(row, { settings = {}, privateNote = null, canEdit = false, canDirectEdit = false, canRequestEdit = false, canDeleteActivity = false, canSchedule = false, showPrivateNote = false, idx = 0, datesLoading = false, instructorLimited = false, currentInstructorIds = [], currentInstructorName = '', planningRow = null } = {}) {
+function singleForm(row, { settings = {}, privateNote = null, canEdit = false, canDirectEdit = false, canRequestEdit = false, canDeleteActivity = false, canRequestDeleteActivity = false, canRequestAlternativeEdit = false, canSchedule = false, showPrivateNote = false, idx = 0, datesLoading = false, instructorLimited = false, currentInstructorIds = [], currentInstructorName = '', planningRow = null } = {}) {
   if (instructorLimited && currentInstructorName) {
     const ids = new Set((Array.isArray(currentInstructorIds) ? currentInstructorIds : [currentInstructorIds])
       .map((value) => String(value || '').trim()).filter(Boolean));
@@ -1440,8 +1471,9 @@ function singleForm(row, { settings = {}, privateNote = null, canEdit = false, c
       ${instructorLimited ? '' : blockTeamTimes(row, { settings, schedulingManaged: is2027 })}
       ${instructorLimited ? '' : blockExtraEditInfo(row, { settings })}
       ${is2027 ? blockContact2027(row, { viewOnly: instructorLimited }) : ''}
-      ${blockEditActions({ canEdit, canDirectEdit, canRequestEdit, canDeleteActivity,
-        canRequestDelete: canEdit && !instructorLimited && !row.israa_private_draft && (canRequestEdit || canDirectEdit) })}
+      ${blockEditActions({ canEdit, canDirectEdit, canDeleteActivity,
+        canRequestAlternativeEdit: canEdit && canDirectEdit && canRequestAlternativeEdit,
+        canRequestDelete: canRequestDeleteActivity && !canDeleteActivity && !instructorLimited && !row.israa_private_draft })}
       ${blockViewFooter({ canEdit, canDirectEdit })}
     </form>
   `;
@@ -1470,16 +1502,17 @@ export function activityWorkDrawerHtml(row, opts = {}) {
    * 2026 is read-only at the markup level: mutating controls are never rendered for
    * a historical activity, whatever the calling screen passes in.
    */
-  const capabilitiesFor = (activityRow) => applyReadOnlyActivityCapabilities(
-    {
+  const capabilitiesFor = (activityRow) => ({
+    ...applyReadOnlyActivityCapabilities({
       canEdit: opts.canEdit === true,
       canDirectEdit: opts.canDirectEdit === true,
       canRequestEdit: opts.canRequestEdit === true,
       canDeleteActivity: opts.canDeleteActivity === true,
       canSchedule: opts.canSchedule === true
-    },
-    { activity: activityRow }
-  );
+    }, { activity: activityRow }),
+    canRequestDeleteActivity: !isReadOnlyActivityRow(activityRow) && activityGrant(opts.user, 'can_request_delete_activity') === true,
+    canRequestAlternativeEdit: opts.canRequestEdit === true && opts.user?.role !== 'admin'
+  });
   if (mode === 'summary') {
     const rows = Array.isArray(row) ? row : [];
     const body = rows

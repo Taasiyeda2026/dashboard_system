@@ -32,7 +32,7 @@ test('readiness requires every declared date, both times, contact, and the prima
   assert.deepEqual(readinessForActivity(activity({ start_time: null })).missing, ['start_time']);
   assert.deepEqual(readinessForActivity(activity({ end_time: null })).missing, ['end_time']);
   assert.deepEqual(readinessForActivity(activity({ emp_id: null, instructor_name: '' })).missing, ['instructor']);
-  assert.equal(readinessForActivity(activity({ sessions: 'abc' })).missing.includes('sessions'), true);
+  assert.deepEqual(readinessForActivity(activity({ sessions: 'abc' })).missing, ['sessions_unset_with_dates']);
   assert.equal(readinessForActivity(activity({ contact_name: '', school_contact_id: null })).missing.includes('contact'), true);
   assert.equal(readinessForActivity(activity({ contact_name: '', school_contact_id: null, resolved_contact_name: 'איש קשר מהרשומה המקושרת' })).ready, true);
   assert.equal(readinessForActivity(activity({ grade: '', class_group: '' })).ready, true);

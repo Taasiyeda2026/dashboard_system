@@ -537,10 +537,12 @@ test('25: activity and scheduling screens read the same instructor fields', asyn
   const scheduling = await readFile(new URL('../frontend/src/screens/course-scheduling.js', import.meta.url), 'utf8');
   assert.match(scheduling, /emp_id,instructor_name,emp_id_2,instructor_name_2/);
   const activityBind = await readFile(new URL('../frontend/src/screens/shared/bind-activity-edit-form.js', import.meta.url), 'utf8');
-  assert.match(activityBind, /changes\.instructor_name = instructor1\.name/);
-  assert.match(activityBind, /changes\.emp_id = instructor1\.emp_id/);
-  assert.match(activityBind, /changes\.instructor_name_2 = instructor2\.name/);
-  assert.match(activityBind, /changes\.emp_id_2 = instructor2\.emp_id/);
+  assert.match(activityBind, /\['emp_id', 'instructor_name'\], \['emp_id_2', 'instructor_name_2'\]/);
+  assert.match(activityBind, /resolveInstructorSelectionByEmpId\(changes\[empKey\], roster\)/);
+  assert.match(activityBind, /changes\[empKey\] = instructor\.emp_id/);
+  assert.match(activityBind, /changes\[nameKey\] = instructor\.name/);
+  assert.match(activityBind, /data-open-activity-scheduling/);
+  assert.match(activityBind, /route: 'course-scheduling'/);
 });
 
 test('27-29: existing draft-save and final-assignment helpers remain for eligible candidates', () => {

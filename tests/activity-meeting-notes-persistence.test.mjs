@@ -39,5 +39,8 @@ test('cleared and multiple meeting notes are independently upserted and returned
   const read = api.slice(api.indexOf('async function readActivityDatesFromSupabase'), api.indexOf('async function readSchoolContactResponsiblesRows'));
   assert.match(read, /\.from\('activity_meetings'\)[\s\S]*\.select\('meeting_no,notes'\)[\s\S]*\.eq\('source_row_id', rowId\)/);
   assert.match(read, /notesMap\[idx\] = String\(m\.notes \|\| ''\)/);
-  assert.match(read, /meeting_schedule = meeting_dates\.map\(\(d, i\) => \(\{ date: d, performed: 'no', note: notesMap\[i\] \|\| '' \}\)\)/);
+  assert.match(read, /meeting_schedule = activityMeetingSchedule\(row, notesMap\)/);
+  const schedule = api.slice(api.indexOf('function activityMeetingSchedule'), api.indexOf('function calculatedEndDateFromActivityDates'));
+  assert.match(schedule, /const slot = index \+ 1/);
+  assert.match(schedule, /slot, date, performed: 'no', note: notes\[index\]/);
 });

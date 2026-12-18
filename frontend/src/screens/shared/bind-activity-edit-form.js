@@ -1,3 +1,4 @@
+import { meetingCancellationCheckboxHtml, meetingCancellationsFromForm } from './activity-meeting-cancellation.js';
 import { removeActivity } from '../../activity-removal.js';
 import { bindCourseFormPricing, courseFormPricing } from '../../course-hourly-pricing.js';
 import { translateApiErrorForUser } from './ui-hebrew.js';
@@ -8,7 +9,7 @@ import { syncActivityEndTimeOptions } from './activity-time-options.js';
 import { applyActivityDrawerLayoutPipeline } from '../../activity-drawer-layout-pipeline.js';
 import { guardInitialValueRefreshWhileEditing } from '../../activity-drawer-edit-dedup.js';
 import { applyApprovedDrawerFixes } from '../../activity-drawer-approved-fixes.js';
-import { activityTypeMatches, getValidInstructorUsers, humanDisplayText, INSTRUCTOR_CONTACTS_MISSING_ERROR_MESSAGE, INSTRUCTOR_IDENTITY_ERROR_MESSAGE, isCanonicalActivityTypeKey, normalizeActivityTypeKey, normalizeOneDayActivityType, resolveInstructorSelectionByEmpId, validateInstructorIdentityPayload } from './activity-options.js';
+import { activityTypeMatches, getValidInstructorUsers, humanDisplayText, INSTRUCTOR_CONTACTS_MISSING_ERROR_MESSAGE, INSTRUCTOR_IDENTITY_ERROR_MESSAGE, isCanonicalActivityTypeKey, normalizeActivityTypeKey, normalizeOneDayActivityType, resolveInstructorSelectionByEmpId } from './activity-options.js';
 import { catalogActivityChangesFromSelection, selectedActivityCatalogIdentity, syncActivityCatalogIdentityFromName } from '../../activity-catalog-identity.js';
 import { validateCourseFundingSplit } from '../../activity-funding-picker-compact.js';
 import { generateSessionDatesFromFirstMeeting } from './school-calendar-form-guard.js';
@@ -84,7 +85,7 @@ function decodeFormRecords(value) {
   }
 }
 
-export function syncActivityEditLocation(form, { resetInvalidSchool = false } = {}) {
+export function syncActivityEditLocation(form, { resetInvalidSchool = false, selectedSchoolId = '' } = {}) {
   const authorityInput = form?.querySelector?.('[data-role="activity-authority"]');
   const authorityIdInput = form?.querySelector?.('[data-role="activity-authority-id"]');
   const schoolInput = form?.querySelector?.('[data-role="activity-school"]');
@@ -94,7 +95,10 @@ export function syncActivityEditLocation(form, { resetInvalidSchool = false } = 
 
   const authorityRecords = decodeFormRecords(form.dataset.authorityRecords);
   const schoolRecords = decodeFormRecords(form.dataset.schoolRecords);
-  const authority = resolveAuthorityRecord(authorityRecords, authorityInput.value);
+  const storedAuthority = form._initialLocationValues?.authority === authorityInput.value
+    ? form._initialLocationValues.authority_id
+    : '';
+  const authority = resolveAuthorityRecord(authorityRecords, storedAuthority || authorityInput.value);
   const authorityId = String(authority?.id || '').trim();
   authorityIdInput.value = authorityId;
 
@@ -103,12 +107,14 @@ export function syncActivityEditLocation(form, { resetInvalidSchool = false } = 
     schoolList.innerHTML = filteredSchools
       .map((school) => {
         const name = humanDisplayText(school?.name || school?.value);
-        return `<button type="button" role="option" data-school-name="${escapeHtml(name)}">${escapeHtml(name)}</button>`;
+        return `<button type="button" role="option" data-school-name="${escapeHtml(name)}" data-school-id="${escapeHtml(school.school_id ?? school.id ?? '')}">${escapeHtml(name)}</button>`;
       })
       .join('');
   }
 
-  let school = resolveSchoolRecord(schoolRecords, schoolInput.value || schoolIdInput.value, authorityId);
+  const storedSchool = resolveSchoolRecord(schoolRecords, schoolIdInput.value, authorityId);
+  const lookupSchool = selectedSchoolId || (storedSchool?.name === schoolInput.value ? schoolIdInput.value : schoolInput.value);
+  const school = resolveSchoolRecord(schoolRecords, lookupSchool, authorityId);
   if (!school && resetInvalidSchool) {
     schoolInput.value = '';
     schoolIdInput.value = '';
@@ -117,7 +123,6 @@ export function syncActivityEditLocation(form, { resetInvalidSchool = false } = 
     if (school) schoolInput.value = humanDisplayText(school?.name || school?.value);
   }
 
-  school = resolveSchoolRecord(schoolRecords, schoolInput.value || schoolIdInput.value, authorityId);
   const hasAuthorityText = Boolean(humanDisplayText(authorityInput.value));
   const hasSchoolText = Boolean(humanDisplayText(schoolInput.value));
   return {
@@ -176,7 +181,7 @@ export function activityEditLocationForSave(form) {
     .every((key) => Boolean(String(initialValues[key] || '').trim()));
   const locationNamesChanged = ['authority', 'school'].some((key) => (
     humanDisplayText(currentValues[key]) !== humanDisplayText(initialValues[key])
-  ));
+  )) || Boolean(currentValues.school_id && currentValues.school_id !== initialValues.school_id);
 
   if (hasCanonicalInitialLocation && !locationNamesChanged) {
     Object.entries(initialValues).forEach(([name, value]) => {
@@ -187,6 +192,51 @@ export function activityEditLocationForSave(form) {
   }
 
   return syncActivityEditLocation(form);
+}
+
+async function loadActivityEditLocationCatalog(form, loadCatalog) {
+  const authority = form.querySelector('[data-role="activity-authority"]');
+  const schoolInput = form.querySelector('[data-role="activity-school"]');
+  if (!authority || !schoolInput || form.dataset.locationCatalogLoading === 'yes'
+      || form.getAttribute('data-activity-season') !== 'school_2027') return;
+  form.dataset.locationCatalogLoading = 'yes';
+  authority.disabled = schoolInput.disabled = true;
+  let catalog;
+  try {
+    catalog = await loadCatalog();
+  } finally {
+    delete form.dataset.locationCatalogLoading;
+    authority.disabled = schoolInput.disabled = false;
+  }
+  if (!form.isConnected) return;
+  const warning = form.querySelector('[data-school-link-error]');
+  if (!catalog?.school_records.length || !catalog.authority_records.length) {
+    if (warning) {
+      warning.hidden = false;
+      warning.textContent = 'רשימת בתי הספר לא נטענה. ניתן לשמור שינויים ללא שינוי השיוך.';
+    }
+    form.dataset.locationCatalogUnavailable = 'yes';
+    return;
+  }
+  form.dataset.locationCatalogUnavailable = 'no';
+  form.dataset.authorityRecords = encodeURIComponent(JSON.stringify(catalog.authority_records));
+  form.dataset.schoolRecords = encodeURIComponent(JSON.stringify(catalog.school_records));
+  const current = captureActivityEditLocationValues(form);
+  if (authority.tagName === 'SELECT') {
+    const names = [...new Set([current.authority, ...catalog.authorities].filter(Boolean))];
+    const Option = form.ownerDocument.defaultView.Option;
+    authority.replaceChildren(new Option('—', ''), ...names.map((name) => new Option(name, name)));
+    authority.value = current.authority;
+  }
+  syncActivityEditLocation(form);
+  Object.entries(current).forEach(([name, value]) => { form.elements.namedItem(name).value = value; });
+  const savedSchool = catalog.school_records.find((school) => school.school_id === current.school_id);
+  const mismatch = Boolean(savedSchool && current.authority_id && savedSchool.authority_id !== current.authority_id);
+  if (warning) {
+    warning.hidden = !mismatch;
+    warning.textContent = mismatch ? 'בית הספר השמור משויך לרשות אחרת. יש לבחור בית ספר מהרשימה.' : '';
+  }
+  form.dataset.locationMismatch = mismatch ? 'yes' : 'no';
 }
 
 function drawerExportRow(form) {
@@ -373,7 +423,8 @@ function buildMeetingPickerCell(form, idx, dateValue) {
       </span>
     </div>
     <input class="ds-input" type="date" name="meeting_date_${idx}" data-role="meeting-date" data-meeting-index="${idx}" data-meeting-idx="${idx}" value="${escapeHtml(String(dateValue || ''))}">
-    <input type="hidden" name="meeting_performed_${idx}" value="no">`;
+    <input type="hidden" name="meeting_performed_${idx}" value="no">
+    ${form.querySelector('[data-meeting-cancellation-editor]') ? meetingCancellationCheckboxHtml({ date: dateValue }) : ''}`;
   return cell;
 }
 
@@ -540,6 +591,9 @@ function captureFormInitialValues(form) {
   form._originalFunding = funding && [...funding.selectedOptions].map(option => ({
     funding_source_id: option.value, amount: option.dataset.fundingAmount ? Number(option.dataset.fundingAmount) : null
   })).sort((a,b) => a.funding_source_id.localeCompare(b.funding_source_id));
+  if (form.querySelector('[data-meeting-cancellation-editor]')) {
+    initialValues.billing_cancelled_meetings = meetingCancellationsFromForm(form);
+  }
   form._initialValues = initialValues;
   return initialValues;
 }
@@ -568,8 +622,9 @@ function verifyMeetingDateChangesApplied(changes, row = {}) {
   }
 }
 
-function collectMeetingDateChanges(form, initialValues = {}, changes = {}) {
+function collectMeetingDateChanges(form, initialValues = {}, changes = {}, { onlyWhenDatesChange = false } = {}) {
   const pickerValues = readMeetingDatePickerValues(form);
+  if (onlyWhenDatesChange && !pickerValues.some((date, index) => date !== initialMeetingDateValue(initialValues, index))) return;
   const isOnce = form.dataset.isOnce === 'yes';
   let prevEndDate = '';
   for (let j = 34; j >= 0; j--) {
@@ -653,8 +708,12 @@ export function bindActivityEditForm(contentRoot, {
     const changes = {};
     const initialValues = form._initialValues || {};
     const location = activityEditLocationForSave(form);
-    if (!location.valid) {
-      const message = 'יש לבחור רשות ובית ספר תקינים מתוך הרשימות המסוננות';
+    const locationChanged = Object.keys(activityEditLocationChanges(form._initialLocationValues, location.values)).length > 0;
+    if (!location.valid || (locationChanged && form.dataset.locationCatalogUnavailable === 'yes')
+        || (!locationChanged && form.dataset.locationMismatch === 'yes')) {
+      const message = form.dataset.locationCatalogUnavailable === 'yes'
+        ? 'לא ניתן לאמת שינוי בשיוך. יש לפתוח מחדש את העריכה ולנסות שוב.'
+        : 'יש לבחור רשות ובית ספר תקינים מתוך הרשימות המסוננות';
       setStatus(statusEl, 'is-error', message);
       showToast(message, 'error', 3000);
       return;
@@ -720,7 +779,15 @@ export function bindActivityEditForm(contentRoot, {
       await syncCatalogMeetingDates(form, catalogSelection);
     }
 
-    collectMeetingDateChanges(form, initialValues, changes);
+    if (initialValues.billing_cancelled_meetings) {
+      const cancellations = meetingCancellationsFromForm(form);
+      if (JSON.stringify(cancellations) !== JSON.stringify(initialValues.billing_cancelled_meetings)) {
+        changes.billing_cancelled_meetings = cancellations;
+      }
+    }
+    collectMeetingDateChanges(form, initialValues, changes, {
+      onlyWhenDatesChange: Object.hasOwn(changes, 'billing_cancelled_meetings')
+    });
 
     if (catalogSelectionChanged) {
       Object.assign(changes, catalogActivityChangesFromSelection(catalogSelection, {
@@ -829,40 +896,22 @@ export function bindActivityEditForm(contentRoot, {
       }
     }
 
-    const roster = getValidInstructorUsers(appState?.clientSettings || {});
-    const selectedInstructorEmpId = Object.prototype.hasOwnProperty.call(changes, 'emp_id')
-      ? changes.emp_id
-      : String(form.querySelector('[name="emp_id"]')?.value ?? initialValues.emp_id ?? '').trim();
-    const selectedInstructor2EmpId = Object.prototype.hasOwnProperty.call(changes, 'emp_id_2')
-      ? changes.emp_id_2
-      : String(form.querySelector('[name="emp_id_2"]')?.value ?? initialValues.emp_id_2 ?? '').trim();
-    const instructor1 = resolveInstructorSelectionByEmpId(selectedInstructorEmpId, roster);
-    const instructor2 = resolveInstructorSelectionByEmpId(selectedInstructor2EmpId, roster);
-    if (instructor1.error || instructor2.error) {
-      const message = instructor1.error === 'instructor_not_in_contacts' || instructor2.error === 'instructor_not_in_contacts' ? INSTRUCTOR_CONTACTS_MISSING_ERROR_MESSAGE : INSTRUCTOR_IDENTITY_ERROR_MESSAGE;
-      setStatus(statusEl, 'is-error', message);
-      showToast(message, 'error', 2600);
-      return;
-    }
-    if (Object.prototype.hasOwnProperty.call(changes, 'emp_id')) {
-      changes.instructor_name = instructor1.name;
-      changes.emp_id = instructor1.emp_id;
-    }
-    if (Object.prototype.hasOwnProperty.call(changes, 'emp_id_2')) {
-      changes.instructor_name_2 = instructor2.name;
-      changes.emp_id_2 = instructor2.emp_id;
-    }
-    const instructorGuardPayload = {
-      instructor_name: Object.prototype.hasOwnProperty.call(changes, 'instructor_name') ? changes.instructor_name : initialValues.instructor_name,
-      emp_id: Object.prototype.hasOwnProperty.call(changes, 'emp_id') ? changes.emp_id : initialValues.emp_id,
-      instructor_name_2: Object.prototype.hasOwnProperty.call(changes, 'instructor_name_2') ? changes.instructor_name_2 : initialValues.instructor_name_2,
-      emp_id_2: Object.prototype.hasOwnProperty.call(changes, 'emp_id_2') ? changes.emp_id_2 : initialValues.emp_id_2
-    };
-    const instructorGuard = validateInstructorIdentityPayload(instructorGuardPayload, roster);
-    if (!instructorGuard.valid) {
-      setStatus(statusEl, 'is-error', INSTRUCTOR_CONTACTS_MISSING_ERROR_MESSAGE);
-      showToast(INSTRUCTOR_CONTACTS_MISSING_ERROR_MESSAGE, 'error', 2600);
-      return;
+    if (Object.hasOwn(changes, 'emp_id') || Object.hasOwn(changes, 'emp_id_2')) {
+      const roster = getValidInstructorUsers(appState?.clientSettings || {});
+      for (const [empKey, nameKey] of [['emp_id', 'instructor_name'], ['emp_id_2', 'instructor_name_2']]) {
+        if (!Object.hasOwn(changes, empKey)) continue;
+        const instructor = resolveInstructorSelectionByEmpId(changes[empKey], roster);
+        if (instructor.error) {
+          const message = instructor.error === 'instructor_not_in_contacts'
+            ? INSTRUCTOR_CONTACTS_MISSING_ERROR_MESSAGE
+            : INSTRUCTOR_IDENTITY_ERROR_MESSAGE;
+          setStatus(statusEl, 'is-error', message);
+          showToast(message, 'error', 2600);
+          return;
+        }
+        changes[empKey] = instructor.emp_id;
+        changes[nameKey] = instructor.name;
+      }
     }
 
     const contactSection = form.querySelector('[data-contact-2027-section]');
@@ -896,6 +945,9 @@ export function bindActivityEditForm(contentRoot, {
       });
 
       const debugPayload = { source_sheet: sourceSheet, source_row_id: sourceRowId, changes };
+      if (Object.hasOwn(changes, 'billing_cancelled_meetings')) {
+        debugPayload.original = { billing_cancelled_meetings: initialValues.billing_cancelled_meetings };
+      }
 
       if (!canDirectEdit && !canRequestEdit) {
         setStatus(statusEl, 'is-error', 'אין לך הרשאה לערוך פעילות זו');
@@ -928,6 +980,9 @@ export function bindActivityEditForm(contentRoot, {
       // direct save) the returned row has passed the persistence verification.
       // Any later failure is a UI refresh failure, not a server/save failure.
       persistenceSucceeded = true;
+      const savedMessage = requestResult?.row?.status === 'סגור' && changes.status === 'סגור'
+        ? 'הפעילות נסגרה והועברה לארכיון'
+        : 'הפעילות נשמרה בהצלחה';
       const requestId = String(requestResult?.request_id || '').trim();
       const requestStatusText = requestId
         ? `✅ הבקשה נשלחה לאישור. סטטוס: ממתין לאישור · מזהה בקשה: ${requestId}`
@@ -935,11 +990,11 @@ export function bindActivityEditForm(contentRoot, {
       setStatus(
         statusEl,
         'is-success',
-        canDirectEdit ? '✅ הפעילות נשמרה בהצלחה' : requestStatusText
+        canDirectEdit ? savedMessage : requestStatusText
       );
       if (!canDirectEdit) form.dataset.lastEditRequestId = requestId;
       showToast(
-        canDirectEdit ? 'הפעילות נשמרה בהצלחה' : 'הבקשה נשלחה לאישור · סטטוס: ממתין לאישור',
+        canDirectEdit ? savedMessage : 'הבקשה נשלחה לאישור · סטטוס: ממתין לאישור',
         'success',
         3000
       );
@@ -1031,6 +1086,32 @@ export function bindActivityEditForm(contentRoot, {
       const form = ev.target.closest('[data-drawer-form]');
       if (!form) return;
 
+      if (ev.target.closest('[data-open-activity-scheduling]')) {
+        const activityId = String(form?.dataset.rowId || '').trim();
+        if (!activityId) return;
+        let activity = {};
+        try { activity = JSON.parse(form?.dataset.exportRow || '{}'); } catch { activity = {}; }
+        const dates = [
+          ...Array.from({ length: 35 }, (_, index) => String(activity?.[`date_${index + 1}`] || '').trim()),
+          String(activity?.start_date || '').trim()
+        ].filter((value) => /^\d{4}-\d{2}-\d{2}$/.test(value)).sort();
+        const firstDate = dates[0] || '';
+        appState.courseSchedulingSelectedId = activityId;
+        appState.courseSchedulingFocusMode = true;
+        appState.courseSchedulingFocusSelectedCard = true;
+        appState.courseSchedulingListSearch = '';
+        appState.courseSchedulingTab = '';
+        appState.courseSchedulingDistrict = '';
+        appState.courseSchedulingAuthority = '';
+        appState.activitySchedulingType = 'all';
+        appState.courseSchedulingBusinessStatus = 'all';
+        appState.courseSchedulingSimulationView = false;
+        appState.courseSchedulingPeriodKey = firstDate && firstDate >= '2027-01-31' ? 'second' : 'first';
+        ui?.closeDrawer?.();
+        document.dispatchEvent(new CustomEvent('app:navigate', { detail: { route: 'course-scheduling' } }));
+        return;
+      }
+
       if (ev.target.closest('[data-action="start-edit"]')) {
         if (blockReadOnlyActivityMutation(form, appState)) return;
         form.dataset.activityCatalogDirty = 'no';
@@ -1039,6 +1120,9 @@ export function bindActivityEditForm(contentRoot, {
         applyApprovedDrawerFixes(form);
         ensureExistingActivityNameSelected(form);
         captureFormInitialValues(form);
+        if (typeof api.activityLocationCatalog === 'function') {
+          void loadActivityEditLocationCatalog(form, api.activityLocationCatalog);
+        }
         const nameSel = form.querySelector('[data-role="activity-name-select"]');
         if (nameSel && nameSel.options.length < 2) {
           // eslint-disable-next-line no-console
@@ -1078,11 +1162,11 @@ export function bindActivityEditForm(contentRoot, {
         removeActivity({api, button:removalButton, rowId, request:removalButton.dataset.action==='request-delete'})
           .then(async removed => {
             if (!removed) return;
-            showToast('הפעילות הוסרה מהמסכים הפעילים', 'success', 2400);
+            showToast('הפעילות נמחקה מהדשבורד', 'success', 2400);
             clearScreenDataCache?.();
             ui?.closeDrawer?.();
             if (typeof onSaveSuccess === 'function') {
-              await onSaveSuccess({ sourceSheet: form.getAttribute('data-source-sheet') || '', sourceRowId: rowId, changes: { status: 'סגור' }, form, contentRoot });
+              await onSaveSuccess({ sourceSheet: form.getAttribute('data-source-sheet') || '', sourceRowId: rowId, changes: { status: 'נמחק' }, form, contentRoot });
             } else if (typeof rerender === 'function') {
               rerender();
             }
@@ -1173,7 +1257,7 @@ export function bindActivityEditForm(contentRoot, {
       const option = event.target.closest('[data-school-name]');
       if (!option || !schoolInput) return;
       schoolInput.value = option.dataset.schoolName || '';
-      syncActivityEditLocation(form);
+      syncActivityEditLocation(form, { selectedSchoolId: option.dataset.schoolId });
       setActivitySchoolPickerOpen(form, false);
     }, { signal });
     form._initialLocationValues = captureActivityEditLocationValues(form);
@@ -1189,6 +1273,10 @@ export function bindActivityEditForm(contentRoot, {
     form.addEventListener(
       'change',
       (ev) => {
+        if (ev.target.matches('[data-meeting-idx]')) {
+          const checkbox = ev.target.closest('.activity-drawer__date-card')?.querySelector('[data-meeting-cancelled]');
+          if (checkbox) checkbox.disabled = !ev.target.value;
+        }
         const isApprovedTimeEditor = Boolean(ev.target.closest?.('[data-activity-time-editor-enhanced="true"]'));
         if (ev.target.matches('[name="start_time"]') && !isApprovedTimeEditor) {
           syncActivityEndTimeOptions(ev.target, form.querySelector('[name="end_time"]'));

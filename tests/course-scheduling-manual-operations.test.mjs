@@ -50,6 +50,20 @@ test('manual preview and commit use dedicated RPCs without invoking the agent', 
   assert.equal(f.editor(), null);
 });
 
+test('delegated manager exception submits for approval without reporting a saved assignment', async () => {
+  const f = setup(async name => name === 'get_scheduling_manual_assignment_preview'
+    ? { data: { ...ready, delegatedApprovalReason: 'שיבוץ מדריך בתפקיד ניהולי', reasonRequired: true } }
+    : { data: { request_id: 'test-request', status: 'pending' } });
+  f.controller.edit('action', 'confirm');
+  await f.controller.preview();
+  assert.match(manualOperationsDialogHtml(f.state), /שליחה לאישור/);
+  f.controller.edit('reason', 'תיאום שיבוץ');
+  await f.controller.commit();
+  assert.equal(f.calls.at(-1).name, 'submit_delegated_scheduling_exception');
+  assert.equal(f.saved.length, 0);
+  assert.equal(f.editor(), null);
+});
+
 test('route warnings require the operator acknowledgement and a reason', async () => {
   const f = setup(async () => ({ data: { ...ready, warnings: [{ code: 'manual_home_route_unknown' }], reasonRequired: true } }));
   await f.controller.preview();

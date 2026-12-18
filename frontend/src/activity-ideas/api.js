@@ -16,6 +16,7 @@ const ERRORS = {
   activity_ideas_under_review: 'הרעיון בבדיקה ולא ניתן לעריכה',
   activity_ideas_nothing_to_submit: 'אין רעיונות חדשים להגשה',
   activity_ideas_incomplete: 'יש להשלים את כל השדות',
+  activity_ideas_sync_failed: 'לא ניתן היה לעדכן את הרעיון. נסו להגיש שוב.',
   activity_ideas_reason_required: 'יש להזין נימוק',
   activity_ideas_decision_invalid: 'ההחלטה אינה תקינה',
   activity_ideas_not_pending: 'הרעיון אינו ממתין לבדיקה',
@@ -44,19 +45,41 @@ async function client() {
 
 async function rpc(name, args = {}) {
   const { data, error } = await (await client()).rpc(name, args);
-  if (error) throw new Error(translateIdeasError(error));
+  if (error) throw new Error(translateIdeasError(error), { cause: error });
+  return data;
+}
+
+let scopedWorkspaceSupported = true;
+async function workspace(view, activityId = null) {
+  if (!scopedWorkspaceSupported) return rpc('activity_ideas_workspace', { p_view: view });
+  const { data, error } = await (await client()).rpc('activity_ideas_workspace', {
+    p_view: view, p_activity_row_id: activityId
+  });
+  if (error?.code === 'PGRST202') {
+    scopedWorkspaceSupported = false;
+    return rpc('activity_ideas_workspace', { p_view: view });
+  }
+  if (error) throw new Error(translateIdeasError(error), { cause: error });
   return data;
 }
 
 export const ideasApi = {
   access: () => rpc('activity_ideas_access'),
-  workspace: (view) => rpc('activity_ideas_workspace', { p_view: view }),
+  workspace,
+  async researchGroups() {
+    const { data, error } = await (await client()).rpc('research_group_workspace', { p_action: 'approvals' });
+    if (error?.code === 'PGRST202') return {};
+    if (error || data?.error) throw new Error(translateIdeasError(error || data.error));
+    return data || {};
+  },
   history: (ideaId) => rpc('activity_idea_history', { p_idea_id: ideaId }),
   saveIdea: (rowId, ideaId, payload) => rpc('save_activity_idea', {
     p_activity_row_id: rowId, p_idea_id: ideaId || null, p_payload: payload || {}
   }),
   deleteIdea: (ideaId) => rpc('delete_activity_idea', { p_idea_id: ideaId }),
-  submit: (rowId, ideaId) => rpc('submit_activity_idea_group', { p_activity_row_id: rowId, p_idea_id: ideaId }),
+  submit: (rowId, ideaId) => rpc('submit_activity_idea_group', {
+    p_activity_row_id: rowId, p_idea_id: ideaId, p_return_missing_fields: true
+  }),
   saveDecision: (ideaId, decision, reason) => rpc('save_activity_idea_decision', {
     p_idea_id: ideaId, p_decision: decision, p_reason: reason
   }),
