@@ -25,7 +25,7 @@ const freshView = () => ({
   work: { instructor: [], approver: [] }, tracking: [], busy: false, rerender: null,
   filters: { q: '', school: '', activity_name: '', approver_name: '', pendingOnly: false },
   reviewFilters: { q: '', status: 'all' },
-  saved: new Set(), drafts: {}, picks: {}, reasons: {}, expanded: new Map(), history: new Map()
+  saved: new Set(), drafts: {}, picks: {}, reasons: {}, expanded: new Map(), history: new Map(), missingOnSubmit: new Map()
 });
 let view = freshView();
 
@@ -167,7 +167,9 @@ const arabicProductOptions = {'מוצר חכם':'منتج ذكي','מערכת ד
 function fieldInput(field, value, ideaId) {
   const label = formFieldLabel(field);
   const hint = field.key === 'solution' && field.label === 'תיאור הרעיון' ? formText('הסבירו את הרעיון וכיצד המוצר יעבוד','اشرحوا الفكرة وكيف سيعمل المنتج') : (view.formLanguage === 'ar' ? arabicFieldCopy : fieldCopy)[field.key]?.[1] || '';
-  const common = `data-ai-field="${escapeHtml(field.key)}" maxlength="2000" aria-label="${escapeHtml(label)}" placeholder="${escapeHtml(hint)}" ${field.required ? 'aria-required="true"' : ''} `;
+  const missingOnSubmit = view.missingOnSubmit.get(ideaId)?.has(field.key)
+    && (!String(value).trim() || (field.type === 'select' && !field.options?.includes(value)));
+  const common = `data-ai-field="${escapeHtml(field.key)}" maxlength="2000" aria-label="${escapeHtml(label)}" placeholder="${escapeHtml(hint)}" ${field.required ? 'aria-required="true"' : ''} ${missingOnSubmit ? 'aria-invalid="true"' : ''}`;
   const control = field.type === 'select' ? `<select class="ds-input ai-input" ${common}><option value="">${formText('בחרו סוג מוצר','اختاروا نوع المنتج')}</option>${[...new Set([...(field.options || []), ...(value && !(field.options || []).includes(value) ? [value] : [])])].map(option=>`<option value="${escapeHtml(option)}" ${option===value?'selected':''}>${escapeHtml(view.formLanguage==='ar' ? arabicProductOptions[option] || option : option)}</option>`).join('')}</select>` : field.type === 'textarea'
     ? `<textarea class="ds-input ai-input" rows="2" ${common}>${escapeHtml(value)}</textarea>`
     : `<input class="ds-input ai-input" type="text" ${common} value="${escapeHtml(value)}">`;
@@ -259,7 +261,7 @@ function instructorGroupHtml(activity, idea, fields) {
        ${invalidType ? `<p class="ai-muted">${formText('יש לבדוק את סוג המוצר בכרטיס הקבוצה.', 'يجب مراجعة نوع المنتج في بطاقة المجموعة.')}</p>` : ''}
        <div class="ai-group__actions">
          ${missing.length ? `<button type="button" class="ds-btn ds-btn--sm" data-ai-save="${escapeHtml(idea.id)}">${formText('שמירת טיוטה', 'حفظ المسودة')}</button>` : ''}
-         <button type="button" class="ds-btn ds-btn--sm ds-btn--primary" data-ai-submit="${escapeHtml(idea.id)}" ${invalidType ? 'disabled' : ''}>${formText('הגשת הקבוצה לבדיקה', 'إرسال المجموعة للمراجعة')}</button>
+         <button type="button" class="ds-btn ds-btn--sm ds-btn--primary" data-ai-submit="${escapeHtml(idea.id)}">${formText('הגשת הקבוצה לבדיקה', 'إرسال المجموعة للمراجعة')}</button>
        </div>`
     : editable
     ? `${decisionLine(decision)}<div class="ai-local-form" lang="${view.formLanguage}" dir="rtl"><p class="ai-form-hint">${view.formLanguage === 'ar' ? 'أجيبوا باختصار، بجملة أو جملتين لكل سؤال.' : 'יש למלא בקצרה, במשפט אחד או שניים לכל שאלה.'}</p><div class="ai-form-sections">${groupedFields(fields, payload, idea.id)}</div></div>
@@ -463,6 +465,7 @@ async function guarded(root, task, successMessage) {
 function clearActivityInputs(activity) {
   for (const idea of activity?.ideas || []) {
     delete view.drafts[idea.id]; delete view.picks[idea.id]; delete view.reasons[idea.id]; view.history.delete(idea.id);
+    view.missingOnSubmit.delete(idea.id);
   }
 }
 
@@ -591,20 +594,31 @@ function bindOnce(root) {
       const idea = activity.ideas.find(entry => entry.id === id && ideaIsEditable(entry));
       if (!idea) return;
       const fields = visibleFields(activity);
-      if (idea.researchGroup || fields.some(f=>f.key==='technology')) {
+      if (!idea.researchGroup && fields.some(f=>f.key==='technology')) {
         const group = submit.closest('[data-idea]');
-        const missing = [...group.querySelectorAll('[data-ai-field][aria-required="true"]')].filter(el=>!el.value.trim() || (el.tagName==='SELECT' && (idea.researchGroup
-          ? !Array.from(el.options).some(option => option.value === el.value && option.value)
-          : !fields.find(f=>f.key===el.dataset.aiField)?.options?.includes(el.value))));
+        const missing = [...group.querySelectorAll('[data-ai-field][aria-required="true"]')].filter(el=>!el.value.trim()
+          || (el.tagName==='SELECT' && !fields.find(f=>f.key===el.dataset.aiField)?.options?.includes(el.value)));
         group.querySelectorAll('[aria-invalid="true"]').forEach(el=>el.removeAttribute('aria-invalid'));
         if(missing.length){missing.forEach(el=>el.setAttribute('aria-invalid','true'));missing[0].focus();showToast(formText('יש להשלים את כל השדות','يرجى إكمال جميع الحقول'),'error');return;}
       }
       void guarded(root, async () => {
         await saveIdeaNow(activity, id);
-        await ideasApi.submit(activity.row_id, id);
+        const result = await ideasApi.submit(activity.row_id, id).catch(error => {
+          if (error.cause?.message === 'activity_ideas_sync_failed') {
+            throw new Error(formText('לא ניתן היה לעדכן את הרעיון. נסו להגיש שוב.', 'تعذّر تحديث الفكرة. حاولوا الإرسال مرة أخرى.'));
+          }
+          throw error;
+        });
+        if (result.submitted === 0) {
+          idea.payload = result.payload;
+          view.missingOnSubmit.set(id, new Set(result.missing_fields));
+          showToast(formText('יש להשלים את השדות המסומנים', 'يرجى إكمال الحقول المحدّدة'), 'error');
+          return;
+        }
         clearActivityInputs({ideas:[{id}]});
         void ideasApi.sendPendingMail();
-      }, formText('הקבוצה הוגשה לבדיקה', 'تم إرسال المجموعة للمراجعة'));
+        showToast(formText('הקבוצה הוגשה לבדיקה', 'تم إرسال المجموعة للمراجعة'), 'success');
+      });
       return;
     }
     const decide = hit('[data-ai-save-decision]');
