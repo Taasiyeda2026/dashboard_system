@@ -127,7 +127,8 @@ begin
       'cancel_confirmed_course_assignment','cancel_course_assignment_draft',
       'reassign_locked_course_instructor','replace_locked_course_instructor',
       'reject_activity_instructor_suggestion','revalidate_course_instructor_assignment',
-      'save_course_assignment_draft','save_course_assignment_draft_with_dates','save_course_assignment_manual_draft'
+      'save_course_assignment_draft','save_course_assignment_draft_with_dates','save_course_assignment_manual_draft',
+      'scheduling_agent_team_stage_schedule_batch'
     )
   loop
     source:=pg_get_functiondef(fn);
@@ -146,6 +147,29 @@ begin
     execute updated;
   end loop;
 end $scheduling_scope$;
+
+-- Batch scheduling uses the team gateway. Extend the existing operational
+-- entry points without granting the rest of the team API or manager review.
+do $delegated_group_scheduling$
+declare
+  fn regprocedure;
+  definition text;
+  membership constant text := 'perform public.scheduling_agent_team_assert_member();';
+begin
+  for fn in
+    select oid::regprocedure from pg_proc where pronamespace='public'::regnamespace and prosecdef
+      and proname in ('scheduling_agent_team_identity','scheduling_agent_team_planning_status',
+        'scheduling_agent_team_read_snapshot','scheduling_agent_team_read_staged_schedule',
+        'scheduling_agent_team_stage_schedule_batch','scheduling_agent_team_confirm_schedule_batch',
+        'scheduling_agent_team_confirm_own_draft','scheduling_agent_team_manager_approval_state',
+        'scheduling_agent_team_submit_manager_approval')
+  loop
+    definition:=pg_get_functiondef(fn);
+    if strpos(definition,membership)=0 then raise exception 'Unexpected scheduling membership check in %',fn; end if;
+    execute replace(definition,membership,
+      'if not public.is_delegated_activity_operator() then '||membership||' end if;');
+  end loop;
+end $delegated_group_scheduling$;
 
 create or replace function scheduling_manual_private.assert_operator()
 returns void language plpgsql stable security definer set search_path='' as $$

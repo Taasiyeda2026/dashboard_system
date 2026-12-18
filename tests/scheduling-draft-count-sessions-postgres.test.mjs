@@ -60,7 +60,7 @@ test('PostgreSQL: full lifecycle against disposable isolated database',{skip:!db
    id,count,options.draft===false?null:'1528',
    options.draft===false?null:'Rinat Dahan',
    options.draft===false?null:JSON.stringify(options.proposed||proposed),
-   options.draft===false?null:owner,options.draft===false?null:stamp,modified,
+   options.draft===false?null:(options.owner||owner),options.draft===false?null:stamp,modified,
    options.emp??null,options.locked??false
   ];
   await q('insert into public.activities (row_id,sessions,draft_emp_id,draft_instructor_name,draft_proposed_meetings,draft_created_by,draft_created_at,updated_at,emp_id,instructor_assignment_locked) values ($1,$2,$3,$4,$5::jsonb,$6,$7::timestamptz,$8::timestamptz,$9,$10)',vals);
@@ -158,6 +158,38 @@ test('PostgreSQL: full lifecycle against disposable isolated database',{skip:!db
    const rows=await q("select row_id,date_1,emp_id from activities where row_id like 'case-group-%' order by row_id");
    assert.equal(rows.length,2);assert.ok(rows.every(a=>a.date_1===null&&a.emp_id===null));
   });
+  await t.test('delegated profiles confirm groups under the same ownership, hard checks and approval rules',async()=>{
+   await q(`alter table public.users add column user_id text;
+     create function public.is_delegated_activity_operator() returns boolean language sql stable as $$
+       select exists(select from public.users where auth_user_id=auth.uid() and is_active and user_id in ('1500','5000','6000'))
+     $$;`);
+   const patch=readFileSync(new URL('../supabase/migrations/20261218121000_delegated_activity_operations.sql',import.meta.url),'utf8')
+     .match(/do \$delegated_group_scheduling\$[\s\S]*?end \$delegated_group_scheduling\$;/)?.[0];
+   assert.ok(patch);
+   await q(patch);
+   const submit=ids=>q('select public.scheduling_agent_team_confirm_schedule_batch($1::jsonb) result',
+     [JSON.stringify(ids.map(id=>({activityId:id,draftCreatedAt:stamp,activityUpdatedAt:modified})))]);
+   for(const [index,userId] of ['1500','5000','6000'].entries()){
+    const uid='22222222-2222-4222-8222-22222222222'+index;
+    await q('insert into public.users(auth_user_id,is_active,user_id) values($1,true,$2)',[uid,userId]);
+    await q("select set_config('test.uid',$1,false),set_config('test.role','activities_manager',false)",[uid]);
+    const ids=['delegated-'+userId+'-a','delegated-'+userId+'-b'];
+    for(const id of ids) await makeCourse(id,'10',{owner:uid});
+    assert.equal((await submit(ids))[0].result.items.length,2);
+    assert.equal((await q('select count(*)::integer n from activities where row_id=any($1) and date_10 is not null and emp_id=1528',[ids]))[0].n,2);
+    const clean='delegated-'+userId+'-c';
+    const hard='delegated-'+userId+'-d';
+    const pending='delegated-'+userId+'-e';
+    await makeCourse(clean,'10',{owner:uid});
+    await makeCourse(hard,'10',{owner:uid,failCode:'scheduling_conflict_detected'});
+    await makeCourse(pending,'10',{owner:uid,approval:'pending'});
+    await assert.rejects(submit([clean,hard]),/scheduling_agent_batch_item_failed/);
+    await assert.rejects(submit([clean,pending]),/scheduling_agent_batch_item_failed/);
+    assert.equal((await q('select emp_id from activities where row_id=$1',[clean]))[0].emp_id,null);
+   }
+   await q("select set_config('test.uid',$1,false),set_config('test.role','admin',false)",[owner]);
+  });
+
   await t.test('read-only staged schedule exposes required, draft, official counts',async()=>{
    const result=(await q("select public.scheduling_agent_team_read_staged_schedule('case-conflict') data"))[0].data;
    assert.equal(result.requiredMeetingCount,'10');
