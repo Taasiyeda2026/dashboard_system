@@ -849,3 +849,4 @@ config.HOTFIX_VERSION += "-activity-closure-deletion-20261218-v1";
 config.HOTFIX_VERSION += "-research-group-workspace-20261219-v3";
 config.HOTFIX_VERSION += "-research-sync-on-submit-20261219-v1";
 config.HOTFIX_VERSION += "-idea-approval-fields-20261219-v1";
+config.HOTFIX_VERSION += "-research-approval-workflow-20261219-v1";
