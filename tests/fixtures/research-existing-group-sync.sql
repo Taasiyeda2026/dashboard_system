@@ -78,6 +78,26 @@ select pg_temp.eq('submitted version is untouched',(select payload->>'name' from
   where idea_id='04000000-0000-0000-0000-000000000011'),'Approved title');
 select pg_temp.eq('retry creates no more drafts',
   coalesce(public.apply_research_sync(public.research_sync_preview()->>'fingerprint')#>>'{applied,biomimicry-elementary,draft_created}','0'),'0');
+select pg_temp.eq('both Portzot program numbers resolve to the same course',
+  (select string_agg(gefen_number,',' order by gefen_number) from central_poster_private.program_activities
+    where program='portzot-derech' and season='school_2027'),'3604,67861');
+select pg_temp.eq('reuse a Rokhim audience without asking for it again',
+  central_poster_private.poster_idea_fields('rokhim-olam','{"values":{"org":"Saved audience"}}')#>>'{proposal,audience}',
+  'Saved audience');
+select pg_temp.eq('reuse the explanation of the space technology contribution',
+  central_poster_private.poster_idea_fields('spacetech','{"values":{"research2":"Saved inspiration"}}')#>>'{proposal,spinoff}',
+  'Saved inspiration');
+
+set local role authenticated;
+select pg_temp.eq('instructor refresh reads just the target activity',
+  jsonb_array_length(public.activity_ideas_workspace('instructor','bloom')->'activities')::text,'1');
+select pg_temp.eq('instructor sees linked metadata with the draft',
+  (public.activity_ideas_workspace('instructor','bloom')#>'{activities,0,ideas,0,researchGroup}' ? 'posterId')::text,'true');
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000106',true);
+select pg_temp.eq('an approver cannot use the instructor refresh to read drafts',
+  (public.activity_ideas_workspace('instructor','bloom')->'activities')::text,'[]');
+reset role;
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000101',true);
 
 savepoint before_submit_sync;
 create temp table sync_links as
@@ -108,6 +128,22 @@ select pg_temp.eq('submitted version has the current poster answer and the instr
    where idea_id=(select idea_id from sync_links where n='1')),'עדכון 1:Instructor technology');
 select pg_temp.eq('independent submission leaves the other groups queued',
   (select payload->>'name' from public.activity_ideas where id=(select idea_id from sync_links where n='2')),'מוצר 2');
+set local role authenticated;
+do $$begin
+  perform public.submit_activity_idea_group('bloom',(select idea_id from sync_links where n='1'),true);
+  raise exception 'Repeated submission created another version';
+exception when raise_exception then
+  if sqlerrm<>'activity_ideas_nothing_to_submit' then raise; end if;
+end $$;
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000106',true);
+select pg_temp.eq('reviewers see only submitted versions and no research identifiers',
+  (select count(*)::text from jsonb_array_elements(public.activity_ideas_workspace('approver','bloom')#>'{activities,0,ideas}') i
+    where i->'researchGroup'='null'::jsonb and i->>'status'='submitted'),'1');
+reset role;
+select pg_temp.eq('repeated submission queues one notice',
+  (select count(*)::text from public.activity_idea_mail_queue q join public.activity_idea_events e on e.id=q.event_id
+    where e.activity_id=1592),'1');
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000101',true);
 
 set local role authenticated;
 select public.submit_activity_idea_group('bloom',(select idea_id from sync_links where n='2'),true) as incomplete_result \gset
