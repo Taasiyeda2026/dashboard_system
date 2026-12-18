@@ -221,7 +221,9 @@ test('tracking compacts columns and removes duplicate funding from display and e
   const row = { school:'בית ספר', activity_name:'ביומימיקרי', funding:'גפן · גפן · עירייה', groups:3, submitted:2, pending:1, approved:1 };
   fakeApi({ tracker:true }, {}, [row]);
   const root = await mount();
-  assert.equal(root.querySelectorAll('.ai-tracking-table th').length,4);
+  assert.deepEqual([...root.querySelectorAll('.ai-tracking-table th')].map(el=>el.textContent), ['בית ספר','פעילות','מדריך','מימון','מצב הקבוצות']);
+  assert.equal(root.querySelector('tbody td:nth-child(1)').textContent,'בית ספר');
+  assert.equal(root.querySelector('tbody td:nth-child(2)').textContent,'ביומימיקרי');
   assert.equal(root.querySelectorAll('.ai-tracking-counts .ai-count').length,5);
   const metrics = [...root.querySelectorAll('.ai-track-metric')];
   assert.deepEqual(metrics.map(el => el.querySelector('small').textContent), ['קבוצות','ממתינים לבדיקה','מאושרים','לטיפול']);
@@ -262,6 +264,20 @@ test('tracking search preserves input identity and manager filter while hiding m
   assert.equal(root.querySelectorAll('tbody tr').length,2);
 });
 
+test('funding filter matches individual sources and preserves other filters', async () => {
+  const rows=[{school:'אלון',funding:'גפן · עירייה',approver_name:'א'},{school:'ברוש',funding:'עירייה + רמי שני',approver_name:'ב'},{school:'ארז',funding:'גפן',approver_name:'ב'}];
+  assert.deepEqual(new Set(logic.trackingFilterOptions(rows).funding),new Set(['גפן','עירייה','רמי שני']));
+  assert.equal(logic.filterTracking(rows,{funding:'עירייה',approver_name:'א'}).length,1);
+  fakeApi({tracker:true},{},rows);
+  const root=await mount();
+  const funding=root.querySelector('[data-ai-filter="funding"]');
+  funding.value='עירייה';
+  funding.dispatchEvent(new dom.window.Event('change',{bubbles:true}));
+  assert.equal(root.querySelectorAll('tbody tr').length,2);
+  assert.equal(root.querySelector('[data-ai-filter="funding"]'),funding);
+  assert.equal(root.querySelector('.ai-tracking-counts strong').textContent,'2');
+});
+
 test('review search preserves input while updating cards', async () => {
   fakeApi({ approver:true }, {approver:[activity({row_id:'R1',school:'אלון'}),activity({row_id:'R2',school:'ברוש'})]});
   const root = await mount();
@@ -280,8 +296,8 @@ test('tracking removes dates from screen and deduplicates composite funding', as
   const row = { school:'ביאלק', activity_name:'ביומימיקרי', funding:'גפן + מ.ר.ק · מ.ר.ק · גפן', due_date:'2027-03-01' };
   fakeApi({ tracker:true }, {}, [row]);
   const root = await mount();
-  assert.equal(root.querySelector('.ai-tracking-table th:nth-child(3)').textContent,'מימון');
-  assert.equal(root.querySelector('.ai-tracking-table tbody td:nth-child(3)').textContent.trim(),'גפן · מ.ר.ק');
+  assert.equal(root.querySelector('.ai-tracking-table th:nth-child(4)').textContent,'מימון');
+  assert.equal(root.querySelector('.ai-tracking-table tbody td:nth-child(4)').textContent.trim(),'גפן · מ.ר.ק');
   assert.doesNotMatch(root.querySelector('.ai-tracking-table').textContent,/מועד|2027/);
   assert.equal(logic.trackingExportRows([row])[1][5],'גפן · מ.ר.ק');
 });
