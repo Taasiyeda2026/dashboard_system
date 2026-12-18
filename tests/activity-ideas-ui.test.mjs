@@ -240,6 +240,42 @@ test('tracking counts only submitted groups and combines returned and rejected d
   assert.deepEqual([...root.querySelectorAll('.ai-tracking-counts .ai-count strong')].map(el => Number(el.textContent)), [1,5,2,1,2]);
 });
 
+test('tracking search preserves input identity and manager filter while hiding manager in rows', async () => {
+  fakeApi({ tracker:true }, {}, [{school:'אלון',approver_name:'מנהל א',submitted:1,pending:1},{school:'ברוש',approver_name:'מנהל ב'}]);
+  const root = await mount();
+  const input = root.querySelector('[data-ai-filter="q"]');
+  const manager = root.querySelector('[data-ai-filter="approver_name"]');
+  assert.match(manager.textContent,/מנהל א/);
+  assert.doesNotMatch(root.querySelector('tbody').textContent,/מנהל א|מנהל ב/);
+  input.focus();
+  input.value = 'אל';
+  input.dispatchEvent(new dom.window.Event('input',{bubbles:true}));
+  await new Promise(resolve => setTimeout(resolve,260));
+  assert.equal(root.querySelector('[data-ai-filter="q"]'),input);
+  assert.equal(root.querySelector('[data-ai-filter="approver_name"]'),manager);
+  assert.equal(document.activeElement,input);
+  assert.equal(root.querySelectorAll('tbody tr').length,1);
+  assert.match(root.querySelector('tbody').textContent,/אלון/);
+  input.value = '';
+  input.dispatchEvent(new dom.window.Event('input',{bubbles:true}));
+  await new Promise(resolve => setTimeout(resolve,260));
+  assert.equal(root.querySelectorAll('tbody tr').length,2);
+});
+
+test('review search preserves input while updating cards', async () => {
+  fakeApi({ approver:true }, {approver:[activity({row_id:'R1',school:'אלון'}),activity({row_id:'R2',school:'ברוש'})]});
+  const root = await mount();
+  const input = root.querySelector('[data-ai-review-search]');
+  input.focus();
+  input.value = 'אל';
+  input.dispatchEvent(new dom.window.Event('input',{bubbles:true}));
+  await new Promise(resolve => setTimeout(resolve,260));
+  assert.equal(root.querySelector('[data-ai-review-search]'),input);
+  assert.equal(document.activeElement,input);
+  assert.equal(root.querySelectorAll('.ai-review-card').length,1);
+  assert.match(root.querySelector('[data-ai-review-count]').textContent,/1 מתוך 2/);
+});
+
 test('tracking removes dates from screen and deduplicates composite funding', async () => {
   const row = { school:'ביאלק', activity_name:'ביומימיקרי', funding:'גפן + מ.ר.ק · מ.ר.ק · גפן', due_date:'2027-03-01' };
   fakeApi({ tracker:true }, {}, [row]);

@@ -134,11 +134,11 @@
 
 .ai-tracking-counts {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
 .ai-tracking-filters {padding:10px;border:1px solid var(--ds-border);border-radius:10px;background:var(--ds-surface)}
-.ai-tracking-scroll {max-height:65vh;overflow:auto;border:1px solid var(--ds-border);border-radius:10px;min-width:0}
+.ai-tracking-scroll {max-height:65vh;overflow:auto;border:1px solid var(--ds-border);border-radius:10px;min-width:0;width:min(100%,1040px);margin-inline:auto}
 .ai-tracking-table {width:100%;table-layout:fixed;border-collapse:separate;border-spacing:0}
 .ai-tracking-table th {position:sticky;top:0;z-index:1;background:var(--ds-surface-subtle);text-align:start}
-.ai-tracking-table th,.ai-tracking-table td {white-space:normal;overflow-wrap:anywhere;padding:10px;vertical-align:middle}
-.ai-tracking-table th:nth-child(1){width:24%}.ai-tracking-table th:nth-child(2){width:22%}.ai-tracking-table th:nth-child(3){width:12%}.ai-tracking-table th:nth-child(4){width:42%}
+.ai-tracking-table th,.ai-tracking-table td {white-space:normal;overflow-wrap:anywhere;padding:6px 8px;vertical-align:middle}
+.ai-tracking-table th:nth-child(1){width:29%}.ai-tracking-table th:nth-child(2){width:16%}.ai-tracking-table th:nth-child(3){width:12%}.ai-tracking-table th:nth-child(4){width:43%}
 .ai-tracking-table tbody tr:nth-child(even){background:var(--ds-surface-subtle)}
 .ai-track-sub {display:block;font-size:.75rem;color:var(--ds-text-muted);margin-top:3px}
 .ai-track-sub.ai-late {color:var(--ds-danger)}
