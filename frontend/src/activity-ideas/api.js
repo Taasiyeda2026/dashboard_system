@@ -51,6 +51,12 @@ async function rpc(name, args = {}) {
 export const ideasApi = {
   access: () => rpc('activity_ideas_access'),
   workspace: (view) => rpc('activity_ideas_workspace', { p_view: view }),
+  async researchGroups() {
+    const { data, error } = await (await client()).rpc('research_group_workspace', { p_action: 'approvals' });
+    if (error?.code === 'PGRST202') return {};
+    if (error || data?.error) throw new Error(translateIdeasError(error || data.error));
+    return data || {};
+  },
   history: (ideaId) => rpc('activity_idea_history', { p_idea_id: ideaId }),
   saveIdea: (rowId, ideaId, payload) => rpc('save_activity_idea', {
     p_activity_row_id: rowId, p_idea_id: ideaId || null, p_payload: payload || {}

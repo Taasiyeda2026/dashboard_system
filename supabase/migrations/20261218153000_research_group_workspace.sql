@@ -1,0 +1,344 @@
+begin;
+
+-- A roster and initial proposal extend the existing poster identity. The
+-- SpaceTech and central poster tables remain the owners of codes and sessions.
+create table central_poster_private.research_groups (
+  poster_id uuid primary key,
+  program text not null,
+  activity_row_id text not null,
+  group_no integer not null check (group_no > 0),
+  batch_id uuid,
+  group_name text not null default '',
+  members jsonb not null default '[]',
+  proposal jsonb not null default '{}',
+  version bigint not null default 0,
+  idea_id uuid unique references public.activity_ideas(id) on delete restrict,
+  unique (activity_row_id, group_no)
+);
+create index research_groups_batch_idx on central_poster_private.research_groups(batch_id);
+alter table central_poster_private.research_groups enable row level security;
+revoke all on central_poster_private.research_groups from public, anon, authenticated;
+
+create table central_poster_private.research_batches (
+  id uuid primary key,
+  actor_id uuid not null,
+  program text not null,
+  activity_row_id text not null,
+  size integer not null
+);
+alter table central_poster_private.research_batches enable row level security;
+revoke all on central_poster_private.research_batches from public, anon, authenticated;
+
+-- Existing codes keep their values. Every future allocation has to reserve
+-- the code across both poster stores in the same transaction.
+lock table central_poster_private.issued_codes, poster_private.issued_codes in share row exclusive mode;
+create table central_poster_private.shared_poster_codes (code text primary key);
+insert into central_poster_private.shared_poster_codes
+select code from central_poster_private.issued_codes union select code from poster_private.issued_codes;
+alter table central_poster_private.shared_poster_codes enable row level security;
+revoke all on central_poster_private.shared_poster_codes from public, anon, authenticated;
+
+create function central_poster_private.reserve_shared_poster_code() returns trigger
+language plpgsql set search_path = pg_catalog as $$
+begin
+  insert into central_poster_private.shared_poster_codes values (new.code) on conflict do nothing;
+  if found then return new; end if;
+  return null;
+end $$;
+revoke all on function central_poster_private.reserve_shared_poster_code() from public, anon, authenticated;
+create trigger reserve_research_code before insert on central_poster_private.issued_codes
+for each row execute function central_poster_private.reserve_shared_poster_code();
+create trigger reserve_research_code before insert on poster_private.issued_codes
+for each row execute function central_poster_private.reserve_shared_poster_code();
+
+create function central_poster_private.research_poster(program text, action text, args jsonb)
+returns jsonb language plpgsql set search_path = pg_catalog as $$
+begin
+  if program = 'spacetech' then
+    if action = 'staff_create' then return public.spacetech_group_entry(action,args); end if;
+    return public.spacetech_poster(action,args);
+  end if;
+  return public.central_poster(action,args || jsonb_build_object('program',program));
+end $$;
+
+create function central_poster_private.research_idea_payload(
+  group_data central_poster_private.research_groups, template_key text
+) returns jsonb language sql stable set search_path = pg_catalog as $$
+  select public.activity_idea_clean_payload(template_key, group_data.proposal || jsonb_build_object(
+    'members', (select string_agg(name, ', ' order by pos)
+                from jsonb_array_elements_text(group_data.members) with ordinality m(name,pos))
+  ))
+$$;
+
+-- Lock the existing settings row before touching working ideas. Approvals
+-- and submitted versions are still written exclusively by the Dashboard.
+create function central_poster_private.sync_research_idea(group_id uuid, activity_id bigint)
+returns void language plpgsql set search_path = pg_catalog as $$
+declare
+  settings public.activity_idea_settings;
+  g central_poster_private.research_groups;
+  idea uuid;
+  draft_payload jsonb;
+  idea_number integer;
+begin
+  select s.* into settings from public.activity_idea_settings s where s.activity_id=$2 for update;
+  if not found or not settings.is_required then return; end if;
+  select r.* into strict g from central_poster_private.research_groups r where r.poster_id=group_id;
+  draft_payload := central_poster_private.research_idea_payload(g, settings.template_key);
+  if g.idea_id is null then
+    idea_number := g.group_no;
+    if exists (select 1 from public.activity_ideas i where i.activity_id=$2 and i.group_no=idea_number) then
+      select greatest(idea_number,coalesce(max(i.group_no),0))+1 into idea_number
+        from public.activity_ideas i where i.activity_id=$2;
+    end if;
+    insert into public.activity_ideas(activity_id,group_no,payload,created_by)
+      values ($2,idea_number,draft_payload,auth.uid()) returning id into idea;
+    update central_poster_private.research_groups set idea_id=idea where poster_id=group_id;
+    perform activity_workflow.idea_log($2,idea,'created',jsonb_build_object('group_no',idea_number));
+  else
+    update public.activity_ideas i set payload=draft_payload, updated_at=now()
+      where i.id=g.idea_id and i.activity_id=$2 and i.status in ('draft','needs_fix','rejected')
+      and i.payload is distinct from draft_payload;
+  end if;
+end $$;
+
+create function central_poster_private.refresh_research_idea_on_return() returns trigger
+language plpgsql set search_path = pg_catalog as $$
+declare g central_poster_private.research_groups;
+begin
+  select r.* into g from central_poster_private.research_groups r where r.idea_id=new.id;
+  if found then
+    new.payload := central_poster_private.research_idea_payload(g,
+      (select s.template_key from public.activity_idea_settings s where s.activity_id=new.activity_id));
+  end if;
+  return new;
+end $$;
+create trigger refresh_research_idea_on_return before update of status on public.activity_ideas
+  for each row when (old.status='submitted' and new.status in ('needs_fix','rejected'))
+  execute function central_poster_private.refresh_research_idea_on_return();
+
+revoke all on function central_poster_private.research_poster(text,text,jsonb),
+  central_poster_private.research_idea_payload(central_poster_private.research_groups,text),
+  central_poster_private.sync_research_idea(uuid,bigint),
+  central_poster_private.refresh_research_idea_on_return() from public, anon, authenticated;
+
+create function public.research_group_workspace(p_action text, p jsonb default '{}')
+returns jsonb language plpgsql security definer set search_path = pg_catalog as $$
+declare
+  course text := p->>'program';
+  group_id uuid;
+  activity public.activities;
+  g central_poster_private.research_groups;
+  batch central_poster_private.research_batches;
+  loaded jsonb;
+  candidate_count integer;
+  next_no integer;
+  batch_size integer;
+  fields jsonb;
+  topics text[];
+  idea_status text;
+  feedback text;
+  manual_idea public.activity_ideas;
+  roster jsonb;
+  normalized jsonb;
+  changes jsonb;
+  settings public.activity_idea_settings;
+begin
+  if jsonb_typeof(p) is distinct from 'object' or octet_length(p::text)>32000
+     or p_action is null then return jsonb_build_object('error','invalid'); end if;
+
+  if p_action='available' then return jsonb_build_object('available',true); end if;
+
+  if p_action='resume' then
+    if coalesce(p->>'code','') !~ '^[1-9][0-9]{5}$'
+       or coalesce(p->>'session','') !~ '^[0-9a-f]{64}$'
+       then return jsonb_build_object('error','invalid'); end if;
+    if not central_poster_private.code_failure_budget('research-resume')
+      then return jsonb_build_object('error','rate_limit'); end if;
+    select count(*),min(x.program) into candidate_count,course from (
+      select q.program from central_poster_private.posters q
+      where q.code=p->>'code' and q.deleted_at is null and q.archived_at is null
+      union all
+      select 'spacetech' from poster_private.posters q
+      where q.code=p->>'code' and q.deleted_at is null and q.archived_at is null
+    ) x;
+    if candidate_count<>1 then
+      perform central_poster_private.charge_code_failure('research-resume');
+      return jsonb_build_object('error','code');
+    end if;
+    loaded := central_poster_private.research_poster(course,'resume',p);
+    if loaded ? 'error' then return loaded; end if;
+    return jsonb_build_object('program',course,'id',loaded->>'id');
+  end if;
+
+  if p_action='approvals' then
+    if auth.uid() is null or not activity_workflow.idea_caller_allowed()
+      then return jsonb_build_object('error','denied'); end if;
+    return coalesce((select jsonb_object_agg(r.idea_id,jsonb_build_object(
+      'groupNo',r.group_no,'groupName',r.group_name,'posterId',r.poster_id))
+      from central_poster_private.research_groups r
+      join public.activity_ideas i on i.id=r.idea_id
+      where public.activity_idea_assigned(i.activity_id)), '{}'::jsonb);
+  end if;
+
+  if course is null or course not in ('spacetech','premium','portzot-derech','rokhim-olam',
+    'biomimicry-elementary','biomimicry-middle','artificial-intelligence','applied-ai')
+    then return jsonb_build_object('error','invalid'); end if;
+
+  if p_action in ('create','list','adopt') then
+    if auth.uid() is null then return jsonb_build_object('error','denied'); end if;
+    loaded := central_poster_private.research_poster(course,'manage','{}');
+    if not exists (select 1 from jsonb_array_elements(coalesce(loaded->'activities','[]')) a
+      where a->>'id'=p->>'activityId') then return jsonb_build_object('error','denied'); end if;
+    select a.* into activity from public.activities a where a.row_id=p->>'activityId';
+    if not found then return jsonb_build_object('error','denied'); end if;
+    if p_action='list' then
+      return jsonb_build_object(
+        'groups',coalesce((select jsonb_object_agg(r.poster_id,jsonb_build_object(
+          'number',r.group_no,'name',r.group_name,'members',r.members,
+          'hasProposal',exists (select 1 from jsonb_each_text(r.proposal) f where btrim(f.value)<>''),
+          'status',i.status)) from central_poster_private.research_groups r
+          left join public.activity_ideas i on i.id=r.idea_id
+          where r.activity_row_id=activity.row_id and r.program=course),'{}'::jsonb),
+        'manual',coalesce((select jsonb_agg(jsonb_build_object(
+          'id',i.id,'number',i.group_no,'name',i.payload->>'name') order by i.group_no)
+          from public.activity_ideas i where i.activity_id=activity.id
+          and public.activity_idea_assigned(activity.id)
+          and not exists (select 1 from central_poster_private.research_groups r where r.idea_id=i.id)),'[]'::jsonb));
+    end if;
+    if loaded->>'code' is null then return jsonb_build_object('error','denied'); end if;
+
+    perform pg_advisory_xact_lock(hashtextextended(activity.row_id,65031));
+    perform 1 from public.activity_idea_settings s where s.activity_id=activity.id for update;
+    select greatest(
+      coalesce((select max(r.group_no) from central_poster_private.research_groups r where r.activity_row_id=activity.row_id),0),
+      coalesce((select max(i.group_no) from public.activity_ideas i where i.activity_id=activity.id),0)
+    ) + 1 into next_no;
+
+    if p_action='create' then
+      if coalesce(p->>'count','') !~ '^([1-9]|1[0-9]|20)$'
+        or coalesce(p->>'requestId','') !~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
+        then return jsonb_build_object('error','invalid'); end if;
+      batch_size := (p->>'count')::integer;
+      insert into central_poster_private.research_batches
+        values ((p->>'requestId')::uuid,auth.uid(),course,activity.row_id,batch_size)
+        on conflict do nothing;
+      if not found then
+        select b.* into batch from central_poster_private.research_batches b where b.id=(p->>'requestId')::uuid;
+        if (batch.actor_id,batch.program,batch.activity_row_id,batch.size)
+          is distinct from (auth.uid(),course,activity.row_id,batch_size)
+          then return jsonb_build_object('error','denied'); end if;
+        return jsonb_build_object('created',batch_size);
+      end if;
+      for slot in 0..batch_size-1 loop
+        loaded := central_poster_private.research_poster(course,'staff_create',jsonb_build_object(
+          'activityId',activity.row_id,'requestId',gen_random_uuid(),
+          'ticket',replace(gen_random_uuid()::text||gen_random_uuid()::text,'-',''),
+          'session',replace(gen_random_uuid()::text||gen_random_uuid()::text,'-',''),'participants','[]'::jsonb));
+        if loaded->>'id' is null then raise exception 'research_group_create_failed'; end if;
+        group_id := (loaded->>'id')::uuid;
+        insert into central_poster_private.research_groups(poster_id,program,activity_row_id,group_no,batch_id)
+          values (group_id,course,activity.row_id,next_no+slot,(p->>'requestId')::uuid);
+        perform central_poster_private.sync_research_idea(group_id,activity.id);
+      end loop;
+      return jsonb_build_object('created',batch_size);
+    end if;
+
+    if coalesce(p->>'id','') !~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
+      then return jsonb_build_object('error','invalid'); end if;
+    loaded := central_poster_private.research_poster(course,'load',jsonb_build_object('id',p->>'id'));
+    if loaded->>'activityId' is distinct from activity.row_id or loaded->>'archived'='true'
+       or loaded->>'deleted'='true' or loaded->>'sandbox'='true'
+      then return jsonb_build_object('error','denied'); end if;
+    if p ? 'ideaId' then
+      if not public.activity_idea_assigned(activity.id)
+        or coalesce(p->>'ideaId','') !~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
+        then return jsonb_build_object('error','denied'); end if;
+      select i.* into manual_idea from public.activity_ideas i where i.id=(p->>'ideaId')::uuid
+        and i.activity_id=activity.id and not exists (
+          select 1 from central_poster_private.research_groups r where r.idea_id=i.id);
+      if not found then return jsonb_build_object('error','denied'); end if;
+      if exists (select 1 from central_poster_private.research_groups r
+        where r.activity_row_id=activity.row_id and r.group_no=manual_idea.group_no)
+        then return jsonb_build_object('error','conflict'); end if;
+    elsif exists (select 1 from public.activity_ideas i where i.activity_id=activity.id and not exists
+      (select 1 from central_poster_private.research_groups r where r.idea_id=i.id))
+      then return jsonb_build_object('error','link_required'); end if;
+    if jsonb_typeof(loaded#>'{state,participants}')='array' then
+      roster := loaded#>'{state,participants}';
+    else
+      select coalesce(jsonb_agg(btrim(u.name) order by u.pos),'[]') into roster
+      from regexp_split_to_table(coalesce(nullif(loaded#>>'{state,values,poster-students}',''),
+        manual_idea.payload->>'members',''), '[,،;
+]+') with ordinality u(name,pos)
+      where btrim(u.name)<>'';
+    end if;
+    insert into central_poster_private.research_groups(poster_id,program,activity_row_id,group_no,members,idea_id,proposal)
+      values ((p->>'id')::uuid,course,activity.row_id,coalesce(manual_idea.group_no,next_no),
+        roster,manual_idea.id,coalesce(manual_idea.payload-'members','{}'))
+      on conflict (poster_id) do nothing;
+    return jsonb_build_object('linked',true);
+  end if;
+
+  if p_action not in ('load','save') or coalesce(p->>'id','') !~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
+    then return jsonb_build_object('error','invalid'); end if;
+  group_id := (p->>'id')::uuid;
+  loaded := central_poster_private.research_poster(course,'load',jsonb_build_object('id',group_id,'session',p->>'session'));
+  if loaded->>'id' is distinct from group_id::text or loaded->>'archived'='true' or loaded->>'deleted'='true'
+    then return jsonb_build_object('error','denied'); end if;
+  select r.* into g from central_poster_private.research_groups r
+    where r.poster_id=group_id and r.program=course and r.activity_row_id=loaded->>'activityId';
+  if not found then return jsonb_build_object('linked',false); end if;
+  select a.* into strict activity from public.activities a where a.row_id=g.activity_row_id;
+  if p_action='save' then
+    if coalesce(p->>'session','') !~ '^[0-9a-f]{64}$'
+      or coalesce(p->>'version','') !~ '^[0-9]{1,15}$'
+      or jsonb_typeof(p->'members') is distinct from 'array'
+      or jsonb_typeof(p->'proposal') is distinct from 'object'
+      then return jsonb_build_object('error','invalid'); end if;
+    if not (
+      case when course='spacetech' then exists (select 1 from poster_private.sessions s
+        where s.poster_id=group_id and s.token_hash=poster_private.token_hash(p->>'session') and s.expires_at>now())
+      else exists (select 1 from central_poster_private.sessions s
+        where s.poster_id=group_id and s.token_hash=central_poster_private.token_hash(p->>'session') and s.expires_at>now())
+      end
+    ) then return jsonb_build_object('error','denied'); end if;
+    if jsonb_array_length(p->'members') not between 1 and 8
+      or exists (select 1 from jsonb_array_elements(p->'members') u
+        where jsonb_typeof(u)<>'string' or length(btrim(u#>>'{}')) not between 1 and 80)
+      or length(coalesce(p->>'name',''))>80
+      then return jsonb_build_object('error','invalid'); end if;
+    select jsonb_agg(btrim(m.name) order by m.pos) into normalized
+      from jsonb_array_elements_text(p->'members') with ordinality m(name,pos);
+    select coalesce(jsonb_object_agg(k,to_jsonb(left(btrim(v#>>'{}'),2000))),'{}') into changes
+      from jsonb_each(p->'proposal') a(k,v) where jsonb_typeof(v)='string'
+      and k in ('name','product_type','audience','solution','technology','organism','inspiration',
+        'safety_fit','ai_application','spinoff','topic_fit');
+    perform 1 from public.activity_idea_settings s where s.activity_id=activity.id for update;
+    update central_poster_private.research_groups r set members=normalized,
+      group_name=btrim(coalesce(p->>'name','')), proposal=changes, version=r.version+1
+      where r.poster_id=group_id and r.version=(p->>'version')::bigint
+      returning * into g;
+    if not found then return jsonb_build_object('error','conflict'); end if;
+    perform central_poster_private.sync_research_idea(group_id,activity.id);
+    select r.* into strict g from central_poster_private.research_groups r where r.poster_id=group_id;
+  end if;
+
+  select s.* into settings from public.activity_idea_settings s where s.activity_id=activity.id and s.is_required;
+  if found then
+    select t.fields into fields from public.activity_idea_templates t where t.template_key=settings.template_key;
+    topics := public.activity_idea_topics(activity.id);
+  end if;
+  select i.status, (select d.reason from public.activity_idea_decisions d
+    where d.idea_id=i.id and d.version_no=i.version_no and d.released_at is not null
+    and d.decision in ('needs_fix','rejected'))
+    into idea_status,feedback from public.activity_ideas i where i.id=g.idea_id;
+  return jsonb_build_object('linked',true,'number',g.group_no,'name',g.group_name,'members',g.members,
+    'proposal',g.proposal,'version',g.version,'ideaStatus',idea_status,'feedback',feedback,
+    'fields',coalesce(fields,'[]'),'topics',coalesce(to_jsonb(topics),'[]'));
+end $$;
+
+revoke all on function public.research_group_workspace(text,jsonb) from public, anon, authenticated;
+grant execute on function public.research_group_workspace(text,jsonb) to anon, authenticated;
+notify pgrst,'reload schema';
+commit;

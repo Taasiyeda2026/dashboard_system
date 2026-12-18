@@ -46,7 +46,15 @@ async function refresh({ keepTracking = false } = {}) {
   const access = await ideasApi.access();
   view.access = access;
   const jobs = [];
-  if (access.instructor) jobs.push(ideasApi.workspace('instructor').then((d) => { view.work.instructor = d?.activities || []; }));
+  if (access.instructor) jobs.push(Promise.all([
+    ideasApi.workspace('instructor'),
+    ideasApi.researchGroups(),
+  ]).then(([data, groups]) => {
+    view.work.instructor = (data?.activities || []).map(activity => ({
+      ...activity,
+      ideas: (activity.ideas || []).map(idea => ({ ...idea, researchGroup: groups[idea.id] })),
+    }));
+  }));
   else view.work.instructor = [];
   if (access.approver) jobs.push(ideasApi.workspace('approver').then((d) => { view.work.approver = d?.activities || []; }));
   else view.work.approver = [];
@@ -224,8 +232,19 @@ function instructorGroupHtml(activity, idea, fields) {
   const editable = ideaIsEditable(idea);
   const payload = view.drafts[idea.id] || idea.payload || {};
   const decision = idea.decision && idea.decision.released ? idea.decision : null;
-  const canDelete = idea.status === 'draft' && idea.version_no === 0;
-  const body = editable
+  const canDelete = !idea.researchGroup && idea.status === 'draft' && idea.version_no === 0;
+  const missing = idea.researchGroup ? fields.filter(field => field.required && (
+    !String(payload[field.key] ?? '').trim() ||
+    (field.type === 'select' && !field.options?.includes(payload[field.key]))
+  )) : [];
+  const linkedDraft = idea.researchGroup && editable;
+  const body = linkedDraft
+    ? `${decisionLine(decision)}${fieldsReadonly(fields, idea.payload)}
+       ${missing.length ? `<p class="ai-muted">${formText('חסרים', 'الحقول الناقصة')} — ${missing.map(field => escapeHtml(formFieldLabel(field))).join(', ')}</p>` : ''}
+       <div class="ai-group__actions">
+         <button type="button" class="ds-btn ds-btn--sm ds-btn--primary" data-ai-submit="${escapeHtml(idea.id)}" ${missing.length ? 'disabled' : ''}>${formText('הגשת הקבוצה לבדיקה', 'إرسال المجموعة للمراجعة')}</button>
+       </div>`
+    : editable
     ? `${decisionLine(decision)}<div class="ai-local-form" lang="${view.formLanguage}" dir="rtl"><p class="ai-form-hint">${view.formLanguage === 'ar' ? 'أجيبوا باختصار، بجملة أو جملتين لكل سؤال.' : 'יש למלא בקצרה, במשפט אחד או שניים לכל שאלה.'}</p><div class="ai-form-sections">${groupedFields(fields, payload, idea.id)}</div></div>
        <div class="ai-group__actions ai-local-actions" lang="${view.formLanguage}" dir="rtl">
          <button type="button" class="ds-btn ds-btn--sm" data-ai-save="${escapeHtml(idea.id)}">${formText('שמירת טיוטה', 'حفظ المسودة')}</button>${view.saved.has(idea.id) ? `<span class="ai-muted" data-ai-saved>${formText('הטיוטה נשמרה', 'تم حفظ المسودة')}</span>` : ''}
@@ -234,8 +253,8 @@ function instructorGroupHtml(activity, idea, fields) {
        </div>`
     : `${decisionLine(decision)}${fieldsReadonly(fields, idea.payload)}`;
   return `<details class="ai-group" data-idea="${escapeHtml(idea.id)}" ${openState(idea, editable) ? 'open' : ''}>
-    <summary><span class="ai-group__no">קבוצה ${escapeHtml(idea.group_no)}</span>
-      <span class="ai-group__name">${escapeHtml(payload.name || '')}</span>${statusChip(idea.status)}<span class="ai-chevron" aria-hidden="true"></span></summary>
+    <summary><span class="ai-group__no">${formText('קבוצה', 'المجموعة')} ${escapeHtml(idea.researchGroup?.groupNo ?? idea.group_no)}</span>
+      <span class="ai-group__name">${escapeHtml(idea.researchGroup?.groupName || payload.name || '')}</span>${statusChip(idea.status)}<span class="ai-chevron" aria-hidden="true"></span></summary>
     <div class="ai-group__body">${body}${historyHtml(idea, fields)}</div></details>`;
 }
 
