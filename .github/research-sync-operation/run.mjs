@@ -70,7 +70,9 @@ function mappingQuery() {
     .replace("central_poster_private.nonempty_idea_fields(extracted.proposal)",
       "(select coalesce(jsonb_object_agg(key,value),'{}') from jsonb_each(extracted.proposal) where jsonb_typeof(value)='string' and value #>> '{}' ~ '[^[:space:]]')");
   const plan = definition('central_poster_private.research_sync_plan')
+     
     .replaceAll('target_poster','null::uuid').replaceAll('target_activity','null::bigint')
+    .replace('central_poster_private.activity_in_scope(a,n.program)', "(a.activity_season='school_2027' and exists (select 1 from central_poster_private.program_activities m where m.program=n.program and m.gefen_number=a.gefen_number and m.season=a.activity_season))")
     .replace("central_poster_private.poster_idea_fields(n.program,n.state) as sources", "mapped.sources")
     .replace('    from native n', () => '    from native n cross join lateral ('+sourceMapper+') as mapped(sources)');
   return `
