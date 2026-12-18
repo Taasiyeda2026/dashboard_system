@@ -25,7 +25,10 @@ async function post(path,body,extra={}) {
   if(path==='query')return await response.json();
 }
 const query=sql=>post('query',{read_only:true,query:sql});
-if(readFileSync(root+'/phase','utf8').trim()==='inspect') {
+const phase=readFileSync(root+'/phase','utf8').trim();
+if(phase==='audit') {
+  report(await query(readFileSync(root+'/audit.sql','utf8')));
+} else if(phase==='inspect') {
   report(await query(readFileSync(root+'/verify.sql','utf8')));
 } else {
   const before=(await query(readFileSync(root+'/verify.sql','utf8')))[0]?.result;
