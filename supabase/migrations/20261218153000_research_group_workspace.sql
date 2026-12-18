@@ -206,8 +206,8 @@ returns text language sql immutable set search_path=pg_catalog as $$
       select 1 from jsonb_each(card) f
       where f.value='true'::jsonb or (jsonb_typeof(f.value)='string' and btrim(f.value#>>'{}')<>'')
     ) then 'not_started'
-    when not exists (select 1 from unnest(array['product_name','problem','audience','solution','product_type','type_reason',
-      'essential_1','essential_2','essential_3','flow_1','flow_2','flow_3','flow_4','input_data','processing','output_data',
+    when not exists (select 1 from unnest(array['product_name','problem','audience','solution','product_type',
+      'essential_1','essential_2','essential_3','flow_1','flow_2','flow_3','flow_4','friction_fix','input_data','processing','output_data',
       'check_problem','check_features','check_flow','check_tech']) as required(key)
       where case when required.key like 'check_%' then card->required.key is distinct from 'true'::jsonb
         else btrim(coalesce(card->>required.key,''))='' end)

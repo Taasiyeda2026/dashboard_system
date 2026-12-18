@@ -9,6 +9,12 @@ begin
   if actual is distinct from expected then raise exception '%: expected %, got %',label,expected,actual; end if;
 end $$;
 
+select pg_temp.check_value('completion follows the six original stages',
+  central_poster_private.portzot_card_status('{"product_name":"שם","problem":"בעיה","audience":"קהל","solution":"פתרון",
+    "product_type":"physical","essential_1":"א","essential_2":"ב","essential_3":"ג","flow_1":"א","flow_2":"ב","flow_3":"ג",
+    "flow_4":"ד","friction_fix":"שיפור","input_data":"קלט","processing":"עיבוד","output_data":"פלט",
+    "check_problem":true,"check_features":true,"check_flow":true,"check_tech":true}'),'completed');
+
 insert into public.activities(row_id,emp_id,school,school_id,gefen_number,activity_season,activity_name,instructor_name,activity_manager)
 values ('portzot-test',101,'Test School',1,'67861','school_2027','פורצות דרך','Instructor','Manager');
 insert into public.activity_idea_settings(activity_id,is_required,template_key)
