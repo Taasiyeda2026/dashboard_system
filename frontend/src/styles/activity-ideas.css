@@ -171,6 +171,7 @@
 .ai-review-toolbar input { flex:1 1 260px; min-width:0; }
 .ai-review-toolbar .ai-muted { white-space:nowrap; }
 .ai-review-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); list-style:none; margin:0; padding:0; gap:10px; }
+@media(min-width:1250px) { .ai-review-grid { grid-template-columns:repeat(3,minmax(0,1fr)); } }
 .ai-review-card { display:grid; gap:6px; padding:12px; min-width:0; background:var(--ds-surface,#fff); border:1px solid var(--ds-border,#dce3e8); border-inline-start:3px solid #a3b2bd; border-radius:10px; }
 .ai-review-card--submitted { border-inline-start-color:#0095b5; }
 .ai-review-card--approved { border-inline-start-color:#26834d; }
