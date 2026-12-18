@@ -1,0 +1,21 @@
+name: Research submission database deployment
+on:
+  push:
+    branches: [ops/research-submit-production]
+permissions:
+  contents: read
+concurrency:
+  group: research-submit-production
+  cancel-in-progress: false
+jobs:
+  update:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Apply only the targeted submission migration
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: node .github/research-submit-operation/deploy.mjs
