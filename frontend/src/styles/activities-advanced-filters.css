@@ -151,3 +151,17 @@
 @media (max-width: 380px) {
   .ds-act-advanced__grid { grid-template-columns: 1fr; }
 }
+
+/* Equal compact actions beside the activities filters; leave other buttons unchanged. */
+.ds-activities-main-toolbar__actions .ds-activities-toolbar-btn.ds-activities-toolbar-btn--compact {
+  box-sizing: border-box;
+  flex: 0 0 64px;
+  width: 64px;
+  min-width: 64px;
+  max-width: 64px;
+  height: 34px;
+  min-height: 34px;
+  padding: 4px 6px;
+  justify-content: center;
+  text-align: center;
+}

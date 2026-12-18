@@ -855,3 +855,4 @@ config.HOTFIX_VERSION += "-admin-management-compact-icons-20261218-v1";
 config.HOTFIX_VERSION += "-activity-ideas-three-column-review-20261218-v1";
 config.HOTFIX_VERSION += "-activity-ideas-compact-tracking-20261218-v1";
 config.HOTFIX_VERSION += "-activity-ideas-funding-and-responsive-grid-20261218-v1";
+config.HOTFIX_VERSION += "-activities-toolbar-compact-actions-20261219-v1";
