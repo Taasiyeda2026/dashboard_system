@@ -1,0 +1,21 @@
+name: AI safety production verification
+on:
+  push:
+    branches: [ops/ai-safety-production]
+permissions:
+  contents: read
+concurrency:
+  group: ai-safety-production
+  cancel-in-progress: false
+jobs:
+  update:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check the activity funding and migration access
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: node .github/ai-safety-operation/check.mjs
