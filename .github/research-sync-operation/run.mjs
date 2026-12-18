@@ -28,11 +28,11 @@ async function query(sql, readOnly) {
   const response = await fetch(endpoint, {
     method: 'POST',
     headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
-    body: JSON.stringify({read_only: readOnly, query: sql})
+    body: JSON.stringify(readOnly ? {read_only: true, query: sql} : {query: sql})
   });
   if (!response.ok) {
     const error = await response.json().catch(() => ({}));
-    report({phase, error: JSON.stringify(error).slice(0, 8000)});
+    report({phase, error: String(error.message ?? '').split('\n')[0].slice(0, 500)});
     throw Error('Database request returned HTTP ' + response.status);
   }
   return await response.json();
@@ -59,6 +59,8 @@ const inventory = `
 if (phase === 'inspect' || phase === 'rehearse') {
   const before = await query(inventory, true);
   report({phase, before});
+  const access = await query("select current_setting('transaction_read_only') as transaction_read_only,current_setting('default_transaction_read_only') as default_transaction_read_only,current_user,session_user", false);
+  report({phase, access});
   const sql = `
     do $rehearse$
     declare
