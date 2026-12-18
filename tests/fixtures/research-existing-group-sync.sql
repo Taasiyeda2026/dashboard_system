@@ -79,6 +79,77 @@ select pg_temp.eq('submitted version is untouched',(select payload->>'name' from
 select pg_temp.eq('retry creates no more drafts',
   coalesce(public.apply_research_sync(public.research_sync_preview()->>'fingerprint')#>>'{applied,biomimicry-elementary,draft_created}','0'),'0');
 
+savepoint before_submit_sync;
+create temp table sync_links as
+  select right(poster_id::text,1) as n,idea_id from central_poster_private.research_groups where activity_row_id='bloom';
+grant select on sync_links to authenticated;
+
+-- These poster writes have been queued but the scheduled worker has yet to run.
+update central_poster_private.posters p set state=jsonb_set(
+  jsonb_set(p.state,'{values,poster-project}',to_jsonb('עדכון '||right(p.id::text,1))),
+  '{values,technology}','"Student technology"')
+where p.activity_id='bloom' and p.deleted_at is null;
+
+set local role authenticated;
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000106',true);
+do $$begin
+  perform public.submit_activity_idea_group('bloom',(select idea_id from sync_links where n='1'),true);
+  raise exception 'Unassigned approver could submit';
+exception when insufficient_privilege then null; end $$;
+
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000101',true);
+select public.save_activity_idea('bloom',(select idea_id from sync_links where n='1'),
+  '{"technology":"Instructor technology","product_type":"מוצר פיזי"}');
+select pg_temp.eq('updated poster is submitted immediately',
+  public.submit_activity_idea_group('bloom',(select idea_id from sync_links where n='1'),true)->>'submitted','1');
+reset role;
+select pg_temp.eq('submitted version has the current poster answer and the instructor addition',
+  (select concat_ws(':',payload->>'name',payload->>'technology') from public.activity_idea_versions
+   where idea_id=(select idea_id from sync_links where n='1')),'עדכון 1:Instructor technology');
+select pg_temp.eq('independent submission leaves the other groups queued',
+  (select payload->>'name' from public.activity_ideas where id=(select idea_id from sync_links where n='2')),'מוצר 2');
+
+set local role authenticated;
+select public.submit_activity_idea_group('bloom',(select idea_id from sync_links where n='2'),true) as incomplete_result \gset
+reset role;
+select pg_temp.eq('incomplete submission returns the fresh draft and only outstanding fields',
+  (:'incomplete_result'::jsonb->>'submitted')||':'||(:'incomplete_result'::jsonb#>>'{payload,name}')||':'||
+    (:'incomplete_result'::jsonb->'missing_fields' ? 'product_type')::text,'0:עדכון 2:true');
+select pg_temp.eq('the synchronized incomplete draft persists without a new version',
+  (select concat_ws(':',status,version_no,payload->>'name') from public.activity_ideas
+   where id=(select idea_id from sync_links where n='2')),'draft:0:עדכון 2');
+
+savepoint before_unavailable_poster;
+update central_poster_private.posters set archived_at=now()
+  where id='04000000-0000-0000-0000-000000000003';
+set local role authenticated;
+do $$begin
+  perform public.submit_activity_idea_group('bloom',(select idea_id from sync_links where n='3'),true);
+  raise exception 'Archived poster was submitted';
+exception when raise_exception then
+  if sqlerrm<>'activity_ideas_sync_failed' then raise; end if;
+end $$;
+reset role;
+select pg_temp.eq('failed sync creates no version',
+  (select version_no::text from public.activity_ideas where id=(select idea_id from sync_links where n='3')),'0');
+rollback to savepoint before_unavailable_poster;
+
+update poster_private.posters set state=jsonb_set(state,'{values,technology}','"Unrelated queued update"')
+  where activity_id='space';
+set local role authenticated;
+select public.save_activity_idea('bloom',idea_id,'{"product_type":"מוצר פיזי"}')
+  from sync_links where n<>'1';
+select pg_temp.eq('batch submits only the open ideas of the activity',
+  public.submit_activity_ideas('bloom')->>'submitted','5');
+reset role;
+select pg_temp.eq('batch sync refreshes the chosen activity',
+  (select count(*)::text from public.activity_idea_versions where idea_id in (select idea_id from sync_links)
+    and payload->>'name' like 'עדכון %'),'6');
+select pg_temp.eq('batch does not touch the other activity',
+  (select payload->>'technology' from public.activity_ideas i join central_poster_private.research_groups g on g.idea_id=i.id
+    where g.activity_row_id='space'),'Comms');
+rollback to savepoint before_submit_sync;
+
 create temp table first_link as select idea_id from central_poster_private.research_groups
 where poster_id='04000000-0000-0000-0000-000000000001';
 grant select on first_link to authenticated;

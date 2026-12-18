@@ -406,3 +406,46 @@ test('an imported draft shows the existing answers and the instructor completes 
   assert.equal(calls[0][3].technology, 'חיישן');
   assert.deepEqual(calls.at(-1), ['submit', 'R1', 'i1']);
 });
+
+test('linked submission refreshes stale required fields and marks only the gaps left by the server', async () => {
+  const group = { groupNo: 6, groupName: 'קבוצה מחוברת', posterId: 'poster-3' };
+  const draft = idea({ payload: { members: 'שם לדוגמה' } });
+  const technology = { key: 'technology', label: 'טכנולוגיה', type: 'text', required: true };
+  const audience = { key: 'audience', label: 'קהל היעד', type: 'text', required: true };
+  const row = activity({ template: { fields: [...fields, technology, audience] }, ideas: [draft] });
+  fakeApi({ instructor: true }, { instructor: [row] }, [], { i1: group });
+  ideasApi.submit = async (...args) => {
+    calls.push(['submit', ...args]);
+    draft.payload = { ...draft.payload, name: 'עדכון מהתלמידים', technology: 'חיישן' };
+    return { submitted: 0, missing_fields: ['audience'], payload: draft.payload };
+  };
+  ideasApi.sendPendingMail = async () => calls.push(['mail']);
+  const root = await mount();
+  root.querySelector('[data-ai-language="ar"]').click();
+  root.querySelector('[data-ai-field="technology"]').value = 'חיישן';
+  root.querySelector('[data-ai-submit]').click();
+  await tick();
+
+  assert.equal(calls[0][0], 'saveIdea');
+  assert.equal(calls[0][3].technology, 'חיישן');
+  assert.deepEqual(calls.slice(1), [['submit', 'R1', 'i1']]);
+  assert.match(root.textContent, /עדכון מהתלמידים/);
+  assert.equal(root.querySelector('[data-ai-field="name"]'), null);
+  assert.equal(root.querySelector('[aria-invalid="true"]')?.dataset.aiField, 'audience');
+});
+
+test('linked submission failure does not send notifications', async () => {
+  fakeApi({ instructor: true }, { instructor: [activity({ ideas: [idea()] })] }, [], {
+    i1: { groupNo: 1, posterId: 'poster-1' },
+  });
+  ideasApi.submit = async (...args) => {
+    calls.push(['submit', ...args]);
+    throw new Error('Failed', { cause: { message: 'activity_ideas_sync_failed' } });
+  };
+  ideasApi.sendPendingMail = async () => calls.push(['mail']);
+  const root = await mount();
+  root.querySelector('[data-ai-submit]').click();
+  await tick();
+  assert.deepEqual(calls.map(([action]) => action), ['saveIdea', 'submit']);
+  assert.match(document.body.textContent, /לא ניתן היה לעדכן את הרעיון/);
+});
