@@ -133,12 +133,13 @@
 @media(max-width:760px) { .ai-form-sections { grid-template-columns:minmax(0,1fr); gap:10px; } }
 
 .ai-tracking-counts {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
-.ai-tracking-filters {padding:10px;border:1px solid var(--ds-border);border-radius:10px;background:var(--ds-surface)}
+.ai-tracking-filters {padding:8px;border:1px solid var(--ds-border);border-radius:10px;background:var(--ds-surface)}
+.ai-tracking-filters .ds-input {flex:1 1 125px;min-width:0;max-width:200px}
 .ai-tracking-scroll {max-height:65vh;overflow:auto;border:1px solid var(--ds-border);border-radius:10px;min-width:0;width:min(100%,1040px);margin-inline:auto}
 .ai-tracking-table {width:100%;table-layout:fixed;border-collapse:separate;border-spacing:0}
 .ai-tracking-table th {position:sticky;top:0;z-index:1;background:var(--ds-surface-subtle);text-align:start}
 .ai-tracking-table th,.ai-tracking-table td {white-space:normal;overflow-wrap:anywhere;padding:6px 8px;vertical-align:middle}
-.ai-tracking-table th:nth-child(1){width:29%}.ai-tracking-table th:nth-child(2){width:16%}.ai-tracking-table th:nth-child(3){width:12%}.ai-tracking-table th:nth-child(4){width:43%}
+.ai-tracking-table th:nth-child(1){width:18%}.ai-tracking-table th:nth-child(2){width:20%}.ai-tracking-table th:nth-child(3){width:14%}.ai-tracking-table th:nth-child(4){width:10%}.ai-tracking-table th:nth-child(5){width:38%}
 .ai-tracking-table tbody tr:nth-child(even){background:var(--ds-surface-subtle)}
 .ai-track-sub {display:block;font-size:.75rem;color:var(--ds-text-muted);margin-top:3px}
 .ai-track-sub.ai-late {color:var(--ds-danger)}
@@ -149,7 +150,7 @@
 .ai-track-metric--approved strong,.ai-track-summary--approved strong{color:var(--ds-success,#15803d)}
 .ai-track-metric--attention strong,.ai-track-summary--attention strong{color:var(--ds-warning,#b45309)}
 .ai-tracking-table .ai-track-zero strong,.ai-tracking-counts .ai-track-zero strong{color:var(--ds-text-muted,#64748b)}
-@media(max-width:760px){.ai-tracking-counts{grid-template-columns:repeat(3,minmax(0,1fr))}.ai-tracking-table{min-width:620px}.ai-tracking-scroll{max-height:70vh}}
+@media(max-width:760px){.ai-tracking-counts{grid-template-columns:repeat(3,minmax(0,1fr))}.ai-tracking-table{min-width:820px}.ai-tracking-scroll{max-height:70vh}}
 
 /* Hidden search results must not be overridden by the flex row layout. */
 .ai-cfg__item[hidden], .ai-cfg-empty[hidden] { display:none !important; }
@@ -164,7 +165,7 @@
 .ai-cfg-modal .ds-modal__content { min-height:0; }
 
 /* Review workspace: compact, responsive cards with distinct status and action. */
-.ai-review { display:grid; gap:12px; min-width:0; }
+.ai-review { display:grid; gap:12px; min-width:0; container-type:inline-size; }
 .ai-review-summary { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:8px; }
 .ai-review-filter { display:grid; gap:3px; text-align:center; padding:10px 6px; background:var(--ds-surface,#fff); border:1px solid var(--ds-border,#dce3e8); border-radius:9px; color:inherit; cursor:pointer; font:inherit; }
 .ai-review-filter strong { font-size:1.35rem; line-height:1.2; font-variant-numeric:tabular-nums; }
@@ -174,7 +175,12 @@
 .ai-review-toolbar input { flex:1 1 260px; min-width:0; }
 .ai-review-toolbar .ai-muted { white-space:nowrap; }
 .ai-review-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); list-style:none; margin:0; padding:0; gap:10px; }
-@media(min-width:1250px) { .ai-review-grid { grid-template-columns:repeat(3,minmax(0,1fr)); } }
+@media(min-width:1050px) { .ai-review-grid { grid-template-columns:repeat(3,minmax(0,1fr)); } }
+@supports (container-type:inline-size) {
+  .ai-review .ai-review-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  @container (min-width:900px) { .ai-review .ai-review-grid { grid-template-columns:repeat(3,minmax(0,1fr)); } }
+  @container (max-width:559px) { .ai-review .ai-review-grid { grid-template-columns:minmax(0,1fr); } }
+}
 .ai-review-card { display:grid; gap:6px; padding:12px; min-width:0; background:var(--ds-surface,#fff); border:1px solid var(--ds-border,#dce3e8); border-inline-start:3px solid #a3b2bd; border-radius:10px; }
 .ai-review-card--submitted { border-inline-start-color:#0095b5; }
 .ai-review-card--approved { border-inline-start-color:#26834d; }

@@ -23,7 +23,7 @@ import { ensureActivityIdeasStyles } from '../activity-ideas/styles.js';
 const freshView = () => ({
   formLanguage: 'he', status: 'idle', error: '', userId: '', tab: '', openRow: '', deepLink: '', access: null,
   work: { instructor: [], approver: [] }, tracking: [], trackingDirty: false, busy: false, rerender: null,
-  filters: { q: '', school: '', activity_name: '', approver_name: '', pendingOnly: false },
+  filters: { q: '', school: '', activity_name: '', approver_name: '', funding: '', pendingOnly: false },
   reviewFilters: { q: '', status: 'all' },
   saved: new Set(), drafts: {}, picks: {}, reasons: {}, expanded: new Map(), history: new Map(), missingOnSubmit: new Map()
 });
@@ -424,11 +424,11 @@ function trackingHtml() {
   return `<div class="ai-tracking-counts">${summary.map(([n,label,key])=>`<div class="ai-count ai-track-summary--${key}${n===0?' ai-track-zero':''}"><strong>${n}</strong><span>${label}</span></div>`).join('')}</div>
     <div class="ai-filters ai-tracking-filters">
     <input type="search" class="ds-input ds-input--sm" data-ai-filter="q" value="${escapeHtml(view.filters.q)}" placeholder="חיפוש בית ספר, מדריך או קורס" aria-label="חיפוש">
-    ${select('school', 'בית ספר')}${select('activity_name', 'קורס')}${select('approver_name', 'מנהל מאשר')}
+    ${select('school', 'בית ספר')}${select('activity_name', 'קורס')}${select('approver_name', 'מנהל מאשר')}${select('funding', 'מימון')}
     <label class="ai-check"><input type="checkbox" data-ai-filter="pendingOnly" ${view.filters.pendingOnly ? 'checked' : ''}> ממתינים בלבד</label>
     <button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-ai-export ${rows.length ? '' : 'disabled'}>ייצוא לאקסל</button></div>
-    <div data-ai-tracking-results>${rows.length ? `<div class="ai-tracking-scroll" tabindex="0" aria-label="טבלת מעקב פעילויות"><table class="ds-table ai-table ai-tracking-table" dir="rtl"><thead><tr><th>פעילות</th><th>מדריך</th><th>מימון</th><th>מצב הקבוצות</th></tr></thead>
-      <tbody>${rows.map(row => `<tr><td><strong>${txt(row.school)}</strong><span class="ai-track-sub">${txt(row.activity_name)} · ${txt(row.grade)}</span></td>
+    <div data-ai-tracking-results>${rows.length ? `<div class="ai-tracking-scroll" tabindex="0" aria-label="טבלת מעקב פעילויות"><table class="ds-table ai-table ai-tracking-table" dir="rtl"><thead><tr><th>בית ספר</th><th>פעילות</th><th>מדריך</th><th>מימון</th><th>מצב הקבוצות</th></tr></thead>
+      <tbody>${rows.map(row => `<tr><td><strong>${txt(row.school)}</strong></td><td>${txt(row.activity_name)}${row.grade?` · ${txt(row.grade)}`:''}</td>
       <td>${txt(row.instructors)}</td>
       <td>${txt(cleanTrackingFunding(row.funding))}</td>
       <td><div class="ai-track-metrics">${metrics.map(([key,label])=>`<span class="ai-track-metric ai-track-metric--${key}${metricValue(row,key)===0?' ai-track-zero':''}"><strong>${metricValue(row,key)}</strong><small>${label}</small></span>`).join('')}</div></td></tr>`).join('')}</tbody></table></div>`

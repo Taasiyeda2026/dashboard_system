@@ -81,7 +81,7 @@ export const TRACKING_COLUMNS = Object.freeze([
 export function trackingFilterOptions(rows = []) {
   const distinct = (key) => [...new Set(rows.map((row) => String(row[key] || '').trim()).filter(Boolean))]
     .sort((a, b) => a.localeCompare(b, 'he'));
-  return { school: distinct('school'), activity_name: distinct('activity_name'), approver_name: distinct('approver_name') };
+  return { school: distinct('school'), activity_name: distinct('activity_name'), approver_name: distinct('approver_name'), funding: [...new Set(rows.flatMap(row => fundingParts(row.funding)))].sort((a,b) => a.localeCompare(b,'he')) };
 }
 
 export function filterTracking(rows = [], filters = {}) {
@@ -90,6 +90,7 @@ export function filterTracking(rows = [], filters = {}) {
     for (const key of ['school', 'activity_name', 'approver_name']) {
       if (filters[key] && String(row[key] || '') !== filters[key]) return false;
     }
+    if (filters.funding && !fundingParts(row.funding).includes(filters.funding)) return false;
     if (filters.pendingOnly && !(Number(row.pending) > 0)) return false;
     if (!q) return true;
     return [row.school, row.activity_name, row.grade, row.instructors, row.approver_name, row.funding]
@@ -97,7 +98,8 @@ export function filterTracking(rows = [], filters = {}) {
   });
 }
 
-export const cleanTrackingFunding = value => [...new Set(String(value || '').split(/[·+]/u).map(v => v.trim()).filter(Boolean))].join(' · ');
+const fundingParts = value => [...new Set(String(value || '').split(/[·+]/u).map(v => v.trim()).filter(Boolean))];
+export const cleanTrackingFunding = value => fundingParts(value).join(' · ');
 
 export function trackingExportRows(rows, formatDate = (value) => value) {
   return [TRACKING_COLUMNS.map(([, label]) => label), ...rows.map((row) => TRACKING_COLUMNS.map(([key]) => {
