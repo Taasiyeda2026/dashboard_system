@@ -94,6 +94,7 @@ function countDoneMeetings(schedule) {
   const today = todayStr();
   return Array.isArray(schedule)
     ? schedule.filter((m) => {
+      if (m?.cancelled) return false;
       const performed = String(m?.performed || '').trim().toLowerCase() === 'yes';
       const date = String(m?.date || '').trim();
       const autoDoneByDate = /^\d{4}-\d{2}-\d{2}$/.test(date) && date < today;
@@ -1031,7 +1032,7 @@ function blockDates(row, { canEdit = false, canDirectEdit = false, datesLoading 
     const slot = index + 1;
     const item = slotSchedule.get(slot);
     const date = String(item?.date || row?.[`date_${slot}`] || '').trim();
-    return { ...item, slot, date, cancelled: Boolean(date && row.billing_cancelled_meetings?.[slot] === date) };
+    return { ...item, slot, date, cancelled: Boolean(date && (row.billing_cancelled_meetings?.[slot] === date || item?.cancelled === true)) };
   });
   const loadingAttr = datesLoading ? ' data-dates-loading="true"' : '';
 
@@ -1073,7 +1074,7 @@ function blockDates(row, { canEdit = false, canDirectEdit = false, datesLoading 
   const computedEnd = resolvedEndDate(row);
   const doneFromSchedule = countDoneMeetings(schedule);
   const doneFallback = numericOrNull(row?.meetings_done);
-  const done = doneFromSchedule > 0 ? doneFromSchedule : (doneFallback ?? 0);
+  const done = schedule.some((m) => m?.date || m?.cancelled) || doneFromSchedule > 0 ? doneFromSchedule : (doneFallback ?? 0);
   // `sessions` is the persisted activity-level contract.  The dates endpoint can
   // legitimately return an empty/partial schedule, so it must not collapse an
   // existing 11-session course back to "0 מתוך 1" while dates are loading.
@@ -1198,7 +1199,7 @@ export function patchDrawerDatesSection(sectionEl, datesData) {
   if (!sectionEl) return;
   const schedule = Array.isArray(datesData?.meeting_schedule) ? datesData.meeting_schedule.map((item, index) => {
     const slot = item.slot || index + 1;
-    return { ...item, slot, cancelled: datesData.billing_cancelled_meetings?.[slot] === item.date };
+    return { ...item, slot, cancelled: Boolean(item.date && (datesData.billing_cancelled_meetings?.[slot] === item.date || item.cancelled === true)) };
   }) : [];
   const activityType = normalizeActivityTypeKey(datesData?.activity_type || datesData?.item_type || '');
   const isOnce = ONCE_TYPES.includes(activityType);
@@ -1227,7 +1228,7 @@ export function patchDrawerDatesSection(sectionEl, datesData) {
 
   const doneFromSchedule = countDoneMeetings(schedule);
   const doneFallback = numericOrNull(datesData?.meetings_done);
-  const done = doneFromSchedule > 0 ? doneFromSchedule : (doneFallback ?? 0);
+  const done = schedule.some((m) => m?.date || m?.cancelled) || doneFromSchedule > 0 ? doneFromSchedule : (doneFallback ?? 0);
   const total = resolveActivitySessionTotal({
     ...datesData,
     sessions: sectionEl.dataset.sessionTotal || datesData?.sessions
