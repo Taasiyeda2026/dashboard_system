@@ -101,3 +101,17 @@ test('activity drawer progress uses persisted sessions when the loaded schedule 
   assert.match(section.querySelector('[data-dates-progress-meta]').textContent, /0 מתוך 11 מפגשים/);
   assert.match(section.querySelector('[data-dates-missing-warning]').textContent, /חסרים תאריכים ל־11 מפגשים/);
 });
+
+ test('cancelled meetings never advance drawer progress, including stale fallback and async refresh', () => {
+  const row = { activity_type: 'course', sessions: 12, meetings_done: 10, meeting_schedule: [...Array.from({length: 9}, (_, i) => ({slot: i+1, date: '2020-01-0'+(i+1)})), {slot: 10, date: '2020-01-10', performed: 'yes'}, {slot: 11, date: '2099-01-01'}, {slot: 12, date: '2099-01-02'}], billing_cancelled_meetings: {10:'2020-01-10'} };
+  const document = renderDrawer(row);
+  const section = document.querySelector('[data-dates-section]');
+  assert.match(section.querySelector('[data-dates-progress-meta]').textContent, /9 מתוך 12 מפגשים/);
+  assert.equal(section.querySelector('.activity-drawer__progress-fill').style.width, '75%');
+  patchDrawerDatesSection(section, row);
+  assert.match(section.querySelector('[data-dates-progress-meta]').textContent, /9 מתוך 12 מפגשים/);
+  const allCancelled = { ...row, sessions: 12, meeting_schedule: [{slot:1,date:'2020-01-01',performed:'yes'}], billing_cancelled_meetings: {1:'2020-01-01'} };
+  assert.match(renderDrawer(allCancelled).querySelector('[data-dates-progress-meta]').textContent, /0 מתוך 12 מפגשים/);
+  patchDrawerDatesSection(section, allCancelled);
+  assert.match(section.querySelector('[data-dates-progress-meta]').textContent, /0 מתוך 12 מפגשים/);
+});

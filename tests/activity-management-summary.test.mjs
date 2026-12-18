@@ -103,3 +103,12 @@ test('desktop drawer retains original progress title and date styling marker alo
   assert.ok(section.querySelector('[data-desktop-date-done]'));
   assert.equal(section.querySelector('.activity-mobile-progress-suffix'), null);
 });
+
+test('planning excludes cancelled slot without losing a separate meeting on the same date', () => {
+  const row = {sessions: 4, date_1:'2020-01-01', date_2:'2020-01-01', date_3:'2099-01-01', date_4:'2099-01-02', billing_cancelled_meetings:{1:'2020-01-01',3:'2099-01-01'}};
+  const result = activityManagementSummary(row, '2026-12-19');
+  assert.equal(result.total, 4);
+  assert.equal(result.elapsed, 1);
+  assert.equal(result.future, 1);
+  assert.equal(result.next, '2099-01-02');
+});
