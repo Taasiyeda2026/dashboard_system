@@ -112,6 +112,35 @@ if (phase === 'sql') {
   if (!Array.isArray(mapped) || !mapped[0]?.report) throw Error('No result from the read-only mapping.');
   const shapes = await query(readFileSync(root + '/shapes.sql','utf8'),true);
   report({phase, before, mapped, shapes});
+} else if (phase === 'deploy') {
+  const reviewed = JSON.parse(readFileSync(root + '/parameters.json','utf8'));
+  if (!/^[0-9a-f]{64}$/.test(reviewed.fingerprint))
+    throw Error('Production review parameters are invalid.');
+  const fresh = (await query(mappingQuery(), true))[0]?.report;
+  if (fresh?.full?.fingerprint !== reviewed.fingerprint || !fresh?.migrationCompatibility?.approvalsProjection ||
+      !fresh?.migrationCompatibility?.scheduler || fresh.groups1592.length !== 6)
+    throw Error('Production data or schema changed since the mapping review.');
+  const eligible = fresh.full.groups.filter(row => row.decision==='eligible');
+  const groups = eligible.reduce((total,row)=>total+row.groups,0);
+  const drafts = eligible.reduce((total,row)=>total+row.new_drafts,0);
+  const mechanisms = fresh.groups1592.filter(group=>group.fields.includes('mechanism')).length;
+  const finish = readFileSync(root+'/finish.sql','utf8')
+    .replace('__FINGERPRINT__',reviewed.fingerprint).replace('__GROUPS__',groups)
+    .replace('__DRAFTS__',drafts).replace('__MECHANISMS__',mechanisms);
+  const response = await fetch(endpoint.replace(/query$/, 'migrations'), {
+    method:'POST',
+    headers:{ Authorization:'Bearer '+token,'Content-Type':'application/json',
+      'Idempotency-Key':'20261219104000-research-sync-existing-groups' },
+    body:JSON.stringify({ name:'sync_existing_research_groups', query:["set local lock_timeout='4s';",migrationBody,finish].join(String.fromCharCode(10)) })
+  });
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}));
+    report({phase, status:response.status, error:String(error.message ?? '').split('\n')[0].slice(0,500)});
+    throw Error('Supabase migration API returned HTTP ' + response.status);
+  }
+  const after = await query(inventory, true);
+  const verified = await query(readFileSync(root+'/verify.sql','utf8'), true);
+  report({phase, after, verified});
 } else {
   throw Error('Unsupported phase');
 }
