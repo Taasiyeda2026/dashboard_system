@@ -12,6 +12,10 @@ create table central_poster_private.research_groups (
   members jsonb not null default '[]',
   proposal jsonb not null default '{}',
   version bigint not null default 0,
+  portzot_card jsonb,
+  portzot_step smallint check (portzot_step between 0 and 5),
+  portzot_poster jsonb,
+  portzot_poster_version bigint not null default 0,
   idea_id uuid unique references public.activity_ideas(id) on delete restrict,
   unique (activity_row_id, group_no)
 );
@@ -122,6 +126,98 @@ revoke all on function central_poster_private.research_poster(text,text,jsonb),
   central_poster_private.sync_research_idea(uuid,bigint),
   central_poster_private.refresh_research_idea_on_return() from public, anon, authenticated;
 
+-- Older groups can be linked once their existing code/session has been
+-- verified. An unlinked manual idea with no matching UUID needs a staff choice.
+create function central_poster_private.link_research_identity(course text,loaded jsonb,session_token text)
+returns void language plpgsql set search_path=pg_catalog as $$
+declare
+  activity public.activities;
+  v_poster_id uuid := (loaded->>'id')::uuid;
+  matched public.activity_ideas;
+  next_no integer;
+  roster jsonb;
+begin
+  if v_poster_id is null or loaded->>'sandbox'='true' or loaded->>'archived'='true'
+    or loaded->>'deleted'='true' or exists (
+      select 1 from central_poster_private.research_groups r where r.poster_id=v_poster_id
+    ) then return; end if;
+  if not (case when course='spacetech' then exists (
+    select 1 from poster_private.sessions s where s.poster_id=v_poster_id
+      and s.token_hash=poster_private.token_hash(session_token) and s.expires_at>now()
+  ) else exists (
+    select 1 from central_poster_private.sessions s where s.poster_id=v_poster_id
+      and s.token_hash=central_poster_private.token_hash(session_token) and s.expires_at>now()
+  ) end) then return; end if;
+  select a.* into activity from public.activities a where a.row_id=loaded->>'activityId';
+  if not found then return; end if;
+  perform pg_advisory_xact_lock(hashtextextended(activity.row_id,65031));
+  if exists (select 1 from central_poster_private.research_groups r
+    where r.poster_id=v_poster_id) then return; end if;
+  perform 1 from public.activity_idea_settings s where s.activity_id=activity.id for update;
+  select i.* into matched from public.activity_ideas i where i.activity_id=activity.id
+    and i.id=v_poster_id and not exists (
+      select 1 from central_poster_private.research_groups r where r.idea_id=i.id or
+        (r.activity_row_id=activity.row_id and r.group_no=i.group_no)
+    );
+  if matched.id is null and exists (select 1 from public.activity_ideas i where i.activity_id=activity.id
+    and not exists (select 1 from central_poster_private.research_groups r where r.idea_id=i.id))
+    then return; end if;
+  select greatest(
+    coalesce((select max(r.group_no) from central_poster_private.research_groups r where r.activity_row_id=activity.row_id),0),
+    coalesce((select max(i.group_no) from public.activity_ideas i where i.activity_id=activity.id),0)
+  ) + 1 into next_no;
+  if jsonb_typeof(loaded#>'{state,participants}')='array' and loaded#>'{state,participants}'<>'[]' then
+    roster := loaded#>'{state,participants}';
+  else
+    select coalesce(jsonb_agg(btrim(u.name) order by u.pos),'[]') into roster
+    from regexp_split_to_table(coalesce(nullif(loaded#>>'{state,values,poster-students}',''),
+      matched.payload->>'members',''), E'[,،;\n]+') with ordinality u(name,pos)
+    where btrim(u.name)<>'';
+  end if;
+  insert into central_poster_private.research_groups(poster_id,program,activity_row_id,group_no,members,idea_id,proposal)
+    values (v_poster_id,course,activity.row_id,coalesce(matched.group_no,next_no),
+      roster,matched.id,coalesce(matched.payload-'members','{}'));
+end $$;
+
+create function central_poster_private.portzot_card_valid(card jsonb)
+returns boolean language sql immutable set search_path=pg_catalog as $$
+  select not exists (
+    select 1 from jsonb_each(card) f
+    where case
+      when f.key=any(array['tech_sensor','tech_camera','tech_gps','tech_app','tech_connect','tech_ai',
+        'tech_components','tech_unsure','check_problem','check_features','check_flow','check_tech'])
+        then jsonb_typeof(f.value)<>'boolean'
+      when f.key='product_type' then f.value#>>'{}' not in ('','physical','digital','hybrid')
+        or jsonb_typeof(f.value)<>'string'
+      when f.key='friction_type' then f.value#>>'{}' not in ('','unclear','many_steps','repeat','hard','feedback','other')
+        or jsonb_typeof(f.value)<>'string'
+      when f.key=any(array['product_name','problem','audience','solution','type_reason','essential_1','essential_2',
+        'essential_3','future_feature','flow_1','flow_2','flow_3','flow_4','flow_5','flow_6','friction_detail',
+        'friction_fix','input_data','processing','output_data','tech_other','tech_to_check','unique_value','topic_fit'])
+        then jsonb_typeof(f.value)<>'string' or length(f.value#>>'{}')>4000
+      else true
+    end
+  )
+$$;
+
+create function central_poster_private.portzot_card_status(card jsonb)
+returns text language sql immutable set search_path=pg_catalog as $$
+  select case when card is null or not exists (
+      select 1 from jsonb_each(card) f
+      where f.value='true'::jsonb or (jsonb_typeof(f.value)='string' and btrim(f.value#>>'{}')<>'')
+    ) then 'not_started'
+    when not exists (select 1 from unnest(array['product_name','problem','audience','solution','product_type','type_reason',
+      'essential_1','essential_2','essential_3','flow_1','flow_2','flow_3','flow_4','input_data','processing','output_data',
+      'check_problem','check_features','check_flow','check_tech']) as required(key)
+      where case when required.key like 'check_%' then card->required.key is distinct from 'true'::jsonb
+        else btrim(coalesce(card->>required.key,''))='' end)
+    then 'completed' else 'in_progress' end
+$$;
+
+revoke all on function central_poster_private.link_research_identity(text,jsonb,text),
+  central_poster_private.portzot_card_valid(jsonb),central_poster_private.portzot_card_status(jsonb)
+  from public, anon, authenticated;
+
 create function public.research_group_workspace(p_action text, p jsonb default '{}')
 returns jsonb language plpgsql security definer set search_path = pg_catalog as $$
 declare
@@ -142,9 +238,14 @@ declare
   roster jsonb;
   normalized jsonb;
   changes jsonb;
+  card jsonb;
+  stage smallint;
+  saved_poster_version bigint;
+  product text;
+  technologies text;
   settings public.activity_idea_settings;
 begin
-  if jsonb_typeof(p) is distinct from 'object' or octet_length(p::text)>32000
+  if jsonb_typeof(p) is distinct from 'object' or octet_length(p::text)>(case when p_action='portzot_poster_save' then 6000000 else 160000 end)
      or p_action is null then return jsonb_build_object('error','invalid'); end if;
 
   if p_action='available' then return jsonb_build_object('available',true); end if;
@@ -162,12 +263,13 @@ begin
       select 'spacetech' from poster_private.posters q
       where q.code=p->>'code' and q.deleted_at is null and q.archived_at is null
     ) x;
-    if candidate_count<>1 then
+    if candidate_count<>1 or (p ? 'program' and course is distinct from p->>'program') then
       perform central_poster_private.charge_code_failure('research-resume');
       return jsonb_build_object('error','code');
     end if;
     loaded := central_poster_private.research_poster(course,'resume',p);
     if loaded ? 'error' then return loaded; end if;
+    perform central_poster_private.link_research_identity(course,loaded,p->>'session');
     return jsonb_build_object('program',course,'id',loaded->>'id','linked',exists (
       select 1 from central_poster_private.research_groups r
       where r.poster_id=(loaded->>'id')::uuid and r.program=course));
@@ -177,7 +279,7 @@ begin
     if auth.uid() is null or not activity_workflow.idea_caller_allowed()
       then return jsonb_build_object('error','denied'); end if;
     return coalesce((select jsonb_object_agg(r.idea_id,jsonb_build_object(
-      'groupNo',r.group_no,'groupName',r.group_name,'posterId',r.poster_id))
+      'groupNo',r.group_no,'groupName',r.group_name,'posterId',r.poster_id,'portzotCard',r.program='portzot-derech' and r.portzot_card is not null))
       from central_poster_private.research_groups r
       join public.activity_ideas i on i.id=r.idea_id
       where public.activity_idea_assigned(i.activity_id)), '{}'::jsonb);
@@ -198,7 +300,7 @@ begin
       return jsonb_build_object(
         'groups',coalesce((select jsonb_object_agg(r.poster_id,jsonb_build_object(
           'number',r.group_no,'name',r.group_name,'members',r.members,
-          'hasProposal',exists (select 1 from jsonb_each_text(r.proposal) f where btrim(f.value)<>''),
+          'cardStatus',central_poster_private.portzot_card_status(r.portzot_card),'hasProposal',exists (select 1 from jsonb_each_text(r.proposal) f where btrim(f.value)<>''),
           'status',i.status)) from central_poster_private.research_groups r
           left join public.activity_ideas i on i.id=r.idea_id
           where r.activity_row_id=activity.row_id and r.program=course),'{}'::jsonb),
@@ -282,16 +384,79 @@ begin
     return jsonb_build_object('linked',true);
   end if;
 
-  if p_action not in ('load','save') or coalesce(p->>'id','') !~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
+  if p_action not in ('load','save','portzot_card_load','portzot_card_save','portzot_poster_load','portzot_poster_save') or coalesce(p->>'id','') !~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
     then return jsonb_build_object('error','invalid'); end if;
+  if p_action like 'portzot\_%' and course<>'portzot-derech'
+    then return jsonb_build_object('error','denied'); end if;
   group_id := (p->>'id')::uuid;
   loaded := central_poster_private.research_poster(course,'load',jsonb_build_object('id',group_id,'session',p->>'session'));
   if loaded->>'id' is distinct from group_id::text or loaded->>'archived'='true' or loaded->>'deleted'='true'
     then return jsonb_build_object('error','denied'); end if;
   select r.* into g from central_poster_private.research_groups r
     where r.poster_id=group_id and r.program=course and r.activity_row_id=loaded->>'activityId';
-  if not found then return jsonb_build_object('linked',false); end if;
+  if not found and p_action='load' and coalesce(p->>'session','') ~ '^[0-9a-f]{64}$' then
+    perform central_poster_private.link_research_identity(course,loaded,p->>'session');
+    select r.* into g from central_poster_private.research_groups r
+      where r.poster_id=group_id and r.program=course and r.activity_row_id=loaded->>'activityId';
+  end if;
+  if g.poster_id is null then return jsonb_build_object('linked',false); end if;
   select a.* into strict activity from public.activities a where a.row_id=g.activity_row_id;
+  if p_action in ('portzot_card_save','portzot_poster_save','portzot_poster_load') and not exists (
+    select 1 from central_poster_private.sessions session
+    where session.poster_id=group_id and session.expires_at>now()
+      and session.token_hash=central_poster_private.token_hash(p->>'session')
+  ) then return jsonb_build_object('error','denied'); end if;
+
+  if p_action='portzot_poster_save' then
+    if jsonb_typeof(p->'project') is distinct from 'object'
+      or coalesce(p->>'version','') !~ '^[0-9]{1,15}$'
+      or p#>>'{project,productType}' not in ('physical','app','website','digital')
+      or p#>>'{project,productType}' is null
+      or jsonb_typeof(p#>'{project,splitFlowState,research}') is distinct from 'object'
+      then return jsonb_build_object('error','invalid'); end if;
+    update central_poster_private.research_groups r set
+      portzot_poster=(p->'project')-'submissionId'-'pitch_group_id'-'pitch_group_code',
+      portzot_poster_version=r.portzot_poster_version+1
+      where r.poster_id=group_id and r.portzot_poster_version=(p->>'version')::bigint
+      returning r.portzot_poster_version into saved_poster_version;
+    if not found then return jsonb_build_object('error','conflict'); end if;
+    return jsonb_build_object('version',saved_poster_version);
+  end if;
+
+  if p_action='portzot_poster_load' then
+    return jsonb_build_object('linked',true,'project',g.portzot_poster,'version',g.portzot_poster_version,
+      'proposal',g.proposal,'problem',g.portzot_card->>'problem','cardProduct',g.portzot_card->>'product_type',
+      'members',g.members,'school',activity.school,'className',coalesce(nullif(activity.class_group,''),activity.grade));
+  end if;
+
+  if p_action='portzot_card_save' then
+    card := p->'card';
+    if jsonb_typeof(card) is distinct from 'object'
+      or coalesce(p->>'version','') !~ '^[0-9]{1,15}$'
+      or coalesce(p->>'step','') !~ '^[0-5]$'
+      or not central_poster_private.portzot_card_valid(card)
+      then return jsonb_build_object('error','invalid'); end if;
+    stage := (p->>'step')::smallint;
+    product := case card->>'product_type' when 'physical' then 'מוצר פיזי חכם'
+      when 'digital' then 'מוצר דיגיטלי' when 'hybrid' then 'מוצר משולב' else '' end;
+    select string_agg(t.label,', ' order by t.ord) into technologies from (values
+      ('tech_sensor','חיישנים',1),('tech_camera','מצלמה או זיהוי תמונה',2),('tech_gps','מיקום ו־GPS',3),
+      ('tech_app','אפליקציה או אתר',4),('tech_connect','אינטרנט או תקשורת אלחוטית',5),
+      ('tech_ai','בינה מלאכותית (AI)',6),('tech_components','רכיבים אלקטרוניים או מנגנון פיזי',7)
+    ) t(key,label,ord) where card->t.key='true'::jsonb;
+    changes := jsonb_build_object('name',coalesce(card->>'product_name',''),'product_type',product,
+      'audience',coalesce(card->>'audience',''),'solution',coalesce(card->>'solution',''),
+      'technology',concat_ws(', ',technologies,nullif(btrim(card->>'tech_other'),'')),
+      'topic_fit',coalesce(card->>'topic_fit',''));
+    perform 1 from public.activity_idea_settings s where s.activity_id=activity.id for update;
+    update central_poster_private.research_groups r set
+      portzot_card=card,portzot_step=stage,proposal=r.proposal||changes,version=r.version+1
+      where r.poster_id=group_id and r.version=(p->>'version')::bigint returning * into g;
+    if not found then return jsonb_build_object('error','conflict'); end if;
+    perform central_poster_private.sync_research_idea(group_id,activity.id);
+    select r.* into strict g from central_poster_private.research_groups r where r.poster_id=group_id;
+  end if;
+
   if p_action='save' then
     if coalesce(p->>'session','') !~ '^[0-9a-f]{64}$'
       or coalesce(p->>'version','') !~ '^[0-9]{1,15}$'
@@ -318,7 +483,8 @@ begin
         'safety_fit','ai_application','spinoff','topic_fit');
     perform 1 from public.activity_idea_settings s where s.activity_id=activity.id for update;
     update central_poster_private.research_groups r set members=normalized,
-      group_name=btrim(coalesce(p->>'name','')), proposal=changes, version=r.version+1
+      group_name=btrim(coalesce(p->>'name','')),
+      proposal=case when r.program='portzot-derech' and r.portzot_card is not null then r.proposal else changes end, version=r.version+1
       where r.poster_id=group_id and r.version=(p->>'version')::bigint
       returning * into g;
     if not found then return jsonb_build_object('error','conflict'); end if;
@@ -335,6 +501,11 @@ begin
     where d.idea_id=i.id and d.version_no=i.version_no and d.released_at is not null
     and d.decision in ('needs_fix','rejected'))
     into idea_status,feedback from public.activity_ideas i where i.id=g.idea_id;
+  if p_action in ('portzot_card_load','portzot_card_save') then
+    return jsonb_build_object('linked',true,'name',g.group_name,'number',g.group_no,'members',g.members,'version',g.version,
+      'card',g.portzot_card,'step',coalesce(g.portzot_step,0),'proposal',g.proposal,
+      'topics',coalesce(to_jsonb(topics),'[]'),'ideaStatus',idea_status,'feedback',feedback);
+  end if;
   return jsonb_build_object('linked',true,'number',g.group_no,'name',g.group_name,'members',g.members,
     'proposal',g.proposal,'version',g.version,'ideaStatus',idea_status,'feedback',feedback,
     'fields',coalesce(fields,'[]'),'topics',coalesce(to_jsonb(topics),'[]'));
@@ -361,5 +532,34 @@ end $$;
 revoke all on function public.save_activity_idea(text,uuid,jsonb) from public, anon, authenticated;
 grant execute on function public.save_activity_idea(text,uuid,jsonb) to authenticated;
 
+create function activity_workflow.research_idea_missing(
+  idea_id uuid,template_key text,payload jsonb,has_topic boolean
+) returns text[] language sql stable set search_path = pg_catalog as $$
+  select case when payload->>'product_type' in ('מוצר פיזי חכם','מוצר דיגיטלי','מוצר משולב')
+    and exists (select 1 from central_poster_private.research_groups r
+      where r.idea_id=research_idea_missing.idea_id and r.program='portzot-derech')
+    then array_remove(public.activity_idea_missing(template_key,payload,has_topic),'product_type')
+    else public.activity_idea_missing(template_key,payload,has_topic) end
+$$;
+revoke all on function activity_workflow.research_idea_missing(uuid,text,jsonb,boolean) from public, anon, authenticated;
+
+do $$
+declare
+  target regprocedure;
+  source text;
+  old_check text := 'public.activity_idea_missing(s.template_key, i.payload, has_topic)';
+begin
+  foreach target in array array['public.submit_activity_idea_group(text,uuid)'::regprocedure,
+                              'public.submit_activity_ideas(text)'::regprocedure] loop
+    source := pg_get_functiondef(target);
+    if strpos(source,old_check)=0 then
+      raise exception 'Expected template validation missing in %',target;
+    end if;
+    execute replace(source,old_check,'activity_workflow.research_idea_missing(i.id, s.template_key, i.payload, has_topic)');
+  end loop;
+end $$;
+
+update central_poster_private.program_rollout set cloud_enabled=true
+where program='portzot-derech' and not cloud_enabled and modules->>'poster'='true';
 notify pgrst,'reload schema';
 commit;

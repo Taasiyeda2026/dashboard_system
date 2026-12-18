@@ -233,10 +233,12 @@ function instructorGroupHtml(activity, idea, fields) {
   const payload = view.drafts[idea.id] || idea.payload || {};
   const decision = idea.decision && idea.decision.released ? idea.decision : null;
   const canDelete = !idea.researchGroup && idea.status === 'draft' && idea.version_no === 0;
-  const missing = idea.researchGroup ? fields.filter(field => field.required && (
-    !String(payload[field.key] ?? '').trim() ||
-    (field.type === 'select' && !field.options?.includes(payload[field.key]))
-  )) : [];
+  const portzotTypes = ['מוצר פיזי חכם', 'מוצר דיגיטלי', 'מוצר משולב'];
+  const missing = idea.researchGroup ? fields.filter(field => {
+    const options = idea.researchGroup.portzotCard && field.key === 'product_type' ? portzotTypes : field.options;
+    return field.required && (!String(payload[field.key] ?? '').trim() ||
+      (field.type === 'select' && !options?.includes(payload[field.key])));
+  }) : [];
   const linkedDraft = idea.researchGroup && editable;
   const body = linkedDraft
     ? `${decisionLine(decision)}${fieldsReadonly(fields, idea.payload)}
