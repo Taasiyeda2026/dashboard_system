@@ -29,12 +29,13 @@ const activity = (over = {}) => ({
 const idea = (over = {}) => ({ id: 'i1', group_no: 1, status: 'draft', version_no: 0, payload: {}, decision: null, ...over });
 
 let calls;
-function fakeApi(access, work = {}, tracking = []) {
+function fakeApi(access, work = {}, tracking = [], groups = {}) {
   calls = [];
   Object.assign(ideasApi, {
     access: async () => access,
     workspace: async (view) => ({ activities: work[view] || [] }),
     tracking: async () => tracking,
+    researchGroups: async () => groups,
     sendPendingMail: async () => ({ ok: true }),
     saveIdea: async (...args) => { calls.push(['saveIdea', ...args]); return { id: 'new', group_no: 2 }; },
     submit: async (...args) => { calls.push(['submit', ...args]); return { submitted: 1 }; },
@@ -352,4 +353,35 @@ test('unified fields use stable bilingual product values and block incomplete su
   assert.equal(calls[0][3].problem,'legacy answer');
   assert.equal(calls[0][3].product_type,'אפליקציה');
   assert.deepEqual(calls.at(-1),['submit','R1','i1']);
+});
+
+test('linked research draft uses the existing independent submit without a duplicate edit form', async () => {
+  const group = { groupNo: 3, groupName: 'שם הקבוצה', posterId: 'poster-1' };
+  fakeApi({ instructor: true }, { instructor: [activity({ ideas: [idea({ payload: {
+    name: 'שם ההמצאה', members: 'תלמיד א',
+  } })] })] }, [], { i1: group });
+  const root = await mount();
+  assert.match(root.textContent, /שם הקבוצה/);
+  assert.match(root.textContent, /תלמיד א/);
+  assert.equal(root.querySelector('[data-ai-save]'), null);
+  assert.equal(root.querySelector('[data-ai-delete]'), null);
+  root.querySelector('[data-ai-submit]').click();
+  await tick();
+  assert.deepEqual(calls, [['submit', 'R1', 'i1']]);
+});
+
+test('Portzot linked draft keeps its actual type and can submit before the full card is completed', async () => {
+  const product = { key: 'product_type', label: 'סוג המוצר', type: 'select', required: true, options: ['מוצר פיזי'] };
+  const group = { groupNo: 4, groupName: 'צוות', posterId: 'poster-2', portzotCard: true };
+  fakeApi({ instructor: true }, { instructor: [activity({
+    template: { label: 'פורצות דרך', fields: [...fields, product] },
+    ideas: [idea({ payload: { name: 'מיזם', members: 'תלמידה', product_type: 'מוצר משולב' } })],
+  })] }, [], { i1: group });
+  const root = await mount();
+  assert.equal(root.querySelector('[data-ai-submit]').disabled, false);
+  root.querySelector('[data-ai-language="ar"]').click();
+  assert.match(root.textContent, /منتج هجين/);
+  root.querySelector('[data-ai-submit]').click();
+  await tick();
+  assert.deepEqual(calls, [['submit', 'R1', 'i1']]);
 });
