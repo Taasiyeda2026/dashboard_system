@@ -16,6 +16,13 @@ Keep the working context small. For every task, inspect and edit only the files 
 - Do not restore local Service Worker registrations in catalog pages; the root `sw.js` entry controls the deployed scope.
 - Never add PDF, CSV, XLSX, `attached_assets/`, `dist/`, `tests/`, `docs/prompts/`, archive, mock, or debug paths to Service Worker cache/precache lists.
 
+## פיתוח ובדיקות בסביבה מבודדת
+
+- יש לבצע שינויי מאגר בענף נפרד ולהגיש אותם באמצעות Pull Request. מיזוג ל־`main`, פריסה ושינוי נתונים או הגדרות בייצור דורשים אישור מפורש מהבעלים.
+- לפני הפעלת הדשבורד לפיתוח או לבדיקות, יש להגדיר במפורש `VITE_SUPABASE_URL` ו־`VITE_SUPABASE_ANON_KEY` של סביבה מקומית או סביבת בדיקות מאושרת. ברירת המחדל של הדשבורד פונה לייצור. לאפליקציית הנוכחות יש לקוח Supabase נפרד המצביע על ייצור. לבדיקות שלה יש להשתמש בתרחישים המקומיים המבודדים או בנתוני דוגמה עם חסימת פניות חיצוניות.
+- `npm run test:e2e:smoke` פונה לאתר הייצור כברירת מחדל. בהרצה מבודדת יש להגדיר `E2E_BASE_URL` במפורש ולהשתמש בחשבון בדיקות ייעודי. אפשר לבדוק את Auth, בסיס הנתונים ו־RPC עם תרחיש Supabase המקומי ב־`.github/workflows/attendance-travel-local-supabase-e2e.yml`.
+- יש לשמור פרטי גישה בהגדרות המאובטחות של סביבת הבדיקה ולוודא שערכים, סשנים ונתונים רגישים אינם מופיעים בפלט, בתוצרי בדיקות שמשתפים או ב־Git.
+
 ## דרישות ממשק ותפעול
 
 הדרישות מחייבות בכל אפיון, שינוי ותיקון של ממשק השיבוצים ושל יתר ממשקי הדשבורד.
