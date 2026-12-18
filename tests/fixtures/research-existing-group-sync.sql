@@ -65,7 +65,7 @@ select pg_temp.eq('six populated drafts',(select count(*)::text from public.acti
     and payload->>'organism' like 'אורגניזם%' and payload->>'inspiration' like 'יישום%'
     and payload->>'audience' like 'קהל%' and payload->>'members' like 'תלמידה%'
     and payload->>'mechanism' like 'מנגנון%' and payload->>'how_it_works' like 'הפעלה%'),'6');
-select pg_temp.eq('gaps stay empty',(select max(payload->>'technology') from public.activity_ideas where activity_id=1592),'');
+select pg_temp.eq('gaps stay empty',(select coalesce(max(payload->>'technology'),'') from public.activity_ideas where activity_id=1592),'');
 select pg_temp.eq('approved manual association uses the exact UUID',
   public.apply_research_sync(public.research_sync_preview()->>'fingerprint')#>>'{applied,artificial-intelligence,idea_linked}','1');
 select pg_temp.eq('separate poster becomes a draft',(select payload->>'technology' from public.activity_ideas i

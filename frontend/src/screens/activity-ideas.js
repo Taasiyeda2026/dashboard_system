@@ -120,9 +120,8 @@ const fieldCopy = {
   how_it_works: ['איך המוצר עובד?', 'הסבירו בקצרה את אופן הפעולה'],
   inspiration: ['איך ההשראה מהטבע משולבת במוצר?', 'הסבירו איזה מאפיין מהטבע יושם במוצר וכיצד'],
   product_type: ['סוג התוצר', 'לדוגמה: אפליקציה או משחק'],
-  technology: ['הטכנולוגיה שבחרנו', 'שם הטכנולוגיה והסבר כיצד היא עובדת'],
   spinoff: ['מקור ההמצאה – ספינאוף', 'איזו טכנולוגיית חלל שימשה השראה?'],
-  safety_fit: ['כיצד הרעיון מתקשר לתחום הבטיחות?', 'הסבירו את הקשר לבטיחות'],
+  safety_fit: ['הקשר לתחום הבטיחות', 'הסבירו את הקשר לבטיחות'],
   ai_application: ['כיצד הבינה המלאכותית מיושמת בפתרון?', 'הסבירו כיצד היא משולבת במוצר'],
   topic_fit: [null, 'הסבירו בקצרה את הקשר לנושא המחייב']
 };
@@ -139,16 +138,15 @@ const arabicFieldCopy = {
   how_it_works: ['كيف يعمل المنتج؟', 'اشرحوا باختصار طريقة عمله'],
   inspiration: ['كيف تم دمج الإلهام من الطبيعة في المنتج؟', 'اشرحوا أي خاصية من الطبيعة طبقتم في المنتج وكيف'],
   product_type: ['نوع المنتج', 'مثال: تطبيق أو لعبة'],
-  technology: ['التكنولوجيا التي اخترناها', 'اسم التكنولوجيا وشرح طريقة عملها'],
   spinoff: ['مصدر الاختراع – تطبيق مشتق من تكنولوجيا الفضاء', 'أي تكنولوجيا فضائية ألهمتكم؟'],
-  safety_fit: ['كيف ترتبط الفكرة بمجال السلامة؟', 'اشرحوا العلاقة بالسلامة'],
+  safety_fit: ['العلاقة بمجال السلامة', 'اشرحوا العلاقة بالسلامة'],
   ai_application: ['كيف يُستخدم الذكاء الاصطناعي في الحل؟', 'اشرحوا كيف يُدمج في المنتج'],
   topic_fit: ['الملاءمة للموضوع الإلزامي', 'اشرحوا باختصار العلاقة بالموضوع الإلزامي']
 };
 const arabicSections = {
   'פרטי הקבוצה': 'تفاصيل المجموعة',
   'הרעיון וקהל היעד': 'الفكرة والفئة المستهدفة',
-  'הטכנולוגיה וההשראה': 'التكنولوجيا والإلهام',
+  'פרטים לפי הקורס': 'تفاصيل بحسب الدورة',
   'הבעיה וקהל היעד': 'المشكلة والفئة المستهدفة',
   'ההשראה מהטבע': 'الإلهام من الطبيعة',
   'המוצר והפתרון': 'المنتج والحل',
@@ -177,10 +175,10 @@ function fieldInput(field, value, ideaId) {
 }
 
 function groupedFields(fields, payload, ideaId) {
-  const groups = fields.some(f=>f.key==='technology') ? [
+  const groups = fields.some(f=>f.key==='product_type') ? [
     ['פרטי הקבוצה',['members','name','product_type']],
     ['הרעיון וקהל היעד',['audience','solution']],
-    ['הטכנולוגיה וההשראה',['technology','organism','inspiration','spinoff','safety_fit','ai_application','topic_fit']]
+    ['פרטים לפי הקורס',['organism','inspiration','spinoff','safety_fit','ai_application','topic_fit']]
   ] : [
     ['פרטי הקבוצה', ['members', 'name']],
     ['הבעיה וקהל היעד', ['problem', 'audience']],
@@ -218,13 +216,13 @@ function decisionLine(decision, { previous = false } = {}) {
     <p>${escapeHtml(decision.reason)}</p></div>`;
 }
 
-function historyHtml(idea, fields) {
+function historyHtml(idea, fields, localized = false) {
   if (!idea.version_no || (idea.version_no < 2 && !idea.decision)) return '';
   const entry = view.history.get(idea.id);
   if (!entry) return `<button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-ai-history="${escapeHtml(idea.id)}">היסטוריה</button>`;
   return `<div class="ai-history">${entry.map((version) => `<details class="ai-history__item">
     <summary><strong>גרסה ${escapeHtml(version.version_no)}</strong> <span class="ai-muted">${escapeHtml(dateHe(version.submitted_at))}</span></summary>
-    ${fieldsReadonly(fields, version.payload)}${decisionLine(version.decision)}</details>`).join('')}</div>`;
+    ${fieldsReadonly(fields, version.payload, { localized })}${decisionLine(version.decision)}</details>`).join('')}</div>`;
 }
 
 function openState(idea, fallback) {
@@ -237,6 +235,7 @@ function instructorGroupHtml(activity, idea, fields) {
   const editable = ideaIsEditable(idea);
   const payload = view.drafts[idea.id] || idea.payload || {};
   const decision = idea.decision && idea.decision.released ? idea.decision : null;
+  const localized = Boolean(idea.researchGroup) || activity.template_key === 'ai';
   const canDelete = !idea.researchGroup && idea.status === 'draft' && idea.version_no === 0;
   const researchFields = fields.map(field => {
     if (field.key !== 'product_type' || !idea.researchGroup) return field;
@@ -270,14 +269,15 @@ function instructorGroupHtml(activity, idea, fields) {
          <button type="button" class="ds-btn ds-btn--sm ds-btn--primary" data-ai-submit="${escapeHtml(idea.id)}">${formText('הגשת הקבוצה לבדיקה', 'إرسال المجموعة للمراجعة')}</button>
          ${canDelete ? `<button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-ai-delete="${escapeHtml(idea.id)}">${formText('מחיקה', 'حذف')}</button>` : ''}
        </div>`
-    : `${decisionLine(decision)}${fieldsReadonly(fields, idea.payload, { localized: Boolean(idea.researchGroup) })}`;
+    : `${decisionLine(decision)}${fieldsReadonly(fields, idea.payload, { localized })}`;
   return `<details class="ai-group" data-idea="${escapeHtml(idea.id)}" ${openState(idea, editable) ? 'open' : ''}>
     <summary><span class="ai-group__no">${formText('קבוצה', 'المجموعة')} ${escapeHtml(idea.researchGroup?.groupNo ?? idea.group_no)}</span>
       <span class="ai-group__name">${escapeHtml(idea.researchGroup?.groupName || payload.name || '')}</span>${statusChip(idea.status)}<span class="ai-chevron" aria-hidden="true"></span></summary>
-    <div class="ai-group__body">${body}${historyHtml(idea, fields)}</div></details>`;
+    <div class="ai-group__body">${body}${historyHtml(idea, fields, localized)}</div></details>`;
 }
 
 function approverGroupHtml(activity, idea, fields) {
+  const localized = activity.template_key === 'ai';
   const pending = idea.status === 'submitted';
   const own = currentDecision(idea);
   const pick = view.picks[idea.id] ?? own?.decision ?? '';
@@ -295,7 +295,7 @@ function approverGroupHtml(activity, idea, fields) {
   return `<details class="ai-group" data-idea="${escapeHtml(idea.id)}" ${openState(idea, pending) ? 'open' : ''}>
     <summary><span class="ai-group__no">קבוצה ${escapeHtml(idea.group_no)}</span>
       <span class="ai-group__name">${escapeHtml(idea.payload?.name || '')}</span>${statusChip(own && pending ? own.decision : idea.status)}<span class="ai-chevron" aria-hidden="true"></span></summary>
-    <div class="ai-group__body">${fieldsReadonly(fields, idea.payload)}${shown}${controls}${historyHtml(idea, fields)}</div></details>`;
+    <div class="ai-group__body">${fieldsReadonly(fields, idea.payload, { localized })}${shown}${controls}${historyHtml(idea, fields, localized)}</div></details>`;
 }
 
 function summaryChips(activity, role) {
@@ -358,7 +358,8 @@ function detailHeader(activity, list, extra = '') {
     <div class="ai-heading"><h2 class="ai-detail__title">${escapeHtml([activity.school, activity.authority].filter(Boolean).join(' – '))}</h2><span class="ai-muted">${escapeHtml([activity.activity_name, [activity.grade, activity.class_group].filter(Boolean).join(' ')].filter(Boolean).join(' · '))}</span></div>
     <div class="ai-detail__meta">
       ${activity.due_date ? `<span class="ai-pill${isOverdue(activity.due_date) ? ' ai-pill--late' : ''}">עד ${escapeHtml(dateHe(activity.due_date))}</span>` : ''}
-      ${(activity.topics || []).map((topic) => `<span class="ai-pill ai-pill--topic">נושא מחייב: ${escapeHtml(topic)}</span>`).join('')}
+      ${(activity.topics || []).map((topic) => `<span class="ai-pill ai-pill--topic">${activity.template_key === 'ai' && topic === 'בטיחות'
+        ? formText('נושא מחייב: בטיחות','الموضوع الإلزامي: السلامة') : 'נושא מחייב: ' + escapeHtml(topic)}</span>`).join('')}
       ${extra}</div></div>`;
 }
 
@@ -379,8 +380,9 @@ function instructorDetailHtml(activity, list) {
 
 function approverDetailHtml(activity, list) {
   const fields = visibleFields(activity);
-  return `<div class="ai-detail" data-activity="${escapeHtml(activity.row_id)}">${detailHeader(activity, list,
-    activity.instructors ? `<span class="ai-pill">${escapeHtml(activity.instructors)}</span>` : '')}${countsHtml(activity)}
+  const instructor = activity.instructors ? `<span class="ai-pill">${escapeHtml(activity.instructors)}</span>` : '';
+  const language = activity.template_key === 'ai' ? formLanguageSelector() : '';
+  return `<div class="ai-detail" data-activity="${escapeHtml(activity.row_id)}">${detailHeader(activity, list,instructor + language)}${countsHtml(activity)}
     <div class="ai-groups">${(activity.ideas || []).map((idea) => approverGroupHtml(activity, idea, fields)).join('')
       || dsEmptyState('לא הוגשו רעיונות')}</div>
     </div>`;
@@ -553,7 +555,7 @@ function bindOnce(root) {
     const hit = (selector) => event.target.closest(selector);
     const language = hit('[data-ai-language]');
     if (language) {
-      if (view.busy || view.tab !== 'instructor') return;
+      if (view.busy) return;
       captureInputs(root);
       view.formLanguage = language.dataset.aiLanguage === 'ar' ? 'ar' : 'he';
       view.rerender?.();
@@ -594,7 +596,7 @@ function bindOnce(root) {
       const idea = activity.ideas.find(entry => entry.id === id && ideaIsEditable(entry));
       if (!idea) return;
       const fields = visibleFields(activity);
-      if (!idea.researchGroup && fields.some(f=>f.key==='technology')) {
+      if (!idea.researchGroup && fields.some(f=>f.key==='product_type')) {
         const group = submit.closest('[data-idea]');
         const missing = [...group.querySelectorAll('[data-ai-field][aria-required="true"]')].filter(el=>!el.value.trim()
           || (el.tagName==='SELECT' && !fields.find(f=>f.key===el.dataset.aiField)?.options?.includes(el.value)));

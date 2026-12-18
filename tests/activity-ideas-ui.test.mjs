@@ -336,21 +336,23 @@ test('language selector is absent from approver view', async () => {
 
 test('unified fields use stable bilingual product values and block incomplete submission', async () => {
   const unified = [{key:'members',label:'שמות חברי הקבוצה',type:'textarea',required:true},{key:'name',label:'שם ההמצאה',type:'text',required:true},{key:'product_type',label:'סוג המוצר',type:'select',required:true,options:['מוצר פיזי','אפליקציה']},{key:'audience',label:'קהל היעד',type:'text',required:true},{key:'solution',label:'תיאור הרעיון',type:'textarea',required:true},{key:'technology',label:'הטכנולוגיה שנבחרה',type:'textarea',required:true}];
-  fakeApi({instructor:true},{instructor:[activity({template:{fields:unified},ideas:[idea({payload:{problem:'legacy answer'}})]})]});
+  fakeApi({instructor:true},{instructor:[activity({template:{fields:unified},ideas:[idea({payload:{problem:'legacy answer',technology:'רעיון ישן'}})]})]});
   const root=await mount();
   const field=key=>root.querySelector('[data-ai-field="'+key+'"]');
-  assert.equal(root.querySelectorAll('[data-ai-field]').length,6);
+  assert.equal(root.querySelectorAll('[data-ai-field]').length,5);
+  assert.equal(field('technology'),null);
   root.querySelector('[data-ai-submit]').click();
-  assert.equal(root.querySelectorAll('[aria-invalid="true"]').length,6);
+  assert.equal(root.querySelectorAll('[aria-invalid="true"]').length,5);
   assert.equal(calls.length,0);
   field('product_type').value='אפליקציה';
   root.querySelector('[data-ai-language="ar"]').click();
   assert.equal(field('product_type').value,'אפליקציה');
   assert.equal(field('product_type').selectedOptions[0].textContent,'تطبيق');
-  for(const f of unified.filter(f=>f.type!=='select')) field(f.key).value='x';
+  for(const f of unified.filter(f=>f.type!=='select' && f.key!=='technology')) field(f.key).value='x';
   root.querySelector('[data-ai-submit]').click();
   await tick();
   assert.equal(calls[0][3].problem,'legacy answer');
+  assert.equal(calls[0][3].technology,'רעיון ישן');
   assert.equal(calls[0][3].product_type,'אפליקציה');
   assert.deepEqual(calls.at(-1),['submit','R1','i1']);
 });
@@ -388,10 +390,10 @@ test('Portzot linked draft keeps its actual type and can submit before the full 
 
 test('an imported draft shows the existing answers and the instructor completes the gaps', async () => {
   const product = { key: 'product_type', label: 'סוג המוצר', type: 'select', required: true, options: ['מוצר פיזי'] };
-  const technology = { key: 'technology', label: 'טכנולוגיה', type: 'text', required: true };
+  const solution = { key: 'solution', label: 'תיאור הרעיון', type: 'text', required: true };
   const group = { groupNo: 6, groupName: 'קבוצה מחוברת', posterId: 'poster-3', importedProductType: 'מוצר חכם' };
   fakeApi({ instructor: true }, { instructor: [activity({
-    template: { label: 'פורצות דרך', fields: [...fields, product, technology] },
+    template: { label: 'פורצות דרך', fields: [...fields, product, solution] },
     ideas: [idea({ payload: { name: 'תשובת תלמידים', members: 'שם לדוגמה', product_type: 'מוצר חכם' } })],
   })] }, [], { i1: group });
   const root = await mount();
@@ -399,35 +401,35 @@ test('an imported draft shows the existing answers and the instructor completes 
   assert.match(root.textContent, /מוצר חכם/);
   assert.equal(root.querySelector('[data-ai-field="name"]'), null);
   assert.equal(root.querySelector('[data-ai-field="product_type"]'), null);
-  root.querySelector('[data-ai-field="technology"]').value = 'חיישן';
+  root.querySelector('[data-ai-field="solution"]').value = 'תיאור הרעיון';
   root.querySelector('[data-ai-submit]').click();
   await tick();
   assert.equal(calls[0][0], 'saveIdea');
-  assert.equal(calls[0][3].technology, 'חיישן');
+  assert.equal(calls[0][3].solution, 'תיאור הרעיון');
   assert.deepEqual(calls.at(-1), ['submit', 'R1', 'i1']);
 });
 
 test('linked submission refreshes stale required fields and marks only the gaps left by the server', async () => {
   const group = { groupNo: 6, groupName: 'קבוצה מחוברת', posterId: 'poster-3' };
   const draft = idea({ payload: { members: 'שם לדוגמה' } });
-  const technology = { key: 'technology', label: 'טכנולוגיה', type: 'text', required: true };
+  const solution = { key: 'solution', label: 'תיאור הרעיון', type: 'text', required: true };
   const audience = { key: 'audience', label: 'קהל היעד', type: 'text', required: true };
-  const row = activity({ template: { fields: [...fields, technology, audience] }, ideas: [draft] });
+  const row = activity({ template: { fields: [...fields, solution, audience] }, ideas: [draft] });
   fakeApi({ instructor: true }, { instructor: [row] }, [], { i1: group });
   ideasApi.submit = async (...args) => {
     calls.push(['submit', ...args]);
-    draft.payload = { ...draft.payload, name: 'עדכון מהתלמידים', technology: 'חיישן' };
+    draft.payload = { ...draft.payload, name: 'עדכון מהתלמידים', solution: 'תיאור הרעיון' };
     return { submitted: 0, missing_fields: ['audience'], payload: draft.payload };
   };
   ideasApi.sendPendingMail = async () => calls.push(['mail']);
   const root = await mount();
   root.querySelector('[data-ai-language="ar"]').click();
-  root.querySelector('[data-ai-field="technology"]').value = 'חיישן';
+  root.querySelector('[data-ai-field="solution"]').value = 'תיאור הרעיון';
   root.querySelector('[data-ai-submit]').click();
   await tick();
 
   assert.equal(calls[0][0], 'saveIdea');
-  assert.equal(calls[0][3].technology, 'חיישן');
+  assert.equal(calls[0][3].solution, 'תיאור הרעיון');
   assert.deepEqual(calls.slice(1), [['submit', 'R1', 'i1']]);
   assert.match(root.textContent, /עדכון מהתלמידים/);
   assert.equal(root.querySelector('[data-ai-field="name"]'), null);
@@ -448,4 +450,27 @@ test('linked submission failure does not send notifications', async () => {
   await tick();
   assert.deepEqual(calls.map(([action]) => action), ['saveIdea', 'submit']);
   assert.match(document.body.textContent, /לא ניתן היה לעדכן את הרעיון/);
+});
+
+test('AI safety is one funding-dependent field in the instructor and manager views', async () => {
+  const safety = { key: 'safety_fit', label: 'הקשר לתחום הבטיחות', type: 'textarea', required: true, conditional: 'topic' };
+  const application = { key: 'ai_application', label: 'יישום הבינה המלאכותית בפתרון', type: 'textarea', required: true };
+  const ai = { template_key: 'ai', template: { fields: [...fields.filter(f => f.key !== 'topic_fit'), application, safety] } };
+  fakeApi({ instructor: true }, { instructor: [activity({ ...ai, ideas: [idea()] })] });
+  let root = await mount();
+  assert.equal(root.querySelector('[data-ai-field="safety_fit"]'), null);
+  assert.equal(root.querySelector('[data-ai-field="ai_application"]').getAttribute('aria-required'), 'true');
+  fakeApi({ instructor: true }, { instructor: [activity({ ...ai, topics: ['בטיחות'], ideas: [idea()] })] });
+  root = await mount();
+  assert.equal(root.querySelectorAll('[data-ai-field="safety_fit"][aria-required="true"]').length, 1);
+  assert.equal(root.querySelector('[data-ai-field="topic_fit"]'), null);
+  root.querySelector('[data-ai-language="ar"]').click();
+  assert.equal(root.querySelector('[data-ai-field="safety_fit"]').getAttribute('aria-label'), 'العلاقة بمجال السلامة');
+  fakeApi({ approver: true }, { approver: [activity({ ...ai, topics: ['בטיחות'], ideas: [
+    idea({ status: 'submitted', payload: { safety_fit: 'תשובה שמורה', technology: 'טכנולוגיה ישנה' } }),
+  ] })] });
+  root = await mount();
+  root.querySelector('[data-ai-language="ar"]').click();
+  assert.match(root.textContent, /العلاقة بمجال السلامة/);
+  assert.doesNotMatch(root.textContent, /טכנולוגיה ישנה/);
 });
