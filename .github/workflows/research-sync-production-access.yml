@@ -1,0 +1,28 @@
+name: Research sync production access
+on:
+  push:
+    branches: [ops/research-sync-production-access]
+permissions: {}
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Validate the existing project connection
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          node --input-type=module <<'JS'
+          const token = process.env.SUPABASE_ACCESS_TOKEN;
+          if (!token) throw Error('The existing Supabase binding is unavailable.');
+          const response = await fetch('https://api.supabase.com/v1/projects/szinlhjuwyiyszdpsdop/database/query', {
+            method: 'POST',
+            headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+            body: JSON.stringify({read_only: true, query: "select to_regclass('central_poster_private.research_groups') is not null as research_ready, to_regclass('public.activity_ideas') is not null as ideas_ready, to_regprocedure('cron.schedule(text,text,text)') is not null as scheduler_ready"})
+          });
+          if (!response.ok) throw Error('Database read-only check returned HTTP ' + response.status);
+          const result = await response.json();
+          if (!Array.isArray(result) || result[0]?.research_ready !== true || result[0]?.ideas_ready !== true)
+            throw Error('Existing research and approvals schema could not be confirmed.');
+          console.log('Existing production schema confirmed. Scheduler available: ' + (result[0].scheduler_ready === true));
+          JS
