@@ -22,7 +22,9 @@ select ('04000000-0000-0000-0000-'||lpad(n::text,12,'0'))::uuid,'bloom','biomimi
   jsonb_build_object('participants',jsonb_build_array('תלמידה '||n,'תלמיד '||n),
     'values',jsonb_build_object('poster-project','מוצר '||n,'organism','אורגניזם '||n,
       'short-desc','תיאור '||n,'solution','יישום '||n),
-    'modules',jsonb_build_object('product',jsonb_build_object('state',jsonb_build_object('audience','קהל '||n))))
+    'modules',jsonb_build_object(
+      'research',jsonb_build_object('state',jsonb_build_object('mechanism','מנגנון '||n)),
+      'product',jsonb_build_object('state',jsonb_build_object('audience','קהל '||n,'howWorks','הפעלה '||n))))
 from generate_series(1,6) n;
 insert into central_poster_private.posters(id,activity_id,program,code,creation_id,ticket_hash,state,deleted_at)
 select ('04000000-0000-0000-0000-'||lpad(n::text,12,'0'))::uuid,'bloom','biomimicry-elementary',
@@ -61,7 +63,8 @@ select pg_temp.eq('scope does not start scheduler',(select enabled::text from ce
 select pg_temp.eq('six populated drafts',(select count(*)::text from public.activity_ideas
   where activity_id=1592 and status='draft' and version_no=0
     and payload->>'organism' like 'אורגניזם%' and payload->>'inspiration' like 'יישום%'
-    and payload->>'audience' like 'קהל%' and payload->>'members' like 'תלמידה%'),'6');
+    and payload->>'audience' like 'קהל%' and payload->>'members' like 'תלמידה%'
+    and payload->>'mechanism' like 'מנגנון%' and payload->>'how_it_works' like 'הפעלה%'),'6');
 select pg_temp.eq('gaps stay empty',(select max(payload->>'technology') from public.activity_ideas where activity_id=1592),'');
 select pg_temp.eq('approved manual association uses the exact UUID',
   public.apply_research_sync(public.research_sync_preview()->>'fingerprint')#>>'{applied,artificial-intelligence,idea_linked}','1');

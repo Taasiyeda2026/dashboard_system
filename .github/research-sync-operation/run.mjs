@@ -63,7 +63,7 @@ function definition(name) {
 function mappingQuery() {
   const sourceMapper = definition('central_poster_private.poster_idea_fields')
     .replace('with source as (', 'with args as (select n.program as course,n.state as state),source as (')
-    .replace(" as research\n  ),", " as research from args\n  ),")
+    .replace("end as language\n  ),", "end as language from args\n  ),")
     .replace('from source\n', 'from source cross join args\n')
     .replace('from project_answers\n','from project_answers cross join args\n')
     .replace('from source cross join lateral','from source cross join args cross join lateral')
