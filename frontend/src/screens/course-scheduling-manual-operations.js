@@ -14,6 +14,7 @@ export function manualOperationError(code) {
     scheduling_activity_revision_conflict: 'הפעילות השתנתה. יש לעיין בנתונים העדכניים ולבדוק שוב לפני שמירה.',
     scheduling_manual_preview_changed: 'הנתונים השתנו מאז הבדיקה. יש לבדוק שוב לפני שמירה.',
     scheduling_manual_acknowledgement_required: 'יש לאשר את האזהרות לפני השמירה.',
+    scheduling_manager_approval_required: 'השיבוץ מחייב אישור מנהל. יש לבדוק שוב ולשלוח לאישור.',
     scheduling_reason_required: 'יש להזין סיבה לשינוי או לאישור האזהרות.',
     scheduling_conflict_detected: 'למדריך יש פעילות חופפת באחד המועדים.',
     scheduling_full_day_tour_conflict: 'סיור תופס יום עבודה מלא בתאריך זה.',
@@ -138,7 +139,7 @@ export function canCommitManualOperation(editor) {
     && (!editor.preview.reasonRequired || !!text(editor.reason));
 }
 
-export function createManualOperationsController({ state, rpc, onChange = () => {}, onSaved = () => {}, onEditActivity = () => {}, reloadActivity = null }) {
+export function createManualOperationsController({ state, rpc, onChange = () => {}, onSaved = () => {}, onRequested = () => {}, onEditActivity = () => {}, reloadActivity = null }) {
   return {
     refresh() { onChange(); },
     editActivity() { const editor = state[editorKey]; if (editor && !editor.busy) { this.close(); onEditActivity(editor.activity.row_id); } },
@@ -233,28 +234,38 @@ export function createManualOperationsController({ state, rpc, onChange = () => 
     async commit() {
       const editor = state[editorKey];
       if (!canCommitManualOperation(editor)) return;
-      let row, staleCode;
+      let row, request, staleCode;
       try {
         const args = {
           ...manualOperationPayload(editor), p_preview_hash: editor.preview.previewHash,
           p_acknowledge_warnings: editor.acknowledged === true, p_reason: text(editor.reason) || null
         };
         editor.busy = 'saving'; editor.error = ''; onChange();
-        const { data, error } = await rpc('commit_scheduling_manual_assignment', args);
+        const requiresApproval = Boolean(editor.preview.delegatedApprovalReason);
+        const { data, error } = await rpc(requiresApproval ? 'submit_delegated_scheduling_exception' : 'commit_scheduling_manual_assignment', args);
         if (error) throw error;
         const saved = Array.isArray(data) ? data[0] : data;
-        if (text(saved?.row_id) !== text(editor.activity.row_id) || !saved?.updated_at) throw Error('invalid_saved_activity');
-        row = saved;
+        if (requiresApproval) {
+          if (!saved?.request_id || saved.status !== 'pending') throw Error('invalid_scheduling_request');
+          request = saved;
+        } else {
+          if (text(saved?.row_id) !== text(editor.activity.row_id) || !saved?.updated_at) throw Error('invalid_saved_activity');
+          row = saved;
+        }
       } catch (error) {
         staleCode = ['scheduling_manual_preview_changed', 'scheduling_activity_revision_conflict'].includes(error.message) ? error.message : null;
         editor.error = manualOperationError(error.message);
         editor.preview = null; editor.acknowledged = false;
       } finally {
         editor.busy = '';
-        if (!row) onChange();
+        if (!row && !request) onChange();
       }
       if (staleCode && state[editorKey] === editor) {
         await this.recheck(staleCode);
+      }
+      if (request) {
+        state[editorKey] = null;
+        try { onRequested(request); } finally { onChange(); }
       }
       if (row) {
         state[editorKey] = null;
@@ -263,7 +274,7 @@ export function createManualOperationsController({ state, rpc, onChange = () => 
         catch { state.courseSchedulingError = 'השמירה הצליחה. יש לרענן כדי להציג את העדכון.'; }
         finally { onChange(); }
       }
-      return row;
+      return row || request;
     }
   };
 }
@@ -275,7 +286,7 @@ export function manualOperationsDialogHtml(state) {
   const activityIssues = manualActivityIssues(activity);
   const officialDates = Array.from({ length: 35 }, (_, index) => iso(activity['date_' + (index + 1)])).filter(Boolean);
   const saving = editor.busy === 'saving';
-  const reviewing = !!preview?.warnings?.length && !(preview.blockers || []).length;
+  const reviewing = Boolean(preview?.warnings?.length || preview?.delegatedApprovalReason) && !(preview.blockers || []).length;
   const disabled = editor.busy ? ' disabled' : '';
   const changingInstructor = !!activity.emp_id && text(activity.emp_id) !== text(editor.empId);
   const options = editor.instructors.map(instructor => {
@@ -307,13 +318,14 @@ export function manualOperationsDialogHtml(state) {
       </div>
       ${changingInstructor ? `<label>תחולת החלפת מדריך<input class="course-scheduling-input" type="date" value="${escapeHtml(editor.effectiveFrom)}" data-manual-operation-field="effectiveFrom"${disabled}><small>מפגשים קודמים יישארו משויכים למדריך הקודם.</small></label>` : ''}
       </div>
-      ${reviewing ? '<p>קראו את כל החריגות. אפשר להמשיך בהתאם להחלטה העסקית או לאישור שקיבלתם מראש; ההחלטה תתועד.</p>' : ''}
+      ${reviewing && !preview?.delegatedApprovalReason ? '<p>קראו את כל החריגות. אפשר להמשיך בהתאם להחלטה העסקית או לאישור שקיבלתם מראש; ההחלטה תתועד.</p>' : ''}
       ${preview?.reasonRequired ? `<label>סיבה להחלטה / אישור שניתן מראש<textarea class="course-scheduling-input" data-manual-operation-field="reason"${disabled}>${escapeHtml(editor.reason)}</textarea></label>` : ''}
       <p role="alert" data-manual-operation-error>${escapeHtml(editor.error)}</p>
       <div data-manual-operation-preview${preview ? '' : ' hidden'}>
         ${preview ? `
           <p>מדריך קודם: ${escapeHtml(preview.previousInstructorName || 'ללא שיבוץ')} ← מדריך נבחר: ${escapeHtml(preview.instructorName)}</p>
-          ${preview.managementInstructor ? '<p><b>מדריך/ה בתפקיד ניהולי:</b> אישור סופי מותר לאדמין בלבד. בחירה של מנהל/ת אינה משנה את תפקיד העובד.</p>' : ''}
+          ${preview.delegatedApprovalReason ? `<p>${escapeHtml(preview.delegatedApprovalReason)}</p>` : ''}
+          ${preview.managementInstructor && !preview.delegatedApprovalReason ? '<p><b>מדריך/ה בתפקיד ניהולי:</b> אישור סופי מותר לאדמין בלבד. בחירה של מנהל/ת אינה משנה את תפקיד העובד.</p>' : ''}
           ${preview.blockers.length ? '<ul role="alert">' + preview.blockers.map(code => '<li>' + escapeHtml(manualOperationError(code)) + '</li>').join('') + '</ul>' : preview.warnings.length ? '' : '<p>הבדיקה הושלמה. השמירה תבדוק שוב את הנתונים העדכניים.</p>'}
           ${preview.warnings.length ? '<ul>' + preview.warnings.map(warning => '<li>' + escapeHtml(manualWarningLabel(warning)) + '</li>').join('') + '</ul><label><input type="checkbox" data-manual-operation-field="acknowledged"' + (editor.acknowledged ? ' checked' : '') + disabled + '> בדקתי את האזהרות ואני מאשר/ת לשמור את הבחירה.</label>' : ''}
           ${preview.reasonRequired ? '<p>יש להזין סיבה לפני השמירה.</p>' : ''}
@@ -321,7 +333,7 @@ export function manualOperationsDialogHtml(state) {
       </div>
       <div class="course-scheduling-detail-actions course-scheduling-manual-dialog__actions">
         <button type="button" class="course-scheduling-btn course-scheduling-btn--secondary" ${reviewing ? 'data-manual-operation-back' : 'data-manual-operation-close'}${disabled}>חזרה</button>
-        <button type="button" class="course-scheduling-btn course-scheduling-btn--primary" data-manual-operation-save${editor.busy || activityIssues.length || (preview && !canCommitManualOperation(editor)) ? ' disabled' : ''}>${saving ? 'שומר…' : editor.busy ? 'בודק…' : reviewing ? 'מאשר/ת את החריגות ושומר/ת' : editor.action === 'draft' ? 'בדיקה ושמירת טיוטה' : 'בדיקה ושמירת שיבוץ'}</button>
+        <button type="button" class="course-scheduling-btn course-scheduling-btn--primary" data-manual-operation-save${editor.busy || activityIssues.length || (preview && !canCommitManualOperation(editor)) ? ' disabled' : ''}>${saving ? 'שומר…' : editor.busy ? 'בודק…' : preview?.delegatedApprovalReason ? 'שליחה לאישור' : reviewing ? 'מאשר/ת את החריגות ושומר/ת' : editor.action === 'draft' ? 'בדיקה ושמירת טיוטה' : 'בדיקה ושמירת שיבוץ'}</button>
       </div>
     </section>
   </div>`;

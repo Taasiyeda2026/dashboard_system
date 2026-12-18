@@ -46,10 +46,10 @@ test('all seven users exactly match the approved matrix with no additional busin
 });
 
 test('runtime enforces approved review, coordination, onboarding and canonical legacy behavior', () => {
-  const user = (id) => ({ role: id === '8000' ? 'admin' : 'authorized_user', permissions: Object.fromEntries([...allKeys].map((key) => [key, migrationYesSet(id).has(key) ? 'yes' : 'no'])) });
+  const user = (id) => ({ user_id: id, role: id === '8000' ? 'admin' : 'authorized_user', permissions: Object.fromEntries([...allKeys].map((key) => [key, migrationYesSet(id).has(key) ? 'yes' : 'no'])) });
   assert.equal(canReviewRequests(user('1500')), false, 'Hila cannot review');
-  assert.equal(canReviewRequests(user('6000')), true, 'Eden can review');
-  for (const id of Object.keys(extras)) assert.equal(canSendActivityCoordinationApprovals(user(id)), ['8000','6000'].includes(id), id);
+  assert.equal(canReviewRequests(user('6000')), false, 'Eden cannot review activity requests');
+  for (const id of Object.keys(extras)) assert.equal(canSendActivityCoordinationApprovals(user(id)), ['8000','1500','5000','6000'].includes(id), id);
   for (const id of Object.keys(extras)) assert.equal(canManageInstructorOnboarding(user(id)), id !== '3000', id);
   assert.equal(canManageInstructorOnboarding({ permissions: { view_instructors: 'yes', view_employee_files: 'yes', manage_instructor_onboarding: 'no' } }), false);
   assert.equal(canSendActivityCoordinationApprovals({ permissions: { view_activities: 'yes', can_edit_direct: 'yes', send_activity_coordination_approvals: 'no' } }), false);
@@ -72,7 +72,7 @@ test('new permissions are independently wired through UI, RPC and Edge Functions
   assert.match(instructors, /canManageInstructorOnboarding/);
   assert.doesNotMatch(instructors, /employeeFilesAllowed\s*\?\s*'<button[^']*data-open-instructor-onboarding/);
   assert.match(sql, /create or replace function public\.create_instructor_onboarding[\s\S]*app_has_permission\('manage_instructor_onboarding'\)/);
-  assert.match(coordinationEdge, /send_activity_coordination_approvals/);
+  assert.match(coordinationEdge, /rpc\/activity_coordination_is_admin/);
   assert.doesNotMatch(coordinationEdge, /can_edit_direct/);
   assert.match(onboardingFilesEdge, /manage_instructor_onboarding/);
   assert.match(onboardingFolderEdge, /manage_instructor_onboarding/);

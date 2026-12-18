@@ -84,8 +84,10 @@ export async function loadCourseAssignmentManagerApprovalGroups() {
       fields: [
         {
           field_name: 'scheduling_selected_instructor',
-          old_value: '',
-          new_value: payload.draft_instructor_name
+          old_value: payload.previous_instructor_name || '',
+          new_value: payload.manual_approval_version
+            ? payload.draft_instructor_name || ''
+            : payload.draft_instructor_name
             ? `${payload.draft_instructor_name}${payload.draft_emp_id ? ` (${payload.draft_emp_id})` : ''}`
             : payload.draft_emp_id || ''
         },

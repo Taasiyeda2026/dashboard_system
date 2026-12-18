@@ -112,7 +112,7 @@ export async function loadActivityManagement(rows, { user, api, state, client = 
     });
   }
   if (['admin', 'operation_manager'].includes(role)) read('cancellations', () => chunked(ids, (chunk) => pages(() => client.from('course_meeting_cancellations').select('activity_id,meeting_date').in('activity_id', chunk).order('id'))));
-  if (role === 'admin' && client === supabase) read('coordination', () => loadActivityCoordinationContext(rows, state?.clientSettings || {}));
+  if (hasPermission(user, 'send_activity_coordination_approvals') && client === supabase) read('coordination', () => loadActivityCoordinationContext(rows, state?.clientSettings || {}));
   if (['admin', 'operation_manager'].includes(role)) read('history', () => chunked(ids, (chunk) => pages(() => client.from('course_meeting_instructor_history').select('activity_id,meeting_date,instructor_name,recorded_at').in('activity_id', chunk).order('recorded_at').order('id'))));
   const dates = rows.flatMap((r) => [r.start_date, r.end_date, ...Array.from({ length: 35 }, (_, i) => r[`date_${i + 1}`])]).filter((v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ''))).sort();
   const employeeIds = [...new Set(rows.flatMap((r) => [r.emp_id, r.emp_id_2]).map(Number).filter((n) => Number.isSafeInteger(n) && n > 0))];

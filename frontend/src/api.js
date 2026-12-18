@@ -4934,7 +4934,7 @@ function buildBootstrapFromUser(userRow, profileRow = null) {
   if (permissionFlagYes(flat.view_operations_management) && !allowedRoutes.includes('operations-management')) {
     allowedRoutes.push('operations-management');
   }
-  if (permissionFlagYes(flat.view_operations_scheduling) && !allowedRoutes.includes('course-scheduling')) {
+  if (hasPermission(flat, 'view_operations_scheduling') && !allowedRoutes.includes('course-scheduling')) {
     allowedRoutes.push('course-scheduling');
   }
   if (isKnownInstructorIdentity(flat)) {
@@ -8544,7 +8544,7 @@ export const api = {
     const canReview = canReviewEditRequestsUser()
       && (role === 'admin' || role === 'operation_manager');
     const reviewScheduling = role === 'admin';
-    const reviewSubstitute = role === 'admin' || role === 'operation_manager';
+    const reviewSubstitute = activityGrant(state.user, 'can_review_requests') !== false && (role === 'admin' || role === 'operation_manager');
     const openStatuses = ['pending','open','awaiting approval','awaiting_approval','conflict'];
     const { data, error } = await supabase.from('edit_requests')
       .select('request_id,requested_by_user_id,request_type,status')

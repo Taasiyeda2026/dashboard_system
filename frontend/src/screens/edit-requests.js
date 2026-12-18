@@ -1,3 +1,4 @@
+import { isDelegatedActivityManager } from '../activity-policy.js';
 import { describeImpact } from '../activity-removal.js';
 import { createNotificationService } from '../notifications/service.js';
 import { bindNotificationInbox } from '../notifications/view.js';
@@ -466,7 +467,8 @@ export const editRequestsScreen = {
     const base = await api.editRequests();
     const baseGroups = Array.isArray(base?.groups) ? base.groups : [];
     const role = String(state?.user?.role || '').trim();
-    const canApproveSubstitute = role === 'admin' || role === 'operation_manager';
+    const canApproveSubstitute = !isDelegatedActivityManager(state.user)
+      && (role === 'admin' || role === 'operation_manager');
     const [schedulingGroups, substituteGroups] = await Promise.all([
       loadCourseAssignmentManagerApprovalGroups(),
       loadCourseMeetingSubstituteRequestGroups({ canApprove: canApproveSubstitute })
