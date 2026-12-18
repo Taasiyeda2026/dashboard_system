@@ -414,11 +414,14 @@ function trackingHtml() {
   const rows = filterTracking(view.tracking, view.filters);
   const select = (key, label) => `<select class="ds-input ds-input--sm" data-ai-filter="${key}" aria-label="${label}">
     <option value="">${label}</option>${options[key].map((value) => `<option value="${escapeHtml(value)}"${view.filters[key] === value ? ' selected' : ''}>${escapeHtml(value)}</option>`).join('')}</select>`;
-  const sum = key => rows.reduce((total, row) => total + (Number(row[key]) || 0), 0);
-  const summary = [[rows.length,'פעילויות'],[sum('groups'),'קבוצות'],[sum('submitted'),'הוגשו'],[sum('pending'),'ממתינים'],[sum('approved'),'מאושרים'],[sum('needs_fix')+sum('rejected'),'לטיפול']];
-  const metrics = [['groups','קבוצות'],['submitted','הוגשו'],['pending','ממתינים'],['approved','מאושרים'],['needs_fix','לתיקון'],['rejected','לא אושרו']];
+  // submitted counts distinct groups with at least one submitted version, not drafts.
+  const metrics = [['submitted','קבוצות'],['pending','ממתינים לבדיקה'],['approved','מאושרים'],['attention','לטיפול']];
+  const metricValue = (row, key) => key === 'attention'
+    ? (Number(row.needs_fix) || 0) + (Number(row.rejected) || 0)
+    : Number(row[key]) || 0;
+  const summary = [[rows.length,'פעילויות','activities'], ...metrics.map(([key,label]) => [rows.reduce((total,row) => total + metricValue(row,key),0),label,key])];
   const txt = value => escapeHtml(value || '—');
-  return `<div class="ai-tracking-counts">${summary.map(([n,label])=>`<div class="ai-count"><strong>${n}</strong><span>${label}</span></div>`).join('')}</div>
+  return `<div class="ai-tracking-counts">${summary.map(([n,label,key])=>`<div class="ai-count ai-track-summary--${key}${n===0?' ai-track-zero':''}"><strong>${n}</strong><span>${label}</span></div>`).join('')}</div>
     <div class="ai-filters ai-tracking-filters">
     <input type="search" class="ds-input ds-input--sm" data-ai-filter="q" value="${escapeHtml(view.filters.q)}" placeholder="חיפוש בית ספר, מדריך או קורס" aria-label="חיפוש">
     ${select('school', 'בית ספר')}${select('activity_name', 'קורס')}${select('approver_name', 'מנהל מאשר')}
@@ -428,7 +431,7 @@ function trackingHtml() {
       <tbody>${rows.map(row => `<tr><td><strong>${txt(row.school)}</strong><span class="ai-track-sub">${txt(row.activity_name)} · ${txt(row.grade)}</span></td>
       <td><span class="ai-track-sub">מדריך</span>${txt(row.instructors)}<span class="ai-track-sub">מאשר</span>${txt(row.approver_name)}</td>
       <td>${txt(cleanTrackingFunding(row.funding))}</td>
-      <td><div class="ai-track-metrics">${metrics.map(([key,label])=>`<span class="ai-track-metric ai-track-metric--${key}"><strong>${Number(row[key])||0}</strong><small>${label}</small></span>`).join('')}</div></td></tr>`).join('')}</tbody></table></div>`
+      <td><div class="ai-track-metrics">${metrics.map(([key,label])=>`<span class="ai-track-metric ai-track-metric--${key}${metricValue(row,key)===0?' ai-track-zero':''}"><strong>${metricValue(row,key)}</strong><small>${label}</small></span>`).join('')}</div></td></tr>`).join('')}</tbody></table></div>`
     : dsEmptyState('אין נתונים להצגה')}`;
 
 }

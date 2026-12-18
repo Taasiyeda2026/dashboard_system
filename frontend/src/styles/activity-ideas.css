@@ -132,7 +132,7 @@
 .ai-group__actions { padding-top:6px; }
 @media(max-width:760px) { .ai-form-sections { grid-template-columns:minmax(0,1fr); gap:10px; } }
 
-.ai-tracking-counts {display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
+.ai-tracking-counts {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
 .ai-tracking-filters {padding:10px;border:1px solid var(--ds-border);border-radius:10px;background:var(--ds-surface)}
 .ai-tracking-scroll {max-height:65vh;overflow:auto;border:1px solid var(--ds-border);border-radius:10px;min-width:0}
 .ai-tracking-table {width:100%;table-layout:fixed;border-collapse:separate;border-spacing:0}
@@ -142,10 +142,13 @@
 .ai-tracking-table tbody tr:nth-child(even){background:var(--ds-surface-subtle)}
 .ai-track-sub {display:block;font-size:.75rem;color:var(--ds-text-muted);margin-top:3px}
 .ai-track-sub.ai-late {color:var(--ds-danger)}
-.ai-track-metrics {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
-.ai-track-metric {display:grid;text-align:center;border:1px solid var(--ds-border);border-radius:6px;padding:3px;background:var(--ds-surface)}
-.ai-track-metric small{font-size:.7rem;color:var(--ds-text-secondary)}
-.ai-track-metric--approved strong{color:var(--ds-success)}.ai-track-metric--needs_fix strong{color:var(--ds-warning)}.ai-track-metric--rejected strong{color:var(--ds-danger)}
+.ai-track-metrics {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;align-items:center}
+.ai-track-metric {display:grid;text-align:center;gap:2px;padding:2px 0;min-width:0}
+.ai-track-metric small{font-size:.72rem;line-height:1.2;color:var(--ds-text-secondary)}
+.ai-track-metric--pending strong,.ai-track-summary--pending strong{color:var(--ds-accent,#0088a7)}
+.ai-track-metric--approved strong,.ai-track-summary--approved strong{color:var(--ds-success,#15803d)}
+.ai-track-metric--attention strong,.ai-track-summary--attention strong{color:var(--ds-warning,#b45309)}
+.ai-tracking-table .ai-track-zero strong,.ai-tracking-counts .ai-track-zero strong{color:var(--ds-text-muted,#64748b)}
 @media(max-width:760px){.ai-tracking-counts{grid-template-columns:repeat(3,minmax(0,1fr))}.ai-tracking-table{min-width:620px}.ai-tracking-scroll{max-height:70vh}}
 
 /* Hidden search results must not be overridden by the flex row layout. */

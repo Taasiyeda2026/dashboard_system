@@ -222,10 +222,22 @@ test('tracking compacts columns and removes duplicate funding from display and e
   fakeApi({ tracker:true }, {}, [row]);
   const root = await mount();
   assert.equal(root.querySelectorAll('.ai-tracking-table th').length,4);
-  assert.equal(root.querySelectorAll('.ai-tracking-counts .ai-count').length,6);
+  assert.equal(root.querySelectorAll('.ai-tracking-counts .ai-count').length,5);
+  const metrics = [...root.querySelectorAll('.ai-track-metric')];
+  assert.deepEqual(metrics.map(el => el.querySelector('small').textContent), ['קבוצות','ממתינים לבדיקה','מאושרים','לטיפול']);
+  assert.deepEqual(metrics.map(el => Number(el.querySelector('strong').textContent)), [2,1,1,0]);
+  assert.ok(metrics[3].classList.contains('ai-track-zero'));
+  assert.deepEqual([...root.querySelectorAll('.ai-tracking-counts .ai-count strong')].map(el => Number(el.textContent)), [1,2,1,1,0]);
   assert.match(root.querySelector('tbody').textContent,/גפן · עירייה/);
   assert.doesNotMatch(root.querySelector('tbody').textContent,/גפן · גפן/);
   assert.equal(logic.trackingExportRows([row])[1][5],'גפן · עירייה');
+});
+
+test('tracking counts only submitted groups and combines returned and rejected decisions', async () => {
+  fakeApi({ tracker:true }, {}, [{school:'א',groups:8,submitted:5,pending:2,approved:1,needs_fix:1,rejected:1}]);
+  const root = await mount();
+  assert.deepEqual([...root.querySelectorAll('.ai-track-metric strong')].map(el => Number(el.textContent)), [5,2,1,2]);
+  assert.deepEqual([...root.querySelectorAll('.ai-tracking-counts .ai-count strong')].map(el => Number(el.textContent)), [1,5,2,1,2]);
 });
 
 test('tracking removes dates from screen and deduplicates composite funding', async () => {
