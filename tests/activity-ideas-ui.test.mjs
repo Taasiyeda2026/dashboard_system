@@ -369,3 +369,19 @@ test('linked research draft uses the existing independent submit without a dupli
   await tick();
   assert.deepEqual(calls, [['submit', 'R1', 'i1']]);
 });
+
+test('Portzot linked draft keeps its actual type and can submit before the full card is completed', async () => {
+  const product = { key: 'product_type', label: 'סוג המוצר', type: 'select', required: true, options: ['מוצר פיזי'] };
+  const group = { groupNo: 4, groupName: 'צוות', posterId: 'poster-2', portzotCard: true };
+  fakeApi({ instructor: true }, { instructor: [activity({
+    template: { label: 'פורצות דרך', fields: [...fields, product] },
+    ideas: [idea({ payload: { name: 'מיזם', members: 'תלמידה', product_type: 'מוצר משולב' } })],
+  })] }, [], { i1: group });
+  const root = await mount();
+  assert.equal(root.querySelector('[data-ai-submit]').disabled, false);
+  root.querySelector('[data-ai-language="ar"]').click();
+  assert.match(root.textContent, /منتج هجين/);
+  root.querySelector('[data-ai-submit]').click();
+  await tick();
+  assert.deepEqual(calls, [['submit', 'R1', 'i1']]);
+});

@@ -163,7 +163,7 @@ function formFieldLabel(field) {
   if (field.key === 'topic_fit' && field.label.includes(': ')) return label + ': ' + field.label.split(': ').slice(1).join(': ');
   return label;
 }
-const arabicProductOptions = {'מוצר פיזי':'منتج مادي','אפליקציה':'تطبيق','משחק':'لعبة','אתר אינטרנט':'موقع إلكتروني','מערכת חכמה':'نظام ذكي','אחר':'أخرى'};
+const arabicProductOptions = {'מוצר פיזי חכם':'منتج مادي ذكي','מוצר דיגיטלי':'منتج رقمي','מוצר משולב':'منتج هجين','מוצר פיזי':'منتج مادي','אפליקציה':'تطبيق','משחק':'لعبة','אתר אינטרנט':'موقع إلكتروني','מערכת חכמה':'نظام ذكي','אחר':'أخرى'};
 function fieldInput(field, value, ideaId) {
   const label = formFieldLabel(field);
   const hint = field.key === 'solution' && field.label === 'תיאור הרעיון' ? formText('הסבירו את הרעיון וכיצד המוצר יעבוד','اشرحوا الفكرة وكيف سيعمل المنتج') : (view.formLanguage === 'ar' ? arabicFieldCopy : fieldCopy)[field.key]?.[1] || '';
@@ -195,11 +195,14 @@ function groupedFields(fields, payload, ideaId) {
   ).join('');
 }
 
-function fieldsReadonly(fields, payload) {
+function fieldsReadonly(fields, payload, { localized = false } = {}) {
   const legacy = ['problem','mechanism','how_it_works'].filter(key=>!fields.some(f=>f.key===key)&&String(payload?.[key]||'').trim()).map(key=>({key,label:key}));
   return `<dl class="ai-readonly">${[...fields,...legacy].map((field) => {
     const value = String(payload?.[field.key] || '').trim();
-    return `<div><dt>${escapeHtml(fieldLabel(field))}</dt><dd>${value ? escapeHtml(value) : '—'}</dd></div>`;
+    const label = localized ? formFieldLabel(field) : fieldLabel(field);
+    const text = localized && view.formLanguage === 'ar' && field.key === 'product_type'
+      ? arabicProductOptions[value] || value : value;
+    return `<div><dt>${escapeHtml(label)}</dt><dd>${text ? escapeHtml(text) : '—'}</dd></div>`;
   }).join('')}</dl>`;
 }
 
@@ -241,7 +244,7 @@ function instructorGroupHtml(activity, idea, fields) {
   }) : [];
   const linkedDraft = idea.researchGroup && editable;
   const body = linkedDraft
-    ? `${decisionLine(decision)}${fieldsReadonly(fields, idea.payload)}
+    ? `${decisionLine(decision)}${fieldsReadonly(fields, idea.payload, { localized: true })}
        ${missing.length ? `<p class="ai-muted">${formText('חסרים', 'الحقول الناقصة')} — ${missing.map(field => escapeHtml(formFieldLabel(field))).join(', ')}</p>` : ''}
        <div class="ai-group__actions">
          <button type="button" class="ds-btn ds-btn--sm ds-btn--primary" data-ai-submit="${escapeHtml(idea.id)}" ${missing.length ? 'disabled' : ''}>${formText('הגשת הקבוצה לבדיקה', 'إرسال المجموعة للمراجعة')}</button>
@@ -253,7 +256,7 @@ function instructorGroupHtml(activity, idea, fields) {
          <button type="button" class="ds-btn ds-btn--sm ds-btn--primary" data-ai-submit="${escapeHtml(idea.id)}">${formText('הגשת הקבוצה לבדיקה', 'إرسال المجموعة للمراجعة')}</button>
          ${canDelete ? `<button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-ai-delete="${escapeHtml(idea.id)}">${formText('מחיקה', 'حذف')}</button>` : ''}
        </div>`
-    : `${decisionLine(decision)}${fieldsReadonly(fields, idea.payload)}`;
+    : `${decisionLine(decision)}${fieldsReadonly(fields, idea.payload, { localized: Boolean(idea.researchGroup) })}`;
   return `<details class="ai-group" data-idea="${escapeHtml(idea.id)}" ${openState(idea, editable) ? 'open' : ''}>
     <summary><span class="ai-group__no">${formText('קבוצה', 'المجموعة')} ${escapeHtml(idea.researchGroup?.groupNo ?? idea.group_no)}</span>
       <span class="ai-group__name">${escapeHtml(idea.researchGroup?.groupName || payload.name || '')}</span>${statusChip(idea.status)}<span class="ai-chevron" aria-hidden="true"></span></summary>
