@@ -4618,7 +4618,7 @@ if (typeof window !== 'undefined') {
     else if (msg.cmd === 'prevSlide') prevAction(true);
     else if (msg.cmd === 'goto') goToSlide(Number(msg.idx) || 0, 0);
     else if (msg.cmd === 'black') toggleBlackout(false);
-    else if(msg.cmd==='audienceOff'){closePresenterState();} 
+    else if(msg.cmd==='audienceOff'){closePresenterState();}
     else if(msg.cmd==='audience'){state.cleanAudience=true;updateAudienceMode();window.focus();}
     else if(msg.cmd==='overview')toggleOverview();
     else if(msg.cmd==='zoom'){state.zoom=state.zoom>1?1:1.45;fitStage();syncOut('state');}
@@ -5032,7 +5032,7 @@ if (typeof window !== 'undefined') {
 
     const warns = currentDeck.warnings || []; document.getElementById("warning-card").hidden=!warns.length;
     if (!warns.length) {
-      warningsList.innerHTML = ''; 
+      warningsList.innerHTML = '';
       showExportStatus('המצגת מוכנה להצגה ולהורדה');
     } else {
       warningsList.innerHTML = warns.map((w) => {
