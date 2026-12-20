@@ -218,3 +218,45 @@ test('review delta card confirms only displayed warnings and clears stale confir
   await click();
   assert.deepEqual(calls,[undefined,warnings,undefined]);
 });
+
+test('availability review separates blockers, acknowledged warnings and finished meetings', async t => {
+  const { JSDOM } = await import('jsdom');
+  const dom = new JSDOM(renderGroup({request_type:'edit_activity',request_id:'req',status:'pending',
+    activity:{school:'בית ספר',activity_name:'תוכנית',start_time:'08:00',end_time:'10:00'},fields:[{field_name:'date_12',new_value:'2027-02-15'}]},true));
+  const previous = globalThis.document;
+  globalThis.document = dom.window.document;
+  t.after(() => {
+    if (previous) globalThis.document = previous;
+    else delete globalThis.document;
+    dom.window.close();
+  });
+  const entry = {code:'scheduling_instructor_unavailable',instructor:'<test>',change:'unchanged',
+    startTime:'08:00',endTime:'10:00',availableStart:'08:15',availableEnd:'16:00',earlyMinutes:15};
+  const scheduleWarnings = ['2027-01-11','2027-01-18','2027-02-01','2027-02-08'].map(date=>({...entry,date}));
+  const historicalDates = ['2026-11-02','2026-11-09','2026-11-16','2026-11-23','2026-11-30','2026-12-07','2026-12-14'];
+  const calls = [];
+  const api = {async reviewEditRequest(id,status,options) {
+    calls.push(options.scheduleAck);
+    const scheduleBlockers = calls.length===2 ? [] : [{...entry,date:'2027-02-15',change:'new'}];
+    throw new Error(scheduleBlockers.length ? entry.code : 'existing_schedule_conflicts',
+      {cause:{details:JSON.stringify({scheduleBlockers,scheduleWarnings,historicalDates})}});
+  }};
+  editRequestsScreen.bind({root:document,api});
+  assert.match(document.body.textContent,/\u206608:00–10:00\u2069/);
+  const btn = document.querySelector('[data-action="approve"]');
+  const panel = document.querySelector('[data-review-blockers]');
+  const click = async () => { btn.click(); await new Promise(resolve=>setImmediate(resolve)); };
+  await click();
+  assert.match(panel.textContent,/נחסם.*15\/02\/2027.*חריגת זמינות חדשה.*08:00–10:00.*08:15–16:00.*15 דקות לפני/);
+  assert.match(panel.textContent,/חריגות זמינות קיימות \(4\).*מפגשי עבר.*\(7\)/);
+  assert.doesNotMatch(panel.textContent,/חפיפ|מול פעילות|ניתן לאשר/);
+  assert.equal(panel.querySelector('test'),null);
+  assert.equal(panel.querySelector('details').open,false);
+  await click();
+  assert.equal(panel.querySelector('details').open,true);
+  assert.match(btn.textContent,/אישור השינוי עם החריגות הקיימות/);
+  await click();
+  assert.deepEqual(calls,[undefined,undefined,scheduleWarnings]);
+  assert.equal(btn.textContent,'אישור');
+  assert.match(panel.textContent,/האישור נחסם/);
+});

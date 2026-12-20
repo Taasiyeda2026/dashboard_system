@@ -584,7 +584,7 @@ test('reviewed schedule reports the five existing overlaps and accepts operation
   }
 });
 
-async function installReviewDelta(client) {
+async function installReviewDelta(client, freezeReviewTime = false) {
   await installManualScheduling(client);
   const migration = name => readFile(new URL(`../supabase/migrations/${name}.sql`, import.meta.url), 'utf8');
   const workflow = await migration('20261215131500_activity_role_requests');
@@ -642,6 +642,11 @@ async function installReviewDelta(client) {
   await install(await migration('20261218125946_separate_activity_closure_and_deletion'),'do $delegation$','end $delegation$;');
   await client.query(await migration('20261220190000_review_schedule_conflict_details'));
   await client.query(await migration('20261220210000_review_schedule_delta'));
+  const availability = await migration('20261220220000_review_availability_delta');
+  // Freeze only the clock in the historical replay. The #3026 cases install the exact migration.
+  await client.query(freezeReviewTime
+    ? availability.replace('statement_timestamp()', "timestamptz '2026-12-20 12:00:00+02'")
+    : availability);
 }
 
 test('review delta on isolated PostgreSQL', {skip: !connectionString}, async t => {
@@ -748,6 +753,103 @@ test('review delta on isolated PostgreSQL', {skip: !connectionString}, async t =
       await sql(`insert into course_meeting_cancellations select 'other',unnest(array[date '2026-12-30',
         date '2027-01-06',date '2027-01-13',date '2027-01-20']); insert into course_meeting_cancellations values('edited','2027-01-27')`);
       await check({date_16:'2027-02-10'});
+    });
+  } finally { await client.end(); }
+});
+
+test('availability delta on isolated PostgreSQL', {skip: !connectionString}, async t => {
+  assertDisposable(connectionString);
+  const client = new Client({connectionString});
+  await client.connect();
+  const sql = (s,args) => client.query(s,args);
+  const patch = {date_8:'2027-01-11',date_9:'2027-01-18',date_10:'2027-02-01',date_11:'2027-02-08',
+    date_12:'2027-02-15',end_date:'2027-02-15'};
+  const check = (change,ack) => sql("select activity_workflow.validate_reviewed_schedule(a,$1,$2) from activities a where row_id='edited'",
+    [change,JSON.stringify(ack)]);
+  const approve = ack => sql("select review_activity_request('req','approved',null,null,$1) result",[JSON.stringify(ack)]);
+  async function report(call,code='scheduling_instructor_unavailable') {
+    try { await call(); } catch (err) {
+      assert.equal(err.message,code);
+      return JSON.parse(err.detail);
+    }
+    assert.fail('expected '+code);
+  }
+  try {
+    await installReviewDelta(client,true);
+    await sql(`
+      update activities set emp_id=1508 where row_id='other';
+      update activities set start_time='08:00',end_time='10:00',sessions='12',end_date='2027-02-08',
+        date_1='2026-11-02',date_2='2026-11-09',date_3='2026-11-16',date_4='2026-11-23',
+        date_5='2026-11-30',date_6='2026-12-07',date_7='2026-12-14',date_8='2026-12-21',
+        date_9='2027-01-11',date_10='2027-01-18',date_11='2027-02-01',date_12='2027-02-08',
+        date_13=null,date_14=null where row_id='edited';
+      insert into instructor_availability_rules values(1507,1,true,'08:15','16:00');
+      insert into activities(row_id,activity_season,school_id,status,emp_id,start_time,end_time,date_1)
+        values('next','school_2027',10,'פתוח',1507,'10:00','11:30','2027-02-15');
+    `);
+    await sql(`update edit_requests set requested_values=$1,original_values='{"date_8":"2026-12-21",
+      "date_9":"2027-01-11","date_10":"2027-01-18","date_11":"2027-02-01","date_12":"2027-02-08","end_date":"2027-02-08"}'`,[JSON.stringify(patch)]);
+    await t.test('seven finished, four renumbered and one new Monday despite equal totals',async () => {
+      const r = await report(()=>approve());
+      assert.deepEqual(r.historicalDates,['2026-11-02','2026-11-09','2026-11-16','2026-11-23','2026-11-30','2026-12-07','2026-12-14']);
+      assert.deepEqual(r.scheduleWarnings.map(w=>w.date),['2027-01-11','2027-01-18','2027-02-01','2027-02-08']);
+      assert.ok(r.scheduleWarnings.every(w=>w.change==='unchanged'));
+      assert.deepEqual(r.scheduleBlockers.map(w=>[w.date,w.change,w.availableStart,w.availableEnd,w.earlyMinutes,w.lateMinutes]),
+        [['2027-02-15','new','08:15:00','16:00:00',15,0]]);
+      await report(()=>approve([...r.scheduleWarnings,...r.scheduleBlockers]));
+      assert.equal((await sql("select status from edit_requests where request_id='req'")).rows[0].status,'pending');
+      assert.equal((await sql("select date_8::text from activities where row_id='edited'")).rows[0].date_8,'2026-12-21');
+    });
+    await t.test('past edits and material changes do not inherit the history exemption',async () => {
+      const r = await report(()=>check({start_time:'08:05'}));
+      assert.equal(r.scheduleBlockers.filter(w=>w.change==='retrospective').length,7);
+      assert.ok(r.scheduleWarnings.every(w=>w.change==='reduced' && w.earlyMinutes===10));
+      const full = await report(()=>check({school_id:25}));
+      assert.equal(full.scheduleBlockers.length,12);
+      assert.deepEqual(full.historicalDates,[]);
+      await check({start_time:'08:15'});
+    });
+    await t.test('removing a date is safe, but worsened, duplicated, explicit and shifted conflicts block',async () => {
+      const removed = {date_8:null};
+      const r = await report(()=>check(removed),'existing_schedule_conflicts');
+      await check(removed,r.scheduleWarnings);
+      const worse = await report(()=>check({start_time:'07:55'},r.scheduleWarnings));
+      assert.equal(worse.scheduleBlockers.filter(w=>w.change==='worsened' && w.earlyMinutes===20).length,5);
+      const duplicate = await report(()=>check({date_8:'2027-01-11'}));
+      assert.equal(duplicate.scheduleBlockers[0].change,'unverified');
+      await sql("insert into instructor_availability_exceptions values(1507,'2027-01-11',false,null,null)");
+      const explicit = await report(()=>check(removed,r.scheduleWarnings));
+      assert.equal(explicit.scheduleBlockers[0].change,'restricted');
+      assert.equal(explicit.scheduleBlockers[0].exception,true);
+      await sql("delete from instructor_availability_exceptions");
+      const overlap = await report(()=>check({...patch,start_time:'08:15',end_time:'10:15'}),'scheduling_conflict_detected');
+      assert.equal(overlap.scheduleBlockers[0].otherActivity,'next');
+    });
+    await t.test('the end time in Jerusalem determines when an unchanged meeting becomes historical',async () => {
+      const meetings = [{date:'2026-12-21',start_time:'08:00',end_time:'10:00'}];
+      const w = {code:'scheduling_instructor_unavailable',empId:1507,date:'2026-12-21',startTime:'08:00',endTime:'10:00'};
+      const rows = (await sql(`select activity_workflow.availability_change(1507,$1,$1,$2,$3,false,local_time)->>'change' change
+        from (values(timestamp '2026-12-21 09:59:59'),(timestamp '2026-12-21 10:00')) v(local_time) order by local_time`,
+        [JSON.stringify(meetings),JSON.stringify([w]),w])).rows;
+      assert.deepEqual(rows.map(r=>r.change),['unchanged','historical']);
+    });
+    await t.test('a valid exception clears only the new blocker and a rule change forces fresh confirmation',async () => {
+      await sql("insert into instructor_availability_exceptions values(1507,'2027-02-15',true,'08:00','16:00')");
+      const r = await report(()=>approve(),'existing_schedule_conflicts');
+      assert.equal(r.scheduleWarnings.length,4);
+      await sql("update instructor_availability_rules set start_time='08:20'");
+      const fresh = await report(()=>approve(r.scheduleWarnings),'existing_schedule_conflicts');
+      assert.ok(fresh.scheduleWarnings.every(w=>w.earlyMinutes===20));
+      assert.equal((await approve(fresh.scheduleWarnings)).rows[0].result.status,'approved');
+      assert.equal((await sql("select date_12::text from activities where row_id='edited'")).rows[0].date_12,'2027-02-15');
+    });
+    await t.test('private audit captures actual changes, not no-op saves',async () => {
+      await sql("update instructor_availability_rules set start_time=start_time");
+      const rows = (await sql(`select actor,previous_value->>'start_time' previous,next_value->>'start_time' current
+        from activity_workflow.availability_history where operation='UPDATE'`)).rows;
+      assert.deepEqual(rows,[{actor,previous:'08:15:00',current:'08:20:00'}]);
+      await sql('set role authenticated');
+      await assert.rejects(sql('select * from activity_workflow.availability_history'),/permission denied/);
     });
   } finally { await client.end(); }
 });
