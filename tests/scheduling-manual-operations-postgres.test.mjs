@@ -127,6 +127,7 @@ test('manual operations gateway on isolated local PostgreSQL', { skip: !connecti
     await client.query(source);
     const migration = await readFile(new URL('../supabase/migrations/20261126142551_manual_scheduling_official_schedule.sql', import.meta.url), 'utf8');
     await client.query(migration);
+    await client.query(await readFile(new URL('../supabase/migrations/20261220070000_manual_scheduling_neighbours.sql', import.meta.url), 'utf8'));
     // Exercise the actual promotion guard and actual locked revalidation function.
     await client.query(`
       create trigger calendar_guard before update of date_1,date_2,start_date,end_time on public.activities
@@ -399,15 +400,19 @@ test('manual operations gateway on isolated local PostgreSQL', { skip: !connecti
           select public.app_current_user_id()='8000' and public.app_current_role()='admin'
         $$;
         create function public.is_delegated_activity_operator() returns boolean language sql stable as $$
-          select exists(select from public.users where auth_user_id=auth.uid() and user_id='1500')
+          select exists(select from public.users where auth_user_id=auth.uid() and user_id in ('1500','5000','6000'))
         $$;
         create or replace function public.scheduling_manual_draft_requires_manager_approval(text,bigint,text)
           returns boolean language sql stable as $$select false$$;
         update public.users set user_id='1500';
+        create or replace function public.app_has_permission(text) returns boolean language sql stable as $$
+          select public.app_current_role() in ('admin','operation_manager') or
+            ($1='view_operations_scheduling' and public.is_delegated_activity_operator())
+        $$;
         insert into public.fixture_routes values('home-a','school-10',10,20);
       `);
       const delegation = await readFile(new URL('../supabase/migrations/20261218121000_delegated_activity_operations.sql', import.meta.url), 'utf8');
-      const start = delegation.indexOf('create function scheduling_manual_private.delegated_blockers(');
+      const start = delegation.indexOf('create or replace function scheduling_manual_private.assert_operator(');
       const anchor = 'end $manual_review$;';
       const end = delegation.indexOf(anchor, start) + anchor.length;
       const approval = await readFile(new URL('../supabase/migrations/20260907232146_scheduling_approvals_admin_only.sql', import.meta.url), 'utf8');
@@ -416,11 +421,41 @@ test('manual operations gateway on isolated local PostgreSQL', { skip: !connecti
       await client.query(delegation.slice(start, end));
 
       const args = await params();
+      for (const [id, role] of [['6000','operation_manager'],['1500','activities_manager'],['5000','activities_manager']]) {
+        await client.query('begin');
+        try {
+          await client.query('update public.users set user_id=$1,role=$2 where auth_user_id=$3',[id,role,actor]);
+          // Disposable bootstrap recreates public without its standard schema access.
+          await client.query('grant usage on schema public to authenticated');
+          await client.query('set local role authenticated');
+          const result = await preview(args);
+          assert.deepEqual(result.blockers, [], id);
+          await commit(args, result);
+          await client.query('reset role');
+          assert.equal((await client.query("select emp_id from public.activities where row_id='manual-a'")).rows[0].emp_id,'1507',id);
+        } finally {
+          await client.query('rollback');
+        }
+      }
+
       const clean = await preview(args);
       assert.deepEqual(clean.blockers, []);
       await client.query(`
         insert into public.activities(row_id,activity_season,status,activity_type,emp_id,date_1,start_time,end_time)
         values('delegated-overlap','school_2027','פתוח','קורס',1507,'2027-05-05','09:00','10:00')
+      `);
+      // A history-only assignment must be visible on its own date, even
+      // when the primary instructor is different.
+      await client.query(`
+        update public.activities set emp_id=1508,date_2='2027-05-12' where row_id='delegated-overlap';
+        insert into public.course_meeting_instructor_history(activity_id,meeting_date,emp_id)
+          values('delegated-overlap','2027-05-12','1507')
+      `);
+      const historical = await preview(args);
+      assert.deepEqual(historical.warnings.filter(w=>w.code==='scheduling_conflict_detected').map(w=>w.date),['2027-05-12']);
+      await client.query(`
+        delete from public.course_meeting_instructor_history where activity_id='delegated-overlap';
+        update public.activities set emp_id=1507,date_2=null where row_id='delegated-overlap'
       `);
       const conflicting = await preview(args);
       assert.ok(conflicting.blockers.includes('scheduling_conflict_detected'));
