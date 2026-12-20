@@ -23612,6 +23612,10 @@ select.ds-input {
 
 /* Meeting cancellation: keep the native checkbox out of full-width form sizing.
    Shared by initial, regenerated and single-day date cards; no behavior changes. */
+.activity-drawer__form .activity-drawer__dates--edit[data-meeting-cancellation-editor] {
+  /* Fit a complete native date and its cancellation label, even in a narrow drawer. */
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(236px, 48%)), 1fr));
+}
 .activity-drawer__form [data-meeting-cancellation-editor] .activity-drawer__date-card {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

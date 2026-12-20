@@ -38,7 +38,7 @@ export function activityManagementSummary(row = {}, today = managementToday()) {
   const total = Number.isInteger(recorded) && recorded > 0 ? recorded : null;
   const evidence = row.management || {};
   const cancelledDates = new Set(evidence.cancelledDates || []);
-  const scheduleBySlot = new Map((row.meeting_schedule || []).map((item, index) => [Number(item.slot || index + 1), item]));
+  const scheduleBySlot = new Map((Array.isArray(row.meeting_schedule) ? row.meeting_schedule : []).map((item, index) => [Number(item?.slot || index + 1), item]));
   const hasNumberedColumns = numberedColumns.some(Boolean);
   const activeDates = numberedDates.filter(({ date, meetingNo }) => {
     const slot = hasNumberedColumns ? meetingNo : Number(row.meeting_schedule?.[meetingNo - 1]?.slot || meetingNo);
