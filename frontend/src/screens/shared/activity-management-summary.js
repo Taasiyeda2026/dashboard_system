@@ -36,15 +36,22 @@ export function activityManagementSummary(row = {}, today = managementToday()) {
   dates = dates.filter(Boolean).sort();
   const recorded = Number(row.sessions || row.meetings_total);
   const total = Number.isInteger(recorded) && recorded > 0 ? recorded : null;
-  const elapsed = dates.filter((date) => date < today).length;
   const evidence = row.management || {};
   const cancelledDates = new Set(evidence.cancelledDates || []);
+  const scheduleBySlot = new Map((Array.isArray(row.meeting_schedule) ? row.meeting_schedule : []).map((item, index) => [Number(item?.slot || index + 1), item]));
+  const hasNumberedColumns = numberedColumns.some(Boolean);
+  const activeDates = numberedDates.filter(({ date, meetingNo }) => {
+    const slot = hasNumberedColumns ? meetingNo : Number(row.meeting_schedule?.[meetingNo - 1]?.slot || meetingNo);
+    const item = scheduleBySlot.get(slot);
+    return !cancelledDates.has(date) && row.billing_cancelled_meetings?.[slot] !== date && !(item?.cancelled === true && dateKey(item.date) === date);
+  }).map(({ date }) => date).sort();
+  const elapsed = activeDates.filter((date) => date < today).length;
   const approvedDates = new Set(evidence.approvedDates || []);
   const verified = evidence.approvalsAvailable ? dates.filter((date) => approvedDates.has(date) && !cancelledDates.has(date)).length : null;
   const cancelled = evidence.cancellationsAvailable ? dates.filter((date) => cancelledDates.has(date)).length : null;
   const elapsedUnverified = evidence.approvalsAvailable && evidence.cancellationsAvailable ? dates.filter((date) => date < today && !approvedDates.has(date) && !cancelledDates.has(date)).length : null;
   const missingReports = evidence.attendanceAvailable && evidence.attendanceComplete && evidence.cancellationsAvailable ? numberedDates.filter(({ date, meetingNo }) => date < today && !cancelledDates.has(date) && !(evidence.attendance || []).some((record) => record.date === date && (String(record.meetingNo) === String(meetingNo) || (!record.meetingNo && dates.filter((d) => d === date).length === 1)))).length : null;
-  return { total, elapsed, future: dates.filter((date) => date >= today && !cancelledDates.has(date)).length, missingDates: total === null ? null : Math.max(0, total - dates.length), next: dates.find((date) => date >= today && !cancelledDates.has(date)) || '', end: dateKey(row.end_date || row.date_end) || dates.at(-1) || '', verified, cancelled, elapsedUnverified, missingReports };
+  return { total, elapsed, future: activeDates.filter((date) => date >= today).length, missingDates: total === null ? null : Math.max(0, total - dates.length), next: activeDates.find((date) => date >= today) || '', end: dateKey(row.end_date || row.date_end) || dates.at(-1) || '', verified, cancelled, elapsedUnverified, missingReports };
 }
 
 export function activityPlanningFactsHtml(row, today) {

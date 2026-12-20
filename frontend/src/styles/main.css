@@ -23608,3 +23608,64 @@ select.ds-input {
 .route-instructor-calendar .ds-interactive-card--day-cell.has-instructor-activity::after{content:"";position:absolute;inset-inline-start:8px;inset-block-end:8px;width:9px;height:9px;border-radius:50%;background:var(--ds-accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--ds-accent) 18%,transparent)}
 .instr-day-drawer .instr-activity-card.is-instructor-activity{border-inline-start:4px solid var(--ds-accent);background:color-mix(in srgb,var(--ds-accent-soft) 55%,white)}
 .instr-calendar-activity-accordion{border:1px solid var(--ds-border);border-radius:var(--ds-radius-md);background:var(--ds-surface);overflow:clip}.instr-calendar-activity-accordion+*{margin-top:8px}.instr-calendar-activity-accordion summary{display:grid;gap:3px;padding:10px 12px;cursor:pointer}.instr-calendar-activity-accordion summary::marker{color:var(--ds-accent)}.instr-calendar-activity-accordion summary small{color:var(--ds-text-secondary)}.instr-calendar-activity-accordion__content{padding:0 10px 10px}
+
+
+/* Meeting cancellation: keep the native checkbox out of full-width form sizing.
+   Shared by initial, regenerated and single-day date cards; no behavior changes. */
+.activity-drawer__form .activity-drawer__dates--edit[data-meeting-cancellation-editor] {
+  /* Fit a complete native date and its cancellation label, even in a narrow drawer. */
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(236px, 48%)), 1fr));
+}
+.activity-drawer__form [data-meeting-cancellation-editor] .activity-drawer__date-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 8px;
+}
+.activity-drawer__form [data-meeting-cancellation-editor] .activity-drawer__date-card > .activity-drawer__date-card-top,
+.activity-drawer__form [data-meeting-cancellation-editor] .activity-drawer__date-card > textarea[data-meeting-note-idx] {
+  grid-column: 1 / -1;
+}
+.activity-drawer__form [data-meeting-cancellation-editor] .activity-drawer__date-card > input[data-meeting-idx] {
+  grid-column: 1;
+  grid-row: 2;
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+}
+.activity-drawer__form [data-meeting-cancellation-editor] .activity-drawer__date-card > label:has(> [data-meeting-cancelled]) {
+  grid-column: 2;
+  grid-row: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  min-height: 34px;
+  margin: 0;
+  padding: 0 2px;
+  font-size: 0.8rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.activity-drawer__form [data-meeting-cancellation-editor] .activity-drawer__date-card input[type="checkbox"][data-meeting-cancelled] {
+  appearance: auto;
+  width: 18px;
+  height: 18px;
+  min-width: 18px;
+  min-height: 18px;
+  max-width: 18px;
+  max-height: 18px;
+  flex: 0 0 18px;
+  padding: 0;
+  margin: 0;
+  accent-color: var(--ds-primary, #08758d);
+}
+.activity-drawer__form [data-meeting-cancellation-editor] .activity-drawer__date-card > textarea[data-meeting-note-idx] {
+  width: 100%;
+  max-width: none;
+  min-height: 32px;
+}
+.activity-drawer__form [data-meeting-cancellation-editor] .activity-drawer__date-card > label:has(> [data-meeting-cancelled]:disabled) {
+  cursor: default;
+  opacity: 0.6;
+}
