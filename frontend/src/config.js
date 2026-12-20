@@ -864,3 +864,4 @@ config.HOTFIX_VERSION += "-review-schedule-conflicts-20261220-v1";
 config.HOTFIX_VERSION += "-review-schedule-delta-20261220-v1";
 config.HOTFIX_VERSION += "-review-availability-delta-20261220-v1";
 config.HOTFIX_VERSION += "-edit-three-way-20261220-v1";
+config.HOTFIX_VERSION += "-review-clock-v1";

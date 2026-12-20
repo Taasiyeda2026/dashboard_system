@@ -1,3 +1,4 @@
+import { correctionEditor, readCorrection, bindCorrection } from './review-correction.js';
 import { isDelegatedActivityManager } from '../activity-policy.js';
 import { describeImpact } from '../activity-removal.js';
 import { createNotificationService } from '../notifications/service.js';
@@ -317,7 +318,7 @@ function requesterFooterHtml(group) {
   `;
 }
 
-export function renderGroup(group, canReview, {readOnly=false}={}) {
+export function renderGroup(group, canReview, {readOnly=false,canCorrect=false}={}) {
   const activity = group.activity || null;
   const requestType = String(group.request_type || '');
   const isCreateRequest = requestType === 'create_activity';
@@ -351,6 +352,7 @@ export function renderGroup(group, canReview, {readOnly=false}={}) {
   const actionsHtml = removal && group.impact_unavailable && canApprove
     ? `<p role="alert">לא ניתן לבדוק שיוכים כרגע. יש לרענן לפני אישור.</p><button type="button" data-action="reject" data-request-id="${escapeHtml(group.request_id)}">דחייה</button>`
     : canApprove ? `
+    ${canCorrect && edit && activity && !conflict && !closeOnly ? correctionEditor(group) : ''}
     <div class="ds-er-actions">
       <button type="button" class="ds-btn ds-btn--success ds-btn--sm" data-action="${closeOnly ? 'close-applied' : 'approve'}" data-request-id="${escapeHtml(group.request_id)}">${closeOnly
         ? 'סגירה – שינוי כבר בוצע' : conflict ? 'בדיקה ואישור מחדש' : displayStatus === 'partial' ? 'אישור יתר השינויים' : 'אישור'}</button>
@@ -565,6 +567,7 @@ export const editRequestsScreen = {
     }
     return {
       ...base,
+      canCorrect: !!base.canReview && role === 'admin' && String(state.user.user_id) === '8000',
       canReviewWorkflow:!!base.canReview || canApproveSubstitute,
       currentUserId: String(state?.user?.user_id || '').trim(),
       groups: [...byId.values()]
@@ -573,7 +576,7 @@ export const editRequestsScreen = {
   render(data) {
     const {incoming,ownOpen,ownResolved}=approvalViewBuckets(data);
     const canReview=!!data?.canReviewWorkflow || !!data?.canReview;
-    const legacy = (rows, review, readOnly = false) => rows.map(g => renderGroup(g,review,{readOnly})).join('');
+    const legacy = (rows, review, readOnly = false) => rows.map(g => renderGroup(g,review,{readOnly,canCorrect:data?.canCorrect})).join('');
     return dsScreenStack(`
       ${dsPageHeader('אישורים')}
       <section data-notification-inbox data-incoming-count="${incoming.length}" data-sent-count="${ownOpen.length}" dir="rtl">
@@ -618,6 +621,21 @@ export const editRequestsScreen = {
     root.querySelectorAll('[data-action]').forEach((btn) => {
       let scheduleAck;
       const originalLabel = btn.textContent;
+      const card = btn.closest('.ds-er-group');
+      const editor = card?.querySelector('[data-correction]');
+      if (editor && btn.dataset.action === 'approve') {
+        bindCorrection(editor,
+          correction => api.previewReviewCorrection(btn.dataset.requestId, correction),
+          () => {
+            scheduleAck = undefined;
+            btn.textContent = originalLabel;
+            card.querySelector('[data-review-blockers]')?.replaceChildren();
+          },
+          error => reviewScheduleConflictLines(error.cause?.details).join(' · ')
+            || (error.message === 'existing_schedule_conflicts'
+              ? 'נדרש אישור חריגות קיימות. לחצו על אישור להצגת הפרטים.'
+              : translateApiErrorForUser(error.message)));
+      }
       btn.addEventListener('click', async () => {
         const action = btn.dataset.action;
         const requestId = btn.dataset.requestId;
@@ -635,12 +653,14 @@ export const editRequestsScreen = {
           return;
         }
         const reviewOptions = { request_type:requestType, instruction_language:languageSelect?.value };
+        if (status === 'approved' && editor) reviewOptions.correction = readCorrection(editor);
         if (scheduleAck) reviewOptions.scheduleAck = scheduleAck;
         if (!isSchedulingApproval && !isMeetingSubstituteRequest && status === 'rejected') {
           reviewOptions.note = window.prompt('נימוק לדחייה (לא חובה)', '');
           if (reviewOptions.note === null) return;
         }
         if (requestType === 'delete_activity' && status === 'approved' && !window.confirm('לאשר את הבקשה ולהעביר את הפעילות לארכיון?')) return;
+        if (editor) editor.querySelector('fieldset').disabled = true;
         btn.disabled = true;
 
         try {
@@ -672,6 +692,7 @@ export const editRequestsScreen = {
           }
           rerender?.();
         } catch (err) {
+          if (editor) editor.querySelector('fieldset').disabled = false;
           btn.disabled = false;
           if (err.message === 'activity_edit_preview_changed') {
             clearScreenDataCache?.();

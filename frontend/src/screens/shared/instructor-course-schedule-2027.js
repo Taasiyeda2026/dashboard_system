@@ -98,7 +98,10 @@ export function buildWorkScheduleRow(activity) {
     contactPhone: String(activity?.resolved_contact_phone ?? activity?.resolved_school_2027_contact?.phone ?? activity?.contact_phone ?? activity?.phone ?? '').trim(),
     dates,
     weekday: getWorkScheduleFixedWeekday(dates),
-    timeRange: getActivityTimeRange(activity),
+    timeRange: [getActivityTimeRange(activity), ...dates
+      .filter(date => activity.meeting_time_overrides?.[date])
+      .map(date => date + ' · ' + getActivityTimeRange(activity.meeting_time_overrides[date]))]
+      .filter(Boolean).join(' / '),
     startDate: dates[0] || '',
     endDate: dates[dates.length - 1] || '',
     sessionsCount: dates.length

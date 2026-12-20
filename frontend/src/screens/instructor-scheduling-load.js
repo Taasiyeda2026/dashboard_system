@@ -1,3 +1,4 @@
+import { meetingClock } from '../meeting-clock.js';
 export function activityMeetings(activity = {}, options = {}) {
   const periodFilter = typeof options.filter === 'function' ? options.filter : null;
   const cancelled = activity?.cancelled_meeting_dates || activity?._cancelledMeetingDates || options.cancelledDates;
@@ -14,13 +15,14 @@ export function activityMeetings(activity = {}, options = {}) {
         ? { date: meeting, start_time: activity.start_time, end_time: activity.end_time }
         : meeting)
       .filter((meeting) => meeting?.date)
+      .map(m => activity.meeting_time_overrides?.[m.date] ? { ...m, ...meetingClock(activity, m.date, m) } : m)
       .filter(notCancelled);
     return periodFilter ? rows.filter(periodFilter) : rows;
   }
 
   const rows = Array.from({ length: 35 }, (_, index) => ({
     date: activity[`date_${index + 1}`], meeting_no: index + 1,
-    start_time: activity.start_time, end_time: activity.end_time
+    ...meetingClock(activity, activity[`date_${index + 1}`])
   }))
     .filter((meeting) => meeting.date)
     .filter(notCancelled);

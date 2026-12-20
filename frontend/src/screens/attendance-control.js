@@ -1,3 +1,4 @@
+import { meetingClock } from '../meeting-clock.js';
 import { hubIcon } from './shared/process-icons.js';
 import * as XLSX from 'xlsx';
 import { escapeHtml } from './shared/html.js';
@@ -331,8 +332,9 @@ export function buildDashboardAttendanceRows(activities = [], contacts = []) {
     const dates = meetings.length ? meetings : (fallbackDate ? [{ date: fallbackDate }] : []);
     dates.forEach((meeting, index) => instructors.forEach((instructor) => {
       const date = excelDate(meeting.date);
-      const startTime = timeText(meeting.start_time || activity.start_time);
-      const endTime = timeText(meeting.end_time || activity.end_time);
+      const clock = meetingClock(activity, meeting.date, meeting);
+      const startTime = timeText(clock.start_time);
+      const endTime = timeText(clock.end_time);
       if (!date) return;
       const contact = contactById.get(instructor.employeeId) || {};
       // Resolve activityType before building the row so we can apply payroll compensation.

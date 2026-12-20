@@ -1,3 +1,4 @@
+import { meetingClock } from '../meeting-clock.js';
 import { escapeHtml } from './shared/html.js';
 import { mountPhotoConsentWorkspace } from './photo-consent-workspace.js';
 import { bindSummerContactsModalEvents, renderSummerContactsButton } from './shared/summer-contacts-modal.js';
@@ -938,8 +939,8 @@ function buildScheduleRows(rows, state, directory) {
           date,
           activity,
           instructor,
-          time: getActivityTimeRange(activity),
-          hasTime: Boolean(getActivityTimeRange(activity)),
+          time: getActivityTimeRange(meetingClock(activity, date)),
+          hasTime: Boolean(getActivityTimeRange(meetingClock(activity, date))),
           quantity: getActivityOperationalQuantity(activity),
           studentCount: getActivityActualParticipantCount(activity)
         });

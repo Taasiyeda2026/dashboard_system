@@ -1,3 +1,4 @@
+import { meetingClock } from '../../meeting-clock.js';
 import { assignedToCurrentInstructor, currentInstructorIds, isoDate } from '../instructor-utils.js';
 import { buildInstructorWorkScheduleRows, sortInstructorWorkScheduleRows } from '../shared/instructor-course-schedule-2027.js';
 import { activityTypeDisplayLabel, normalizeActivityTypeKey } from '../shared/activity-options.js';
@@ -74,8 +75,7 @@ function instructorMeetingOccurrences(rows, state, fromDate, toDate = '') {
           activity_name: row?.activity_name || row?.activity || '',
           school: row?.school || '',
           authority: row?.authority || '',
-          start_time: row?.start_time || '',
-          end_time: row?.end_time || ''
+          ...meetingClock(row, date, row.resolved_meetings?.find(m => m.meeting_date === date))
         });
       });
     });

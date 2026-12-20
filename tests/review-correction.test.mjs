@@ -1,0 +1,107 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { JSDOM } from 'jsdom';
+import { editRequestsScreen, renderGroup, reviewScheduleConflictLines } from '../frontend/src/screens/edit-requests.js';
+import { bindCorrection, readCorrection } from '../frontend/src/screens/review-correction.js';
+import { schedulingCalendarMeetings } from '../frontend/src/screens/instructor-scheduling-load.js';
+import { buildDashboardAttendanceRows } from '../frontend/src/screens/attendance-control.js';
+import { buildWorkScheduleRow } from '../frontend/src/screens/shared/instructor-course-schedule-2027.js';
+import { activityManagementSummary } from '../frontend/src/screens/shared/activity-management-summary.js';
+
+function group(row_id, activity, changes) {
+  return { request_type:'edit_activity', request_id:'test', status:'pending', activity:{row_id,...activity},
+    fields:Object.entries(changes).map(([field_name,new_value]) => ({field_name,new_value})) };
+}
+function card(g, canCorrect = true) {
+  const dom = new JSDOM(renderGroup(g, true, {canCorrect}));
+  return dom.window.document.querySelector('[data-correction]');
+}
+function change(editor, key, value) {
+  const el = editor.querySelector(key);
+  el.value = value;
+  el.dispatchEvent(new el.ownerDocument.defaultView.Event('input', {bubbles:true}));
+}
+test('800078: preserve original proposal, move last date, invalidate acknowledgement and reset', async () => {
+  const g = group('ISR-ORDER-2027-800078-53828-2', {start_time:'11:00:00',end_time:'12:30:00',
+    date_10:'2027-02-08',end_date:'2027-02-08'}, {date_5:'2027-01-11',date_6:'2027-01-18',
+    date_7:'2027-01-25',date_8:'2027-02-01',date_9:'2027-02-08',date_10:'2027-02-15',end_date:'2027-02-15'});
+  assert.equal(card(g,false),null);
+  assert.equal(card({...g,can_approve:false}),null);
+  const editor = card(g);
+  let checked, resets=0;
+  bindCorrection(editor, async c => {checked=c;}, () => resets++, String);
+  change(editor,'[data-key=date_10]','2027-03-22');
+  assert.equal(resets,1);
+  await new Promise(resolve=>setTimeout(resolve,350));
+  assert.deepEqual(checked.fields,{date_10:'2027-03-22',end_date:'2027-03-22'});
+  assert.deepEqual(checked.times,{});
+  assert.equal(g.fields.at(-1).new_value,'2027-02-15');
+  editor.querySelector('[data-undo]').click();
+  assert.equal(readCorrection(editor),null);
+});
+
+test('Al Ein: only the make-up moves, same payroll duration, calendar and printed work report agree', () => {
+  const a = {start_time:'08:00',end_time:'10:00',emp_id:1,activity_type:'course',
+    date_11:'2027-02-01',date_12:'2027-02-08'};
+  const changes = {date_8:'2027-01-11',date_9:'2027-01-18',date_10:'2027-02-01',
+    date_11:'2027-02-08',date_12:'2027-02-15',end_date:'2027-02-15'};
+  const g = group('ACT-f170fc12-9920-48b7-8c67-f2b01fc5c4af',a,changes);
+  const editor=card(g);
+  change(editor,'[data-slot=date_12] [data-key=start_time]','11:30');
+  change(editor,'[data-slot=date_12] [data-key=end_time]','13:30');
+  const {fields,times}=readCorrection(editor);
+  assert.deepEqual(fields,{});
+  assert.deepEqual(times,{date_12:{start_time:'11:30',end_time:'13:30'}});
+  const approved={...a,...changes,meeting_time_overrides:{[changes.date_12]:times.date_12}};
+  assert.deepEqual(schedulingCalendarMeetings(approved).map(m=>m.start_time),['08:00','08:00','08:00','08:00','11:30']);
+  const attendance=buildDashboardAttendanceRows([approved]);
+  assert.equal(attendance.length,5);
+  assert.equal(attendance.at(-1).startTime,'11:30');
+  assert.ok(attendance[0].workHours>0);
+  assert.equal(attendance.at(-1).workHours,attendance[0].workHours);
+  assert.match(buildWorkScheduleRow(approved).timeRange,/11:30/);
+});
+
+test('school_2027_070: unchanged request uses original path, one cancellation and one replacement', () => {
+  const changes={date_15:'2027-02-03',end_date:'2027-02-03',sessions:'15',meeting_note_6:'לא התקיים שיעור',
+    billing_cancelled_meetings:{7:'2026-12-02'}};
+  const a={date_7:'2026-12-02',start_time:'10:10',end_time:'11:50'};
+  assert.equal(readCorrection(card(group('school_2027_070',a,changes))),null);
+  const report=activityManagementSummary({...a,...changes},'2026-12-01');
+  assert.equal(report.future,1);
+  assert.equal(report.next,'2027-02-03');
+  const warnings=Array.from({length:5},(_,i)=>({date:'2027-01-0'+(i+1),change:'unchanged'}));
+  assert.deepEqual(reviewScheduleConflictLines(JSON.stringify({scheduleWarnings:warnings})),[]);
+});
+
+test('school_2027_070: editing invalidates acknowledgement of all five overlaps before the next click', async t => {
+  const g=group('school_2027_070',{start_time:'10:10',end_time:'11:50'},
+    {date_15:'2027-02-03',end_date:'2027-02-03',billing_cancelled_meetings:{7:'2026-12-02'}});
+  const dom=new JSDOM(renderGroup(g,true,{canCorrect:true}));
+  const previous=globalThis.document;
+  globalThis.document=dom.window.document;
+  t.after(()=>{dom.window.close(); if(previous) globalThis.document=previous; else delete globalThis.document;});
+  const warnings=['2026-12-30','2027-01-06','2027-01-13','2027-01-20','2027-01-27']
+    .map(date=>({code:'scheduling_conflict_detected',change:'unchanged',date,otherActivity:'B'}));
+  const calls=[];
+  const api={async previewReviewCorrection(){},async reviewEditRequest(id,status,options){
+    calls.push(options);
+    throw new Error('existing_schedule_conflicts',{cause:{details:JSON.stringify({scheduleWarnings:warnings})}});
+  }};
+  editRequestsScreen.bind({root:document,api});
+  const button=document.querySelector('[data-action=approve]');
+  const click=async()=>{button.click();await new Promise(resolve=>setImmediate(resolve));};
+  await click();
+  assert.match(button.textContent,/עם החפיפות הקיימות/);
+  const editor=document.querySelector('[data-correction]');
+  change(editor,'[data-key=date_15]','2027-02-04');
+  assert.equal(button.textContent,'אישור');
+  await click();
+  assert.equal(calls[1].scheduleAck,undefined);
+  assert.equal(calls[1].correction.fields.date_15,'2027-02-04');
+  editor.querySelector('[data-undo]').click();
+  await click();
+  await click();
+  assert.equal(calls[3].correction,null);
+  assert.deepEqual(calls[3].scheduleAck,warnings);
+});
