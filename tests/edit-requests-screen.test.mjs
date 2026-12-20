@@ -179,3 +179,42 @@ test('review card shows cancelled meeting numbers, local dates and conflict deta
     school:'בית ספר',startTime:'10:05:00',endTime:'11:45:00'
   }]})), ['חפיפה בשיבוץ המדריך · תוכנית · B · בית ספר · 30/12/2026 · 10:05–11:45']);
 });
+
+test('review delta card confirms only displayed warnings and clears stale confirmation on a new conflict', async t => {
+  const { JSDOM } = await import('jsdom');
+  const dom = new JSDOM(renderGroup({request_type:'edit_activity', request_id:'test',status:'pending',
+    fields:[{field_name:'date_15',old_value:null,new_value:'2027-02-03'}]}, true));
+  const previous = globalThis.document;
+  globalThis.document = dom.window.document;
+  t.after(() => {
+    if (previous) globalThis.document = previous;
+    else delete globalThis.document;
+    dom.window.close();
+  });
+  const warnings = ['2026-12-30','2027-01-06','2027-01-13','2027-01-20','2027-01-27'].map(date => ({
+    code:'scheduling_conflict_detected',change:'unchanged',date,otherActivity:'B',activityName:'AI',
+    school:'<school>',startTime:'10:05:00',endTime:'11:45:00',editedStart:'10:10:00',editedEnd:'11:50:00'
+  }));
+  const calls = [];
+  const api = {async reviewEditRequest(id,status,options) {
+    calls.push(options.scheduleAck);
+    const blockers = calls.length === 1 ? [] : [{...warnings[0],date:'2027-02-03',change:'new'}];
+    throw new Error(blockers.length ? 'scheduling_conflict_detected' : 'existing_schedule_conflicts',
+      {cause:{details:JSON.stringify({scheduleWarnings:warnings,scheduleBlockers:blockers})}});
+  }};
+  editRequestsScreen.bind({root:document,api});
+  const button = document.querySelector('[data-action="approve"]');
+  const panel = document.querySelector('[data-review-blockers]');
+  const click = async () => { button.click(); await new Promise(resolve => setImmediate(resolve)); };
+  await click();
+  assert.match(panel.textContent,/חפיפות קיימות לטיפול בשיבוצים \(5\)/);
+  assert.match(panel.textContent,/30\/12\/2026.*10:10–11:50.*AI.*10:05–11:45.*27\/01\/2027/);
+  assert.equal(panel.querySelector('school'),null);
+  assert.match(button.textContent,/עם החפיפות הקיימות/);
+  await click();
+  assert.match(panel.textContent,/האישור נחסם.*03\/02\/2027.*חפיפה חדשה/);
+  assert.doesNotMatch(panel.textContent,/אפשר לאשר/);
+  assert.equal(button.textContent,'אישור');
+  await click();
+  assert.deepEqual(calls,[undefined,warnings,undefined]);
+});

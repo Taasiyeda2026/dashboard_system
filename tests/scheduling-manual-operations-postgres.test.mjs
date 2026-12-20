@@ -583,3 +583,171 @@ test('reviewed schedule reports the five existing overlaps and accepts operation
     await client.end();
   }
 });
+
+async function installReviewDelta(client) {
+  await installManualScheduling(client);
+  const migration = name => readFile(new URL(`../supabase/migrations/${name}.sql`, import.meta.url), 'utf8');
+  const workflow = await migration('20261215131500_activity_role_requests');
+  const delegated = await migration('20261218121000_delegated_activity_operations');
+  const install = async (src, start, end='end $$;') => {
+    const pos = src.indexOf(start);
+    const last = src.indexOf(end, pos);
+    assert.ok(pos >= 0 && last > pos, start);
+    await client.query(src.slice(pos, last + end.length));
+  };
+  await client.query(`
+    create schema activity_workflow;
+    grant usage on schema public to authenticated,anon;
+    alter table users add user_id text;
+    insert into users(auth_user_id,is_active,role,user_id) values('${actor}',true,'admin','8000');
+    select set_config('request.jwt.claim.sub','${actor}',false);
+    create or replace function public.app_current_user_id() returns text language sql stable as $$
+      select user_id from public.users where auth_user_id=auth.uid() and is_active $$;
+    create or replace function public.app_current_role() returns text language sql stable as $$
+      select role from public.users where auth_user_id=auth.uid() and is_active $$;
+    create function public.activity_allowed(text) returns boolean language sql stable as $$select public.app_has_permission($1)$$;
+    create table schools(id bigint,authority_id bigint);
+    create table activity_workflow.archives(activity_id bigint,restored_at timestamptz,event_type text);
+    create table activity_meetings(source_row_id text, meeting_no text, notes text,unique(source_row_id,meeting_no));
+    alter table activities add id bigserial, add activity_name text, add billing_cancelled_meetings jsonb default '{}';
+    alter table edit_requests add request_id text primary key, add requested_by_user_id text, add requested_values text,
+      add original_values text, add group_ref jsonb, add proposal_conversion_item uuid, add reviewed_at text,
+      add reviewed_by text, add reviewer_user_id text, add review_note text, add conflict_values jsonb;
+    insert into contacts_instructors values(1507,'Test instructor',null,'yes'),(1508,'Second',null,'yes');
+    insert into activities(row_id,activity_season,status,activity_type,emp_id,start_time,end_time,school_id,sessions,
+      end_date,date_1,date_2,date_3,date_4,date_5,date_6,date_7,date_8,date_9,date_10,date_11,date_12,date_13,date_14)
+    values('edited','school_2027','פתוח','course',1507,'10:10','11:50',10,'14','2027-01-27',
+      '2026-10-21','2026-10-28','2026-11-04','2026-11-11','2026-11-18','2026-11-25','2026-12-02',
+      '2026-12-16','2026-12-23','2026-12-30','2027-01-06','2027-01-13','2027-01-20','2027-01-27');
+    insert into activities(row_id,activity_name,school,school_id,activity_season,status,emp_id,start_time,end_time,
+      date_1,date_2,date_3,date_4,date_5)
+    values('other','Other course','Other school',20,'school_2027','פתוח',1507,'10:05','11:45',
+      '2026-12-30','2027-01-06','2027-01-13','2027-01-20','2027-01-27');
+    insert into edit_requests(request_id,request_type,status,source_row_id,requested_by_user_id,requested_values,original_values)
+    values('req','edit_activity','pending','edited','1500',
+      '{"date_15":"2027-02-03","end_date":"2027-02-03","sessions":"15","meeting_note_6":"cancelled","billing_cancelled_meetings":{"7":"2026-12-02"}}',
+      '{"date_15":null,"end_date":"2027-01-27","sessions":"14","meeting_note_6":null,"billing_cancelled_meetings":{}}');
+  `);
+  for (const name of ['submit_activity_request','archive_activity','review_activity_request']) {
+    await install(workflow,'create function public.' + name);
+  }
+  // Apply only the field allowlist part of the finance migration in this scheduling fixture.
+  const billing = await migration('20261217190000_activity_meeting_billing_cancellation');
+  const replacement = billing.split('$replacement$')[1];
+  await install(workflow.replace("if field in ('school_ids','funding_sources') then",replacement),'create function activity_workflow.patch');
+  await install(delegated,'create function activity_workflow.is_designated_reviewer','$$;');
+  await install(delegated,'create function scheduling_manual_private.delegated_blockers','$$;');
+  await install(delegated,'create function activity_workflow.delegated_patch');
+  await install(delegated,'do $activity_workflow_definitions$','end $activity_workflow_definitions$;');
+  await install(await migration('20261218125946_separate_activity_closure_and_deletion'),'do $delegation$','end $delegation$;');
+  await client.query(await migration('20261220190000_review_schedule_conflict_details'));
+  await client.query(await migration('20261220210000_review_schedule_delta'));
+}
+
+test('review delta on isolated PostgreSQL', {skip: !connectionString}, async t => {
+  assertDisposable(connectionString);
+  const client = new Client({connectionString});
+  await client.connect();
+  const sql = (s,args) => client.query(s,args);
+  const patch = {date_15:'2027-02-03',sessions:'15',end_date:'2027-02-03'};
+  const check = (changes,ack) => sql("select activity_workflow.validate_reviewed_schedule(a,$1,$2) from activities a where row_id='edited'",
+    [changes,JSON.stringify(ack)]);
+  const review = ack => ack
+    ? sql("select review_activity_request('req','approved',null,null,$1) result",[JSON.stringify(ack)])
+    : sql("select review_activity_request('req','approved') result");
+  async function failure(call,message) {
+    try { await call(); } catch (err) {
+      assert.equal(err.message,message);
+      return JSON.parse(err.detail);
+    }
+    assert.fail('expected failure: '+message);
+  }
+  const conflict = 'scheduling_conflict_detected';
+  const warning = 'existing_schedule_conflicts';
+  try {
+    await installReviewDelta(client);
+    const {scheduleWarnings: five} = await failure(review,warning);
+    await t.test('five existing overlaps require exact confirmation, without partial writes', async () => {
+      assert.deepEqual(five.map(x=>x.date),['2026-12-30','2027-01-06','2027-01-13','2027-01-20','2027-01-27']);
+      assert.ok(five.every(x=>x.change==='unchanged' && x.otherActivity==='other' && x.editedStart==='10:10:00'));
+      await failure(()=>review(five.slice(1)),warning);
+      assert.deepEqual((await sql(`select r.status,date_15,sessions,billing_cancelled_meetings,
+        (select count(*)::int from activity_meetings) notes from activities a join edit_requests r on r.source_row_id=a.row_id`)).rows,
+        [{status:'pending',date_15:null,sessions:'14',billing_cancelled_meetings:{},notes:0}]);
+    });
+    await t.test('new, replaced, duplicated, longer and moved overlaps cannot be acknowledged',async () => {
+      for (const changes of [{start_time:'10:05'},{start_time:'10:15',end_time:'11:55',school_id:30},
+        {date_15:'2027-01-27'}, {activity_type:'workshop'}]) {
+        assert.ok((await failure(()=>check(changes,five),conflict)).scheduleBlockers.length);
+      }
+      const shorter = {start_time:'10:20'};
+      const reduced = (await failure(()=>check(shorter,five),warning)).scheduleWarnings;
+      assert.ok(reduced.every(w=>w.change==='reduced'));
+      await check(shorter,reduced);
+      await sql("update activities set date_6='2027-02-03' where row_id='other'");
+      for (const changes of [patch,{...patch,date_10:null}]) {
+        const report = await failure(()=>check(changes,five),conflict);
+        assert.deepEqual(report.scheduleBlockers.map(w=>[w.date,w.change]),[['2027-02-03','new']]);
+      }
+      await sql("update activities set date_6=null where row_id='other'");
+    });
+    await t.test('calendar, availability, tour, travel and second instructor remain blocking',async () => {
+      await sql("insert into school_calendar(is_active,blocks_scheduling,start_date,calendar_sector) values(true,true,'2027-02-03','general')");
+      await failure(()=>check(patch,five),'scheduling_school_calendar_blocked');
+      await sql("delete from school_calendar; insert into instructor_availability_exceptions values(1507,'2027-02-03',false,null,null)");
+      await failure(()=>check(patch,five),'scheduling_instructor_unavailable');
+      await sql("delete from instructor_availability_exceptions");
+      await failure(()=>check({activity_type:'סיור'},five),'scheduling_full_day_tour_conflict');
+      await sql(`insert into activities(row_id,activity_season,school_id,status,emp_id,date_1,start_time,end_time)
+        values('next','school_2027',30,'פתוח',1507,'2027-02-03','12:00','13:00');
+        insert into fixture_routes values('school-10','school-30',15,25)`);
+      await failure(()=>check(patch,five),'scheduling_transition_insufficient');
+      await sql("update activities set emp_id_2='1508' where row_id='edited'; update activities set emp_id=1508,start_time='11:00' where row_id='next'");
+      const report = await failure(()=>check(patch,five),conflict);
+      assert.equal(report.scheduleBlockers[0].empId,1508);
+      await sql("delete from activities where row_id='next'; update activities set emp_id_2=null where row_id='edited'");
+    });
+    await t.test('another transaction changing the neighbour invalidates the warning before confirmation',async () => {
+      const other = new Client({connectionString});
+      await other.connect();
+      try { await other.query("update activities set date_6='2027-02-03' where row_id='other'"); }
+      finally { await other.end(); }
+      await failure(()=>review(five),conflict);
+      await sql("update activities set date_6=null,start_time='10:00' where row_id='other'");
+      await failure(()=>review(five),warning);
+      await sql("update activities set start_time='10:05' where row_id='other'");
+    });
+    await t.test('permissions, rollback after late failure, confirmed approval and no duplicate writes',async () => {
+      await sql("set role anon");
+      await assert.rejects(review(five),/permission denied/);
+      await sql("reset role; update users set user_id='other'");
+      await assert.rejects(review(five),/designated_activity_reviewer_required/);
+      await sql("update users set user_id='8000'; alter table edit_requests add constraint late_failure check(status='pending')");
+      await assert.rejects(review(five),/late_failure/);
+      assert.equal((await sql("select date_15 from activities where row_id='edited'")).rows[0].date_15,null);
+      assert.equal((await sql("select * from activity_meetings")).rowCount,0);
+      await sql("alter table edit_requests drop constraint late_failure; set role authenticated");
+      assert.equal((await review(five)).rows[0].result.status,'approved');
+      await assert.rejects(review(five),/edit_request_already_reviewed/);
+      await sql('reset role');
+      assert.deepEqual((await sql(`select date_15::text,sessions,billing_cancelled_meetings,meeting_no
+        from activities join activity_meetings on source_row_id=row_id where row_id='edited'`)).rows,
+        [{date_15:'2027-02-03',sessions:'15',billing_cancelled_meetings:{7:'2026-12-02'},meeting_no:'7'}]);
+    });
+    await t.test('the same overlap policy applies across activity types, even without a change to session count',async () => {
+      for (const type of ['סדנה','הרצאה','אירוע','קורס']) {
+        await sql("update activities set activity_type=$1 where row_id='edited'",[type]);
+        const changes = {date_15:'2027-02-10'};
+        const {scheduleWarnings} = await failure(()=>check(changes),warning);
+        assert.equal(scheduleWarnings.length,5);
+        await check(changes,scheduleWarnings);
+      }
+      await sql("update activities set activity_type='course' where row_id='edited'");
+    });
+    await t.test('operational cancellations remove conflicts and allow a clean edit',async () => {
+      await sql(`insert into course_meeting_cancellations select 'other',unnest(array[date '2026-12-30',
+        date '2027-01-06',date '2027-01-13',date '2027-01-20']); insert into course_meeting_cancellations values('edited','2027-01-27')`);
+      await check({date_16:'2027-02-10'});
+    });
+  } finally { await client.end(); }
+});
