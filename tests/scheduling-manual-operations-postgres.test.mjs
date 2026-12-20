@@ -647,6 +647,12 @@ async function installReviewDelta(client, freezeReviewTime = false) {
   await client.query(freezeReviewTime
     ? availability.replace('statement_timestamp()', "timestamptz '2026-12-20 12:00:00+02'")
     : availability);
+  await client.query(`
+    create table public.activity_funding_sources(activity_id bigint,funding_source_id uuid,amount numeric,
+      primary key(activity_id,funding_source_id));
+    grant select on edit_requests,activities,activity_meetings,activity_funding_sources to authenticated;
+  `);
+  await client.query(await migration('20261220230000_activity_edit_three_way'));
 }
 
 test('review delta on isolated PostgreSQL', {skip: !connectionString}, async t => {
@@ -850,6 +856,104 @@ test('availability delta on isolated PostgreSQL', {skip: !connectionString}, asy
       assert.deepEqual(rows,[{actor,previous:'08:15:00',current:'08:20:00'}]);
       await sql('set role authenticated');
       await assert.rejects(sql('select * from activity_workflow.availability_history'),/permission denied/);
+    });
+  } finally { await client.end(); }
+});
+
+test('three-way activity edit review', {skip: !connectionString}, async t => {
+  assertDisposable(connectionString);
+  const client = new Client({connectionString});
+  await client.connect();
+  const sql = (s,args) => client.query(s,args);
+  const preview = async id => (await sql('select comparison from activity_edit_comparisons(array[$1])',[id])).rows[0]?.comparison;
+  const review = async (id,decision='approved') => (await sql('select review_activity_request($1,$2) result',[id,decision])).rows[0].result.status;
+  const request = (id,original,requested) => sql(`insert into edit_requests(request_id,request_type,status,source_row_id,
+    requested_by_user_id,original_values,requested_values) values($1,'edit_activity','pending','edited','1500',$2,$3)`,
+    [id,JSON.stringify(original),JSON.stringify(requested)]);
+  try {
+    await installReviewDelta(client);
+    await sql(`update activities set emp_id=1508 where row_id='other';
+      update activities set date_4='2026-12-21' where row_id='edited';
+      create table writes(kind text);
+      create function capture_write() returns trigger language plpgsql as $$
+        begin insert into public.writes values(tg_table_name); return new; end $$;
+      create trigger count_activity after update on activities for each row execute function capture_write();
+      create trigger count_note after insert or update on activity_meetings for each row execute function capture_write();
+      create trigger count_funding after insert or update or delete on activity_funding_sources for each row execute function capture_write();
+      alter table edit_requests enable row level security;
+      create policy visible on edit_requests for select to authenticated using(request_id<>'hidden')`);
+    const before = {date_4:'2026-12-21'}, after = {date_4:'2026-12-28'};
+    await t.test('two matching requests: first updates, second closes with no activity write',async () => {
+      for (const id of ['first','duplicate','legacy','hidden']) await request(id,before,after);
+      assert.deepEqual((await preview('first')).remaining,after);
+      assert.equal(await review('first'),'approved');
+      await sql('set role authenticated');
+      assert.equal(await preview('hidden'),undefined);
+      assert.deepEqual((await preview('duplicate')).applied,['date_4']);
+      assert.equal(await review('duplicate'),'already_applied');
+      await sql('reset role');
+      assert.deepEqual((await sql('select * from writes')).rows,[{kind:'activities'}]);
+      await assert.rejects(review('duplicate'),/already_reviewed/);
+    });
+    await t.test('legacy conflict can close, keeping its review history and permission checks',async () => {
+      await sql(`update edit_requests set status='conflict',reviewer_user_id='old',reviewed_at='previous',
+        conflict_values='{"date_4":"2026-12-28"}' where request_id='legacy';
+        update users set user_id='other'`);
+      await assert.rejects(review('legacy','already_applied'),/designated_activity_reviewer_required/);
+      await sql("update users set user_id='8000'");
+      assert.equal(await review('legacy','already_applied'),'already_applied');
+      const history=(await sql("select * from activity_workflow.edit_review_history where request_id='legacy'")).rows[0];
+      assert.equal(history.previous_review.reviewer_user_id,'old');
+      assert.deepEqual(history.previous_review.conflict_values,after);
+      assert.deepEqual(history.written_fields,[]);
+      assert.deepEqual(history.already_applied,['date_4']);
+      assert.equal((await sql('select * from writes')).rowCount,1);
+    });
+    await t.test('concurrent third value prevents the entire edit, recheck applies only the remainder',async () => {
+      await request('mixed',{...before,notes:null,meeting_note_3:null},{...after,notes:'new',meeting_note_3:'same'});
+      await sql("insert into activity_meetings values('edited','4','same'); update activities set notes='third' where row_id='edited'; truncate writes");
+      assert.equal(await review('mixed'),'conflict');
+      assert.deepEqual((await sql("select conflict_values from edit_requests where request_id='mixed'")).rows[0].conflict_values,{notes:'third'});
+      assert.equal((await sql('select * from writes')).rowCount,0);
+      await sql("update activities set notes=null where row_id='edited'; truncate writes");
+      const diff=await preview('mixed');
+      assert.deepEqual(diff.remaining,{notes:'new'});
+      assert.deepEqual(diff.applied.sort(),['date_4','meeting_note_3']);
+      assert.equal(await review('mixed'),'approved');
+      assert.deepEqual((await sql('select * from writes')).rows,[{kind:'activities'}]);
+      assert.deepEqual((await sql("select written_fields from activity_workflow.edit_review_history where request_id='mixed' and decision='approved'")).rows[0].written_fields,['notes']);
+    });
+    await t.test('close-only intent cannot write when the value changes after preview',async () => {
+      await request('stale',before,after);
+      assert.deepEqual((await preview('stale')).applied,['date_4']);
+      await sql("update activities set date_4='2026-12-21' where row_id='edited'; truncate writes");
+      await assert.rejects(review('stale','already_applied'),/activity_edit_preview_changed/);
+      assert.equal((await sql('select * from writes')).rowCount,0);
+      assert.equal((await sql("select status from edit_requests where request_id='stale'")).rows[0].status,'pending');
+    });
+    await t.test('partial edit still blocks new availability violations and does not write notes',async () => {
+      await request('blocked',{...after,date_15:null,meeting_note_5:null},{...before,date_15:'2027-02-03',meeting_note_5:'new'});
+      await sql("insert into instructor_availability_exceptions values(1507,'2027-02-03',false,null,null)");
+      await assert.rejects(review('blocked'),/scheduling_instructor_unavailable/);
+      assert.equal((await sql('select * from writes')).rowCount,0);
+      assert.equal((await sql("select status from edit_requests where request_id='blocked'")).rows[0].status,'pending');
+    });
+    await t.test('unchanged funding, JSON and empty notes do not trigger linked writes',async () => {
+      const fund={funding_source_id:actor,amount:750};
+      await sql(`insert into activity_funding_sources select id,'${actor}',750.00 from activities where row_id='edited'; truncate writes`);
+      await request('links',{funding_sources:[],meeting_note_6:'old',billing_cancelled_meetings:{7:'2026-12-02'}},
+        {funding_sources:[fund],meeting_note_6:'',billing_cancelled_meetings:{}});
+      assert.equal(await review('links'),'already_applied');
+      assert.equal((await sql('select * from writes')).rowCount,0);
+    });
+    await t.test('closed activities allow duplicate closure only, never an edit',async () => {
+      await request('closed',{status:'פתוח'},{status:'סגור'});
+      await request('closed-edit',before,after);
+      await sql("update activities set status='סגור' where row_id='edited'; truncate writes");
+      assert.equal(await review('closed','already_applied'),'already_applied');
+      await assert.rejects(review('closed-edit'),/activity_unavailable/);
+      await assert.rejects(review('closed-edit','already_applied'),/activity_edit_preview_changed/);
+      assert.equal((await sql('select * from writes')).rowCount,0);
     });
   } finally { await client.end(); }
 });

@@ -66,6 +66,8 @@ const LOCAL_FIELD_LABELS = {
 
 function statusLabel(status) {
   if (status === 'pending') return 'ממתין';
+  if (status === 'already_applied') return 'שינוי כבר בוצע';
+  if (status === 'partial') return 'בוצע חלקית';
   if (status === 'approved') return 'אושר';
   if (status === 'rejected') return 'נדחה';
   if (status === 'conflict') return 'קונפליקט';
@@ -73,7 +75,7 @@ function statusLabel(status) {
 }
 
 function statusVariant(status) {
-  if (status === 'approved') return 'success';
+  if (['approved','already_applied'].includes(status)) return 'success';
   if (status === 'rejected') return 'danger';
   if (status === 'conflict') return 'danger';
   if (status === 'pending') return 'warning';
@@ -320,7 +322,11 @@ export function renderGroup(group, canReview, {readOnly=false}={}) {
   const requestType = String(group.request_type || '');
   const isCreateRequest = requestType === 'create_activity';
   const removal = requestType === 'delete_activity';
-  const conflict = requestType === 'edit_activity' && group.status === 'conflict';
+  const edit = requestType === 'edit_activity';
+  const displayStatus = edit && isOpen(group) ? group.edit_state || group.status : group.status;
+  const conflict = edit && displayStatus === 'conflict';
+  const closeOnly = edit && isOpen(group) && displayStatus === 'already_applied';
+  const compare = conflict || closeOnly || displayStatus === 'partial';
   const isSchedulingApproval = requestType === COURSE_ASSIGNMENT_MANAGER_APPROVAL_REQUEST_TYPE;
   const isMeetingSubstituteRequest = requestType === COURSE_MEETING_SUBSTITUTE_REQUEST_TYPE;
   const hasActivity = Boolean(activity);
@@ -341,15 +347,14 @@ export function renderGroup(group, canReview, {readOnly=false}={}) {
 
   const canApprove = !readOnly && ((isSchedulingApproval || isMeetingSubstituteRequest)
     ? group.status === 'pending' && group.can_approve === true
-    : canReview && group.status === 'pending' && group.can_approve !== false && (!removal || group.can_approve === true));
+    : canReview && (group.status === 'pending' || (edit && group.status === 'conflict')) && group.can_approve !== false && (!removal || group.can_approve === true));
   const actionsHtml = removal && group.impact_unavailable && canApprove
     ? `<p role="alert">לא ניתן לבדוק שיוכים כרגע. יש לרענן לפני אישור.</p><button type="button" data-action="reject" data-request-id="${escapeHtml(group.request_id)}">דחייה</button>`
-    : conflict && canReview && !readOnly
-    ? `<button type="button" class="ds-btn ds-btn--danger" data-action="reject" data-request-id="${escapeHtml(group.request_id)}">דחייה והחזרה להגשה מחדש</button>`
     : canApprove ? `
     <div class="ds-er-actions">
-      <button type="button" class="ds-btn ds-btn--success ds-btn--sm" data-action="approve" data-request-id="${escapeHtml(group.request_id)}">אישור</button>
-      <button type="button" class="ds-btn ds-btn--danger ds-btn--sm" data-action="reject" data-request-id="${escapeHtml(group.request_id)}">דחייה</button>
+      <button type="button" class="ds-btn ds-btn--success ds-btn--sm" data-action="${closeOnly ? 'close-applied' : 'approve'}" data-request-id="${escapeHtml(group.request_id)}">${closeOnly
+        ? 'סגירה – שינוי כבר בוצע' : conflict ? 'בדיקה ואישור מחדש' : displayStatus === 'partial' ? 'אישור יתר השינויים' : 'אישור'}</button>
+      <button type="button" class="ds-btn ds-btn--danger ds-btn--sm" data-action="reject" data-request-id="${escapeHtml(group.request_id)}">${conflict ? 'דחייה והחזרה להגשה מחדש' : 'דחייה'}</button>
     </div>
   ` : '';
 
@@ -371,7 +376,7 @@ export function renderGroup(group, canReview, {readOnly=false}={}) {
     <article class="ds-er-group" data-requested-date="${escapeHtml(group.requested_at || '')}" data-status="${escapeHtml(group.status || '')}" data-request-id="${escapeHtml(group.request_id)}" data-request-type="${escapeHtml(requestType)}">
       <header class="ds-er-card-head">
         <h3 class="ds-er-card-title">${escapeHtml(requestTypeLabel(requestType))}: ${escapeHtml(titleName)}</h3>
-        <div>${dsStatusChip(statusLabel(group.status), statusVariant(group.status))}</div>
+        <div>${dsStatusChip(statusLabel(displayStatus), statusVariant(displayStatus))}</div>
       </header>
       <div class="ds-er-meta-grid" dir="rtl">
         <p><span class="ds-muted">פעילות:</span> <strong>${escapeHtml(schedulingSummary)}</strong></p>
@@ -401,7 +406,7 @@ export function renderGroup(group, canReview, {readOnly=false}={}) {
     <article class="ds-er-group" data-requested-date="${escapeHtml(group.requested_at || '')}" data-status="${escapeHtml(group.status || '')}" data-request-id="${escapeHtml(group.request_id)}" data-request-type="${escapeHtml(requestType)}">
       <header class="ds-er-card-head">
         <h3 class="ds-er-card-title">${escapeHtml(requestTypeLabel(requestType))}: ${escapeHtml(titleName)}</h3>
-        <div>${dsStatusChip(statusLabel(group.status), statusVariant(group.status))}</div>
+        <div>${dsStatusChip(statusLabel(displayStatus), statusVariant(displayStatus))}</div>
       </header>
       <div class="ds-er-meta-grid" dir="rtl">
         <p><span class="ds-muted">פעילות:</span> <strong>${escapeHtml(schedulingSummary)}</strong></p>
@@ -455,9 +460,9 @@ export function renderGroup(group, canReview, {readOnly=false}={}) {
     }
     return `
     <tr>
-      <td class="ds-er-field-name">${escapeHtml(fieldLabelHe(f.field_name))}</td>
+      <td class="ds-er-field-name">${escapeHtml(fieldLabelHe(f.field_name))}${f.conflicting ? ' · קונפליקט' : f.already_applied && !closeOnly ? ' · כבר בוצע' : ''}</td>
       <td class="ds-er-old">${oldHtml}</td>
-      ${conflict ? `<td>${displayOldNew(f.field_name,Object.hasOwn(f,'current_value') ? f.current_value : f.old_value,'').oldHtml}</td>` : '<td class="ds-er-arrow">→</td>'}
+      ${compare ? `<td>${displayOldNew(f.field_name,Object.hasOwn(f,'current_value') ? f.current_value : f.old_value,'').oldHtml}</td>` : '<td class="ds-er-arrow">→</td>'}
       <td class="ds-er-new">${newHtml}</td>
     </tr>`;
   }).join('');
@@ -465,7 +470,7 @@ export function renderGroup(group, canReview, {readOnly=false}={}) {
   const sectionTitle = isCreateRequest ? 'פרטי הפעילות המבוקשת' : 'מה מבוקש לשנות?';
   const tableHead = isCreateRequest
     ? '<tr><th>שדה</th><th>ערך</th></tr>'
-    : conflict ? '<tr><th>שדה</th><th>מקורי</th><th>כעת במערכת</th><th>מבוקש</th></tr>'
+    : compare ? '<tr><th>שדה</th><th>מקורי</th><th>כעת במערכת</th><th>מבוקש</th></tr>'
     : '<tr><th>שדה</th><th>ערך נוכחי</th><th></th><th>ערך מבוקש</th></tr>';
   const requiresLanguageSelection = isCreateRequest
     && String(group?.requested_payload?.activity_season || '').trim() === 'school_2027'
@@ -484,7 +489,7 @@ export function renderGroup(group, canReview, {readOnly=false}={}) {
   const fieldsTableHtml = changeFields.length ? `
       <h4 class="ds-er-section-title">${sectionTitle}</h4>
       <div class="ds-table-wrap ds-er-fields-wrap">
-        <table class="ds-table ds-er-fields-table${isCreateRequest ? ' ds-er-fields-table--create' : ''}">
+        <table class="ds-table ds-er-fields-table${compare ? ' ds-er-comparison' : ''}${isCreateRequest ? ' ds-er-fields-table--create' : ''}">
           <thead>${tableHead}</thead>
           <tbody>${fieldsRows}</tbody>
         </table>
@@ -501,7 +506,7 @@ export function renderGroup(group, canReview, {readOnly=false}={}) {
           <p class="ds-er-card-kicker">${escapeHtml(requestTypeLabel(requestType))}</p>
           <h3 class="ds-er-card-title">${escapeHtml(titleName)}</h3>
         </div>
-        <div>${dsStatusChip(statusLabel(group.status), statusVariant(group.status))}</div>
+        <div>${dsStatusChip(statusLabel(displayStatus), statusVariant(displayStatus))}</div>
       </header>
       ${metaHtml ? `<div class="ds-er-meta-grid" dir="rtl">${metaHtml}</div>` : ''}
       ${warnIncomplete}
@@ -618,7 +623,7 @@ export const editRequestsScreen = {
         const requestId = btn.dataset.requestId;
         if (!requestId || !action) return;
 
-        const status = action === 'approve' ? 'approved' : 'rejected';
+        const status = action === 'approve' ? 'approved' : action === 'close-applied' ? 'already_applied' : 'rejected';
         const groupEl = btn.closest('.ds-er-group');
         const requestType = groupEl?.dataset.requestType || '';
         const isSchedulingApproval = requestType === COURSE_ASSIGNMENT_MANAGER_APPROVAL_REQUEST_TYPE;
@@ -656,7 +661,9 @@ export const editRequestsScreen = {
           groupEl?.remove();
           clearScreenDataCache?.();
           try { document.dispatchEvent(new CustomEvent('app:edit-requests-updated')); } catch (_) { /* ignore */ }
-          if (isSchedulingApproval) {
+          if (reviewed?.status === 'already_applied') {
+            showToast('הבקשה נסגרה. השינוי כבר בוצע בפעילות.', 'success');
+          } else if (isSchedulingApproval) {
             showToast(status === 'approved' ? 'הבקשה אושרה. ניתן להשלים את השיבוץ.' : 'הבקשה נדחתה', 'success');
           } else if (isMeetingSubstituteRequest) {
             showToast(status === 'approved' ? 'הבקשה אושרה וההחלפה עודכנה במפגש' : 'הבקשה נדחתה', 'success');
@@ -666,6 +673,12 @@ export const editRequestsScreen = {
           rerender?.();
         } catch (err) {
           btn.disabled = false;
+          if (err.message === 'activity_edit_preview_changed') {
+            clearScreenDataCache?.();
+            showToast('נתוני הפעילות השתנו. יש לבדוק שוב את הבקשה.', 'error');
+            rerender?.();
+            return;
+          }
           const panel = groupEl?.querySelector('[data-review-blockers]');
           if (scheduleAck) {
             scheduleAck = undefined;
