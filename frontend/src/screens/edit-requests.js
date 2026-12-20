@@ -178,12 +178,30 @@ function scheduleReport(details) {
   try { report = JSON.parse(details); } catch { return {}; }
   return {
     blockers: Array.isArray(report?.scheduleBlockers) ? report.scheduleBlockers : [],
-    warnings: Array.isArray(report?.scheduleWarnings) ? report.scheduleWarnings : []
+    warnings: Array.isArray(report?.scheduleWarnings) ? report.scheduleWarnings : [],
+    historicalDates: Array.isArray(report?.historicalDates) ? report.historicalDates : []
   };
 }
 
 export function reviewScheduleConflictLines(details) {
   return scheduleLines(scheduleReport(details).blockers || []);
+}
+
+const availabilityCode = 'scheduling_instructor_unavailable';
+
+function availabilityLine(w, times) {
+  const labels = {
+    new: 'חריגת זמינות חדשה', unchanged: 'חריגת זמינות קיימת', reduced: 'חריגת זמינות שהצטמצמה',
+    worsened: 'חריגת זמינות שהוחמרה', changed: 'שינוי בשעות החריגה', retrospective: 'שינוי במפגש שהסתיים',
+    restricted: 'מגבלת זמינות', recheck: 'נדרשת בדיקת זמינות מלאה', unverified: 'לא ניתן לאמת את הזמינות'
+  };
+  const availabilityWindow = w.availableStart && w.availableEnd
+    ? `זמינות \u2066${formatTimeDisplay(w.availableStart)}–${formatTimeDisplay(w.availableEnd)}\u2069`
+    : w.available === false ? 'אין זמינות ביום זה' : '';
+  return [formatDateDisplay(w.date), labels[w.change] || 'חריגת זמינות', w.instructor,
+    times && `מפגש \u2066${times}\u2069`, w.exception && 'חריג לתאריך זה', availabilityWindow,
+    w.earlyMinutes > 0 && `${w.earlyMinutes} דקות לפני תחילת הזמינות`,
+    w.lateMinutes > 0 && `${w.lateMinutes} דקות אחרי סיום הזמינות`].filter(Boolean).join(' · ');
 }
 
 function scheduleLines(rows) {
@@ -211,6 +229,7 @@ function scheduleLines(rows) {
   return rows.map(w => {
     const times = w.startTime && w.endTime
       ? `${formatTimeDisplay(w.startTime)}–${formatTimeDisplay(w.endTime)}` : '';
+    if (w.code === availabilityCode && w.change) return availabilityLine(w, times);
     const editedTimes = w.editedStart && w.editedEnd
       ? `${formatTimeDisplay(w.editedStart)}–${formatTimeDisplay(w.editedEnd)}` : '';
     if (w.change) {
@@ -421,7 +440,7 @@ export function renderGroup(group, canReview, {readOnly=false}={}) {
     metaItem('מדריך', instructorNames),
     metaItem('מנהל פעילות', manager),
     metaItem('תאריך', startEnd),
-    metaItem('שעות', activityTimes)
+    metaItem('שעות', activityTimes && `\u2066${activityTimes}\u2069`)
   ].filter(Boolean).join('');
 
   const changeFields = visibleChangeFields(group.fields, { isCreateRequest });
@@ -652,26 +671,48 @@ export const editRequestsScreen = {
             scheduleAck = undefined;
             btn.textContent = originalLabel;
           }
-          const { blockers = [], warnings = [] } = scheduleReport(err.cause?.details);
+          const { blockers = [], warnings = [], historicalDates = [] } = scheduleReport(err.cause?.details);
           if (panel && (blockers.length || warnings.length)) {
             panel.replaceChildren();
             const append = (tag, text) => {
               const node = document.createElement(tag);
               node.textContent = text;
               panel.append(node);
+              return node;
             };
             if (blockers.length) {
               append('strong', 'האישור נחסם');
               scheduleLines(blockers).forEach(line => append('p', line));
             }
             if (warnings.length) {
-              append('strong', `חפיפות קיימות לטיפול בשיבוצים (${warnings.length})`);
-              scheduleLines(warnings).forEach(line => append('p', line));
-              if (!blockers.length && err.message === 'existing_schedule_conflicts' && status === 'approved') {
-                append('p', 'העריכה אינה יוצרת או מחמירה חפיפות. אפשר לאשר את השינוי ולטפל בחפיפות בנפרד.');
-                scheduleAck = warnings;
-                btn.textContent = 'אישור השינוי עם החפיפות הקיימות';
+              const availability = warnings.filter(w => w.code === availabilityCode);
+              const overlaps = warnings.filter(w => w.code !== availabilityCode);
+              if (overlaps.length) {
+                append('strong', `חפיפות קיימות לטיפול בשיבוצים (${overlaps.length})`);
+                scheduleLines(overlaps).forEach(line => append('p', line));
               }
+              if (availability.length) {
+                const details = append('details', '');
+                const summary = document.createElement('summary');
+                summary.textContent = `חריגות זמינות קיימות (${availability.length})`;
+                details.append(summary);
+                scheduleLines(availability).forEach(line => {
+                  const p = document.createElement('p');
+                  p.textContent = line;
+                  details.append(p);
+                });
+                details.open = !blockers.length;
+              }
+              if (!blockers.length && err.message === 'existing_schedule_conflicts' && status === 'approved') {
+                append('p', availability.length
+                  ? 'ניתן לאשר את העריכה ולטפל בחריגות הקיימות בנפרד.'
+                  : 'העריכה אינה יוצרת או מחמירה חפיפות. אפשר לאשר את השינוי ולטפל בחפיפות בנפרד.');
+                scheduleAck = warnings;
+                btn.textContent = availability.length ? 'אישור השינוי עם החריגות הקיימות' : 'אישור השינוי עם החפיפות הקיימות';
+              }
+            }
+            if (historicalDates.length) {
+              append('p', `מפגשי עבר ללא שינוי שאינם חוסמים את האישור (${historicalDates.length})`);
             }
             panel.scrollIntoView?.({block: 'nearest'});
           } else {
