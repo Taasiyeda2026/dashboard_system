@@ -260,3 +260,43 @@ test('availability review separates blockers, acknowledged warnings and finished
   assert.equal(btn.textContent,'אישור');
   assert.match(panel.textContent,/האישור נחסם/);
 });
+
+test('three-way review closes a matching legacy conflict without an approve action', async t => {
+  const { JSDOM } = await import('jsdom');
+  const group = {request_type:'edit_activity', request_id:'duplicate', status:'conflict', edit_state:'already_applied',
+    fields:[{field_name:'date_4',old_value:'2026-12-21',current_value:'2026-12-28',new_value:'2026-12-28',already_applied:true}]};
+  const html = renderGroup(group,true);
+  assert.match(html,/סגירה – שינוי כבר בוצע/);
+  assert.doesNotMatch(html,/קונפליקט|data-action="approve"/);
+  assert.doesNotMatch(renderGroup(group,false),/data-action=/);
+  assert.doesNotMatch(renderGroup({...group,status:'already_applied'},true),/data-action=/);
+  const dom = new JSDOM(html);
+  const previous = globalThis.document;
+  globalThis.document = dom.window.document;
+  t.after(() => {
+    if (previous) globalThis.document = previous;
+    else delete globalThis.document;
+    dom.window.close();
+  });
+  const calls = [];
+  editRequestsScreen.bind({root:document.body,api:{async reviewEditRequest(id,status,options) {
+    calls.push([id,status,options.request_type]);
+    return {status};
+  }}});
+  document.querySelector('[data-action="close-applied"]').click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls,[['duplicate','already_applied','edit_activity']]);
+  assert.equal(document.querySelector('.ds-er-group'),null);
+});
+
+test('three-way review distinguishes a mixed request from a genuine conflict', () => {
+  const group = {request_type:'edit_activity',status:'pending',edit_state:'partial',
+    fields:[{field_name:'date_4',old_value:'2026-12-21',current_value:'2026-12-28',new_value:'2026-12-28',already_applied:true},
+      {field_name:'notes',old_value:'a',current_value:'a',new_value:'b'}]};
+  assert.match(renderGroup(group,true),/מפגש 4 · כבר בוצע[\s\S]*אישור יתר השינויים/);
+  group.edit_state='conflict';
+  Object.assign(group.fields[1],{current_value:'third',conflicting:true});
+  const html = renderGroup(group,true);
+  assert.match(html,/הערות · קונפליקט[\s\S]*third/);
+  assert.doesNotMatch(html,/close-applied/);
+});

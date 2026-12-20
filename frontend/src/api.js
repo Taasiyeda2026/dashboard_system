@@ -6492,7 +6492,8 @@ function buildEditRequestGroups(rows = [], canReview = false, activityByRowId = 
     const activityRow = sourceRowId && activityByRowId[sourceRowId] ? activityByRowId[sourceRowId] : null;
 
     const changedFields = parseJsonishArray(row?.changed_fields);
-    const conflicts = parseJsonishObject(row.conflict_values);
+    const comparison = row.editComparison;
+    const current = comparison?.current ?? parseJsonishObject(row.conflict_values);
     const requestedValues = parseJsonishObject(row?.requested_values);
     const originalValues = parseJsonishObject(row?.original_values);
     const requestedPayload = sanitizeActivityPayloadForSupabase(
@@ -6524,8 +6525,10 @@ function buildEditRequestGroups(rows = [], canReview = false, activityByRowId = 
           return {
             field_name: fn,
             old_value: oldFromSnapshot,
-            ...(Object.hasOwn(conflicts, fn) ? {current_value: fn === 'funding_sources'
-              ? displayFundingSourcesForApproval(conflicts[fn], fundingNamesById) : conflicts[fn]} : {}),
+            already_applied: comparison?.applied?.includes(fn) === true,
+            conflicting: !!comparison && Object.hasOwn(comparison.conflicts, fn),
+            ...(Object.hasOwn(current, fn) ? {current_value: fn === 'funding_sources'
+              ? displayFundingSourcesForApproval(current[fn], fundingNamesById) : current[fn]} : {}),
             new_value: newVal
           };
         }).filter(Boolean);
@@ -6546,6 +6549,9 @@ function buildEditRequestGroups(rows = [], canReview = false, activityByRowId = 
     return {
       request_id: String(row?.request_id || ''),
       status: String(row?.status || 'pending'),
+      edit_state: comparison ? (Object.keys(comparison.conflicts).length ? 'conflict'
+        : !Object.keys(comparison.remaining).length && comparison.applied.length ? 'already_applied'
+        : comparison.applied.length ? 'partial' : 'pending') : null,
       requested_by_name: String(row?.requested_by_name || ''),
       requested_by_user_id: String(row?.requested_by_user_id || ''),
       requested_at: String(row?.requested_at || ''),
@@ -8500,6 +8506,16 @@ export const api = {
       if (canReview) return true;
       return currentUserId && String(row?.requested_by_user_id || '').trim() === currentUserId;
     });
+    // A preview informs the card only. The review RPC repeats the comparison under locks.
+    const edits = rows.filter(r => r.request_type === 'edit_activity' && ['pending','conflict'].includes(r.status));
+    if (edits.length) {
+      const { data: previews, error: previewError } = await supabase.rpc('activity_edit_comparisons', {
+        p_ids: edits.map(r => r.request_id)
+      });
+      if (previewError) console.warn('[edit-requests] comparison unavailable', previewError.code);
+      const byId = new Map((previews || []).map(p => [p.request_id, p.comparison]));
+      for (const row of edits) row.editComparison = byId.get(row.request_id);
+    }
     const uniqueIds = [...new Set(
       rows
         .map((r) => String(r?.source_row_id || '').trim())
@@ -9595,7 +9611,9 @@ export const api = {
   reviewEditRequest: async (request_id, status, reviewOptions = {}) => {
     if (!canReviewEditRequestsUser() || (reviewOptions.request_type === 'delete_activity'
       && !activityGrant(state.user,'can_approve_delete_activity'))) throw new Error('forbidden_review_edit_request');
-    if (!['approved','rejected'].includes(status)) throw new Error('invalid_review_status');
+    if (!['approved','rejected'].includes(status) && !(status === 'already_applied' && reviewOptions.request_type === 'edit_activity')) {
+      throw new Error('invalid_review_status');
+    }
     return activityWorkflow('review_activity_request', {
       p_id: request_id, p_decision: status, p_note: reviewOptions.note || null,
       p_language: reviewOptions.instruction_language || null,

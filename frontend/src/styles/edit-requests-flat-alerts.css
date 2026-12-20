@@ -36,3 +36,18 @@
     white-space: nowrap;
   }
 }
+
+/* Keep all three values visible side by side on narrow approval cards. */
+.ds-er-fields-wrap .ds-table.ds-er-comparison {
+  min-width: 0;
+}
+.ds-er-comparison :is(th, td) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 600px) {
+  .ds-er-fields-wrap .ds-er-comparison :is(th, td) {
+    font-size: 0.78rem;
+    padding-inline: 3px;
+  }
+}

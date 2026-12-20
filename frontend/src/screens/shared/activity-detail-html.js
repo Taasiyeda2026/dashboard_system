@@ -1420,6 +1420,7 @@ function singleForm(row, { settings = {}, privateNote = null, canEdit = false, c
   const hideFundingInView = isCourse || isAfterSchool || isTour;
   const editReqStatus = String(row.edit_request_status || '').trim();
   const editReqLabel =
+    editReqStatus === 'already_applied' ? 'שינוי כבר בוצע' :
     editReqStatus === 'pending' ? 'ממתין לאישור' :
       editReqStatus === 'approved' ? 'אושר' :
         editReqStatus === 'rejected' ? 'נדחה' :

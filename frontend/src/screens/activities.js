@@ -1339,6 +1339,7 @@ function activityDrawerContent(row, canSeePrivateNotes, canEdit, canDirectEdit, 
 
 function editRequestStatusLabel(status) {
   if (status === 'pending') return 'בקשת עריכה ממתינה';
+  if (status === 'already_applied') return 'שינוי כבר בוצע';
   if (status === 'approved') return 'בקשת העריכה אושרה';
   if (status === 'rejected') return 'בקשת העריכה נדחתה';
   if (status === 'conflict') return 'בקשת העריכה בקונפליקט';
