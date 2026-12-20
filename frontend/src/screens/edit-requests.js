@@ -173,10 +173,26 @@ function formatFieldValueForDisplay(fieldName, raw) {
   return s;
 }
 
-export function reviewScheduleConflictLines(details) {
+function scheduleReport(details) {
   let report;
-  try { report = JSON.parse(details); } catch { return []; }
-  if (!Array.isArray(report?.scheduleBlockers)) return [];
+  try { report = JSON.parse(details); } catch { return {}; }
+  return {
+    blockers: Array.isArray(report?.scheduleBlockers) ? report.scheduleBlockers : [],
+    warnings: Array.isArray(report?.scheduleWarnings) ? report.scheduleWarnings : []
+  };
+}
+
+export function reviewScheduleConflictLines(details) {
+  return scheduleLines(scheduleReport(details).blockers || []);
+}
+
+function scheduleLines(rows) {
+  const changes = {
+    unchanged: 'חפיפה קיימת ללא שינוי', reduced: 'חפיפה קיימת שהצטמצמה',
+    worsened: 'חפיפה שהוחמרה', new: 'חפיפה חדשה', changed: 'שעות החפיפה השתנו',
+    recheck: 'נדרשת בדיקה מלאה בעקבות שינוי בפרטי הפעילות',
+    unverified: 'לא ניתן לאמת שהחפיפה נשארה ללא שינוי'
+  };
   const reasons = {
     scheduling_conflict_detected: 'חפיפה בשיבוץ המדריך',
     scheduling_full_day_tour_conflict: 'סיור יום מלא חוסם שיבוץ נוסף',
@@ -192,9 +208,18 @@ export function reviewScheduleConflictLines(details) {
     instructor_inactive: 'המדריך אינו פעיל',
     scheduling_activity_not_open: 'הפעילות אינה פתוחה לשיבוץ'
   };
-  return report.scheduleBlockers.map(w => {
+  return rows.map(w => {
     const times = w.startTime && w.endTime
       ? `${formatTimeDisplay(w.startTime)}–${formatTimeDisplay(w.endTime)}` : '';
+    const editedTimes = w.editedStart && w.editedEnd
+      ? `${formatTimeDisplay(w.editedStart)}–${formatTimeDisplay(w.editedEnd)}` : '';
+    if (w.change) {
+      const previous = w.previousStart && w.previousEnd && (w.previousStart !== w.editedStart || w.previousEnd !== w.editedEnd)
+        ? `לפני העריכה \u2066${formatTimeDisplay(w.previousStart)}–${formatTimeDisplay(w.previousEnd)}\u2069` : '';
+      return [formatDateDisplay(w.date), changes[w.change], w.instructor, w.editedActivity, w.editedSchool,
+        editedTimes && `\u2066${editedTimes}\u2069`, previous, `מול ${w.activityName || w.otherActivity || 'פעילות נוספת'}`,
+        w.school, times && `\u2066${times}\u2069`].filter(Boolean).join(' · ');
+    }
     return [reasons[w.code] || translateApiErrorForUser(w.code), w.activityName, w.otherActivity,
       w.school, formatDateDisplay(w.date), times].filter(Boolean).join(' · ');
   });
@@ -567,6 +592,8 @@ export const editRequestsScreen = {
       refreshCounts: () => document.dispatchEvent(new CustomEvent('app:notifications-refresh')) });
 
     root.querySelectorAll('[data-action]').forEach((btn) => {
+      let scheduleAck;
+      const originalLabel = btn.textContent;
       btn.addEventListener('click', async () => {
         const action = btn.dataset.action;
         const requestId = btn.dataset.requestId;
@@ -584,6 +611,7 @@ export const editRequestsScreen = {
           return;
         }
         const reviewOptions = { request_type:requestType, instruction_language:languageSelect?.value };
+        if (scheduleAck) reviewOptions.scheduleAck = scheduleAck;
         if (!isSchedulingApproval && !isMeetingSubstituteRequest && status === 'rejected') {
           reviewOptions.note = window.prompt('נימוק לדחייה (לא חובה)', '');
           if (reviewOptions.note === null) return;
@@ -620,13 +648,32 @@ export const editRequestsScreen = {
         } catch (err) {
           btn.disabled = false;
           const panel = groupEl?.querySelector('[data-review-blockers]');
-          const lines = reviewScheduleConflictLines(err.cause?.details);
-          if (panel && lines.length) {
-            panel.replaceChildren(...lines.map(line => {
-              const p = document.createElement('p');
-              p.textContent = line;
-              return p;
-            }));
+          if (scheduleAck) {
+            scheduleAck = undefined;
+            btn.textContent = originalLabel;
+          }
+          const { blockers = [], warnings = [] } = scheduleReport(err.cause?.details);
+          if (panel && (blockers.length || warnings.length)) {
+            panel.replaceChildren();
+            const append = (tag, text) => {
+              const node = document.createElement(tag);
+              node.textContent = text;
+              panel.append(node);
+            };
+            if (blockers.length) {
+              append('strong', 'האישור נחסם');
+              scheduleLines(blockers).forEach(line => append('p', line));
+            }
+            if (warnings.length) {
+              append('strong', `חפיפות קיימות לטיפול בשיבוצים (${warnings.length})`);
+              scheduleLines(warnings).forEach(line => append('p', line));
+              if (!blockers.length && err.message === 'existing_schedule_conflicts' && status === 'approved') {
+                append('p', 'העריכה אינה יוצרת או מחמירה חפיפות. אפשר לאשר את השינוי ולטפל בחפיפות בנפרד.');
+                scheduleAck = warnings;
+                btn.textContent = 'אישור השינוי עם החפיפות הקיימות';
+              }
+            }
+            panel.scrollIntoView?.({block: 'nearest'});
           } else {
             panel?.replaceChildren();
             showToast(translateApiErrorForUser(err.message), 'error');

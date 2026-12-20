@@ -9598,7 +9598,8 @@ export const api = {
     if (!['approved','rejected'].includes(status)) throw new Error('invalid_review_status');
     return activityWorkflow('review_activity_request', {
       p_id: request_id, p_decision: status, p_note: reviewOptions.note || null,
-      p_language: reviewOptions.instruction_language || null
+      p_language: reviewOptions.instruction_language || null,
+      ...(status === 'approved' && reviewOptions.scheduleAck ? { p_schedule_ack: reviewOptions.scheduleAck } : {})
     });
   },
   savePermission: async (row) => {
