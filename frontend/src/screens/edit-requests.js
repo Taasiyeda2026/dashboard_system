@@ -43,6 +43,7 @@ const TECHNICAL_DISPLAY_FIELDS = new Set([
 ]);
 
 const LOCAL_FIELD_LABELS = {
+  billing_cancelled_meetings: 'מפגשים שבוטלו לחיוב',
   start_time: 'שעת התחלה',
   end_time: 'שעת סיום',
   contact_phone: 'טלפון איש קשר',
@@ -140,6 +141,15 @@ function fieldLabelHe(field) {
 }
 
 function formatFieldValueForDisplay(fieldName, raw) {
+  if (fieldName === 'billing_cancelled_meetings' && raw != null && raw !== '') {
+    let slots = raw;
+    if (typeof raw === 'string') {
+      try { slots = JSON.parse(raw); } catch { return 'נתוני ביטול לא תקינים'; }
+    }
+    if (!slots || typeof slots !== 'object' || Array.isArray(slots)) return 'נתוני ביטול לא תקינים';
+    return Object.entries(slots).map(([slot, date]) =>
+      `מפגש ${slot} · ${formatDateDisplay(date)}`).join(', ') || 'אין מפגשים מבוטלים';
+  }
   const s = String(raw ?? '').trim();
   if (!s) return '';
   const fn = String(fieldName || '');
@@ -163,11 +173,36 @@ function formatFieldValueForDisplay(fieldName, raw) {
   return s;
 }
 
+export function reviewScheduleConflictLines(details) {
+  let report;
+  try { report = JSON.parse(details); } catch { return []; }
+  if (!Array.isArray(report?.scheduleBlockers)) return [];
+  const reasons = {
+    scheduling_conflict_detected: 'חפיפה בשיבוץ המדריך',
+    scheduling_full_day_tour_conflict: 'סיור יום מלא חוסם שיבוץ נוסף',
+    scheduling_transition_insufficient: 'זמן המעבר בין הפעילויות אינו מספיק',
+    scheduling_school_calendar_blocked: 'התאריך חסום בלוח בית הספר',
+    scheduling_saturday_blocked: 'שיבוץ בשבת חסום לבית הספר',
+    scheduling_friday_not_allowed: 'המדריך אינו משובץ בימי שישי',
+    scheduling_instructor_unavailable: 'המדריך אינו זמין בשעות המפגש',
+    scheduling_course_blocked: 'התוכנית חסומה לשיבוץ המדריך',
+    scheduling_authority_blocked: 'הרשות חסומה לשיבוץ המדריך',
+    scheduling_language_mismatch: 'שפת ההדרכה אינה תואמת',
+    scheduling_gender_mismatch: 'השיבוץ אינו תואם לדרישת מגדר המדריך',
+    instructor_inactive: 'המדריך אינו פעיל',
+    scheduling_activity_not_open: 'הפעילות אינה פתוחה לשיבוץ'
+  };
+  return report.scheduleBlockers.map(w => {
+    const times = w.startTime && w.endTime
+      ? `${formatTimeDisplay(w.startTime)}–${formatTimeDisplay(w.endTime)}` : '';
+    return [reasons[w.code] || translateApiErrorForUser(w.code), w.activityName, w.otherActivity,
+      w.school, formatDateDisplay(w.date), times].filter(Boolean).join(' · ');
+  });
+}
+
 function displayOldNew(fieldName, oldVal, newVal) {
-  const o = String(oldVal ?? '').trim();
-  const n = String(newVal ?? '').trim();
-  const oldDisp = o ? formatFieldValueForDisplay(fieldName, o) : '';
-  const newDisp = n ? formatFieldValueForDisplay(fieldName, n) : '';
+  const oldDisp = formatFieldValueForDisplay(fieldName, oldVal);
+  const newDisp = formatFieldValueForDisplay(fieldName, newVal);
   return {
     oldHtml: oldDisp ? escapeHtml(oldDisp) : '<span class="ds-muted">לא הוגדר</span>',
     newHtml: newDisp ? escapeHtml(newDisp) : '<span class="ds-muted">נמחק / ריק</span>'
@@ -432,6 +467,7 @@ export function renderGroup(group, canReview, {readOnly=false}={}) {
       ${group.proposal_conversion_item ? '<p>יצירת קבוצות לפי שורת הצעה</p>' : ''}
       ${removal ? (group.removal_impact ? `<p>${escapeHtml(describeImpact(group.removal_impact))}</p>` : '') : fieldsTableHtml}
       ${reviewerNoteHtml}
+      <div data-review-blockers role="alert"></div>
       ${actionsHtml}
     </article>
   `;
@@ -583,7 +619,18 @@ export const editRequestsScreen = {
           rerender?.();
         } catch (err) {
           btn.disabled = false;
-          showToast(translateApiErrorForUser(err.message), 'error');
+          const panel = groupEl?.querySelector('[data-review-blockers]');
+          const lines = reviewScheduleConflictLines(err.cause?.details);
+          if (panel && lines.length) {
+            panel.replaceChildren(...lines.map(line => {
+              const p = document.createElement('p');
+              p.textContent = line;
+              return p;
+            }));
+          } else {
+            panel?.replaceChildren();
+            showToast(translateApiErrorForUser(err.message), 'error');
+          }
         }
       });
     });

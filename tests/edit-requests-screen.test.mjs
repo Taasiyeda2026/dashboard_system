@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { editRequestsScreen, renderGroup } from '../frontend/src/screens/edit-requests.js';
+import { editRequestsScreen, renderGroup, reviewScheduleConflictLines } from '../frontend/src/screens/edit-requests.js';
 
 test('edit requests screen hides empty requests and keeps non-empty field rows', () => {
   const html = editRequestsScreen.render({
@@ -164,4 +164,18 @@ test('create_activity card hides technical payload fields and empty values', () 
   assert.doesNotMatch(html, /authority_id/);
   assert.doesNotMatch(html, /school_id/);
   assert.doesNotMatch(html, /row_id/);
+});
+
+test('review card shows cancelled meeting numbers, local dates and conflict details', () => {
+  const html = renderGroup({request_type:'edit_activity', status:'conflict',
+    fields:[{field_name:'billing_cancelled_meetings',old_value:{},current_value:'{"3":"2026-11-04"}',
+      new_value:{7:'2026-12-02'}}]}, true);
+  assert.match(html,/אין מפגשים מבוטלים/);
+  assert.match(html,/מפגש 3 · 04\/11\/2026/);
+  assert.match(html,/מפגש 7 · 02\/12\/2026/);
+  assert.doesNotMatch(html,/\[object Object\]/);
+  assert.deepEqual(reviewScheduleConflictLines(JSON.stringify({scheduleBlockers:[{
+    code:'scheduling_conflict_detected',date:'2026-12-30',otherActivity:'B',activityName:'תוכנית',
+    school:'בית ספר',startTime:'10:05:00',endTime:'11:45:00'
+  }]})), ['חפיפה בשיבוץ המדריך · תוכנית · B · בית ספר · 30/12/2026 · 10:05–11:45']);
 });

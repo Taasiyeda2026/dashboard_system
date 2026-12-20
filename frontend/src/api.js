@@ -6517,10 +6517,10 @@ function buildEditRequestGroups(rows = [], canReview = false, activityByRowId = 
           const originalValue = hasOriginalKey ? originalValues[fn] : activityRow?.[fn];
           const oldFromSnapshot = fn === 'funding_sources'
             ? displayFundingSourcesForApproval(originalValue, fundingNamesById)
-            : String(originalValue ?? '').trim();
+            : originalValue ?? '';
           const newVal = fn === 'funding_sources'
             ? displayFundingSourcesForApproval(requestedValues?.[fn], fundingNamesById)
-            : String(requestedValues?.[fn] ?? '').trim();
+            : requestedValues?.[fn] ?? '';
           return {
             field_name: fn,
             old_value: oldFromSnapshot,
@@ -6866,7 +6866,7 @@ async function readCatalogProgramsFromSupabase() {
 }
 async function activityWorkflow(name, args) {
   const { data, error } = await supabase.rpc(name, args);
-  if (error) throw new Error(error.message || 'activity_workflow_failed');
+  if (error) throw new Error(error.message || 'activity_workflow_failed', { cause: error });
   if (!['activity_removal_impact','pending_activity_deletions'].includes(name)) {
     invalidateAllActivitiesRowsCache();
     invalidateScreenDataByAction('reviewEditRequest');

@@ -116,18 +116,22 @@ create function public.fixture_touch() returns trigger language plpgsql as $$ be
 create trigger fixture_touch before update on public.activities for each row execute function public.fixture_touch();
 `;
 
+async function installManualScheduling(client) {
+  await client.query(bootstrap);
+  const source = await readFile(new URL('../services/scheduling-agent/manual-operations.sql', import.meta.url), 'utf8');
+  await client.query(source);
+  const migration = await readFile(new URL('../supabase/migrations/20261126142551_manual_scheduling_official_schedule.sql', import.meta.url), 'utf8');
+  await client.query(migration);
+  await client.query(await readFile(new URL('../supabase/migrations/20261220070000_manual_scheduling_neighbours.sql', import.meta.url), 'utf8'));
+}
+
 test('manual operations gateway on isolated local PostgreSQL', { skip: !connectionString }, async t => {
   assertDisposable(connectionString);
   const client = new Client({ connectionString });
   await client.connect();
   try {
     assert.match((await client.query('select current_database() as db')).rows[0].db, /_test$/);
-    await client.query(bootstrap);
-    const source = await readFile(new URL('../services/scheduling-agent/manual-operations.sql', import.meta.url), 'utf8');
-    await client.query(source);
-    const migration = await readFile(new URL('../supabase/migrations/20261126142551_manual_scheduling_official_schedule.sql', import.meta.url), 'utf8');
-    await client.query(migration);
-    await client.query(await readFile(new URL('../supabase/migrations/20261220070000_manual_scheduling_neighbours.sql', import.meta.url), 'utf8'));
+    await installManualScheduling(client);
     // Exercise the actual promotion guard and actual locked revalidation function.
     await client.query(`
       create trigger calendar_guard before update of date_1,date_2,start_date,end_time on public.activities
@@ -527,4 +531,55 @@ test('manual operations gateway on isolated local PostgreSQL', { skip: !connecti
     });
 
   } finally { await client.end(); }
+});
+
+test('reviewed schedule reports the five existing overlaps and accepts operational cancellations', { skip: !connectionString }, async () => {
+  assertDisposable(connectionString);
+  const client = new Client({connectionString});
+  await client.connect();
+  try {
+    await installManualScheduling(client);
+    await client.query("insert into contacts_instructors values(1507,'Test instructor',null,'yes')");
+    await client.query('begin');
+    try {
+      await client.query(`
+        create schema if not exists activity_workflow;
+        alter table activities add column activity_name text;
+        alter table activities add column billing_cancelled_meetings jsonb default '{}';
+        insert into activities(row_id,activity_season,status,emp_id,start_time,end_time,date_7,
+          date_10,date_11,date_12,date_13,date_14)
+        values('edited','school_2027','פתוח',1507,'10:10','11:50','2026-12-02',
+          '2026-12-30','2027-01-06','2027-01-13','2027-01-20','2027-01-27');
+        insert into activities(row_id,activity_name,school,activity_season,status,emp_id,start_time,end_time,
+          date_1,date_2,date_3,date_4,date_5)
+        values('other','Other course','Other school','school_2027','פתוח',1507,'10:05','11:45',
+          '2026-12-30','2027-01-06','2027-01-13','2027-01-20','2027-01-27');
+      `);
+      const delegated = await readFile(new URL('../supabase/migrations/20261218121000_delegated_activity_operations.sql', import.meta.url), 'utf8');
+      await client.query(delegated.match(/create function scheduling_manual_private\.delegated_blockers[\s\S]*?\$\$;/)[0]);
+      await client.query(await readFile(new URL('../supabase/migrations/20261220190000_review_schedule_conflict_details.sql', import.meta.url), 'utf8'));
+      const check = () => client.query(`select activity_workflow.validate_reviewed_schedule(a,$1)
+        from activities a where row_id='edited'`, [{date_15:'2027-02-03',end_date:'2027-02-03',
+        sessions:'15',billing_cancelled_meetings:{7:'2026-12-02'}}]);
+      await client.query('savepoint before_review');
+      await assert.rejects(check(), error => {
+        assert.equal(error.message,'scheduling_conflict_detected');
+        const conflicts = JSON.parse(error.detail).scheduleBlockers;
+        assert.deepEqual(conflicts.map(w => w.date),
+          ['2026-12-30','2027-01-06','2027-01-13','2027-01-20','2027-01-27']);
+        assert.ok(conflicts.every(w => w.otherActivity === 'other' && w.activityName === 'Other course'
+          && w.school === 'Other school' && w.startTime === '10:05:00' && w.endTime === '11:45:00'));
+        return true;
+      });
+      await client.query('rollback to before_review');
+      await client.query(`insert into course_meeting_cancellations
+        select 'other',unnest(array[date '2026-12-30',date '2027-01-06',date '2027-01-13',date '2027-01-20']);
+        insert into course_meeting_cancellations values('edited','2027-01-27')`);
+      await check();
+    } finally {
+      await client.query('rollback');
+    }
+  } finally {
+    await client.end();
+  }
 });

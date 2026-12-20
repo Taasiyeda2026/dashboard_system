@@ -83,3 +83,20 @@ test('finance filters the exact cancelled slot, preserves the activity dates and
   assert.deepEqual(await sql(`select document_status,total_amount::int as total_amount from finance_transaction_accounts where id='${id}'`),
     [{ document_status:'issued', total_amount:2500 }]);
 });
+
+test('a cancelled slot and its later makeup contribute exactly one billable meeting', {skip: !db}, async () => {
+  await sql(`
+    insert into schools values(20,'456');
+    insert into authorities values(20,'רשות');
+    insert into funding_sources values('22222222-2222-4222-8222-222222222222','מקור');
+    insert into activities(id,row_id,school_id,authority_id,school,authority,funding,price,sessions,end_time,
+      activity_name,activity_no,status,date_7,date_15)
+      values(20,'makeup',20,20,'בית ספר','רשות','מקור',3000,'15','11:50','פעילות','456','פתוח','2026-12-02','2027-02-03');
+    insert into activity_funding_sources values(20,'22222222-2222-4222-8222-222222222222',3000);
+    update activities set billing_cancelled_meetings='{"7":"2026-12-02"}' where id=20;
+  `);
+  const rows = await sql(`select slot->>'slot' as meeting,slot->>'date' as date
+    from activities a, jsonb_array_elements(finance_private.billing_source_rows(a,null,'2027-03-15')) item,
+    jsonb_array_elements(item->'unbilledSlots') slot where a.id=20`);
+  assert.deepEqual(rows, [{meeting:'15',date:'2027-02-03'}]);
+});
