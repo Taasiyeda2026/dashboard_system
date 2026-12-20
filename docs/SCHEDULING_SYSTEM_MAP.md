@@ -648,3 +648,32 @@ route calculation or additional deployment service is introduced.
 See `SCHEDULING_MANUAL_CONTROL_CONTRACT.md` for the updated contract, isolated
 checks and migration-first rollout procedure. Independent review is required
 before production migration, merge or deployment.
+
+## Reviewer corrections for pending activity edits
+
+Apply `20261221090000_review_meeting_corrections.sql` before deploying the frontend.
+It checks the definitions of the review, assignment, attendance and validation
+functions and aborts if required anchors are absent. Rehearse against a migrated
+staging database first. The original RPC and corrected RPC share
+`activity_workflow.review_impl`. Future changes to approval logic belong there.
+
+The designated reviewer can amend a pending edit after the three-way comparison.
+The browser sends changed fields, per-slot clock pairs and the displayed
+schedule snapshot. Each edit discards previous warnings and schedules a new
+preview. Preview stops before writes. Approval locks the request and activity,
+checks the snapshot and permissions and recomputes scheduling warnings.
+Only the existing acknowledgement of unchanged or reduced conflicts is valid.
+The request retains the submission. The private review_corrections row records
+reviewer, time, original request, submitted correction and typed activity patch
+in the same transaction. Existing requests without corrections use the normal RPC.
+
+Course times remain the default. The approved exceptions are stored by ISO date
+in activities.meeting_time_overrides. The correction resolves the slot against
+the proposed dates. The effective meetings RPC, manual assignment checks and
+instructor resolved attendance read the date-specific hours. The client uses
+meeting-clock.js for calendar, attendance comparison and operations. Work
+schedule and print rows show dated exceptions alongside the default. Reported
+attendance, closed payroll records, instructor availability and billing rates
+are not rewritten. Billing cancellation remains tied to the original slot and
+date. Test the corrected dates and the original five-warning acknowledgement
+in staging with the designated reviewer before rollout.

@@ -1,3 +1,4 @@
+import { meetingClock } from '../meeting-clock.js';
 import { schedulingWeekendFailure } from './shared/scheduling-weekend-policy.js';
 import { instructionLanguageLabel, profileSpeaksLanguage, resolveInstructionLanguage } from './shared/instruction-language.js';
 import { normalizeCalendarSector } from './shared/school-calendar-logic.js';
@@ -184,6 +185,7 @@ function meetingRows(activity) {
     .map((value) => typeof value === 'string'
       ? { date: value, start_time: activity.start_time, end_time: activity.end_time }
       : value)
+    .map(m => ({ ...m, ...meetingClock(activity, m.date, m) }))
     .filter((value) => value.date && !cancelledSet.has(String(value.date).slice(0, 10)));
 }
 

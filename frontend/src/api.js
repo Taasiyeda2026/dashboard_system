@@ -156,7 +156,7 @@ const ACTIVITY_LIST_COLUMNS = [
   'id', 'row_id', 'activity_family', 'activity_manager', 'district', 'authority_id', 'school_id',
   'authority', 'school', 'grade', 'class_group', 'activity_type', 'item_type',
   'activity_season', 'activity_domain', 'activity_no', 'activity_name', 'sessions', 'funding',
-  'start_time', 'end_time', 'emp_id', 'instructor_name', 'emp_id_2', 'instructor_name_2',
+  'start_time', 'end_time', 'meeting_time_overrides', 'emp_id', 'instructor_name', 'emp_id_2', 'instructor_name_2',
   'start_date', 'end_date', 'status', 'participants_count', 'school_contact_id',
   ...ACTIVITY_MEETING_DATE_COLUMNS
 ].join(',');
@@ -164,7 +164,7 @@ const ACTIVITY_LIST_COLUMNS = [
 const ACTIVITY_TABLE_COLUMNS = [
   'id', 'row_id', 'activity_family', 'activity_manager', 'authority', 'authority_id', 'school', 'school_id',
   'grade', 'class_group', 'activity_type', 'item_type', 'activity_season', 'activity_domain', 'activity_no', 'activity_name',
-  'sessions', 'funding', 'start_time', 'end_time', 'emp_id', 'instructor_name', 'emp_id_2', 'instructor_name_2',
+  'sessions', 'funding', 'start_time', 'end_time', 'meeting_time_overrides', 'emp_id', 'instructor_name', 'emp_id_2', 'instructor_name_2',
   'draft_emp_id', 'draft_instructor_name',
   'start_date', 'end_date', 'status', 'price', 'notes', 'israa_shared',
   'school_contact_id', 'client_contact_ref', 'contact_name', 'contact_phone', 'contact_email',
@@ -175,7 +175,7 @@ const ACTIVITY_CALENDAR_COLUMNS = [
   'activity_manager', 'funding',
   'authority', 'school', 'school_id', 'grade', 'class_group',
   'instructor_name', 'instructor_name_2', 'emp_id', 'emp_id_2',
-  'start_time', 'end_time', 'start_date', 'end_date', 'status',
+  'start_time', 'end_time', 'meeting_time_overrides', 'start_date', 'end_date', 'status',
   ...ACTIVITY_MEETING_DATE_COLUMNS
 ].join(',');
 // End-dates screen: only columns required for the ending-dates table.
@@ -194,7 +194,7 @@ const ACTIVITY_OPERATIONS_COLUMNS = [
   'row_id', 'activity_name', 'activity_type', 'item_type', 'activity_season',
   'authority', 'school', 'school_id', 'grade', 'class_group',
   'instructor_name', 'instructor_name_2', 'emp_id', 'emp_id_2',
-  'start_time', 'end_time', 'start_date', 'end_date', 'status', 'participants_count', 'sessions',
+  'start_time', 'end_time', 'meeting_time_overrides', 'start_date', 'end_date', 'status', 'participants_count', 'sessions',
   ...ACTIVITY_MEETING_DATE_COLUMNS
 ].join(',');
 const INSTRUCTOR_PORTAL_ACTIVITY_COLUMNS = `${ACTIVITY_OPERATIONS_COLUMNS},activity_manager`;
@@ -9608,11 +9608,24 @@ export const api = {
       p_original: original, p_note: requestPayload?.note || null
     });
   },
+  previewReviewCorrection: async (p_id, p_correction) => {
+    const { data, error } = await supabase.rpc('review_corrected_activity_request', {
+      p_id, p_correction, p_preview: true
+    });
+    if (error) throw new Error(error.message, { cause: error });
+    return data;
+  },
   reviewEditRequest: async (request_id, status, reviewOptions = {}) => {
     if (!canReviewEditRequestsUser() || (reviewOptions.request_type === 'delete_activity'
       && !activityGrant(state.user,'can_approve_delete_activity'))) throw new Error('forbidden_review_edit_request');
     if (!['approved','rejected'].includes(status) && !(status === 'already_applied' && reviewOptions.request_type === 'edit_activity')) {
       throw new Error('invalid_review_status');
+    }
+    if (status === 'approved' && reviewOptions.correction) {
+      return activityWorkflow('review_corrected_activity_request', {
+        p_id: request_id, p_correction: reviewOptions.correction, p_preview: false,
+        p_schedule_ack: reviewOptions.scheduleAck || null
+      });
     }
     return activityWorkflow('review_activity_request', {
       p_id: request_id, p_decision: status, p_note: reviewOptions.note || null,

@@ -1,3 +1,4 @@
+import { meetingClock } from '../../meeting-clock.js';
 export const SCHEDULING_SEASON = 'school_2027';
 
 export const SCHEDULABLE_ACTIVITY_TYPES = new Set([
@@ -90,7 +91,8 @@ function schedulingMeetings(activity = {}) {
     : Array.from({ length: 35 }, (_, index) => activity[`date_${index + 1}`])
     .filter((date) => text(date))
     .map((date) => ({ date, start_time: activity.start_time, end_time: activity.end_time }));
-  return meetings.filter((meeting) => !cancelled.has(text(meeting?.date).slice(0, 10)));
+  return meetings.map(m => activity.meeting_time_overrides?.[m?.date]
+    ? { ...m, ...meetingClock(activity, m.date, m) } : m).filter((meeting) => !cancelled.has(text(meeting?.date).slice(0, 10)));
 }
 
 function timeMinutes(value) {
