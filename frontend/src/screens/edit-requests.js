@@ -126,6 +126,7 @@ function fieldLabelHe(field) {
   const f = String(field || '').trim();
   if (!f) return 'שדה';
   if (/^meeting_note_\d+$/.test(f)) return 'הערה למפגש ' + (Number(f.slice(13)) + 1);
+  if (f === 'billing_cancelled_meetings') return 'מפגשים שבוטלו';
   if (f === 'course_hourly_rate') return 'תעריף שעתי';
   if (f === 'required_instructor_gender') return 'מגדר מדריך נדרש';
   if (f === 'tour_location') return 'מיקום סיור';
@@ -140,6 +141,12 @@ function fieldLabelHe(field) {
 }
 
 function formatFieldValueForDisplay(fieldName, raw) {
+  if (fieldName === 'billing_cancelled_meetings') {
+    return Object.entries(raw || {})
+      .filter(([slot, date]) => /^([1-9]|[12]\d|3[0-5])$/.test(slot) && /^\d{4}-\d{2}-\d{2}$/.test(date))
+      .map(([slot, date]) => `מפגש ${slot} · ${formatDateDisplay(date)}`)
+      .join(', ') || 'אין מפגשים שבוטלו';
+  }
   const s = String(raw ?? '').trim();
   if (!s) return '';
   const fn = String(fieldName || '');
@@ -164,10 +171,8 @@ function formatFieldValueForDisplay(fieldName, raw) {
 }
 
 function displayOldNew(fieldName, oldVal, newVal) {
-  const o = String(oldVal ?? '').trim();
-  const n = String(newVal ?? '').trim();
-  const oldDisp = o ? formatFieldValueForDisplay(fieldName, o) : '';
-  const newDisp = n ? formatFieldValueForDisplay(fieldName, n) : '';
+  const oldDisp = formatFieldValueForDisplay(fieldName, oldVal);
+  const newDisp = formatFieldValueForDisplay(fieldName, newVal);
   return {
     oldHtml: oldDisp ? escapeHtml(oldDisp) : '<span class="ds-muted">לא הוגדר</span>',
     newHtml: newDisp ? escapeHtml(newDisp) : '<span class="ds-muted">נמחק / ריק</span>'
@@ -432,9 +437,31 @@ export function renderGroup(group, canReview, {readOnly=false}={}) {
       ${group.proposal_conversion_item ? '<p>יצירת קבוצות לפי שורת הצעה</p>' : ''}
       ${removal ? (group.removal_impact ? `<p>${escapeHtml(describeImpact(group.removal_impact))}</p>` : '') : fieldsTableHtml}
       ${reviewerNoteHtml}
+      <div data-review-block role="alert" hidden></div>
       ${actionsHtml}
     </article>
   `;
+}
+
+export function reviewBlockHtml(error) {
+  if (error.message === 'meeting_attendance_already_reported') {
+    return 'כבר דווחה נוכחות למפגש. יש לבדוק את הדיווח לפני הביטול.';
+  }
+  let rows;
+  try { rows = JSON.parse(error.details); } catch { return ''; }
+  if (!Array.isArray(rows)) return '';
+  const items = rows.map(row => {
+    let reason;
+    if (row?.code === 'scheduling_conflict_detected') reason = 'חפיפה בשעות ההדרכה';
+    else if (row?.code === 'scheduling_full_day_tour_conflict') reason = 'סיור מחייב יום פנוי';
+    else if (row?.code === 'scheduling_transition_insufficient') {
+      reason = `זמן מעבר לא מספיק (${row.gap} דקות מתוך ${row.required} נדרשות)`;
+    } else return '';
+    const label = [reason, row.activity, row.school, row.rowId, formatDateDisplay(row.date)].filter(Boolean).join(' · ');
+    const hours = [row.startTime, row.endTime].map(formatTimeDisplay).join('–');
+    return `<li>${escapeHtml(label)} · <bdi dir="ltr">${escapeHtml(hours)}</bdi></li>`;
+  }).join('');
+  return items ? `<strong>האישור נחסם עקב התנגשות בשיבוץ</strong><ul>${items}</ul>` : '';
 }
 
 const OPEN_STATUSES = new Set(['pending','open','awaiting approval','awaiting_approval']);
@@ -538,6 +565,8 @@ export const editRequestsScreen = {
 
         const status = action === 'approve' ? 'approved' : 'rejected';
         const groupEl = btn.closest('.ds-er-group');
+        const block = groupEl?.querySelector('[data-review-block]');
+        if (block) block.hidden = true;
         const requestType = groupEl?.dataset.requestType || '';
         const isSchedulingApproval = requestType === COURSE_ASSIGNMENT_MANAGER_APPROVAL_REQUEST_TYPE;
         const isMeetingSubstituteRequest = requestType === COURSE_MEETING_SUBSTITUTE_REQUEST_TYPE;
@@ -583,7 +612,12 @@ export const editRequestsScreen = {
           rerender?.();
         } catch (err) {
           btn.disabled = false;
-          showToast(translateApiErrorForUser(err.message), 'error');
+          const details = reviewBlockHtml(err);
+          if (block && details) {
+            block.innerHTML = details;
+            block.hidden = false;
+            block.scrollIntoView({ block: 'nearest' });
+          } else showToast(translateApiErrorForUser(err.message), 'error');
         }
       });
     });

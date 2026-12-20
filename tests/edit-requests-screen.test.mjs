@@ -165,3 +165,25 @@ test('create_activity card hides technical payload fields and empty values', () 
   assert.doesNotMatch(html, /school_id/);
   assert.doesNotMatch(html, /row_id/);
 });
+
+test('review shows exact cancelled slots across original, current and requested values', () => {
+  const html = renderGroup({
+    request_id: 'edit', request_type: 'edit_activity', status: 'conflict',
+    fields: [{ field_name: 'billing_cancelled_meetings', old_value: {},
+      current_value: { 3: '2026-11-04' }, new_value: { 7: '2026-12-02' } }]
+  }, true);
+  assert.match(html, /אין מפגשים שבוטלו/);
+  assert.match(html, /מפגש 3 · 04\/11\/2026/);
+  assert.match(html, /מפגש 7 · 02\/12\/2026/);
+  assert.doesNotMatch(html, /object Object|billing_cancelled_meetings/);
+});
+
+test('review lists escaped scheduling conflicts and ignores unrelated error details', async () => {
+  const { reviewBlockHtml } = await import('../frontend/src/screens/edit-requests.js');
+  const html = reviewBlockHtml({ details: JSON.stringify(['2026-12-30','2027-01-06'].map(date => ({
+    date, code: 'scheduling_conflict_detected', rowId: 'A2', activity: 'AI', school: '<school>',
+    startTime: '10:05:00', endTime: '11:45:00'
+  }))) });
+  assert.match(html, /חפיפה בשעות ההדרכה.*AI.*&lt;school&gt;.*A2.*30\/12\/2026.*10:05–11:45.*06\/01\/2027/);
+  assert.equal(reviewBlockHtml({ details: 'internal error' }), '');
+});

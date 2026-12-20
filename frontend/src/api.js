@@ -6515,18 +6515,16 @@ function buildEditRequestGroups(rows = [], canReview = false, activityByRowId = 
           if (!fn) return null;
           const hasOriginalKey = Object.prototype.hasOwnProperty.call(originalValues, fn);
           const originalValue = hasOriginalKey ? originalValues[fn] : activityRow?.[fn];
-          const oldFromSnapshot = fn === 'funding_sources'
-            ? displayFundingSourcesForApproval(originalValue, fundingNamesById)
-            : String(originalValue ?? '').trim();
-          const newVal = fn === 'funding_sources'
-            ? displayFundingSourcesForApproval(requestedValues?.[fn], fundingNamesById)
-            : String(requestedValues?.[fn] ?? '').trim();
+          const displayValue = value => {
+            if (fn === 'billing_cancelled_meetings') return value;
+            if (fn === 'funding_sources') return displayFundingSourcesForApproval(value, fundingNamesById);
+            return String(value ?? '').trim();
+          };
           return {
             field_name: fn,
-            old_value: oldFromSnapshot,
-            ...(Object.hasOwn(conflicts, fn) ? {current_value: fn === 'funding_sources'
-              ? displayFundingSourcesForApproval(conflicts[fn], fundingNamesById) : conflicts[fn]} : {}),
-            new_value: newVal
+            old_value: displayValue(originalValue),
+            ...(Object.hasOwn(conflicts, fn) ? { current_value: displayValue(conflicts[fn]) } : {}),
+            new_value: displayValue(requestedValues?.[fn])
           };
         }).filter(Boolean);
 
@@ -6866,7 +6864,11 @@ async function readCatalogProgramsFromSupabase() {
 }
 async function activityWorkflow(name, args) {
   const { data, error } = await supabase.rpc(name, args);
-  if (error) throw new Error(error.message || 'activity_workflow_failed');
+  if (error) {
+    const failure = new Error(error.message || 'activity_workflow_failed');
+    if (name === 'review_activity_request') failure.details = error.details;
+    throw failure;
+  }
   if (!['activity_removal_impact','pending_activity_deletions'].includes(name)) {
     invalidateAllActivitiesRowsCache();
     invalidateScreenDataByAction('reviewEditRequest');
