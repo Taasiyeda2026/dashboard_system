@@ -105,3 +105,35 @@ test('school_2027_070: editing invalidates acknowledgement of all five overlaps 
   assert.equal(calls[3].correction,null);
   assert.deepEqual(calls[3].scheduleAck,warnings);
 });
+
+// The activity read model converts unused SQL date slots (NULL) into empty strings.
+// The server compares the full JSONB snapshot, so empty slots must remain null.
+test('production normalized activity preserves null snapshot slots for review', () => {
+  const a = Object.fromEntries(Array.from({length:35},(_,i)=>['date_'+(i+1),'']));
+  Object.assign(a,{date_12:'2027-02-08',start_time:'08:00:00',end_time:'10:00:00',start_date:'2026-11-02',end_date:'2027-02-08',meeting_time_overrides:{}});
+  const editor = card(group('al-ein',a,{date_12:'2027-02-15',end_date:'2027-02-15'}));
+  change(editor,'[data-slot=date_12] [data-key=start_time]','11:30');
+  const {snapshot}=readCorrection(editor);
+  assert.equal(snapshot.date_13,null);
+  assert.equal(snapshot.date_35,null);
+  assert.equal(snapshot.date_12,'2027-02-08');
+  assert.equal(snapshot.start_time,'08:00:00');
+  assert.deepEqual(snapshot.meeting_time_overrides,{});
+});
+
+test('past rows are read only, edits highlighted and stale preview explained', async () => {
+  const {translateApiErrorForUser} = await import('../frontend/src/screens/shared/ui-hebrew.js');
+  const editor = card(group('al-ein',{date_1:'2020-01-01',date_12:'2099-02-08',start_time:'08:00',end_time:'10:00'},{date_12:'2099-02-15'}));
+  bindCorrection(editor,async()=>{throw Error('activity_edit_preview_changed');},()=>{},err=>translateApiErrorForUser(err.message));
+  const past = editor.querySelector('[data-slot=date_1]');
+  assert.ok(past.hidden);
+  editor.querySelector('[data-history]').click();
+  assert.ok(!past.hidden && [...past.querySelectorAll('input')].every(el=>el.disabled));
+  assert.ok(editor.querySelector('[data-key=date_12][data-requested]'));
+  change(editor,'[data-slot=date_12] [data-key=start_time]','11:30');
+  assert.equal(editor.querySelector('[data-edited]').value,'11:30');
+  await new Promise(resolve=>setTimeout(resolve,350));
+  assert.match(editor.querySelector('output').textContent,/לרענן/);
+  editor.querySelector('[data-undo]').click();
+  assert.equal(editor.querySelector('[data-edited]'),null);
+});

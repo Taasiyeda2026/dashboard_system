@@ -10,17 +10,28 @@ export function correctionEditor(group) {
   const requested = Object.fromEntries(group.fields.map(f => [f.field_name, f.new_value]));
   const proposed = { ...activity, ...requested };
   const snapshot = Object.fromEntries([...slots, 'start_time','end_time','start_date','end_date','meeting_time_overrides']
-    .map(k => [k, activity[k] ?? null]));
+    .map(k => [k, k === 'meeting_time_overrides' ? (activity[k] ?? {}) : (activity[k] === '' ? null : (activity[k] ?? null))]));
   const input = (key, label, value, type = 'date') =>
     `<label>${label} <input required type="${type}" data-key="${key}" value="${escapeHtml(value)}"></label>`;
+  const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jerusalem' }).format(new Date());
   const rows = slots.filter(k => proposed[k]).map(k => {
     const date = day(proposed[k]);
+    const past = date < today || (activity[k] && day(activity[k]) < today);
     const clock = meetingClock(proposed, date);
-    return `<div data-slot="${k}">
-      ${input(k, 'מפגש ' + k.slice(5), date)}
-      ${input('start_time','התחלה', time(clock.start_time),'time')}
-      ${input('end_time','סיום', time(clock.end_time),'time')}
-    </div>`;
+    const original = meetingClock(activity, day(activity[k]));
+    const cell = (key, value, before, type) => {
+      const changed = value !== before;
+      return `<td><input aria-label="${{date:'תאריך',start_time:'התחלה',end_time:'סיום'}[type === 'date' ? type : key]} למפגש ${k.slice(5)}"
+        type="${type}" data-key="${key}" value="${escapeHtml(value)}" required
+        ${changed ? 'data-requested' : ''} ${past ? 'disabled' : ''}
+        ${type === 'date' ? 'min="' + today + '"' : ''}></td>`;
+    };
+    return `<tr data-slot="${k}" ${past ? 'data-past hidden' : ''}>
+      <th scope="row">${k.slice(5)}</th>
+      ${cell(k,date,day(activity[k]),'date')}
+      ${cell('start_time',time(clock.start_time),time(original.start_time),'time')}
+      ${cell('end_time',time(clock.end_time),time(original.end_time),'time')}
+    </tr>`;
   });
   if (!rows.length) return '';
   const bounds = ['start_date','end_date','start_time','end_time'].filter(k => k in requested)
@@ -29,7 +40,10 @@ export function correctionEditor(group) {
   return `<details data-correction data-snapshot="${escapeHtml(JSON.stringify(snapshot))}">
     <summary>עריכת הבקשה לפני אישור</summary>
     <p>שינוי שעות בשורת מפגש חל רק עליו. התיקון יישמר עם האישור גם אם התיבה סגורה.</p>
-    <fieldset>${bounds.join(' ')}${rows.join('')}
+    <fieldset>${bounds.join(' ')}
+    ${rows.some(row => row.includes('data-past')) ? '<button type="button" data-history aria-expanded="false">הצגת מפגשי עבר לקריאה בלבד</button>' : ''}
+    <div class="review-scroll"><table><thead><tr><th>מפגש</th><th>תאריך</th><th>התחלה</th><th>סיום</th></tr></thead>
+    <tbody>${rows.join('')}</tbody></table></div>
     <button type="button" data-undo>ביטול התיקונים</button></fieldset>
     <output aria-live="polite"></output></details>`;
 }
@@ -38,7 +52,7 @@ export function readCorrection(editor) {
   if (!editor) return null;
   const fields = {}, times = {};
   for (const input of editor.querySelectorAll('input')) {
-    if (input.value === input.defaultValue) continue;
+    if (input.disabled || input.value === input.defaultValue) continue;
     const row = input.closest('[data-slot]');
     if (row && input.type === 'time') {
       const [start, end] = row.querySelectorAll('input[type=time]');
@@ -52,6 +66,13 @@ export function readCorrection(editor) {
 export function bindCorrection(editor, preview, reset, describe) {
   let revision = 0, timer;
   const output = editor.querySelector('output');
+  const history = editor.querySelector('[data-history]');
+  if (history) history.onclick = () => {
+    const show = history.getAttribute('aria-expanded') !== 'true';
+    history.setAttribute('aria-expanded', String(show));
+    history.textContent = show ? 'הסתרת מפגשי עבר' : 'הצגת מפגשי עבר לקריאה בלבד';
+    editor.querySelectorAll('[data-past]').forEach(row => { row.hidden = !show; });
+  };
   const change = event => {
     reset();
     const version = ++revision;
@@ -61,6 +82,9 @@ export function bindCorrection(editor, preview, reset, describe) {
     const end = editor.querySelector('[data-key=end_date]');
     if (input === last && end && end.value === (last.dataset.previous || last.defaultValue)) end.value = last.value;
     if (input === last) last.dataset.previous = last.value;
+    for (const field of editor.querySelectorAll('input')) {
+      field.toggleAttribute('data-edited', field.value !== field.defaultValue);
+    }
     const correction = readCorrection(editor);
     output.textContent = correction ? 'בודק את השיבוץ…' : '';
     if (!correction) return;

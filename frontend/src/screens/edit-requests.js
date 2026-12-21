@@ -696,7 +696,7 @@ export const editRequestsScreen = {
           btn.disabled = false;
           if (err.message === 'activity_edit_preview_changed') {
             clearScreenDataCache?.();
-            showToast('נתוני הפעילות השתנו. יש לבדוק שוב את הבקשה.', 'error');
+            showToast(translateApiErrorForUser(err.message), 'error');
             rerender?.();
             return;
           }
