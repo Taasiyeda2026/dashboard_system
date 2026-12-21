@@ -1,3 +1,4 @@
+import { clocksOnDay } from '../../meeting-clock.js';
 // Single source of truth for the school_2027 "סידור עבודה" (work schedule):
 // every activity assigned to a real instructor with at least one valid activity
 // date is represented once, regardless of activity type or optional metadata.
@@ -98,9 +99,9 @@ export function buildWorkScheduleRow(activity) {
     contactPhone: String(activity?.resolved_contact_phone ?? activity?.resolved_school_2027_contact?.phone ?? activity?.contact_phone ?? activity?.phone ?? '').trim(),
     dates,
     weekday: getWorkScheduleFixedWeekday(dates),
-    timeRange: [getActivityTimeRange(activity), ...dates
+    timeRange: [getActivityTimeRange(activity), ...Array.from(new Set(dates))
       .filter(date => activity.meeting_time_overrides?.[date])
-      .map(date => date + ' · ' + getActivityTimeRange(activity.meeting_time_overrides[date]))]
+      .flatMap(date => clocksOnDay(activity, date).map(clock => date + ' · ' + getActivityTimeRange(clock)))]
       .filter(Boolean).join(' / '),
     startDate: dates[0] || '',
     endDate: dates[dates.length - 1] || '',

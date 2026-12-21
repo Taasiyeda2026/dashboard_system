@@ -1,4 +1,4 @@
-import { correctionEditor, readCorrection, bindCorrection } from './review-correction.js';
+import { correctionEditor, readCorrection, bindCorrection, missingPairClock } from './review-correction.js';
 import { isDelegatedActivityManager } from '../activity-policy.js';
 import { describeImpact } from '../activity-removal.js';
 import { createNotificationService } from '../notifications/service.js';
@@ -654,7 +654,16 @@ export const editRequestsScreen = {
           return;
         }
         const reviewOptions = { request_type:requestType, instruction_language:languageSelect?.value };
-        if (status === 'approved' && editor) reviewOptions.correction = readCorrection(editor);
+        if (status === 'approved' && editor) {
+          const missing = missingPairClock(editor);
+          if (missing) {
+            editor.open = true;
+            editor.querySelector('output').textContent = 'יש להזין שעות התחלה וסיום לשני המפגשים באותו תאריך.';
+            missing.focus();
+            return;
+          }
+          reviewOptions.correction = readCorrection(editor);
+        }
         if (scheduleAck) reviewOptions.scheduleAck = scheduleAck;
         if (!isSchedulingApproval && !isMeetingSubstituteRequest && status === 'rejected') {
           reviewOptions.note = window.prompt('נימוק לדחייה (לא חובה)', '');

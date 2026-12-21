@@ -88,9 +88,10 @@ function schedulingMeetings(activity = {}) {
     .map((value) => text(value).slice(0, 10)));
   const meetings = Array.isArray(activity.meetings) && activity.meetings.length
     ? activity.meetings
-    : Array.from({ length: 35 }, (_, index) => activity[`date_${index + 1}`])
-    .filter((date) => text(date))
-    .map((date) => ({ date, start_time: activity.start_time, end_time: activity.end_time }));
+    : Array.from({ length: 35 }, (_, index) => ({
+      date: activity[`date_${index + 1}`], meeting_no: index + 1,
+      start_time: activity.start_time, end_time: activity.end_time
+    })).filter(m => m.date);
   return meetings.map(m => activity.meeting_time_overrides?.[m?.date]
     ? { ...m, ...meetingClock(activity, m.date, m) } : m).filter((meeting) => !cancelled.has(text(meeting?.date).slice(0, 10)));
 }
