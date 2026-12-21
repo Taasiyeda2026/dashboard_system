@@ -120,3 +120,20 @@ test('production normalized activity preserves null snapshot slots for review', 
   assert.equal(snapshot.start_time,'08:00:00');
   assert.deepEqual(snapshot.meeting_time_overrides,{});
 });
+
+test('past rows are read only, edits highlighted and stale preview explained', async () => {
+  const {translateApiErrorForUser} = await import('../frontend/src/screens/shared/ui-hebrew.js');
+  const editor = card(group('al-ein',{date_1:'2020-01-01',date_12:'2099-02-08',start_time:'08:00',end_time:'10:00'},{date_12:'2099-02-15'}));
+  bindCorrection(editor,async()=>{throw Error('activity_edit_preview_changed');},()=>{},err=>translateApiErrorForUser(err.message));
+  const past = editor.querySelector('[data-slot=date_1]');
+  assert.ok(past.hidden);
+  editor.querySelector('[data-history]').click();
+  assert.ok(!past.hidden && [...past.querySelectorAll('input')].every(el=>el.disabled));
+  assert.ok(editor.querySelector('[data-key=date_12][data-requested]'));
+  change(editor,'[data-slot=date_12] [data-key=start_time]','11:30');
+  assert.equal(editor.querySelector('[data-edited]').value,'11:30');
+  await new Promise(resolve=>setTimeout(resolve,350));
+  assert.match(editor.querySelector('output').textContent,/לרענן/);
+  editor.querySelector('[data-undo]').click();
+  assert.equal(editor.querySelector('[data-edited]'),null);
+});

@@ -957,3 +957,45 @@ test('three-way activity edit review', {skip: !connectionString}, async t => {
     });
   } finally { await client.end(); }
 });
+
+test('meeting 12 correction from normalized editor through preview and approval', {skip: !connectionString}, async () => {
+  assertDisposable(connectionString);
+  const client = new Client({connectionString});
+  await client.connect();
+  const sql = (s,args) => client.query(s,args);
+  try {
+    await installReviewDelta(client);
+    // The scheduling fixture lacks the separate attendance module.
+    await sql(`create schema if not exists private;
+      create or replace function private.av2_get_instructor_resolved_meetings(bigint,date,date)
+      returns void language plpgsql as $$ begin /* adv.start_time adv.end_time */ return; end $$;`);
+    await sql(await readFile(new URL('../supabase/migrations/20261221090000_review_meeting_corrections.sql', import.meta.url),'utf8'));
+    await sql(`update activities set emp_id=1508 where row_id='other';
+      update activities set date_12='2027-02-08',date_13=null,date_14=null,end_date='2027-02-08',
+        sessions=12, start_time='08:00',end_time='10:00' where row_id='edited';
+      update edit_requests set original_values='{"date_12":"2027-02-08","end_date":"2027-02-08"}',
+        requested_values='{"date_12":"2027-02-15","end_date":"2027-02-15"}' where request_id='req'`);
+    const current = async () => (await sql("select to_jsonb(a) a from activities a where row_id='edited'")).rows[0].a;
+    const before = await current();
+    const {JSDOM} = await import('jsdom');
+    const {correctionEditor,readCorrection} = await import('../frontend/src/screens/review-correction.js');
+    const activity = Object.fromEntries(Object.entries(before).map(([k,v])=>[k,v??'']));
+    const editor = new JSDOM(correctionEditor({activity,fields:['date_12','end_date'].map(field_name=>({field_name,new_value:'2027-02-15'}))})).window.document.querySelector('details');
+    const inputs = editor.querySelectorAll('[data-slot=date_12] input[type=time]');
+    inputs[0].value='11:30';
+    inputs[1].value='13:30';
+    const correction = readCorrection(editor);
+    const review = async preview => (await sql("select review_corrected_activity_request('req',$1,$2) r",[correction,preview])).rows[0].r.status;
+    assert.equal(await review(true),'validated');
+    assert.deepEqual(await current(),before);
+    await sql("update activities set start_time='08:15' where row_id='edited'");
+    await assert.rejects(review(false),/activity_edit_preview_changed/);
+    await sql("update activities set start_time='08:00' where row_id='edited'");
+    assert.equal(await review(false),'approved');
+    const after = await current();
+    for(let i=1;i<=35;i++) if(i!==12) assert.equal(after['date_'+i],before['date_'+i]);
+    assert.equal(after.date_12,'2027-02-15');
+    assert.deepEqual(after.meeting_time_overrides,{'2027-02-15':{start_time:'11:30',end_time:'13:30'}});
+    for(const key of ['start_time','end_time','billing_cancelled_meetings','emp_id']) assert.deepEqual(after[key],before[key]);
+  } finally { await client.end(); }
+});
