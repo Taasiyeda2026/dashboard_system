@@ -970,6 +970,7 @@ test('meeting 12 correction from normalized editor through preview and approval'
       create or replace function private.av2_get_instructor_resolved_meetings(bigint,date,date)
       returns void language plpgsql as $$ begin /* adv.start_time adv.end_time */ return; end $$;`);
     await sql(await readFile(new URL('../supabase/migrations/20261221090000_review_meeting_corrections.sql', import.meta.url),'utf8'));
+    await sql(await readFile(new URL("../supabase/migrations/20261221093000_review_schedule_snapshot.sql", import.meta.url),"utf8"));
     await sql(`update activities set emp_id=1508 where row_id='other';
       update activities set date_12='2027-02-08',date_13=null,date_14=null,end_date='2027-02-08',
         sessions=12, start_time='08:00',end_time='10:00' where row_id='edited';

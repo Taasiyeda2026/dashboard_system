@@ -618,14 +618,15 @@ export const editRequestsScreen = {
     bindNotificationInbox({ root, service, state, openAttendance: openPayrollControlWindow,
       refreshCounts: () => document.dispatchEvent(new CustomEvent('app:notifications-refresh')) });
 
+    const cancelPreview = new WeakMap();
     root.querySelectorAll('[data-action]').forEach((btn) => {
       let scheduleAck;
       const originalLabel = btn.textContent;
       const card = btn.closest('.ds-er-group');
       const editor = card?.querySelector('[data-correction]');
       if (editor && btn.dataset.action === 'approve') {
-        bindCorrection(editor,
-          correction => api.previewReviewCorrection(btn.dataset.requestId, correction),
+        cancelPreview.set(editor, bindCorrection(editor,
+          (correction, signal) => api.previewReviewCorrection(btn.dataset.requestId, correction, signal),
           () => {
             scheduleAck = undefined;
             btn.textContent = originalLabel;
@@ -634,7 +635,7 @@ export const editRequestsScreen = {
           error => reviewScheduleConflictLines(error.cause?.details).join(' · ')
             || (error.message === 'existing_schedule_conflicts'
               ? 'נדרש אישור חריגות קיימות. לחצו על אישור להצגת הפרטים.'
-              : translateApiErrorForUser(error.message)));
+              : translateApiErrorForUser(error.message))));
       }
       btn.addEventListener('click', async () => {
         const action = btn.dataset.action;
@@ -660,10 +661,24 @@ export const editRequestsScreen = {
           if (reviewOptions.note === null) return;
         }
         if (requestType === 'delete_activity' && status === 'approved' && !window.confirm('לאשר את הבקשה ולהעביר את הפעילות לארכיון?')) return;
-        if (editor) editor.querySelector('fieldset').disabled = true;
-        btn.disabled = true;
+        const controls = editor ? [...card.querySelectorAll('[data-action]:enabled')] : [btn];
+        if (editor) {
+          cancelPreview.get(editor)?.();
+          editor.querySelector('fieldset').disabled = true;
+        }
+        controls.forEach(control => { control.disabled = true; });
 
         try {
+          if (card?.dataset.verifyStatus) {
+            const current = await api.reviewRequestStatus(requestId);
+            if (current !== 'pending') {
+              clearScreenDataCache?.();
+              card.remove();
+              rerender?.();
+              return;
+            }
+            delete card.dataset.verifyStatus;
+          }
           const reviewed = isSchedulingApproval
             ? await reviewCourseAssignmentManagerApproval(requestId, status)
             : (isMeetingSubstituteRequest
@@ -692,8 +707,9 @@ export const editRequestsScreen = {
           }
           rerender?.();
         } catch (err) {
-          if (editor) editor.querySelector('fieldset').disabled = false;
-          btn.disabled = false;
+          if (card && !isSchedulingApproval && !isMeetingSubstituteRequest && (err.cause?.code === '57014' || /timeout|timed out|failed to fetch/i.test(err.message))) {
+            card.dataset.verifyStatus = 'true';
+          }
           if (err.message === 'activity_edit_preview_changed') {
             clearScreenDataCache?.();
             showToast(translateApiErrorForUser(err.message), 'error');
@@ -751,8 +767,13 @@ export const editRequestsScreen = {
             panel.scrollIntoView?.({block: 'nearest'});
           } else {
             panel?.replaceChildren();
-            showToast(translateApiErrorForUser(err.message), 'error');
+            if (editor && card.dataset.verifyStatus) {
+              editor.querySelector('output').textContent = 'האישור לא אומת. התיקונים נשמרו במסך. בניסיון הבא נבדוק תחילה את מצב הבקשה.';
+            } else showToast(translateApiErrorForUser(err.message), 'error');
           }
+        } finally {
+          if (editor) editor.querySelector('fieldset').disabled = false;
+          controls.forEach(control => { control.disabled = false; });
         }
       });
     });

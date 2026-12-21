@@ -137,3 +137,51 @@ test('past rows are read only, edits highlighted and stale preview explained', a
   editor.querySelector('[data-undo]').click();
   assert.equal(editor.querySelector('[data-edited]'),null);
 });
+
+test('slow previews serialize and submit cancels queued work', async () => {
+  const editor = card(group('x',{date_1:'2099-01-01'},{date_1:'2099-01-02'}));
+  let finish;
+  const calls = [];
+  const stop = bindCorrection(editor, (c, signal) => new Promise(resolve => {
+    calls.push({c,signal});
+    finish = resolve;
+  }), () => {}, String);
+  for (const day of ['03','04','05']) {
+    change(editor,'[data-key=date_1]', '2099-01-'+day);
+    await new Promise(resolve => setTimeout(resolve,330));
+  }
+  assert.equal(calls.length,1);
+  finish();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls[1].c.fields.date_1,'2099-01-05');
+  stop();
+  assert.ok(calls[1].signal.aborted);
+  finish();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(editor.querySelector('output').textContent,'');
+});
+
+test('57014 keeps edits and verifies pending status before retry', async t => {
+  const g=group('x',{date_1:'2099-01-01'},{date_1:'2099-01-02'});
+  const dom=new JSDOM(renderGroup(g,true,{canCorrect:true}));
+  const previous=globalThis.document;
+  globalThis.document=dom.window.document;
+  t.after(()=>{dom.window.close(); if(previous) globalThis.document=previous; else delete globalThis.document;});
+  let attempts=0, reads=0;
+  editRequestsScreen.bind({root:document,api:{
+    async reviewRequestStatus(){return ++reads===1?'pending':'approved';},
+    async reviewEditRequest(){attempts++; throw new Error('cancelled',{cause:{code:'57014'}});}
+  }});
+  const button=document.querySelector('[data-action=approve]');
+  const editor=document.querySelector('[data-correction]');
+  change(editor,'[data-key=date_1]','2099-01-03');
+  const click=async()=>{button.click();await new Promise(resolve=>setImmediate(resolve));};
+  await click();
+  assert.ok(!button.disabled && !editor.querySelector('fieldset').disabled);
+  assert.equal(readCorrection(editor).fields.date_1,'2099-01-03');
+  await click();
+  await click();
+  assert.equal(reads,2);
+  assert.equal(attempts,2);
+  assert.ok(!button.isConnected);
+});
