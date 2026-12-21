@@ -14,12 +14,14 @@ export function correctionEditor(group) {
   const input = (key, label, value, type = 'date') =>
     `<label>${label} <input required type="${type}" data-key="${key}" value="${escapeHtml(value)}"></label>`;
   const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jerusalem' }).format(new Date());
+  const pairDays = new Set(slots.map(k => day(proposed[k])).filter((d,i,days) => d && days.indexOf(d)!==i));
   const rows = slots.filter(k => proposed[k]).map(k => {
     const date = day(proposed[k]);
     const past = activity[k] && day(activity[k]) < today && day(activity[k]) === date;
-    const double = slots.some(other => other !== k && day(proposed[other]) === date);
+    const double = pairDays.has(date);
     const number = Number(k.slice(5));
-    const needsHours = double && !activity.meeting_time_overrides?.[date]?.by_slot?.[number];
+    const changedPair = double && slots.some(key => day(proposed[key]) === date && day(activity[key]) !== date);
+    const needsHours = changedPair && !activity.meeting_time_overrides?.[date]?.by_slot?.[number];
     const clock = needsHours ? {} : meetingClock(proposed, day(activity[k]), {meeting_no:number});
     const original = meetingClock(activity, day(activity[k]), {meeting_no:number});
     const cell = (key, value, before, type) => {
@@ -30,7 +32,7 @@ export function correctionEditor(group) {
         ${type === 'date' && date >= today ? 'min="' + today + '"' : ''}></td>`;
     };
     return `<tr data-slot="${k}" ${past && !needsHours ? 'data-past hidden' : ''}>
-      <th scope="row">${k.slice(5)}${double ? ' · מפגש כפול' : ''}</th>
+      <th scope="row">${k.slice(5)}<span data-pair ${double ? '' : 'hidden'}> · מפגש כפול</span></th>
       ${cell(k,date,day(activity[k]),'date')}
       ${cell('start_time',time(clock.start_time),time(original.start_time),'time')}
       ${cell('end_time',time(clock.end_time),time(original.end_time),'time')}
@@ -43,7 +45,7 @@ export function correctionEditor(group) {
   return `<details data-correction data-snapshot="${escapeHtml(JSON.stringify(snapshot))}">
     <summary>עריכת הבקשה לפני אישור</summary>
     <p>שינוי שעות בשורת מפגש חל רק עליו. התיקון יישמר עם האישור גם אם התיבה סגורה.</p>
-    ${rows.some(row => row.includes('מפגש כפול')) ? '<p>יש להזין שעת התחלה וסיום לשני המפגשים לפי סדרם. הגדלת הכמות מחייבת אימות רכישה.</p>' : ''}
+    <p data-pair-hint ${pairDays.size ? '' : 'hidden'}>יש להזין שעת התחלה וסיום לשני המפגשים לפי סדרם. הגדלת הכמות מחייבת אימות רכישה.</p>
     <fieldset>${bounds.join(' ')}
     ${rows.some(row => row.includes('data-past')) ? '<button type="button" data-history aria-expanded="false">הצגת מפגשי עבר לקריאה בלבד</button>' : ''}
     <div class="review-scroll"><table><thead><tr><th>מפגש</th><th>תאריך</th><th>התחלה</th><th>סיום</th></tr></thead>
@@ -52,14 +54,18 @@ export function correctionEditor(group) {
     <output aria-live="polite"></output></details>`;
 }
 
-export function missingPairClock(editor) {
+function meetingGroups(editor) {
   const groups = new Map();
   for (const date of editor.querySelectorAll('[data-slot] input[type=date]')) {
     if (!date.value) continue;
     if (!groups.has(date.value)) groups.set(date.value, []);
     groups.get(date.value).push(date.closest('[data-slot]'));
   }
-  for (const rows of groups.values()) {
+  return groups;
+}
+
+export function missingPairClock(editor) {
+  for (const rows of meetingGroups(editor).values()) {
     if (rows.length < 2) continue;
     for (const row of rows) {
       const missing = row.querySelector('input[type=time]:enabled:invalid');
@@ -120,6 +126,24 @@ export function bindCorrection(editor, preview, reset, describe) {
     const end = editor.querySelector('[data-key=end_date]');
     if (input === last && end && end.value === (last.dataset.previous || last.defaultValue)) end.value = last.value;
     if (input === last) last.dataset.previous = last.value;
+    if (input.type === 'date' || input.hasAttribute('data-undo')) {
+      let paired = false;
+      for (const rows of meetingGroups(editor).values()) {
+        const pair = rows.length > 1;
+        paired ||= pair;
+        const moved = rows.some(row => {
+          const date = row.querySelector('input[type=date]');
+          return date.value !== date.defaultValue;
+        });
+        for (const row of rows) {
+          row.querySelector('[data-pair]').hidden = !pair;
+          for (const clock of row.querySelectorAll('input[type=time]:enabled')) {
+            if (!clock.dataset.confirmed) clock.value = pair && moved ? '' : clock.defaultValue;
+          }
+        }
+      }
+      editor.querySelector('[data-pair-hint]').hidden = !paired;
+    }
     for (const field of editor.querySelectorAll('input')) {
       field.toggleAttribute('data-edited', field.value !== field.defaultValue);
     }

@@ -2,10 +2,24 @@
 
 ## Corrected request review (2026-12-21)
 
-Each validation builds one private neighbour snapshot per instructor for the
-union of proposed and original dates. Both passes use checks_with_snapshot.
-Manual checks still load their own neighbours. No snapshot is shared across
-preview and approval. Both full and scoped expansion use effective_on_days.
+Approval and preview use the same evaluation. Only the commit takes request,
+planning, funding, agreement and attendance month locks. It reads the activity
+again, verifies the correction snapshot and recomputes the decision.
+
+Numbered review collects affected dates and checks evidence before filtering
+the effective intervals. Identical date and time intervals cancel in pairs
+when a course is renumbered. Changes to instructor, location, eligibility or
+status require full validation. For date and clock edits the manual checker
+receives only changed effective meetings. It loads all same-day neighbours
+for those days once per instructor. No results are shared across requests.
+Unchanged history and unrelated future warnings do not gate an edit. Closed
+months, reported slots and individual billing reservations are protected.
+Full funding protects the scope while permitting date-only moves.
+
+Meeting identity uses activity row_id plus # plus the physical date_N slot.
+The attendance reader keeps existing display numbering for legacy single
+dates after cancellations, alongside slot and meeting_id. A new pair requires
+two explicit clocks. Legacy duplicate days outside the change are left alone.
 
 The numbered review migration retains single-date clocks. For reviewed pairs,
 meeting_time_overrides[day].by_slot holds both intervals keyed by physical

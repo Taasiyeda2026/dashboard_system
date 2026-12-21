@@ -35,6 +35,8 @@ export function normalizeResolvedMeeting(row = {}) {
     meeting_date: meetingDate,
     date: meetingDate,
     meeting_no: Number(row.meeting_no) || null,
+    slot: Number(row.slot || row.meeting_no) || null,
+    meeting_id: text(row.meeting_id) || (row.meeting_no ? rowId + '#' + row.meeting_no : ''),
     activity_name: text(row.activity_name || row.program_name),
     school: text(row.school || row.single_school_name),
     authority: text(row.authority || row.authority_name),
@@ -102,6 +104,8 @@ export function applyResolvedMeetingsToActivityRow(activity = {}, meetings = [])
   next.meeting_schedule = owned.map((meeting) => ({
     date: meeting.meeting_date,
     meeting_no: meeting.meeting_no,
+    slot: meeting.slot,
+    meeting_id: meeting.meeting_id,
     start_time: meeting.start_time,
     end_time: meeting.end_time,
     performed: 'no',

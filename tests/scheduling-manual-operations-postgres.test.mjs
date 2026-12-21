@@ -584,7 +584,7 @@ test('reviewed schedule reports the five existing overlaps and accepts operation
   }
 });
 
-async function installReviewDelta(client, freezeReviewTime = false) {
+async function installReviewDelta(client, freezeReviewTime = false, legacy = false) {
   await installManualScheduling(client);
   const migration = name => readFile(new URL(`../supabase/migrations/${name}.sql`, import.meta.url), 'utf8');
   const workflow = await migration('20261215131500_activity_role_requests');
@@ -634,7 +634,8 @@ async function installReviewDelta(client, freezeReviewTime = false) {
   // Apply only the field allowlist part of the finance migration in this scheduling fixture.
   const billing = await migration('20261217190000_activity_meeting_billing_cancellation');
   const replacement = billing.split('$replacement$')[1];
-  await install(workflow.replace("if field in ('school_ids','funding_sources') then",replacement),'create function activity_workflow.patch');
+  await install(workflow.replace("'school_contact_id','contact_name'","'school_contact_id','client_contact_ref','contact_name'").replace("if field in ('school_ids','funding_sources') then",replacement),'create function activity_workflow.patch');
+  if (legacy) return;
   await install(delegated,'create function activity_workflow.is_designated_reviewer','$$;');
   await install(delegated,'create function scheduling_manual_private.delegated_blockers','$$;');
   await install(delegated,'create function activity_workflow.delegated_patch');
@@ -981,8 +982,35 @@ test('meeting 12 correction from normalized editor through preview and approval'
     inputs[1].value='13:30';
     const correction = readCorrection(editor);
     const review = async preview => (await sql("select review_corrected_activity_request('req',$1,$2) r",[correction,preview])).rows[0].r.status;
-    assert.equal(await review(true),'validated');
+    // A preview must work in a read-only transaction even when another
+    // reviewer holds both the request row and planning mutex.
+    const writer=new Client({connectionString});
+    await writer.connect();
+    try {
+      await writer.query(`begin;
+        select * from edit_requests where request_id='req' for update;
+        select pg_advisory_xact_lock(hashtext('scheduling_planning_run'),hashtext('year|'));
+        select * from activities where row_id='edited' for update`);
+      await sql("begin read only; set local lock_timeout='200ms'");
+      assert.equal(await review(true),'validated');
+      await sql('rollback');
+    } finally { await writer.query('rollback'); await writer.end(); }
     assert.deepEqual(await current(),before);
+    await sql("insert into fixture_closed_months values(1507,'2027-02')");
+    await assert.rejects(review(false),/attendance_month_locked/);
+    await sql('delete from fixture_closed_months');
+    await sql("update users set user_id='1234'");
+    await assert.rejects(review(true),/designated_activity_reviewer_required/);
+    await sql("update users set user_id='8000'");
+    await sql("insert into instructor_availability_exceptions values(1507,'2026-10-21',false,null,null)");
+    await sql("insert into activities(row_id,activity_season,status,emp_id,school_id,date_1,start_time,end_time) values('past','school_2027','פתוח',1507,90,'2026-10-21','10:01','11:00')");
+    await sql("insert into fixture_routes values('school-10','school-90',12,30)");
+    assert.equal(await review(true),'validated');
+    await sql("update activities set date_1='2027-02-15',start_time='13:31',end_time='14:00' where row_id='past'");
+    await assert.rejects(review(false),/scheduling_transition_insufficient/);
+    await sql("update activities set start_time='12:00' where row_id='past'");
+    await assert.rejects(review(false),/scheduling_conflict_detected/);
+    await sql("delete from activities where row_id='past'");
     await sql("update activities set start_time='08:15' where row_id='edited'");
     await assert.rejects(review(false),/activity_edit_preview_changed/);
     await sql("update activities set start_time='08:00' where row_id='edited'");
@@ -995,8 +1023,8 @@ test('meeting 12 correction from normalized editor through preview and approval'
   } finally { await client.end(); }
 });
 
-async function installNumberedReview(client) {
-  await installReviewDelta(client);
+async function installNumberedReview(client, version='candidate') {
+  await installReviewDelta(client,false,version==='17');
   const migration = name => readFile(new URL('../supabase/migrations/'+name+'.sql',import.meta.url),'utf8');
   await client.query(`create schema if not exists private;
     drop function if exists private.av2_get_instructor_resolved_meetings(bigint,date,date);
@@ -1004,17 +1032,21 @@ async function installNumberedReview(client) {
     create view activities_directory_view as select a.*,null::text program_name,null::text authority_name,
       null::text school_link_status,null::int single_school_id,null::text single_semel_mosad,
       null::text single_school_name,null::jsonb linked_schools_json from activities a;
-    create table attendance_records(id bigserial,activity_id bigint,activity_row_id text,emp_id bigint,report_date date,
+    create table fixture_closed_months(emp_id bigint,month_key text);
+    create function public.av2_attendance_month_is_closed(bigint,date) returns boolean language sql stable as $$
+      select exists(select from public.fixture_closed_months where emp_id=$1 and month_key=to_char($2,'YYYY-MM')) $$;
+    create table attendance_records(id bigserial,course_dashboard_sources jsonb,activity_id bigint,activity_row_id text,emp_id bigint,report_date date,
       meeting_no integer,start_time time,end_time time,generation_kind text);
-    create table proposals_agreements(id uuid,status text,gfen_signed_or_ordered boolean);
+    create table proposals_agreements(id uuid,status text,gfen_signed_or_ordered boolean,archived_at timestamptz);
     create table proposal_agreement_items(id uuid,proposal_agreement_id uuid,meetings_count numeric,hours_count numeric,gefen_number text);
     create table finance_transaction_account_lines(id int,account_id int,activity_row_id text,billing_coverage text);
     create table finance_transaction_accounts(id int,document_status text);
     create table finance_transaction_account_meetings(account_line_id int,meeting_slot int);`);
+  if (version==='17') return;
   const resolver = await migration('20261005180000_instructor_resolved_meetings_sot');
   await client.query(resolver.slice(resolver.indexOf('create or replace function private.'),resolver.indexOf('revoke all on function private.')));
   for (const name of ['20261221090000_review_meeting_corrections','20261221093000_review_schedule_snapshot',
-    '20261221101500_review_numbered_meetings']) await client.query((await migration(name))
+    ...(version==='candidate'?['20261221101500_review_numbered_meetings']:[])]) await client.query((await migration(name))
       .replaceAll('statement_timestamp()', "timestamptz '2026-12-21 11:11:00+02'"));
 }
 
@@ -1025,17 +1057,9 @@ test('review 301 and 304: slot clocks, purchase, reporting, billing and retry', 
   const sql = (s,args) => client.query(s,args);
   try {
     await installNumberedReview(client);
-    // 288: the replacement for a cancelled slot keeps its existing purchase scope.
+    // 288: five unchanged overlaps outside the replacement date are out of scope.
     await sql('begin');
-    await sql('savepoint original');
-    let acknowledgement;
-    await assert.rejects(sql("select review_activity_request('req','approved')"), error=>{
-      acknowledgement=JSON.parse(error.detail).scheduleWarnings;
-      return error.message==='existing_schedule_conflicts' && acknowledgement.length===5;
-    });
-    await sql('rollback to original');
-    assert.equal((await sql("select review_activity_request('req','approved',null,null,$1) r",
-      [JSON.stringify(acknowledgement)])).rows[0].r.status,'approved');
+    assert.equal((await sql("select review_activity_request('req','approved') r")).rows[0].r.status,'approved');
     await sql('rollback');
     const {JSDOM} = await import('jsdom');
     const {correctionEditor,readCorrection} = await import('../frontend/src/screens/review-correction.js');
@@ -1121,6 +1145,10 @@ test('review 301 and 304: slot clocks, purchase, reporting, billing and retry', 
     await assert.rejects(review(correction,false));
     const resolved=(await sql("select private.av2_get_instructor_resolved_meetings(1507,'2026-12-20','2026-12-22') m")).rows[0].m;
     assert.deepEqual(resolved.map(m=>[m.meeting_no,m.start_time]),[[11,'13:30'],[12,'15:00'],[13,'13:30'],[14,'15:00']]);
+    assert.deepEqual(resolved.map(m=>m.meeting_id),['edited#11','edited#12','edited#13','edited#14']);
+    await sql("insert into fixture_closed_months values(1507,'2026-12')");
+    await assert.rejects(sql(report,[13,'13:30','15:00']),/attendance_month_locked/);
+    await sql("delete from fixture_closed_months");
     await sql(report,[13,'13:30','15:00']);
     await sql(report,[14,'15:00','16:30']);
     await assert.rejects(sql(report,[14,'15:00','16:30']),/meeting_already_reported/);
@@ -1130,4 +1158,179 @@ test('review 301 and 304: slot clocks, purchase, reporting, billing and retry', 
     const effective=(await sql("select scheduling_effective_meetings(a,1507) m from activities a where row_id='edited'")).rows[0].m;
     assert.deepEqual(effective.slice(-4).map(m=>m.start_time),['13:30:00','15:00:00','13:30:00','15:00:00']);
   } finally { await client.end(); }
+});
+
+// Optional read-only export. Identifiers, free text and contact values are
+// removed at source. Each replay resets its own local transaction.
+test('isolated cohort across December 17, 3031 and candidate', {
+  skip: !connectionString || !process.env.REVIEW_REPLAY_FILE
+}, async t => {
+  assertDisposable(connectionString);
+  const cases=JSON.parse(await readFile(process.env.REVIEW_REPLAY_FILE,'utf8'));
+  assert.equal(new Set(cases.map(x=>x.id)).size,29);
+  const client=new Client({connectionString});
+  await client.connect();
+  const sql=(s,args)=>client.query(s,args);
+  const results=[];
+  try {
+    for(const version of ['17','3031','candidate']) {
+      await installNumberedReview(client,version);
+      await sql(`create table activity_workflow.transitions(xid bigint,activity_id bigint,primary key(xid,activity_id));
+        alter table activities add contact_name text,add contact_email text,add contact_phone text,
+          add school_contact_id text,add client_contact_ref text;
+        delete from activities;
+        insert into instructor_scheduling_profiles(emp_id,friday_allowed) values(1507,true);`);
+      for(const x of cases) {
+        await sql('begin');
+        const activity={...x.activity,...x.original,...x.correction?.snapshot,
+          row_id:'edited',id:1,school_id:10,emp_id:x.assigned?1507:null,activity_season:'school_2027'};
+        if(x.status==='already_applied') Object.assign(activity,x.wanted);
+        await sql('insert into activities select * from jsonb_populate_record(null::activities,$1)',[activity]);
+        for(const [k,v] of Object.entries(x.original)) if(k.startsWith('meeting_note_') && v)
+          await sql("insert into activity_meetings values('edited',$1,$2)",[1+Number(k.slice(13)),v]);
+        await sql('update edit_requests set requested_values=$1,original_values=$2',[x.wanted,x.original]);
+        for(const rule of x.rules||[]) await sql('insert into instructor_availability_rules values(1507,$1,$2,$3,$4)',rule);
+        for(const e of x.exceptions||[]) await sql('insert into instructor_availability_exceptions values(1507,$1,$2,$3,$4)',e);
+        for(const day of x.cancelled||[]) await sql("insert into course_meeting_cancellations values('edited',$1)",[day]);
+        for(const month of x.closed||[]) await sql('insert into fixture_closed_months values(1507,$1)',[month]);
+        for(const r of x.reported||[]) await sql("insert into attendance_records(activity_row_id,report_date,meeting_no) values('edited',$1,$2)",r);
+        if(x.billed) {
+          await sql("insert into finance_transaction_accounts values(1,'issued')");
+          await sql("insert into finance_transaction_account_lines values(1,1,'edited',$1)",[x.billed.includes(null)?'full_funding':'performance']);
+          for(const slot of x.billed.filter(Boolean)) await sql('insert into finance_transaction_account_meetings values(1,$1)',[slot]);
+        }
+        for(const [i,[day,start,end,tour,same,km1,min1,km2,min2]] of (x.neighbours||[]).entries()) {
+          const school=same?10:100+i;
+          await sql(`insert into activities(row_id,activity_season,status,emp_id,school_id,activity_type,date_1,start_time,end_time)
+            values($1,'school_2027','פתוח',1507,$2,$3,$4,$5,$6)`,['other'+i,school,tour==='true'?'סיור':'course',day,start,end]);
+          await sql("insert into fixture_routes values('school-10',$1,$2,$3),($1,'school-10',$4,$5)",['school-'+school,km1,min1,km2,min2]);
+        }
+        const execute=async (correction,decision='approved')=>{
+          await sql('savepoint trial');
+          const start=performance.now();
+          let outcome;
+          try {
+            const response=correction
+              ? await sql("select review_corrected_activity_request('req',$1,false) r",[correction])
+              : await sql("select review_activity_request('req',$1) r",[decision]);
+            outcome=response.rows[0].r.status;
+          } catch(e) {
+            if(!['P0001','55000','42501'].includes(e.code)) throw e;
+            outcome=e.message;
+          }
+          const elapsed=performance.now()-start;
+          await sql('rollback to trial');
+          return [outcome,Math.round(elapsed*100)/100];
+        };
+        const [result,cold]=await execute(null);
+        const samples=[];
+        for(let i=0;i<5;i++) {
+          const [outcome,duration]=await execute(null);
+          assert.equal(outcome,result);
+          samples.push(duration);
+        }
+        const ms=samples.sort((a,b)=>a-b)[2];
+        const corrected=x.correction && version!=='17' ? (await execute(x.correction))[0] : null;
+        if(x.status==='rejected') assert.equal((await execute(null,'rejected'))[0],'rejected');
+        const close=x.status==='already_applied' && version!=='17' ? (await execute(null,'already_applied'))[0] : null;
+        results.push({id:x.id,version,result,ms,cold,samples,corrected,close});
+        await sql('rollback');
+      }
+    }
+    for(const x of cases) t.diagnostic(JSON.stringify(results.filter(r=>r.id===x.id)));
+    assert.equal(results.length,87);
+    const candidate=results.filter(r=>r.version==='candidate');
+    assert.equal(candidate.find(r=>r.id===301).result,'double_meeting_hours_required');
+    for(const id of [291,295,304]) assert.equal(candidate.find(r=>r.id===id).corrected,'approved');
+    for(const id of [288,297,306]) assert.equal(candidate.find(r=>r.id===id).result,'approved');
+    for(const id of [298,302]) assert.equal(candidate.find(r=>r.id===id).close,'already_applied');
+  } finally { await client.end(); }
+});
+
+// Real Chromium and PostgreSQL. No external network or production sessions.
+test('Chromium review to PostgreSQL: edit, preview, commit, attendance', {
+  skip: !connectionString || !process.env.REVIEW_CHROMIUM, timeout:30000
+}, async t=>{
+  assertDisposable(connectionString);
+  const {chromium}=await import('playwright');
+  const {build}=await import('esbuild');
+  const bundle=await build({entryPoints:['frontend/src/screens/edit-requests.js'],format:'iife',
+    globalName:'Review',bundle:true,write:false,logLevel:'silent',define:{'import.meta.env':'{}'}});
+  const db=new Client({connectionString});
+  await db.connect();
+  const browser=await chromium.launch({executablePath:process.env.REVIEW_CHROMIUM,headless:true});
+  try {
+    await installNumberedReview(db);
+    await db.query(`update activities set emp_id=1508 where row_id='other';
+      update activities set date_13=null,date_14=null,date_12='2027-02-08',sessions='12',
+        end_date='2027-02-08',start_time='08:00',end_time='10:00' where row_id='edited';
+      update edit_requests set original_values='{"date_12":"2027-02-08","end_date":"2027-02-08"}',
+        requested_values='{"date_12":"2027-02-15","end_date":"2027-02-15"}'`);
+    const {a,fields}=(await db.query(`select to_jsonb(a) a,r.requested_values::jsonb fields
+      from activities a join edit_requests r on r.source_row_id=a.row_id`)).rows[0];
+    const page=await browser.newPage();
+    page.setDefaultTimeout(5000);
+    await page.route('**/*',route=>route.request().url()==='http://localhost/'
+      ? route.fulfill({contentType:'text/html',body:'<main></main>'}):route.abort());
+    await page.goto('http://localhost/');
+    await page.addScriptTag({content:bundle.outputFiles[0].text});
+    const calls=[];
+    await page.exposeFunction('reviewRPC',async(id,correction,preview)=>{
+      const response=await db.query('select review_corrected_activity_request($1,$2,$3) r',[id,correction,preview]);
+      calls.push(response.rows[0].r.status);
+      return response.rows[0].r;
+    });
+    await page.evaluate(({a,fields})=>{
+      const root=document.querySelector('main');
+      root.innerHTML=Review.renderGroup({request_type:'edit_activity',request_id:'req',status:'pending',
+        activity:a,fields:Object.entries(fields).map(([field_name,new_value])=>({field_name,new_value}))},true,{canCorrect:true});
+      Review.editRequestsScreen.bind({root,api:{
+        previewReviewCorrection:(id,c)=>window.reviewRPC(id,c,true),
+        reviewEditRequest:(id,status,opts)=>window.reviewRPC(id,opts.correction,false)
+      }});
+    },{a,fields});
+    await page.locator('[data-correction] summary').click();
+    await page.locator('[data-slot=date_12] [data-key=start_time]').fill('11:30');
+    const start=performance.now();
+    await page.locator('[data-slot=date_12] [data-key=end_time]').fill('13:30');
+    await page.getByText('בדיקת השיבוץ עברה בהצלחה').waitFor();
+    const ready=performance.now();
+    assert.equal((await db.query('select status from edit_requests')).rows[0].status,'pending');
+    await page.locator('[data-action=approve]').click();
+    await page.locator('[data-correction]').waitFor({state:'detached'});
+    t.diagnostic('Chromium preview including debounce '+Math.round(ready-start)+'ms; approval '+Math.round(performance.now()-ready)+'ms');
+    assert.deepEqual(calls,['validated','approved']);
+    const record=(await db.query("select private.av2_get_instructor_resolved_meetings(1507,'2027-02-15','2027-02-15') m")).rows[0].m;
+    assert.equal(record[0].meeting_id,'edited#12');
+    assert.equal(record[0].start_time,'11:30');
+  } finally { await browser.close(); await db.end(); }
+});
+
+test('impact delta preserves worsened conflicts, acknowledgements, closed evidence and original slots', {skip:!connectionString},async()=>{
+  assertDisposable(connectionString);
+  const db=new Client({connectionString});
+  await db.connect();
+  const sql=(s,args)=>db.query(s,args);
+  try {
+    await installNumberedReview(db);
+    const check=(start,ack=null)=>sql(`select activity_workflow.validate_reviewed_schedule(a,$1,$2)
+      from activities a where row_id='edited'`,[{meeting_time_overrides:{'2027-01-27':{
+        start_time:start,end_time:'11:50'}}},JSON.stringify(ack)]);
+    await assert.rejects(check('10:05'),e=>e.message==='scheduling_conflict_detected'
+      && JSON.parse(e.detail).scheduleBlockers[0].change==='worsened');
+    let warnings;
+    await assert.rejects(check('10:25'),e=>{
+      warnings=JSON.parse(e.detail).scheduleWarnings;
+      return e.message==='existing_schedule_conflicts' && warnings.length===1 && warnings[0].change==='reduced';
+    });
+    await check('10:25',warnings);
+    await assert.rejects(check('10:05',warnings),/scheduling_conflict_detected/);
+    await sql("insert into course_meeting_cancellations values('edited','2026-10-21')");
+    const record=(await sql("select private.av2_get_instructor_resolved_meetings(1507,'2026-10-28','2026-10-28') m")).rows[0].m;
+    assert.equal(record[0].meeting_no,1);
+    assert.equal(record[0].meeting_id,'edited#2');
+    await sql(`insert into attendance_records(course_dashboard_sources,report_date)
+      values('[{"row_id":"edited","meeting_no":14}]','2027-01-27')`);
+    await assert.rejects(check('10:25',warnings),/meeting_already_reported/);
+  } finally { await db.end(); }
 });

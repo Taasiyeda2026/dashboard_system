@@ -75,7 +75,7 @@ function instructorMeetingOccurrences(rows, state, fromDate, toDate = '') {
           activity_name: row?.activity_name || row?.activity || '',
           school: row?.school || '',
           authority: row?.authority || '',
-          meeting_no: meeting.meeting_no, start_time: meeting.start_time, end_time: meeting.end_time
+          meeting_id: meeting.meeting_id, meeting_no: meeting.meeting_no, start_time: meeting.start_time, end_time: meeting.end_time
         });
       });
     });

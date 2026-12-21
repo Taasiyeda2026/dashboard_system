@@ -13,5 +13,8 @@ export function clocksOnDay(activity, date) {
   if (resolved?.length) return resolved;
   const clocks = activity.meeting_time_overrides?.[date]?.by_slot;
   if (!clocks) return [meetingClock(activity, date)];
-  return Object.keys(clocks).map(key => ({ meeting_no: Number(key), ...clocks[key] }));
+  return Object.keys(clocks).map(key => ({
+    meeting_no: Number(key), meeting_id: activity.row_id ? activity.row_id + '#' + key : '',
+    ...clocks[key]
+  }));
 }

@@ -227,3 +227,17 @@ test('new pairs require explicit hours for each slot before approval', async t =
   assert.ok(editor.open && calls.length===0);
   assert.match(editor.querySelector('output').textContent,/שני המפגשים/);
 });
+
+test('only newly created pairs ask for clocks, undo restores single-day hours', () => {
+  const base={date_1:'2099-03-01',date_2:'2099-03-02',date_3:'2099-03-03',
+    date_4:'2099-03-03',start_time:'09:00',end_time:'10:00'};
+  const editor=card(group('x',base,{date_1:'2099-02-28'}));
+  const stop=bindCorrection(editor,async()=>{},()=>{},String);
+  assert.equal(editor.querySelector('[data-slot=date_3] input[type=time]').value,'09:00');
+  change(editor,'[data-key=date_1]','2099-03-02');
+  assert.equal(editor.querySelectorAll('input[type=time]:invalid').length,4);
+  editor.querySelector('[data-undo]').click();
+  assert.equal(editor.querySelectorAll('input[type=time]:invalid').length,0);
+  assert.equal(readCorrection(editor),null);
+  stop();
+});
