@@ -9608,10 +9608,16 @@ export const api = {
       p_original: original, p_note: requestPayload?.note || null
     });
   },
-  previewReviewCorrection: async (p_id, p_correction) => {
+  reviewRequestStatus: async requestId => {
+    const { data, error } = await supabase.from('edit_requests')
+      .select('status').eq('request_id', requestId).single();
+    if (error || !data?.status) throw new Error('edit_requests_read_failed', { cause: error });
+    return data.status;
+  },
+  previewReviewCorrection: async (p_id, p_correction, signal) => {
     const { data, error } = await supabase.rpc('review_corrected_activity_request', {
       p_id, p_correction, p_preview: true
-    });
+    }).abortSignal(signal);
     if (error) throw new Error(error.message, { cause: error });
     return data;
   },

@@ -64,7 +64,22 @@ export function readCorrection(editor) {
 }
 
 export function bindCorrection(editor, preview, reset, describe) {
-  let revision = 0, timer;
+  let revision = 0, timer, controller, queued;
+  async function drain() {
+    if (controller || !queued) return;
+    const { correction, version } = queued;
+    queued = null;
+    controller = new AbortController();
+    try {
+      await preview(correction, controller.signal);
+      if (version === revision) output.textContent = 'בדיקת השיבוץ עברה בהצלחה';
+    } catch (error) {
+      if (version === revision) output.textContent = describe(error);
+    } finally {
+      controller = null;
+      if (queued) void drain();
+    }
+  }
   const output = editor.querySelector('output');
   const history = editor.querySelector('[data-history]');
   if (history) history.onclick = () => {
@@ -77,6 +92,7 @@ export function bindCorrection(editor, preview, reset, describe) {
     reset();
     const version = ++revision;
     clearTimeout(timer);
+    queued = null;
     const input = event.target;
     const last = [...editor.querySelectorAll('[data-slot] input[type=date]')].at(-1);
     const end = editor.querySelector('[data-key=end_date]');
@@ -88,13 +104,9 @@ export function bindCorrection(editor, preview, reset, describe) {
     const correction = readCorrection(editor);
     output.textContent = correction ? 'בודק את השיבוץ…' : '';
     if (!correction) return;
-    timer = setTimeout(async () => {
-      try {
-        await preview(correction);
-        if (version === revision) output.textContent = 'בדיקת השיבוץ עברה בהצלחה';
-      } catch (error) {
-        if (version === revision) output.textContent = describe(error);
-      }
+    timer = setTimeout(() => {
+      queued = { correction, version };
+      void drain();
     }, 300);
   };
   editor.addEventListener('input', change);
@@ -104,5 +116,12 @@ export function bindCorrection(editor, preview, reset, describe) {
       delete input.dataset.previous;
     }
     change(event);
+  };
+  return () => {
+    revision++;
+    clearTimeout(timer);
+    queued = null;
+    controller?.abort();
+    output.textContent = '';
   };
 }

@@ -1,5 +1,13 @@
 # Scheduling System Map
 
+## Corrected request review (2026-12-21)
+
+Each validation builds one private neighbour snapshot per instructor for the
+union of proposed and original dates. Both passes use checks_with_snapshot.
+Manual checks still load their own neighbours. Keep effective_on_days in sync
+with scheduling_effective_meetings and the 35 official date slots when changing
+meeting rules. No snapshot is shared across preview and approval.
+
 ## Manual-only operational workboard (2026-11-26)
 
 The workboard uses saved activity assignments and drafts for status and the
