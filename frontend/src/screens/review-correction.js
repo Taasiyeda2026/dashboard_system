@@ -10,7 +10,7 @@ export function correctionEditor(group) {
   const requested = Object.fromEntries(group.fields.map(f => [f.field_name, f.new_value]));
   const proposed = { ...activity, ...requested };
   const snapshot = Object.fromEntries([...slots, 'start_time','end_time','start_date','end_date','meeting_time_overrides']
-    .map(k => [k, activity[k] ?? null]));
+    .map(k => [k, k === 'meeting_time_overrides' ? (activity[k] ?? {}) : (activity[k] === '' ? null : (activity[k] ?? null))]));
   const input = (key, label, value, type = 'date') =>
     `<label>${label} <input required type="${type}" data-key="${key}" value="${escapeHtml(value)}"></label>`;
   const rows = slots.filter(k => proposed[k]).map(k => {
