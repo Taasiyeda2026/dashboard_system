@@ -1,4 +1,4 @@
-import { meetingClock } from '../meeting-clock.js';
+import { clocksOnDay } from '../meeting-clock.js';
 import { escapeHtml } from './shared/html.js';
 import { mountPhotoConsentWorkspace } from './photo-consent-workspace.js';
 import { bindSummerContactsModalEvents, renderSummerContactsButton } from './shared/summer-contacts-modal.js';
@@ -934,13 +934,17 @@ function buildScheduleRows(rows, state, directory) {
       if (selectedInstructor !== '__all__' && instructor !== selectedInstructor) return;
       const dates = activityDatesInRange(activity, ops.dateFrom, ops.dateTo);
       const targetDates = dates.length ? dates : (getActivityPrimaryDate(activity) ? [getActivityPrimaryDate(activity)] : ['']);
+      const offsets = new Map();
       targetDates.forEach((date) => {
+        const offset = offsets.get(date) || 0;
+        const clock = clocksOnDay(activity,date)[offset] || activity;
+        offsets.set(date,offset+1);
         schedule.push({
           date,
           activity,
           instructor,
-          time: getActivityTimeRange(meetingClock(activity, date)),
-          hasTime: Boolean(getActivityTimeRange(meetingClock(activity, date))),
+          time: getActivityTimeRange(clock),
+          hasTime: Boolean(getActivityTimeRange(clock)),
           quantity: getActivityOperationalQuantity(activity),
           studentCount: getActivityActualParticipantCount(activity)
         });

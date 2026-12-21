@@ -16,18 +16,21 @@ export function correctionEditor(group) {
   const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jerusalem' }).format(new Date());
   const rows = slots.filter(k => proposed[k]).map(k => {
     const date = day(proposed[k]);
-    const past = date < today || (activity[k] && day(activity[k]) < today);
-    const clock = meetingClock(proposed, date);
-    const original = meetingClock(activity, day(activity[k]));
+    const past = activity[k] && day(activity[k]) < today && day(activity[k]) === date;
+    const double = slots.some(other => other !== k && day(proposed[other]) === date);
+    const number = Number(k.slice(5));
+    const needsHours = double && !activity.meeting_time_overrides?.[date]?.by_slot?.[number];
+    const clock = needsHours ? {} : meetingClock(proposed, day(activity[k]), {meeting_no:number});
+    const original = meetingClock(activity, day(activity[k]), {meeting_no:number});
     const cell = (key, value, before, type) => {
       const changed = value !== before;
       return `<td><input aria-label="${{date:'תאריך',start_time:'התחלה',end_time:'סיום'}[type === 'date' ? type : key]} למפגש ${k.slice(5)}"
         type="${type}" data-key="${key}" value="${escapeHtml(value)}" required
-        ${changed ? 'data-requested' : ''} ${past ? 'disabled' : ''}
-        ${type === 'date' ? 'min="' + today + '"' : ''}></td>`;
+        ${changed ? 'data-requested' : ''} ${past && (type === 'date' || !needsHours) ? 'disabled' : ''}
+        ${type === 'date' && date >= today ? 'min="' + today + '"' : ''}></td>`;
     };
-    return `<tr data-slot="${k}" ${past ? 'data-past hidden' : ''}>
-      <th scope="row">${k.slice(5)}</th>
+    return `<tr data-slot="${k}" ${past && !needsHours ? 'data-past hidden' : ''}>
+      <th scope="row">${k.slice(5)}${double ? ' · מפגש כפול' : ''}</th>
       ${cell(k,date,day(activity[k]),'date')}
       ${cell('start_time',time(clock.start_time),time(original.start_time),'time')}
       ${cell('end_time',time(clock.end_time),time(original.end_time),'time')}
@@ -40,6 +43,7 @@ export function correctionEditor(group) {
   return `<details data-correction data-snapshot="${escapeHtml(JSON.stringify(snapshot))}">
     <summary>עריכת הבקשה לפני אישור</summary>
     <p>שינוי שעות בשורת מפגש חל רק עליו. התיקון יישמר עם האישור גם אם התיבה סגורה.</p>
+    ${rows.some(row => row.includes('מפגש כפול')) ? '<p>יש להזין שעת התחלה וסיום לשני המפגשים לפי סדרם. הגדלת הכמות מחייבת אימות רכישה.</p>' : ''}
     <fieldset>${bounds.join(' ')}
     ${rows.some(row => row.includes('data-past')) ? '<button type="button" data-history aria-expanded="false">הצגת מפגשי עבר לקריאה בלבד</button>' : ''}
     <div class="review-scroll"><table><thead><tr><th>מפגש</th><th>תאריך</th><th>התחלה</th><th>סיום</th></tr></thead>
@@ -48,11 +52,28 @@ export function correctionEditor(group) {
     <output aria-live="polite"></output></details>`;
 }
 
+export function missingPairClock(editor) {
+  const groups = new Map();
+  for (const date of editor.querySelectorAll('[data-slot] input[type=date]')) {
+    if (!date.value) continue;
+    if (!groups.has(date.value)) groups.set(date.value, []);
+    groups.get(date.value).push(date.closest('[data-slot]'));
+  }
+  for (const rows of groups.values()) {
+    if (rows.length < 2) continue;
+    for (const row of rows) {
+      const missing = row.querySelector('input[type=time]:enabled:invalid');
+      if (missing) return missing;
+    }
+  }
+  return null;
+}
+
 export function readCorrection(editor) {
   if (!editor) return null;
   const fields = {}, times = {};
   for (const input of editor.querySelectorAll('input')) {
-    if (input.disabled || input.value === input.defaultValue) continue;
+    if (input.disabled || (input.value === input.defaultValue && !input.dataset.confirmed)) continue;
     const row = input.closest('[data-slot]');
     if (row && input.type === 'time') {
       const [start, end] = row.querySelectorAll('input[type=time]');
@@ -94,12 +115,17 @@ export function bindCorrection(editor, preview, reset, describe) {
     clearTimeout(timer);
     queued = null;
     const input = event.target;
+    if (input.type === 'time' && input.closest('[data-slot]')) input.dataset.confirmed = 'true';
     const last = [...editor.querySelectorAll('[data-slot] input[type=date]')].at(-1);
     const end = editor.querySelector('[data-key=end_date]');
     if (input === last && end && end.value === (last.dataset.previous || last.defaultValue)) end.value = last.value;
     if (input === last) last.dataset.previous = last.value;
     for (const field of editor.querySelectorAll('input')) {
       field.toggleAttribute('data-edited', field.value !== field.defaultValue);
+    }
+    if (missingPairClock(editor)) {
+      output.textContent = 'יש להשלים את שעות המפגשים לפני הבדיקה.';
+      return;
     }
     const correction = readCorrection(editor);
     output.textContent = correction ? 'בודק את השיבוץ…' : '';
@@ -114,6 +140,7 @@ export function bindCorrection(editor, preview, reset, describe) {
     for (const input of editor.querySelectorAll('input')) {
       input.value = input.defaultValue;
       delete input.dataset.previous;
+      delete input.dataset.confirmed;
     }
     change(event);
   };

@@ -867,3 +867,4 @@ config.HOTFIX_VERSION += "-edit-three-way-20261220-v1";
 config.HOTFIX_VERSION += "-review-clock-v1";
 config.HOTFIX_VERSION += "-review-clock-v2";
 config.HOTFIX_VERSION += "-review-timeout-20261221-v1";
+config.HOTFIX_VERSION += "-review-slots-20261221-v1";

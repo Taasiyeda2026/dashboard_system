@@ -185,3 +185,45 @@ test('57014 keeps edits and verifies pending status before retry', async t => {
   assert.equal(attempts,2);
   assert.ok(!button.isConnected);
 });
+
+test('numbered doubles preserve both clocks through schedule, attendance and print', () => {
+  const first={start_time:'13:30',end_time:'15:00'};
+  const second={start_time:'15:00',end_time:'16:30'};
+  const a={...first,activity_type:'course',emp_id:1,date_11:'2026-12-20',date_12:'2026-12-20',
+    date_13:'2026-12-22',date_14:'2026-12-22',meeting_time_overrides:{
+      '2026-12-20':{by_slot:{11:first,12:second}},'2026-12-22':{by_slot:{13:first,14:second}}
+    }};
+  assert.deepEqual(schedulingCalendarMeetings(a).map(m=>[m.meeting_no,m.start_time]),
+    [[11,'13:30'],[12,'15:00'],[13,'13:30'],[14,'15:00']]);
+  const rows=buildDashboardAttendanceRows([a]);
+  assert.deepEqual(rows.map(r=>r.startTime),['13:30','15:00','13:30','15:00']);
+  assert.equal(buildWorkScheduleRow(a).sessionsCount,4);
+  assert.equal(buildWorkScheduleRow(a).timeRange.match(/16:30/g).length,2);
+});
+
+test('proposed past date can be corrected without editing unchanged history', () => {
+  const editor=card(group('x',{date_11:'2020-01-01',date_12:'2099-01-01'},{date_12:'2020-01-01'}));
+  assert.ok(editor.querySelector('[data-key=date_11]').disabled);
+  assert.ok(!editor.querySelector('[data-key=date_12]').disabled);
+  change(editor,'[data-key=date_12]','2099-01-02');
+  assert.deepEqual(readCorrection(editor).fields,{date_12:'2099-01-02'});
+});
+
+test('new pairs require explicit hours for each slot before approval', async t => {
+  const g=group('pair',{date_11:'2020-01-01',date_12:'2099-01-01',start_time:'13:30',end_time:'15:00'},
+    {date_12:'2020-01-01',date_13:'2099-01-01',date_14:'2099-01-01',sessions:'14'});
+  const dom=new JSDOM(renderGroup(g,true,{canCorrect:true}));
+  const previous=globalThis.document;
+  globalThis.document=dom.window.document;
+  t.after(()=>{dom.window.close(); if(previous) globalThis.document=previous; else delete globalThis.document;});
+  const calls=[];
+  editRequestsScreen.bind({root:document,api:{async reviewEditRequest(...args){calls.push(args);}}});
+  const button=document.querySelector('[data-action=approve]');
+  const editor=document.querySelector('[data-correction]');
+  const inputs=[...editor.querySelectorAll('input[type=time]')];
+  assert.equal(inputs.length,8);
+  assert.ok(inputs.every(i=>!i.value && !i.disabled));
+  button.click();
+  assert.ok(editor.open && calls.length===0);
+  assert.match(editor.querySelector('output').textContent,/שני המפגשים/);
+});

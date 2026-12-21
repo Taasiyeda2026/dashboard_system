@@ -4,9 +4,22 @@
 
 Each validation builds one private neighbour snapshot per instructor for the
 union of proposed and original dates. Both passes use checks_with_snapshot.
-Manual checks still load their own neighbours. Keep effective_on_days in sync
-with scheduling_effective_meetings and the 35 official date slots when changing
-meeting rules. No snapshot is shared across preview and approval.
+Manual checks still load their own neighbours. No snapshot is shared across
+preview and approval. Both full and scoped expansion use effective_on_days.
+
+The numbered review migration retains single-date clocks. For reviewed pairs,
+meeting_time_overrides[day].by_slot holds both intervals keyed by physical
+date_N position. Slot numbers include gaps and cancellations. Only explicit
+non-overlapping times in order can form a pair. Existing attendance, approved
+completion, assignment history, cancellations and issued or reserved account
+lines protect affected slots. New double dates require an agreement item linked
+to the activity and signed or ordered in Gefen. Sent status alone is insufficient.
+The count of dated slots must match sessions. The billable
+count and duration exclude recorded billing cancellations. A replacement for
+a cancelled meeting can therefore keep the existing funded scope.
+A missing agreement link blocks a double even if the catalogue lists enough
+meetings. Existing travel, availability and scheduling warnings still apply.
+Deploy the database migration and the new readers together.
 
 ## Manual-only operational workboard (2026-11-26)
 

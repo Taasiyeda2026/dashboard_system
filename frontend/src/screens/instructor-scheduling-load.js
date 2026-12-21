@@ -22,7 +22,7 @@ export function activityMeetings(activity = {}, options = {}) {
 
   const rows = Array.from({ length: 35 }, (_, index) => ({
     date: activity[`date_${index + 1}`], meeting_no: index + 1,
-    ...meetingClock(activity, activity[`date_${index + 1}`])
+    ...meetingClock(activity, activity[`date_${index + 1}`], {meeting_no:index+1})
   }))
     .filter((meeting) => meeting.date)
     .filter(notCancelled);

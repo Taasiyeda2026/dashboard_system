@@ -1,4 +1,4 @@
-import { meetingClock } from '../../meeting-clock.js';
+import { clocksOnDay } from '../../meeting-clock.js';
 import { assignedToCurrentInstructor, currentInstructorIds, isoDate } from '../instructor-utils.js';
 import { buildInstructorWorkScheduleRows, sortInstructorWorkScheduleRows } from '../shared/instructor-course-schedule-2027.js';
 import { activityTypeDisplayLabel, normalizeActivityTypeKey } from '../shared/activity-options.js';
@@ -69,13 +69,13 @@ function instructorMeetingOccurrences(rows, state, fromDate, toDate = '') {
     .forEach((row) => {
       instructorActivityMeetingDates(row).forEach((date) => {
         if (date < from || (to && date > to)) return;
-        occurrences.push({
+        for (const meeting of clocksOnDay(row, date)) occurrences.push({
           row,
           date,
           activity_name: row?.activity_name || row?.activity || '',
           school: row?.school || '',
           authority: row?.authority || '',
-          ...meetingClock(row, date, row.resolved_meetings?.find(m => m.meeting_date === date))
+          meeting_no: meeting.meeting_no, start_time: meeting.start_time, end_time: meeting.end_time
         });
       });
     });

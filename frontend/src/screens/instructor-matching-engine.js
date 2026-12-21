@@ -178,9 +178,10 @@ function meetingRows(activity) {
   );
   const dates = Array.isArray(activity.meetings)
     ? activity.meetings
-    : Array.from({ length: 35 }, (_, index) => activity[`date_${index + 1}`])
-      .filter(Boolean)
-      .map((date) => ({ date, start_time: activity.start_time, end_time: activity.end_time }));
+    : Array.from({ length: 35 }, (_, index) => ({
+      date: activity[`date_${index + 1}`], meeting_no: index + 1,
+      start_time: activity.start_time, end_time: activity.end_time
+    })).filter(m => m.date);
   return dates
     .map((value) => typeof value === 'string'
       ? { date: value, start_time: activity.start_time, end_time: activity.end_time }
