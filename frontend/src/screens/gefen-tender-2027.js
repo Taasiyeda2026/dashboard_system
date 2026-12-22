@@ -748,8 +748,8 @@ export async function mountGefenTender(root) {
     const programId = get()?.id || '';
     const histItems = showUnassigned ? [] : historicalAsKnowledgeItems(p.historical_answers, programId);
     const items = showUnassigned ? unassigned : [...(p.knowledge_items || []), ...histItems];
-    const legacy = (p.associations || []).filter(a => Number(a.code) === 706 || a.status === 'היסטורי' || a.status === 'לא נכלל בהגשה');
-    const archive = showUnassigned || !legacy.length ? '' : `<details class="gt-panel" data-historical-associations><summary>שיוכים ושאלונים היסטוריים (${legacy.length})</summary>${legacy.map(a => `<details><summary>${esc(a.code)} · ${esc(BASKETS[a.code] || '')} · ${esc(a.validity || '—')}</summary>${(a.questions || []).map(q => `<p><strong>${esc(q.label || q.id)}</strong></p><div style="white-space:pre-wrap">${esc([answerText(q.answer), answerText(q.answer_extra)].filter(Boolean).join('\n'))}</div>`).join('')}<p><button type="button" data-open-program-sub="questionnaires">לשאלונים הקודמים</button></p></details>`).join('')}</details>`;
+    const legacy = (p.associations || []).filter(a => (a.questions || []).length || Number(a.code) === 706 || a.status === 'היסטורי' || a.status === 'לא נכלל בהגשה');
+    const archive = showUnassigned || !legacy.length ? '' : `<details class="gt-panel" data-historical-associations><summary>שיוכים ושאלונים היסטוריים (${legacy.length})</summary>${legacy.map(a => `<details><summary>${esc(a.code)} · ${esc(BASKETS[a.code] || '')} · ${esc(a.validity || '—')}</summary>${(a.questions || []).map(q => `<p><strong>${esc(q.label || q.id)}</strong></p><div style="white-space:pre-wrap">${esc([answerText(q.answer), answerText(q.answer_extra)].filter(Boolean).join('\n'))}</div>`).join('')}</details>`).join('')}</details>`;
     const programOptions = rows.filter((r) => r.kind === 'program')
       .map((r) => `<option value="${esc(r.id)}">${esc(r.title)}</option>`).join('');
 
@@ -889,8 +889,7 @@ export async function mountGefenTender(root) {
     const evaluation = researchDocument(p.evaluation_research_document, p.number);
     const sections = [
       ['details', 'פרטי התוכנית'],
-      ['ministry', 'שאלוני 22.12 ו־STEM'],
-      ['questionnaires', 'שאלונים קודמים'],
+      ['ministry', 'שאלוני הגשה'],
       ['syllabus', 'סילבוס'],
       ['people', 'מפתחים ומפעילים'],
       ['experience', 'ניסיון והמלצות'],
@@ -936,7 +935,7 @@ export async function mountGefenTender(root) {
         <span class="gt-status" data-gt-status role="status" aria-live="polite"></span>
       </div>
       <div class="gt-dossier-head__actions">
-        ${stemInitialization(row) ? '<button type="button" data-initialize-stem>שיוך לסל 706 ואתחול שאלון STEM</button>' : ''}
+        
         ${requiredAssocs.length ? `<button type="button" data-program-gaps="${esc(row.id)}">${statusText(gapSummary(readiness), readiness.gaps.length ? 'warn' : readiness.reviews.length ? 'info' : 'ok')}</button>` : ''}
         <button type="button" data-chat-import>קליטה מ־ChatGPT</button>
         <button type="button" data-change-history>היסטוריית שינויים</button>
@@ -2657,6 +2656,15 @@ export async function mountGefenTender(root) {
     }
     selected = id;
     programSub = area || saved?.area || 'details';
+    if (programSub === 'questionnaires' && codes.includes(Number(code ?? saved?.code ?? defaultSubmissionCode(row)))) {
+      ministryCode = Number(code ?? saved?.code ?? defaultSubmissionCode(row));
+      programSub = 'ministry';
+    }
+    if (programSub === 'ministry') {
+      const allowed = (row.payload.associations || []).filter(a => codes.includes(Number(a.code)) && (needsSubmission(a) || a.status === 'בתוקף')).map(a => Number(a.code));
+      if (codes.includes(Number(code)) && allowed.includes(Number(code))) ministryCode = Number(code);
+      else if (ministryCode !== 'stem' && !allowed.includes(ministryCode)) ministryCode = allowed[0] || 'stem';
+    }
     stemMode = programSub === 'questionnaires' && (area ? stem : saved?.stem === true && (code === undefined || code === 706));
     tab = programSub === 'questionnaires' && !stemMode ? 'submission' : 'program';
     submissionId = id;
@@ -2758,7 +2766,8 @@ export async function mountGefenTender(root) {
         const id = submissionRow.dataset.submissionRow;
         const current = selectedCodes(rows.find(r => r.id === id).payload).includes(code);
         if (current) ministryCode = code;
-        showDossier(id, !code ? 'details' : current ? 'ministry' : 'questionnaires', code || undefined);
+        if (codes.includes(code)) ministryCode = code;
+        showDossier(id, !code ? 'details' : codes.includes(code) ? 'ministry' : 'questionnaires', code || undefined);
       }
       return;
     }
@@ -2862,7 +2871,7 @@ export async function mountGefenTender(root) {
       draw();
       return;
     }
-    if (t.dataset.dossierToggle === 'ministry') ministryCode = selectedCodes(get().payload)[0] || 112;
+    if (t.dataset.dossierToggle === 'ministry') ministryCode = selectedCodes(get().payload)[0] || (get().payload.associations || []).find(a => codes.includes(Number(a.code)) && a.status === 'בתוקף')?.code || 'stem';
     if (t.matches('[data-dossier-toggle],[data-stem-mode],[data-questionnaire-mode]')) {
       showDossier(selected, t.dataset.dossierToggle || 'questionnaires', t.hasAttribute('data-questionnaire-mode') ? 706 : undefined, t.hasAttribute('data-stem-mode'));
       return;
