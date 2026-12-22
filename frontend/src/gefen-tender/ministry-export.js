@@ -44,11 +44,25 @@ export function report(row, c) {
 }
 export function word(lines) {
   const ns = 'http://schemas.openxmlformats.org/';
+  const links = [];
   const body = lines
     .flatMap((s) => String(s).split(/\r?\n/))
     .map((s, i) => {
       const heading = i === 0 || /^\d+\. /.test(s);
-      return `<w:p><w:pPr><w:bidi/><w:spacing w:after="120"/><w:jc w:val="right"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Arial" w:cs="Arial"/>${heading ? '<w:b/><w:bCs/><w:color w:val="125664"/>' : ''}<w:sz w:val="${i ? 23 : 32}"/><w:szCs w:val="${i ? 23 : 32}"/><w:rtl/></w:rPr><w:t xml:space="preserve">${xml(s)}</w:t></w:r></w:p>`;
+      const runs = s
+        .split(/(https:\/\/think365orgil\.sharepoint\.com\/[^\s<>"']+)/gi)
+        .map((part, index) => {
+          if (index % 2) {
+            const id = 'source' + (links.length + 1);
+            links.push(
+              `<Relationship Id="${id}" Type="${ns}officeDocument/2006/relationships/hyperlink" Target="${xml(part)}" TargetMode="External"/>`,
+            );
+            return `<w:hyperlink r:id="${id}"><w:r><w:rPr><w:color w:val="005F87"/><w:u w:val="single"/><w:rtl/></w:rPr><w:t>פתיחת מקור ${links.length}</w:t></w:r></w:hyperlink>`;
+          }
+          return `<w:r><w:rPr><w:rFonts w:ascii="Arial" w:cs="Arial"/>${heading ? '<w:b/><w:bCs/><w:color w:val="125664"/>' : ''}<w:sz w:val="${i ? 23 : 32}"/><w:szCs w:val="${i ? 23 : 32}"/><w:rtl/></w:rPr><w:t xml:space="preserve">${xml(part)}</w:t></w:r>`;
+        })
+        .join('');
+      return `<w:p><w:pPr>${heading ? '<w:keepNext/>' : ''}<w:bidi/><w:spacing w:after="120"/></w:pPr>${runs}</w:p>`;
     })
     .join('');
   return zipSync({
@@ -58,8 +72,11 @@ export function word(lines) {
     '_rels/.rels': strToU8(
       `<Relationships xmlns="${ns}package/2006/relationships"><Relationship Id="rId1" Type="${ns}officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`,
     ),
+    'word/_rels/document.xml.rels': strToU8(
+      `<Relationships xmlns="${ns}package/2006/relationships">${links.join('')}</Relationships>`,
+    ),
     'word/document.xml': strToU8(
-      `<w:document xmlns:w="${ns}wordprocessingml/2006/main"><w:body>${body}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:bidi/></w:sectPr></w:body></w:document>`,
+      `<w:document xmlns:r="${ns}officeDocument/2006/relationships" xmlns:w="${ns}wordprocessingml/2006/main"><w:body>${body}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:bidi/></w:sectPr></w:body></w:document>`,
     ),
   });
 }
