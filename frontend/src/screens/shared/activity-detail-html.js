@@ -1170,8 +1170,8 @@ function blockViewFooter({ canEdit = false, canDirectEdit = false } = {}) {
   `;
 }
 
-function blockEditActions({ canEdit = false, canDirectEdit = false, canRequestAlternativeEdit = false, canDeleteActivity = false, canRequestDelete = false } = {}) {
-  if (!canEdit && !canDeleteActivity && !canRequestDelete) return '';
+function blockEditActions({ canEdit = false, canDirectEdit = false, canRequestAlternativeEdit = false, canDeleteActivity = false } = {}) {
+  if (!canEdit && !canDeleteActivity) return '';
   const requestOnlyEdit = canEdit && !canDirectEdit;
   return `
     <section class="activity-drawer__section activity-drawer__section--actions" data-mode="edit" hidden>
@@ -1179,7 +1179,6 @@ function blockEditActions({ canEdit = false, canDirectEdit = false, canRequestAl
         ${canEdit ? `<button type="button" class="activity-drawer__action activity-drawer__action--primary" data-action="save-edit">${requestOnlyEdit ? 'שליחת בקשת עריכה לאישור' : 'שמור'}</button>
         <button type="button" class="activity-drawer__action" data-action="cancel-edit">ביטול</button>` : ''}
         ${canRequestAlternativeEdit ? '<button type="button" class="activity-drawer__action" data-action="request-edit">שליחת בקשת עדכון</button>' : ''}
-        ${canRequestDelete ? '<button type="button" class="activity-drawer__action" data-action="request-delete">בקשת מחיקת פעילות</button>' : ''}
         ${canDeleteActivity ? '<button type="button" class="activity-drawer__action activity-drawer__action--danger" data-action="delete-activity">מחיקת פעילות</button>' : ''}
         <p class="ds-activity-edit-status ds-muted" role="status"></p>
       </div>
@@ -1394,7 +1393,7 @@ function activitySchedulingStatusCardHtml(row, { canSchedule = false, planningRo
   </div>`;
 }
 
-function singleForm(row, { settings = {}, privateNote = null, canEdit = false, canDirectEdit = false, canRequestEdit = false, canDeleteActivity = false, canRequestDeleteActivity = false, canRequestAlternativeEdit = false, canSchedule = false, showPrivateNote = false, idx = 0, datesLoading = false, instructorLimited = false, currentInstructorIds = [], currentInstructorName = '', planningRow = null } = {}) {
+function singleForm(row, { settings = {}, privateNote = null, canEdit = false, canDirectEdit = false, canRequestEdit = false, canDeleteActivity = false, canRequestAlternativeEdit = false, canSchedule = false, showPrivateNote = false, idx = 0, datesLoading = false, instructorLimited = false, currentInstructorIds = [], currentInstructorName = '', planningRow = null } = {}) {
   if (instructorLimited && currentInstructorName) {
     const ids = new Set((Array.isArray(currentInstructorIds) ? currentInstructorIds : [currentInstructorIds])
       .map((value) => String(value || '').trim()).filter(Boolean));
@@ -1474,8 +1473,7 @@ function singleForm(row, { settings = {}, privateNote = null, canEdit = false, c
       ${instructorLimited ? '' : blockExtraEditInfo(row, { settings })}
       ${is2027 ? blockContact2027(row, { viewOnly: instructorLimited }) : ''}
       ${blockEditActions({ canEdit, canDirectEdit, canDeleteActivity,
-        canRequestAlternativeEdit: canEdit && canDirectEdit && canRequestAlternativeEdit,
-        canRequestDelete: canRequestDeleteActivity && !canDeleteActivity && !instructorLimited && !row.israa_private_draft })}
+        canRequestAlternativeEdit: canEdit && canDirectEdit && canRequestAlternativeEdit })}
       ${blockViewFooter({ canEdit, canDirectEdit })}
     </form>
   `;
@@ -1509,10 +1507,9 @@ export function activityWorkDrawerHtml(row, opts = {}) {
       canEdit: opts.canEdit === true,
       canDirectEdit: opts.canDirectEdit === true,
       canRequestEdit: opts.canRequestEdit === true,
-      canDeleteActivity: opts.canDeleteActivity === true,
+      canDeleteActivity: opts.canDeleteActivity === true && activityGrant(opts.user, "can_delete_activity"),
       canSchedule: opts.canSchedule === true
     }, { activity: activityRow }),
-    canRequestDeleteActivity: !isReadOnlyActivityRow(activityRow) && activityGrant(opts.user, 'can_request_delete_activity') === true,
     canRequestAlternativeEdit: opts.canRequestEdit === true && opts.user?.role !== 'admin'
   });
   if (mode === 'summary') {

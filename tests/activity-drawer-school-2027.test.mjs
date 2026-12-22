@@ -5,6 +5,7 @@ import { JSDOM } from 'jsdom';
 const { window } = new JSDOM('', { url: 'http://localhost' });
 globalThis.sessionStorage ??= window.sessionStorage;
 globalThis.localStorage ??= window.localStorage;
+globalThis.fetch = async () => Response.json([]);
 const { activityWorkDrawerHtml } = await import('../frontend/src/screens/shared/activity-detail-html.js');
 const { applyActivityDrawerLayoutPipeline } = await import('../frontend/src/activity-drawer-layout-pipeline.js');
 
@@ -63,14 +64,14 @@ test('approval-only editing preserves the current instructor and request actions
   assert.equal(drawer.querySelector('select[name="emp_id"]'), null);
   assert.equal(drawer.querySelector('[data-current-instructor="1"]').textContent, row.instructor_name);
   assert.deepEqual([...drawer.querySelectorAll('.activity-drawer__edit-actions button')].map((button) => button.textContent.trim()), [
-    'שליחת בקשת עריכה לאישור', 'ביטול', 'בקשת מחיקת פעילות'
+    'שליחת בקשת עריכה לאישור', 'ביטול'
   ]);
 });
 
-test('a direct editor without direct delete retains the delete request', () => {
+test('a direct editor without direct delete has no deletion actions', () => {
   const drawer = render(row, { user: { role: 'business_development_manager' }, canEdit: true, canDirectEdit: true });
   assert.equal(drawer.querySelector('select[name="emp_id"]'), null);
-  assert.ok(drawer.querySelector('[data-action="request-delete"]'));
+  assert.equal(drawer.querySelector('[data-action="request-delete"]'), null);
   assert.equal(drawer.querySelector('[data-action="delete-activity"]'), null);
 });
 

@@ -1316,12 +1316,12 @@ function planningRowForActivity(state, row = {}) {
 function activityDrawerContent(row, canSeePrivateNotes, canEdit, canDirectEdit, canRequestEdit, canDeleteActivity, hideEmpIds, hideRowId, hideActivityNo, settings, { datesLoading = false, canSchedule = false, planningRow = null, state = null } = {}) {
   const privateNote = canSeePrivateNotes ? row.private_note || '—' : null;
   const readOnlyArchive = activityPeriodKey(row) === ACTIVITY_SEASON_SCHOOL_2027 && isClosedActivity(row);
-  const canRequestReopen = readOnlyArchive && canRequestEdit && isDelegatedActivityManager(state?.user);
+  const canReopen = readOnlyArchive && canDirectEdit && isDelegatedActivityManager(state?.user);
   return activityWorkDrawerHtml(row, {
     privateNote,
-    canEdit: canEdit && (!readOnlyArchive || canRequestReopen),
-    canDirectEdit: canDirectEdit && !readOnlyArchive,
-    canRequestEdit: canRequestEdit && (!readOnlyArchive || canRequestReopen),
+    canEdit: canEdit && (!readOnlyArchive || canReopen),
+    canDirectEdit: canDirectEdit && (!readOnlyArchive || canReopen),
+    canRequestEdit: canRequestEdit && (!readOnlyArchive || canReopen),
     canDeleteActivity: canDeleteActivity && !readOnlyArchive,
     user: readOnlyArchive ? null : state?.user,
     canSchedule: canSchedule && !readOnlyArchive,

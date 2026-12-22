@@ -1,7 +1,7 @@
 import { ensureSchoolAuthorityCatalogInState } from './school-catalog-bootstrap-hotfix.js';
 import { activeContact, directoryContact } from './screens/shared/school-2027-contact.js';
 import { persistNewClientContact } from './client-contact-persistence.js';
-import { activityGrant, activityKeys, activityUserForPeriod } from './activity-policy.js';
+import { isDelegatedActivityManager, activityGrant, activityKeys, activityUserForPeriod } from './activity-policy.js';
 import { canUpdateClientContacts, canManageClientContacts } from './client-contact-owner.js';
 import { notifyWorkflowChanged } from './notifications/events.js';
 import { state, setSession, clearScreenDataCache } from './state.js';
@@ -66,7 +66,6 @@ const MUTATING_ACTIONS = {
   deleteSchoolContact: true,
   updateUnifiedContactRecord: true,
   submitEditRequest: true,
-  submitDeleteActivityRequest: true,
   restoreActivity: true,
   submitCreateActivityRequest: true,
   reviewEditRequest: true,
@@ -3223,7 +3222,6 @@ function invalidateScreenDataByAction(action) {
     shareIsraaActivity: ['activities:', 'activityDetail:', 'activityDates:', 'week:', 'month:', 'dashboard:', 'exceptions:', 'end-dates', 'operations-management'],
     shareIsraaActivityGroup: ['activities:', 'activityDetail:', 'activityDates:', 'week:', 'month:', 'dashboard:', 'exceptions:', 'end-dates', 'operations-management'],
     submitEditRequest: ['activities:', 'edit-requests'],
-    submitDeleteActivityRequest: ['activities:', 'edit-requests'],
     restoreActivity: ['activities:', 'activityDetail:', 'archive', 'dashboard:', 'week:', 'month:'],
     submitCreateActivityRequest: ['activities:', 'edit-requests'],
     reviewEditRequest: ['edit-requests', 'activities:', 'activityDetail:', 'dashboard:', 'exceptions:', 'activityDates:', 'archive', 'archiveDetail:', 'archiveDates:', 'week:', 'month:'],
@@ -6878,6 +6876,10 @@ async function activityWorkflow(name, args) {
     invalidateScreenDataByAction('reviewEditRequest');
     if (typeof document !== 'undefined') document.dispatchEvent(new CustomEvent('app:edit-requests-updated'));
   }
+  if (name === 'submit_activity_request' && isDelegatedActivityManager(state.user)) {
+    if (data?.status !== 'saved' || !data.row) throw new Error('activity_update_no_row_returned');
+    return { ...data, ok: true, RowID: data.row_id, source_sheet: 'activities', row: normalizeActivityRow(data.row) };
+  }
   return data;
 }
 
@@ -9501,16 +9503,21 @@ export const api = {
       ? { activity: target }
       : { activity: { ...(data || {}), source: target } };
     assertActivityPeriodEditable({ activity: payload.activity, changes: payload.activity });
+    if (isDelegatedActivityManager(state.user)) return api.submitCreateActivityRequest(payload.activity);
     return upsertActivityToSupabase(payload);
   },
   submitCreateActivityRequest: async (activity) => {
-    if (!canSubmitCreateActivityRequestsUser()) throw new Error('forbidden_create_activity_request');
+    if (!canSubmitCreateActivityRequestsUser() && !(isDelegatedActivityManager(state.user) && canAddActivitiesUser())) throw new Error('forbidden_create_activity_request');
     assertActivityPeriodEditable({ activity: activity || {}, changes: activity || {} });
     assertExplicitSchool2027InstructionLanguage(activity || {});
     assertNewActivityHasNoInstructors(activity || {});
     await assertSchoolAuthorityLink(activity || {});
     const values = sanitizeActivityPayloadForSupabase(
       synchronizeStartDateAndFirstMeeting(sanitizeActivityPayload(activity)), { includeRowId: false });
+    if (isDelegatedActivityManager(state.user)) {
+      if (values.status === LEGACY_ACTIVE_STATUS) values.status = OPEN_STATUS;
+      for (const key of ['emp_id','emp_id_2','instructor_name','instructor_name_2']) delete values[key];
+    }
     if (Array.isArray(activity.school_ids)) values.school_ids = activity.school_ids;
     if (Array.isArray(activity.funding_sources)) values.funding_sources = activity.funding_sources;
     return activityWorkflow('submit_activity_request', {
@@ -9518,7 +9525,7 @@ export const api = {
     });
   },
   requestProposalActivity: async (item, language) => {
-    if (!canSubmitCreateActivityRequestsUser()) throw new Error('forbidden_create_activity_request');
+    if (!canSubmitCreateActivityRequestsUser() && !(isDelegatedActivityManager(state.user) && canAddActivitiesUser())) throw new Error('forbidden_create_activity_request');
     return activityWorkflow('submit_activity_request', {p_type:'create_activity',p_row_id:null,
       p_proposal_item:item,p_values:{instruction_language:language}});
   },
@@ -9530,6 +9537,7 @@ export const api = {
     const userRole = String(state?.user?.role || '').trim();
     const canEditDirect = canDirectManageActivitiesUser();
     if (!canEditDirect) throw new Error('forbidden_save_activity');
+    if (isDelegatedActivityManager(state.user)) return api.submitEditRequest(payload);
     const changes = { ...(payload?.changes || {}) };
     const hasPrivateNote = Object.prototype.hasOwnProperty.call(changes, 'operations_private_notes');
     if (hasPrivateNote && userRole !== 'operation_manager') throw new Error('forbidden_private_note');
@@ -9547,20 +9555,13 @@ export const api = {
     return result;
   },
   activityRemovalImpact: async rowId => {
-    if (!activityGrant(state.user,'can_request_delete_activity')) throw new Error('forbidden_delete_activity');
+    if (!activityGrant(state.user,'can_delete_activity')) throw new Error('forbidden_delete_activity');
     return activityWorkflow('activity_removal_impact',{p_row_id:rowId});
   },
-  pendingActivityDeletions: async () => activityGrant(state.user,'can_request_delete_activity')
-    ? activityWorkflow('pending_activity_deletions',{}) : [],
   deleteActivity: async (source_row_id, reason) => {
     if (!activityGrant(state.user,'can_delete_activity')) throw new Error('forbidden_delete_activity');
     if (!reason?.trim()) throw new Error('removal_reason_required');
     return activityWorkflow('archive_activity',{p_row_id:source_row_id,p_reason:reason.trim()});
-  },
-  submitDeleteActivityRequest: async (rowId, reason) => {
-    if (!activityGrant(state.user,'can_request_delete_activity')) throw new Error('forbidden_delete_request');
-    if (!reason?.trim()) throw new Error('removal_reason_required');
-    return activityWorkflow('submit_activity_request',{p_type:'delete_activity',p_row_id:rowId,p_note:reason.trim()});
   },
   restoreActivity: async rowId => {
     if (!activityGrant(state.user,'manage_activity_archive')) throw new Error('forbidden_restore');
@@ -9568,7 +9569,7 @@ export const api = {
   },
   submitEditRequest: async (source_row_id, changes, source_sheet = 'activities') => {
     const requestPayload = (source_row_id && typeof source_row_id === 'object') ? source_row_id : null;
-    if (!canSubmitActivityRequestsUser()) throw new Error('forbidden_submit_edit_request');
+    if (!canSubmitActivityRequestsUser() && !(isDelegatedActivityManager(state.user) && canDirectManageActivitiesUser())) throw new Error('forbidden_submit_edit_request');
     const rowId = String(requestPayload?.source_row_id || source_row_id || '').trim();
     const sourceSheet = String(requestPayload?.source_sheet || source_sheet || 'activities').trim() || 'activities';
     const catalogAwareChanges = { ...(requestPayload?.changes || changes || {}) };
@@ -9588,7 +9589,7 @@ export const api = {
     if (existingInstructorError) throw buildSupabaseMutationError('submitEditRequest', existingInstructorError, 'submit_edit_request_failed');
     if (!existingInstructorRow) throw new Error('activity_not_found_or_forbidden');
     assertActivityPeriodEditable({ activity: existingInstructorRow, changes: syncedChanges });
-    await validateActivityInstructorBindingsOrThrow({ ...existingInstructorRow, ...syncedChanges });
+    if (!isDelegatedActivityManager(state.user)) await validateActivityInstructorBindingsOrThrow({ ...existingInstructorRow, ...syncedChanges });
     const { activityChanges, fundingSources: requestFundingSources } = separateFundingSourceChange(syncedChanges);
     const values = sanitizeActivityPayloadForSupabase(
       synchronizeStartDateAndFirstMeeting(mapMeetingDateFieldNamesToSupabase(activityChanges), existingInstructorRow),
@@ -9600,13 +9601,28 @@ export const api = {
     }
     if (!Object.keys(values).length) throw new Error('no_activity_changes_to_request');
     const original = {};
+    const snapshot = { ...requestPayload?.original, ...mapMeetingDateFieldNamesToSupabase(requestPayload?.original || {}) };
     for (const key of Object.keys(values)) {
-      if (Object.hasOwn(requestPayload?.original || {},key)) original[key] = requestPayload.original[key];
+      if (Object.hasOwn(snapshot,key)) original[key] = snapshot[key];
     }
-    return activityWorkflow('submit_activity_request', {
+    if (isDelegatedActivityManager(state.user) && Object.keys(values).some(k => /^date_\d+$/.test(k))) {
+      const { directPairHours } = await import('./screens/review-correction.js');
+      original.schedule_correction = await directPairHours(existingInstructorRow, values);
+    }
+    const save = () => activityWorkflow('submit_activity_request', {
       p_type: 'edit_activity', p_row_id: rowId, p_values: values,
       p_original: original, p_note: requestPayload?.note || null
     });
+    try { return await save(); } catch (error) {
+      if (error.message !== 'existing_schedule_conflicts' || !isDelegatedActivityManager(state.user)) throw error;
+      const warnings = JSON.parse(error.cause.details).scheduleWarnings;
+      const { scheduleLines } = await import('./screens/edit-requests.js');
+      if (!window.confirm([...scheduleLines(warnings), 'לשמור עם החריגות הקיימות?'].join('\n'))) {
+        throw new Error('activity_save_cancelled');
+      }
+      original.schedule_ack = warnings;
+      return save();
+    }
   },
   reviewRequestStatus: async requestId => {
     const { data, error } = await supabase.from('edit_requests')
@@ -9809,13 +9825,13 @@ export const api = {
   },
   shareIsraaActivityGroup: async (trackingId, proposalItemId, groupNumber) => {
     await waitForSupabaseAuthSession();
-    if (!canAddActivitiesUser()) {
-      if (!canSubmitCreateActivityRequestsUser()) throw new Error('forbidden_create_activity_request');
+    if (!canAddActivitiesUser() || isDelegatedActivityManager(state.user)) {
+      if (!canSubmitCreateActivityRequestsUser() && !(isDelegatedActivityManager(state.user) && canAddActivitiesUser())) throw new Error('forbidden_create_activity_request');
       const result = await activityWorkflow('submit_activity_request', {
         p_type: 'create_activity', p_row_id: null,
         p_group: { tracking: trackingId, item: proposalItemId, number: groupNumber }
       });
-      window.alert('בקשת יצירת הפעילות הועברה לאישור');
+      if (!isDelegatedActivityManager(state.user)) window.alert('בקשת יצירת הפעילות הועברה לאישור');
       return result;
     }
     const { data, error } = await supabase.rpc('share_israa_activity_group', {

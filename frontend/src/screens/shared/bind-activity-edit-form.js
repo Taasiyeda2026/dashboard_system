@@ -675,18 +675,6 @@ export function bindActivityEditForm(contentRoot, {
 
   applyActivityDrawerLayoutPipeline(contentRoot, appState?.clientSettings || {});
 
-  const removalButtons = [...contentRoot.querySelectorAll('[data-action="request-delete"]')];
-  if (removalButtons.length && api.pendingActivityDeletions) {
-    api.pendingActivityDeletions().then(rows => {
-      const ids = new Set(rows.map(row => row.source_row_id));
-      for (const button of removalButtons) {
-        if (!ids.has(button.closest('[data-drawer-form]')?.dataset.rowId)) continue;
-        button.disabled = true;
-        button.textContent = 'בקשת מחיקה ממתינה';
-      }
-    }).catch(() => showToast('טעינת מצב בקשות המחיקה נכשלה','error'));
-  }
-
   async function saveActivityForm(form, request = false) {
     if (blockReadOnlyActivityMutation(form, appState)) return;
     if (form.dataset.saveInFlight === 'yes') {
@@ -964,7 +952,8 @@ export function bindActivityEditForm(contentRoot, {
 
       let requestResult = null;
       if (canDirectEdit) {
-        requestResult = await api.saveActivity(debugPayload);
+        requestResult = await api.saveActivity({ ...debugPayload,
+          original: { ...initialValues, funding_sources: form._originalFunding ?? undefined } });
         if (!requestResult?.row) {
           throw new Error('activity_update_no_row_returned');
         }
@@ -1153,13 +1142,13 @@ export function bindActivityEditForm(contentRoot, {
         void saveActivityForm(form);
         return;
       }
-      const removalButton = ev.target.closest('[data-action="delete-activity"],[data-action="request-delete"]');
+      const removalButton = ev.target.closest('[data-action="delete-activity"]');
       if (removalButton) {
         ev.preventDefault();
         if (blockReadOnlyActivityMutation(form, appState)) return;
         const rowId = String(form.getAttribute('data-row-id') || '').trim();
         if (!rowId) return;
-        removeActivity({api, button:removalButton, rowId, request:removalButton.dataset.action==='request-delete'})
+        removeActivity({api, button:removalButton, rowId})
           .then(async removed => {
             if (!removed) return;
             showToast('הפעילות נמחקה מהדשבורד', 'success', 2400);

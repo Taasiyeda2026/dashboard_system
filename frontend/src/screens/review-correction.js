@@ -176,3 +176,36 @@ export function bindCorrection(editor, preview, reset, describe) {
     output.textContent = '';
   };
 }
+
+// Ask for clocks only when an edit creates a pair. Reuse the review editor's
+// numbered inputs and snapshot so the server can revalidate under lock.
+export async function directPairHours(activity, values) {
+  const proposed = { ...activity, ...values };
+  const pairs = slots.filter(k => proposed[k] && slots.some(other =>
+    other !== k && proposed[other] === proposed[k]
+    && (activity[k] !== proposed[k] || activity[other] !== proposed[other])));
+  if (!pairs.length) return undefined;
+  const dialog = document.createElement('dialog');
+  dialog.dir = 'rtl';
+  const fields = Object.entries(values).map(([field_name,new_value]) => ({ field_name,new_value }));
+  dialog.innerHTML = `<form method="dialog"><h2>שעות למפגש כפול</h2>
+    ${correctionEditor({activity,fields})}
+    <button value="save">שמירה</button>
+    <button value="cancel" formnovalidate>ביטול</button></form>`;
+  const editor = dialog.querySelector('details');
+  editor.open = true;
+  editor.querySelectorAll('summary, p:not([data-pair-hint]), button, fieldset > label').forEach(el => el.remove());
+  for (const row of editor.querySelectorAll('[data-slot]')) {
+    if (!pairs.includes(row.dataset.slot)) { row.remove(); continue; }
+    row.querySelector('input[type=date]').disabled = true;
+    for (const input of row.querySelectorAll('input[type=time]')) input.dataset.confirmed = 'yes';
+  }
+  document.body.append(dialog);
+  try {
+    const closed = new Promise(resolve => dialog.addEventListener('close', resolve, {once:true}));
+    dialog.showModal();
+    await closed;
+    if (dialog.returnValue !== 'save') throw new Error('activity_save_cancelled');
+    return readCorrection(editor);
+  } finally { dialog.remove(); }
+}

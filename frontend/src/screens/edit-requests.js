@@ -207,7 +207,7 @@ function availabilityLine(w, times) {
     w.lateMinutes > 0 && `${w.lateMinutes} דקות אחרי סיום הזמינות`].filter(Boolean).join(' · ');
 }
 
-function scheduleLines(rows) {
+export function scheduleLines(rows) {
   const changes = {
     unchanged: 'חפיפה קיימת ללא שינוי', reduced: 'חפיפה קיימת שהצטמצמה',
     worsened: 'חפיפה שהוחמרה', new: 'חפיפה חדשה', changed: 'שעות החפיפה השתנו',

@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 
 const root = new URL('../', import.meta.url);
 const migrationUrl = new URL('supabase/migrations/20261029221500_allow_admin_operations_remove_approved_activities.sql', root);
-const frontendUrl = new URL('frontend/src/activity-performance-runtime.js', root);
+const frontendUrl = new URL('frontend/src/activity-removal.js', root);
 
 test('admin and operation_manager may soft-remove activities with protected evidence', async () => {
   const sql = await readFile(migrationUrl, 'utf8');
@@ -32,9 +32,12 @@ test('approval, attendance, financial and coordination history is not destroyed'
   assert.match(sql, /delete from public\.activities/);
 });
 
-test('both privileged roles see the audit-safe confirmation and other permissions remain gated', async () => {
+test('only the admin sees the audit-safe confirmation and other permissions remain gated', async () => {
   const [sql, frontend] = await Promise.all([readFile(migrationUrl, 'utf8'), readFile(frontendUrl, 'utf8')]);
-  assert.match(frontend, /const privilegedDeleting = \['admin', 'operation_manager'\]/);
+  const { activityGrant } = await import('../frontend/src/activity-policy.js');
+  for (const role of ['admin','operation_manager','activities_manager','finance']) {
+    assert.equal(activityGrant({role},'can_delete_activity'),role==='admin');
+  }
   assert.match(frontend, /גם אישורים, נוכחות ונתוני כספים קיימים יישמרו/);
   assert.match(sql, /errcode = '23503'/);
   assert.match(frontend, /הסרה אינה מבטלת הודעה שכבר נשלחה לבית הספר/);

@@ -7,8 +7,8 @@ const keys = ['view_activities','can_edit_direct','can_add_activity','can_reques
   'can_request_create_activity','can_review_requests','can_delete_activity',
   'can_request_delete_activity','can_approve_delete_activity','manage_activity_archive'];
 for (const [role,bits] of Object.entries({
-  admin:'1111111111',operation_manager:'1110011100',business_development_manager:'1100100100',
-  activities_manager:'1001100100',domain_manager:'1001100100',finance:'1001000100',
+  admin:'1111111111',operation_manager:'1110010000',business_development_manager:'1100100000',
+  activities_manager:'1001100000',domain_manager:'1001100000',finance:'1001000000',
   authorized_user:'1000000000',instructor:'0000000000'
 })) test('effective activity permissions for '+role, () => {
   assert.deepEqual([...activityKeys].sort(), [...keys].sort());
