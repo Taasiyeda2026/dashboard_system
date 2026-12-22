@@ -12,9 +12,9 @@ const ITEM_TWO = '20000000-0000-4000-8000-000000000002';
 function dependencySource(pathname) {
   if (pathname.endsWith('/supabase-client.js')) return `
     const chain = (table) => {
-      const api = { select: () => api, eq: () => api, is: () => api, order: () => api, limit: () => api,
+      const api = { select: () => api, in: () => api, eq: () => api, is: () => api, order: () => api, limit: () => api,
         maybeSingle: async () => ({ data: window.__proposal, error: null }),
-        then: (resolve) => resolve({ data: table === 'proposal_agreement_items' ? window.__items : window.__activities, error: null }) };
+        then: (resolve) => resolve({ data: table === 'lists' ? [{list_id:347,activity_name:'חללית בראשית'}] : table === 'proposal_agreement_items' ? window.__items : window.__activities, error: null }) };
       return api;
     };
     export const supabase = {
@@ -26,8 +26,14 @@ function dependencySource(pathname) {
       }
     };
   `;
-  if (pathname.endsWith('/state.js')) return 'export const state = { user: { role: "admin" } }; export function clearScreenDataCache() { window.__cacheClears = (window.__cacheClears || 0) + 1; }';
-  if (pathname.endsWith('/permissions.js')) return 'export function canAddActivityDirect() { return true; }';
+  if (pathname.endsWith('/state.js')) return 'export const state = { user: window.__actor || { role: "admin" } }; export function clearScreenDataCache() { window.__cacheClears = (window.__cacheClears || 0) + 1; }';
+  if (pathname.endsWith('/activity-policy.js')) return 'export const isDelegatedActivityManager = user => user.user_id === "6000";';
+  if (pathname.endsWith('/api.js')) return `export const api = {requestProposalActivity: async (item,language,workshop) => {
+    window.__sent = {item,language,workshop};
+    window.__activities = [{proposal_item_id:item,proposal_item_sequence:1}];
+    return {created_count:1};
+  }};`;
+  if (pathname.endsWith('/permissions.js')) return 'export function canRequestCreateActivity(){return false;} export function canAddActivityDirect() { return true; }';
   if (pathname.endsWith('/screens/shared/toast.js')) return 'export function showToast(message, type) { (window.__toasts ||= []).push({ message, type }); }';
   if (pathname.endsWith('/screens/shared/html.js')) return 'export function escapeHtml(value) { return String(value); }';
   return null;
@@ -95,11 +101,11 @@ function item(id, quantity, name) {
 
 test('domain Y keeps one lifecycle-safe RPC across rerender, close/reopen while pending, quantities, and repeated clicks', async (t) => {
   const { server, origin } = await startServer();
-  const browser = await chromium.launch({ headless: true });
+  const browser = await chromium.launch({ headless: true, executablePath:process.env.REVIEW_CHROMIUM });
   t.after(async () => { await browser.close(); server.close(); server.closeAllConnections(); });
   const page = await browser.newPage();
   const requests = [];
-  await page.route('**/rest/v1/rpc/create_activity_from_proposal_item', async (route) => {
+  await page.route('**/rest/v1/rpc/create_activity_from_proposal_item_with_language', async (route) => {
     requests.push({ body: route.request().postDataJSON() });
     await new Promise((resolve) => setTimeout(resolve, 700));
     await page.evaluate((itemId) => {
@@ -119,10 +125,11 @@ test('domain Y keeps one lifecycle-safe RPC across rerender, close/reopen while 
   });
 
   assert.equal(await page.locator('[data-create-activity-from-proposal-item]').count(), 2);
-  assert.equal(await page.locator(`[data-create-activity-from-proposal-item="${ITEM_ONE}"]`).textContent(), 'יצירת 2 פעילויות');
+  assert.equal((await page.locator(`[data-create-activity-from-proposal-item="${ITEM_ONE}"]`).textContent()).trim(), 'יצירת 2 פעילויות');
   assert.equal(await page.locator(`[data-create-activity-from-proposal-item="${ITEM_TWO}"]`).isDisabled(), true);
   assert.equal(await page.locator('[data-domain-sentinel]').textContent(), 'domain');
 
+  await page.locator('[data-proposal-item-language]').first().selectOption('he');
   await page.evaluate((id) => {
     const root = document.querySelector('[data-pa-proposal-detail]');
     const host = root.querySelector('[data-proposal-activity-creator-host]');
@@ -136,7 +143,7 @@ test('domain Y keeps one lifecycle-safe RPC across rerender, close/reopen while 
 
   await page.waitForTimeout(180);
   assert.equal(requests.length, 1);
-  assert.deepEqual(requests[0].body, { p_proposal_item_id: ITEM_ONE });
+  assert.deepEqual(requests[0].body, { p_proposal_item_id: ITEM_ONE, p_instruction_language:'he' });
   assert.equal(await page.locator(`[data-create-activity-from-proposal-item="${ITEM_ONE}"]`).isDisabled(), true);
 
   await page.evaluate(({ proposalId }) => {
@@ -151,7 +158,7 @@ test('domain Y keeps one lifecycle-safe RPC across rerender, close/reopen while 
   const reopenedButton = page.locator(`[data-create-activity-from-proposal-item="${ITEM_ONE}"]`);
   assert.equal(await page.locator('[data-domain-sentinel]').textContent(), 'reopened');
   assert.equal(await reopenedButton.isDisabled(), true);
-  assert.equal(await reopenedButton.textContent(), 'יוצר פעילויות…');
+  assert.equal((await reopenedButton.textContent()).trim(), 'שומר…');
 
   await page.evaluate((id) => {
     const button = document.querySelector(`[data-create-activity-from-proposal-item="${id}"]`);
@@ -164,14 +171,14 @@ test('domain Y keeps one lifecycle-safe RPC across rerender, close/reopen while 
   await page.waitForFunction(() => window.__cacheClears === 1);
   await page.waitForFunction((id) => {
     const button = document.querySelector(`[data-create-activity-from-proposal-item="${id}"]`);
-    return button && button.disabled && button.textContent === '3 פעילויות נוצרו';
+    return button && button.disabled && button.textContent.trim() === '3 פעילויות נוצרו';
   }, ITEM_ONE);
   assert.equal(requests.length, 1);
 });
 
 test('domain E does not expose the general activity creator and leaves the separate domain host untouched', async (t) => {
   const { server, origin } = await startServer();
-  const browser = await chromium.launch({ headless: true });
+  const browser = await chromium.launch({ headless: true, executablePath:process.env.REVIEW_CHROMIUM });
   t.after(async () => { await browser.close(); server.close(); server.closeAllConnections(); });
   const page = await browser.newPage();
 
@@ -187,11 +194,11 @@ test('domain E does not expose the general activity creator and leaves the separ
 
 test('failed Y proposal RPC survives replacement and restores the exact quantity action for retry', async (t) => {
   const { server, origin } = await startServer();
-  const browser = await chromium.launch({ headless: true });
+  const browser = await chromium.launch({ headless: true, executablePath:process.env.REVIEW_CHROMIUM });
   t.after(async () => { await browser.close(); server.close(); server.closeAllConnections(); });
   const page = await browser.newPage();
   let calls = 0;
-  await page.route('**/rest/v1/rpc/create_activity_from_proposal_item', async (route) => {
+  await page.route('**/rest/v1/rpc/create_activity_from_proposal_item_with_language', async (route) => {
     calls += 1;
     await new Promise((resolve) => setTimeout(resolve, 180));
     await route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ message: 'rpc failed' }) });
@@ -201,6 +208,7 @@ test('failed Y proposal RPC survives replacement and restores the exact quantity
     proposalDomain: 'Y'
   });
 
+  await page.locator('[data-proposal-item-language]').selectOption('he');
   await page.evaluate(() => {
     document.querySelector('[data-create-activity-from-proposal-item]').click();
     document.querySelector('[data-pa-proposal-detail]').removeAttribute('data-proposal-activity-loaded');
@@ -209,9 +217,26 @@ test('failed Y proposal RPC survives replacement and restores the exact quantity
 
   await page.waitForFunction(() => window.__toasts.some((entry) => entry.type === 'error'));
   const button = page.locator(`[data-create-activity-from-proposal-item="${ITEM_ONE}"]`);
+  await page.waitForSelector('[data-create-activity-from-proposal-item]:enabled');
   assert.equal(await button.isEnabled(), true);
-  assert.equal(await button.textContent(), 'יצירת 3 פעילויות');
+  assert.equal((await button.textContent()).trim(), 'יצירת 3 פעילויות');
+  await page.locator('[data-proposal-item-language]').selectOption('he');
   await button.click();
   await page.waitForFunction(() => window.__toasts.filter((entry) => entry.type === 'error').length === 2);
   assert.equal(calls, 2);
+});
+
+test('Eden selects a catalog workshop without altering the commercial item', async t => {
+  const {server,origin}=await startServer();
+  const browser=await chromium.launch({executablePath:process.env.REVIEW_CHROMIUM});
+  t.after(async()=>{await browser.close();server.close();server.closeAllConnections();});
+  const page=await browser.newPage({viewport:{width:390,height:820}});
+  await page.addInitScript(()=>{window.__actor={role:'operation_manager',user_id:'6000'};});
+  await installFixture(page,origin,{items:[{...item(ITEM_ONE,1,'סדנאות חלל'),item_type:'סדנה'}]});
+  await page.selectOption('[data-proposal-item-language]','he');
+  await page.selectOption('[data-workshop-catalog]','347');
+  await page.click('[data-create-activity-from-proposal-item]');
+  await page.waitForFunction(()=>window.__cacheClears===1);
+  assert.deepEqual(await page.evaluate(()=>window.__sent),{item:ITEM_ONE,language:'he',workshop:'347'});
+  await page.waitForFunction(()=>document.querySelector('[data-create-activity-from-proposal-item]')?.textContent.trim()==='הפעילות נוצרה');
 });

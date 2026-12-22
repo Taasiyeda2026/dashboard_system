@@ -6876,7 +6876,7 @@ async function activityWorkflow(name, args) {
     invalidateScreenDataByAction('reviewEditRequest');
     if (typeof document !== 'undefined') document.dispatchEvent(new CustomEvent('app:edit-requests-updated'));
   }
-  if (name === 'submit_activity_request' && isDelegatedActivityManager(state.user)) {
+  if (name === 'submit_activity_request' && args.p_type !== 'delete_activity' && isDelegatedActivityManager(state.user)) {
     if (data?.status !== 'saved' || !data.row) throw new Error('activity_update_no_row_returned');
     return { ...data, ok: true, RowID: data.row_id, source_sheet: 'activities', row: normalizeActivityRow(data.row) };
   }
@@ -9524,10 +9524,10 @@ export const api = {
       p_type: 'create_activity', p_row_id: null, p_values: values, p_note: activity.request_note || null
     });
   },
-  requestProposalActivity: async (item, language) => {
+  requestProposalActivity: async (item, language, workshopListId) => {
     if (!canSubmitCreateActivityRequestsUser() && !(isDelegatedActivityManager(state.user) && canAddActivitiesUser())) throw new Error('forbidden_create_activity_request');
     return activityWorkflow('submit_activity_request', {p_type:'create_activity',p_row_id:null,
-      p_proposal_item:item,p_values:{instruction_language:language}});
+      p_proposal_item:item,p_original:workshopListId ? {workshop_list_id:workshopListId} : {},p_values:{instruction_language:language}});
   },
   /** מקבל אובייקט מלא (כולל source_sheet, changes) או חתימה ישנה (id, changes). */
   saveActivity: async (a, b) => {
@@ -9554,8 +9554,12 @@ export const api = {
     }
     return result;
   },
+  requestActivityRemoval: async (rowId,reason) => {
+    if (!activityGrant(state.user,'can_request_delete_activity')) throw new Error('forbidden_request');
+    return activityWorkflow('submit_activity_request',{p_type:'delete_activity',p_row_id:rowId,p_note:reason});
+  },
   activityRemovalImpact: async rowId => {
-    if (!activityGrant(state.user,'can_delete_activity')) throw new Error('forbidden_delete_activity');
+    if (!activityGrant(state.user,'can_request_delete_activity')) throw new Error('forbidden_delete_activity');
     return activityWorkflow('activity_removal_impact',{p_row_id:rowId});
   },
   deleteActivity: async (source_row_id, reason) => {
@@ -9614,10 +9618,13 @@ export const api = {
       p_original: original, p_note: requestPayload?.note || null
     });
     try { return await save(); } catch (error) {
-      if (error.message !== 'existing_schedule_conflicts' || !isDelegatedActivityManager(state.user)) throw error;
-      const warnings = JSON.parse(error.cause.details).scheduleWarnings;
-      const { scheduleLines } = await import('./screens/edit-requests.js');
-      if (!window.confirm([...scheduleLines(warnings), 'לשמור עם החריגות הקיימות?'].join('\n'))) {
+      if (!isDelegatedActivityManager(state.user)) throw error;
+      let report;
+      try { report = JSON.parse(error.cause?.details); } catch { throw error; }
+      const {scheduleWarnings:warnings, scheduleBlockers:blockers} = report || {};
+      if (!blockers?.length && !(error.message === 'existing_schedule_conflicts' && warnings?.length)) throw error;
+      const { confirmDirectSchedule } = await import('./screens/edit-requests.js');
+      if (!await confirmDirectSchedule({blockers,warnings})) {
         throw new Error('activity_save_cancelled');
       }
       original.schedule_ack = warnings;

@@ -241,3 +241,28 @@ test('network errors leave the editor open and never invoke saved callback', asy
   await f.controller.submit();
   assert.equal(f.saved.length, 0); assert.ok(f.editor().error); assert.equal(f.editor().busy, '');
 });
+
+test('grouped warnings hide technical keys and preserve original acknowledgements', () => {
+  const editor=createManualOperation(activity);
+  const warnings=['2026-11-04','2026-11-11','2026-11-11'].map(date=>({
+    code:'scheduling_conflict_detected',date,school:'אלון',activityName:'חלל',
+    otherActivity:'ACT-a5371c24-314d-45d6-b12d-3569113addd6'
+  }));
+  editor.preview={...ready,warnings};
+  const html=manualOperationsDialogHtml({courseSchedulingManualOperation:editor});
+  assert.doesNotMatch(html,/ACT-|a5371c24|scheduling_conflict_detected|<details open/);
+  assert.match(html,/<summary>[^<]*אלון[^<]*חלל[^<]*\(2\)<\/summary>/);
+  assert.equal(warnings.length,3);
+  assert.equal(canCommitManualOperation(editor),false);
+});
+
+test('two official slots on the same date require both clocks',()=>{
+  const row={...activity,date_2:activity.date_1,emp_id:1507};
+  assert.throws(()=>manualOperationPayload(createManualOperation(row)),/proposed_dates_invalid/);
+  row.meeting_time_overrides={[row.date_1]:{by_slot:{
+    1:{start_time:'08:15',end_time:'09:45'},2:{start_time:'10:00',end_time:'11:30'}
+  }}};
+  const editor=createManualOperation(row);
+  assert.equal(manualOperationPayload(editor).p_meetings,null);
+  assert.match(manualOperationsDialogHtml({courseSchedulingManualOperation:editor}),/10:00–11:30/);
+});

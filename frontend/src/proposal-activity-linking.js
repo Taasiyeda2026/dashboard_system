@@ -116,7 +116,7 @@ function injectStyles() {
       font-size: .76rem;
     }
     .proposal-activity-creator__language { min-width: 112px; padding: 7px; border: 1px solid var(--ds-border, #d7dde5); border-radius: 8px; background: #fff; font: inherit; font-size: .82rem; }
-    .proposal-activity-creator__actions { display: flex; gap: 8px; align-items: center; }
+    .proposal-activity-creator__actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
     .proposal-activity-creator__button {
       min-width: 138px;
       border: 0;
@@ -192,6 +192,11 @@ async function readProposalForDetail(root) {
   return data || null;
 }
 
+function needsWorkshop(item) {
+  return (isDelegatedActivityManager(state.user) || state.user?.role === 'admin') && ['סדנה','workshop'].includes(clean(item.item_type).toLowerCase())
+    && !item.list_id && !clean(item.activity_no) && !clean(item.gefen_number);
+}
+
 async function readProposalActivityData(proposalId) {
   const [{ data: items, error: itemsError }, { data: activities, error: activitiesError }] = await Promise.all([
     supabase
@@ -206,7 +211,16 @@ async function readProposalActivityData(proposalId) {
   ]);
   if (itemsError) throw itemsError;
   if (activitiesError) throw activitiesError;
+  let workshops = [];
+  if (items?.some(needsWorkshop)) {
+    const {data,error} = await supabase.from('lists')
+      .select('list_id,activity_name,label_he,label,active,is_active')
+      .eq('category','activity_names').in('activity_type',['workshop','סדנה']).order('activity_name');
+    if (error) throw error;
+    workshops = (data || []).filter(w => (w.is_active ?? w.active ?? true) && (w.activity_name || w.label_he || w.label));
+  }
   return {
+    workshops,
     items: Array.isArray(items) ? items : [],
     activities: Array.isArray(activities) ? activities : []
   };
@@ -263,17 +277,23 @@ function bindProposalCreatorHost(root, host) {
     const proposalItemId = clean(button.getAttribute('data-create-activity-from-proposal-item'));
     if (!UUID_RE.test(proposalItemId) || pendingProposalItemIds.has(proposalItemId)) return;
 
+    const item = button.closest('[data-proposal-item-id]');
+    const languageSelect = item?.querySelector('[data-proposal-item-language]');
+    const language = languageSelect?.value || '';
+    const catalog = item?.querySelector('[data-workshop-catalog]');
+    if (catalog && !catalog.value) {
+      catalog.focus();
+      return toast('יש לבחור סדנה מהקטלוג','error');
+    }
+    if (!['he', 'ar'].includes(language)) {
+      languageSelect?.focus();
+      return toast('יש לבחור שפת הדרכה: עברית או ערבית','error');
+    }
     pendingProposalItemIds.add(proposalItemId);
     button.disabled = true;
     button.textContent = 'יוצר פעילויות…';
 
     try {
-      const languageSelect = button.closest('[data-proposal-item-id]')?.querySelector('[data-proposal-item-language]');
-      const language = languageSelect?.value || '';
-      if (!['he', 'ar'].includes(language)) {
-        languageSelect?.focus();
-        throw new Error('יש לבחור שפת הדרכה: עברית או ערבית');
-      }
       if (!canAddActivityDirect(state.user)) {
         if (!canRequestCreateActivity(state.user)) throw new Error('forbidden_create_activity_request');
         const { api } = await import('./api.js');
@@ -281,8 +301,8 @@ function bindProposalCreatorHost(root, host) {
         toast(outcome.duplicate ? 'כבר קיימת בקשת יצירה' : 'בקשת היצירה נשלחה לאישור');
         return;
       }
-      const { data: result, error } = isDelegatedActivityManager(state.user)
-        ? { data: await (await import('./api.js')).api.requestProposalActivity(proposalItemId, language) }
+      const { data: result, error } = (isDelegatedActivityManager(state.user) || catalog)
+        ? { data: await (await import('./api.js')).api.requestProposalActivity(proposalItemId, language, catalog?.value) }
         : await supabase.rpc('create_activity_from_proposal_item_with_language', {
         p_proposal_item_id: proposalItemId,
         p_instruction_language: language
@@ -297,6 +317,13 @@ function bindProposalCreatorHost(root, host) {
     } catch (error) {
       console.error('[proposal-activity-create]', error);
       const message = String(error?.message || '');
+      const guidance = {
+        proposal_item_catalog_link_required:'יש לקשר את שורת ההצעה לפעילות פעילה בקטלוג.',
+        existing_activity_submission:'כבר קיימת העברה לשורה זו. יש לבדוק את הפעילויות והבקשות הקיימות.',
+        pending_activity_overlap:'קיימת בקשה פתוחה לשורה זו. יש לבדוק את הבקשה לפני העברה.',
+        proposal_changed:'פרטי ההצעה השתנו. יש לפתוח אותה מחדש.'
+      };
+      if (Object.hasOwn(guidance,message)) return toast(guidance[message],'error');
       toast(/יש לבחור שפת הדרכה|instruction_language_required|activities_school_2027_explicit_language_required/.test(message)
         ? 'יש לבחור שפת הדרכה: עברית או ערבית'
         : 'יצירת הפעילויות נכשלה. נא לנסות שוב או לפנות למנהל המערכת.', 'error');
@@ -347,6 +374,10 @@ function renderProposalCreator(root, proposal, data) {
             ${createdMeta ? `<span class="proposal-activity-creator__meta">${escapeHtml(createdMeta)}</span>` : ''}
           </div>
           <div class="proposal-activity-creator__actions"${canCreateActivitiesFromProposal() ? '' : ' hidden'}>
+            ${!complete && needsWorkshop(item) ? `<select class="proposal-activity-creator__language" style="max-width:100%" data-workshop-catalog aria-label="סדנה מהקטלוג">
+              <option value="">בחירת סדנה מהקטלוג</option>
+              ${data.workshops.map(w => `<option value="${escapeHtml(String(w.list_id))}">${escapeHtml(w.activity_name || w.label_he || w.label)}</option>`).join('')}
+            </select>` : ''}
             <select class="proposal-activity-creator__language" data-proposal-item-language aria-label="שפת הדרכה עבור ${escapeHtml(clean(item.item_name))}" ${complete || pending || !canCreateActivitiesFromProposal() ? "disabled" : ""}>
               <option value="">שפת הדרכה</option>
               <option value="he">עברית</option>

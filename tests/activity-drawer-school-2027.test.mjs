@@ -55,7 +55,7 @@ test('the admin sees the current instructor and opens the protected scheduling f
   assert.equal(drawer.querySelector('[data-current-instructor="1"]').textContent, row.instructor_name);
   assert.ok(drawer.querySelector('[data-open-activity-scheduling]'));
   assert.deepEqual([...drawer.querySelectorAll('.activity-drawer__edit-actions button')].map((button) => button.textContent.trim()), [
-    'שמור', 'ביטול', 'מחיקת פעילות'
+    'שמור', 'ביטול', 'בקשת מחיקה', 'מחיקת פעילות'
   ]);
 });
 
