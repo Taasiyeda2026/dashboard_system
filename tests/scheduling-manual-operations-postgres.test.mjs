@@ -1339,6 +1339,15 @@ test('review 301 and 304: slot clocks, purchase, reporting, billing and retry', 
     const resolved=(await sql("select private.av2_get_instructor_resolved_meetings(1507,'2026-12-20','2026-12-22') m")).rows[0].m;
     assert.deepEqual(resolved.map(m=>[m.meeting_no,m.start_time]),[[11,'13:30'],[12,'15:00'],[13,'13:30'],[14,'15:00']]);
     assert.deepEqual(resolved.map(m=>m.meeting_id),['edited#11','edited#12','edited#13','edited#14']);
+    const identity=await readFile(new URL('../supabase/migrations/20261222170000_activity_series_identity.sql',import.meta.url),'utf8');
+    await sql(identity.slice(0,identity.indexOf('-- Derive historical clocks')));
+    // An old double-day clock can survive a move. A matching clock alone
+    // must never permit attendance for the old day.
+    await sql('begin');
+    try{
+      await sql("update activities set date_14='2026-12-23' where row_id='edited'");
+      await assert.rejects(sql(report,[14,'15:00','16:30']),/invalid_meeting_slot/);
+    }finally{await sql('rollback');}
     await sql("insert into fixture_closed_months values(1507,'2026-12')");
     await assert.rejects(sql(report,[13,'13:30','15:00']),/attendance_month_locked/);
     await sql("delete from fixture_closed_months");
@@ -1778,4 +1787,78 @@ test('direct series edits preserve history and deletion requests are distinct fr
     assert.equal((await review()).rows[0].r.status,'rejected');
     assert.equal((await sql("select status from activities where row_id='edited'")).rows[0].status,'פתוח');
   } finally { await client.end(); }
+});
+
+test('admin and delegated series changes retain history and enforce physical meeting identity', {skip:!connectionString}, async t=>{
+  assertDisposable(connectionString);
+  const db=new Client({connectionString});
+  await db.connect();
+  const sql=(q,args)=>db.query(q,args);
+  const migration=name=>readFile(new URL('../supabase/migrations/'+name+'.sql',import.meta.url),'utf8');
+  try{
+    await installNumberedReview(db);
+    await installDirectPolicy(db);
+    const workflow=await migration('20261215131500_activity_role_requests');
+    await sql(workflow.match(/create function activity_workflow\.guard_write[\s\S]*?execute function activity_workflow\.guard_write\(\);/)[0]);
+    const closure=await migration('20261218125946_separate_activity_closure_and_deletion');
+    await sql(closure.match(/do \$guard\$[\s\S]*?end \$guard\$;/)[0]);
+    await sql(`update activities set emp_id=null where row_id='edited';
+      insert into attendance_records(activity_row_id,report_date,meeting_no,emp_id)
+      values('edited','2026-10-21',1,1507)`);
+    async function measure(label){
+      if(!process.env.MEASURE_OPERATIONS)return;
+      const samples=[];
+      for(let i=-5;i<60;i++){
+        await sql('begin; set local role authenticated');
+        try{
+          const start=performance.now();
+          await sql(change);
+          if(i>=0)samples.push(performance.now()-start);
+        }finally{await sql('rollback');}
+      }
+      samples.sort((a,b)=>a-b);
+      t.diagnostic([label,'series',...[samples.reduce((a,b)=>a+b)/60,(samples[29]+samples[30])/2,samples[56],samples[59]].map(n=>n.toFixed(3))].join(' '));
+    }
+    const change="update activities set start_time='10:15',end_time='11:55' where row_id='edited'";
+    await measure('before');
+    await sql('begin; set local role authenticated');
+    await sql(change);
+    assert.deepEqual((await sql("select meeting_time_overrides from activities where row_id='edited'")).rows[0].meeting_time_overrides,{});
+    await sql('rollback');
+    await sql((await migration('20261222170000_activity_series_identity')).replaceAll('statement_timestamp()', "timestamptz '2026-12-22 10:00:00+02'"));
+    await measure('after');
+    await sql(`insert into activities(row_id,activity_season,status,sessions) values('undated','school_2027','פתוח','10');
+      insert into fixture_closed_months values(1507,'2027-01');
+      insert into finance_transaction_accounts values(1,'issued');
+      insert into finance_transaction_account_lines values(1,1,'edited','performance');
+      insert into finance_transaction_account_meetings values(1,3);
+      set role authenticated;
+      update activities set sessions='12',start_time='10:30',end_time='11:45' where row_id='undated'`);
+    await assert.rejects(sql("update activities set date_3='2026-11-05' where row_id='edited'"),/meeting_already_reported/);
+    await assert.rejects(sql("update activities set date_3='2027-01-14' where row_id='other'"),/attendance_month_locked/);
+    await sql('reset role');
+    await sql('set role authenticated');
+    await assert.rejects(sql("update activities set date_1='2026-10-22' where row_id='edited'"),/meeting_already_reported/);
+    await sql("update activities set date_1=date_1,start_time=start_time where row_id='edited'");
+    assert.deepEqual((await sql("select meeting_time_overrides from activities where row_id='edited'")).rows[0].meeting_time_overrides,{});
+    await sql('reset role');
+    for(const [id,role] of [['8000','admin'],['6000','operation_manager'],['1500','activities_manager'],['5000','activities_manager']]){
+      await sql('begin');
+      try{
+        await sql('update users set user_id=$1,role=$2',[id,role]);
+        await sql('set local role authenticated');
+        if(id==='8000')await sql(change);
+        else await sql("select submit_activity_request('edit_activity','edited',$1)",[{start_time:'10:15',end_time:'11:55'}]);
+        const result=(await sql("select meeting_time_overrides c,start_time from activities where row_id='edited'")).rows[0];
+        assert.equal(result.start_time,'10:15:00');
+        assert.equal(Object.keys(result.c).length,8);
+        assert.deepEqual(result.c['2026-10-21'],{start_time:'10:10',end_time:'11:50'});
+        assert.equal(result.c['2026-12-23'],undefined);
+      }finally{await sql('rollback');}
+    }
+    await sql("insert into attendance_records(activity_row_id,report_date,meeting_no,emp_id) values('edited','2027-01-27',14,1507)");
+    await sql('set role authenticated');
+    await assert.rejects(sql(change),/meeting_already_reported/);
+    await sql('reset role');
+  }finally{await db.end();}
 });
