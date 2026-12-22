@@ -372,6 +372,15 @@ jobs:
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           node --test tests/course-scheduling-planning-invalidation-postgres.test.mjs
+      - name: Verify activity permissions, numbered meetings, proposals and assignment writes
+        if: steps.db-scope.outputs.cosmetic_only != 'true'
+        env:
+          SCHEDULING_MANUAL_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/dashboard_test
+        run: |
+          npx --no-install playwright install chromium --no-shell
+          export REVIEW_CHROMIUM="$(node -p "require('playwright').chromium.executablePath()")"
+          test -x "$REVIEW_CHROMIUM"
+          node --test tests/scheduling-manual-operations-postgres.test.mjs tests/proposal-activity-linking-browser.test.mjs tests/activity-permanent-delete-runtime.test.mjs
       # Runs after the step above, never in parallel: both rebuild the public schema.
       - name: Run precise planning invalidation against PostgreSQL 16
         if: steps.db-scope.outputs.cosmetic_only != 'true'

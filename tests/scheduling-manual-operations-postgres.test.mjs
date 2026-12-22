@@ -499,6 +499,97 @@ test('manual operations gateway on isolated local PostgreSQL', { skip: !connecti
       const args=await params({p_meetings:null,p_start_time:null,p_end_time:null});
       await assert.rejects(preview(args),/scheduling_transition_unverified/);
       await client.query(await readFile(new URL('../supabase/migrations/20261222144500_manual_transition_approval.sql',import.meta.url),'utf8'));
+      // Install the actual snapshot dispatcher and numbered meeting resolver used by
+      // the live gateway. The independent review suite installs the entire review chain.
+      const migration=name=>readFile(new URL('../supabase/migrations/'+name+'.sql',import.meta.url),'utf8');
+      const snapshot=await migration('20261221093000_review_schedule_snapshot');
+      await client.query(`do $$ declare checks_fn text:=pg_get_functiondef(
+        'scheduling_manual_private.checks(public.activities,bigint,jsonb,date)'::regprocedure);
+        begin ${snapshot.slice(snapshot.indexOf('checks_fn:=replace'),snapshot.indexOf('review:=replace'))}
+        end $$; ${snapshot.slice(snapshot.indexOf('create or replace function scheduling_manual_private.checks('))}
+        alter table activities add meeting_time_overrides jsonb default '{}';`);
+      const numbered=await migration('20261221101500_review_numbered_meetings');
+      await client.query(numbered.slice(numbered.indexOf('create function activity_workflow.slot_clock'),
+        numbered.indexOf('create or replace function activity_workflow.correct_schedule')));
+      const transfer=await migration('20261015120500_scheduling_transfer_30_45_guard_and_engine_v38');
+      await client.query(transfer.match(/create or replace function public\.scheduling_transition_distance_cap_applies[\s\S]*?\$fn\$;/)[0]);
+      await client.query(await migration('20261027164130_optimize_manual_assignment_approval_checks'));
+      // Both legacy wrappers must resolve the same pair through the real route policy.
+      const base=await migration('20260730160000_course_scheduling_execution_hardening');
+      const contract=await migration('20261006172932_planning_correctness_contract');
+      const routes=await migration('20261110212300_attendance_travel_integrity_bundle');
+      await client.query(`create view scheduling_travel_cache as
+        select origin origin_key,destination destination_key,km distance_km,minutes duration_minutes,
+          false location_suspect,null::bigint origin_school_id,null::bigint destination_school_id,
+          null::text provider,null::text origin_type,null::text destination_type,now() calculated_at
+          from fixture_routes;
+        create table scheduling_route_missing_queue(origin_key text,destination_key text,status text,failure_reason text);
+        create table scheduling_route_approved_points(entity_key text,approval_source text,latitude float,longitude float);`);
+      await client.query(base.match(/create or replace function public\.scheduling_normalize_location[\s\S]*?\$\$;/)[0]);
+      await client.query(contract.slice(0,contract.indexOf('create or replace function public.scheduling_cached_travel_route')));
+      await client.query(routes.match(/CREATE OR REPLACE FUNCTION public\.scheduling_cached_travel_route[\s\S]*?\$function\$;/)[0]);
+      await client.query(contract.slice(contract.indexOf('create or replace function public.scheduling_cached_travel_distance_km'),
+        contract.indexOf('revoke all on function public.scheduling_locations_same_place')));
+      const strict=()=>client.query("select public.scheduling_manual_assignment_hard_violations('manual-a',1507) as codes");
+      const matrix=async()=>{
+        const results=[];
+        await assert.rejects(strict(),/scheduling_transition_unverified/);
+        for(const km of [10,20,20.1,30,30.1,45,45.1]){
+          await client.query("insert into fixture_routes values('school-11','school-10',$1,30)",[km]);
+          const checked=await preview(args);
+          assert.equal(Boolean(checked.delegatedApprovalReason),km>20);
+          const {rows:[{codes}]}=await strict();
+          assert.equal(codes.includes('scheduling_transition_distance_exceeded'),km>30);
+          assert.equal(codes.includes('scheduling_transition_distance_forbidden'),km>45);
+          results.push([checked,codes]);
+          await client.query("delete from fixture_routes where origin='school-11'");
+        }
+        return results;
+      };
+      const baseline=await matrix();
+      async function measure(label){
+        if(!process.env.MEASURE_OPERATIONS)return;
+        const samples={preview:[],save:[],strict:[]};
+        await client.query("insert into fixture_routes values('school-11','school-10',10,20)");
+        for(let i=-5;i<60;i++){
+          if(i===0)await client.query('select pg_stat_force_next_flush()');
+          await client.query('begin');
+          try{
+            const start=performance.now();
+            await strict();
+            const ready=performance.now();
+            const checked=await preview(args);
+            const save=performance.now();
+            await commit(args,checked);
+            const done=performance.now();
+            if(i===0){
+              const stats=await client.query(`select f.funcname,f.calls,f.total_time
+                from pg_stat_xact_user_functions f
+                where f.calls>0 and (f.funcname='scheduling_cached_travel_route' or exists(
+                  select from pg_trigger g where g.tgfoid=f.funcid and g.tgrelid='activities'::regclass))`);
+              t.diagnostic(label+' '+JSON.stringify(stats.rows));
+            }
+            if(i>=0){
+              samples.strict.push(ready-start);
+              samples.preview.push(save-ready);
+              samples.save.push(done-save);
+            }
+          }finally{await client.query('rollback');}
+        }
+        for(const [name,values] of Object.entries(samples)){
+          values.sort((a,b)=>a-b);
+          t.diagnostic([label,name,...[values.reduce((a,b)=>a+b)/60,(values[29]+values[30])/2,values[56],values[59]].map(n=>n.toFixed(3))].join(' '));
+        }
+        await client.query("delete from fixture_routes where origin='school-11'");
+      }
+      await measure('before');
+      await client.query(await migration('20261222160000_shared_transition_facts'));
+      assert.deepEqual(await matrix(),baseline);
+      await measure('after');
+      await client.query("insert into fixture_routes values('school-11','school-10',10,20); insert into scheduling_route_missing_queue values('school-11','school-10','pending','location_resolution_conflict')");
+      await assert.rejects(strict(),/scheduling_transition_unverified/);
+      assert.ok((await preview(args)).warnings.some(w=>w.code==='manual_transition_unknown'));
+      await client.query("truncate scheduling_route_missing_queue; delete from fixture_routes where origin='school-11'");
       const plan=await preview(args);
       assert.deepEqual(plan.blockers,[]);
       assert.equal(plan.delegatedApprovalReason,null);
