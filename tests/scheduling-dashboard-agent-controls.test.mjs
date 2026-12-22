@@ -328,7 +328,7 @@ test('Eden uses the enabled compact instructor editor with her own route acknowl
   const reason=f.root.querySelector('[data-manual-operation-field="reason"]');
   reason.value='נבדק מול המדריך';reason.dispatchEvent(new window.Event('input',{bubbles:true}));
   const ack=f.root.querySelector('[data-manual-operation-field="acknowledged"]');
-  ack.checked=true;ack.dispatchEvent(new window.Event('change',{bubbles:true}));
+  assert.equal(ack,null,'one explicit confirmation on the save button');
   assert.equal(f.root.querySelector('[data-manual-operation-save]').disabled,false);
   f.root.querySelector('[data-manual-operation-save]').click();await settle();
   assert.equal(f.data.activities[0].draft_emp_id,'8');
@@ -366,7 +366,7 @@ test('manual editor includes inactive instructors from the full directory and re
   const reason=f.root.querySelector('[data-manual-operation-field="reason"]');
   reason.value='אושר מראש';reason.dispatchEvent(new window.Event('input',{bubbles:true}));
   const ack=f.root.querySelector('[data-manual-operation-field="acknowledged"]');
-  ack.checked=true;ack.dispatchEvent(new window.Event('change',{bubbles:true}));
+  assert.equal(ack,null,'one explicit confirmation on the save button');
   f.root.querySelector('[data-manual-operation-save]').click();await settle();
   assert.equal(f.data.activities[0].draft_emp_id,'9');
   assert.ok(!f.calls.some(c=>c.name==='get_scheduling_dashboard_candidates'));
@@ -480,7 +480,7 @@ test('new server manual API makes one operator action and warning acknowledgemen
   const reason=f.root.querySelector('[data-manual-operation-field="reason"]');
   reason.value='סוכם מראש מול המנהל';reason.dispatchEvent(new window.Event('input',{bubbles:true}));
   const acknowledged=f.root.querySelector('[data-manual-operation-field="acknowledged"]');
-  acknowledged.checked=true;acknowledged.dispatchEvent(new window.Event('change',{bubbles:true}));
+  assert.equal(acknowledged,null,'one explicit confirmation on the save button');
   f.root.querySelector('[data-manual-operation-save]').click();await settle();
   assert.equal(f.data.activities[0].emp_id,8);
   assert.equal(f.calls.filter(c=>c.name==='commit_scheduling_manual_assignment').length,1);

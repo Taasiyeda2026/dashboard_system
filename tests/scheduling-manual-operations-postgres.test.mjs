@@ -1371,6 +1371,7 @@ async function installDirectPolicy(client) {
   await sql(delegated.match(/create function activity_workflow\.guard_delegated_request[\s\S]*?execute function activity_workflow\.guard_delegated_request\(\);/)[0]);
   await sql(await migration('20261222020000_direct_activity_management'));
   await sql(await migration('20261222120000_review_report_identity'));
+  await sql((await migration('20261222133000_activity_operations')).replaceAll('statement_timestamp()', "timestamptz '2026-12-22 10:00:00+02'"));
 }
 
 test('direct activity policy with authenticated roles and numbered review', {skip:!connectionString}, async t=>{
@@ -1394,7 +1395,7 @@ test('direct activity policy with authenticated roles and numbered review', {ski
       if(['1500','5000','6000'].includes(id)){
         const save=async(type,row,values)=> (await sql('select submit_activity_request($1,$2,$3) result',[type,row,values])).rows[0].result;
         await assert.rejects(sql("update activities set notes='raw' where row_id='edited'"),/use_activity_workflow/);
-        await assert.rejects(save('delete_activity','edited',{}),/forbidden_request/);
+        await assert.rejects(save('delete_activity','edited',{}),/removal_reason_required/);
         await assert.rejects(save('edit_activity','edited',{emp_id:1508}),/use_scheduling/);
         await assert.rejects(save('edit_activity','edited',{sessions:'15'}),/pending_activity_overlap/);
         const payload={activity_name:'Test '+id,school:'Test',status:'פתוח',instruction_language:'he',activity_season:'school_2027'};
@@ -1416,6 +1417,8 @@ test('direct activity policy with authenticated roles and numbered review', {ski
         export {state} from './frontend/src/state.js';
         export {effectiveActivityUser} from './frontend/src/activity-policy.js';
         export {activityWorkDrawerHtml} from './frontend/src/screens/shared/activity-detail-html.js';
+        export {bindActivityEditForm} from './frontend/src/screens/shared/bind-activity-edit-form.js';
+        export {renderGroup, editRequestsScreen, confirmDirectSchedule} from './frontend/src/screens/edit-requests.js';
         export {directPairHours} from './frontend/src/screens/review-correction.js';
       `},format:'iife',globalName:'App',bundle:true,write:false,logLevel:'silent',
         define:{'import.meta.env':JSON.stringify({VITE_SUPABASE_URL:'http://localhost',VITE_SUPABASE_ANON_KEY:'fixture'})}});
@@ -1432,11 +1435,17 @@ test('direct activity policy with authenticated roles and numbered review', {ski
             return route.fulfill({json:(await sql('select * from activities where row_id=$1',[id])).rows});
           }
           if(url.pathname==='/rest/v1/rpc/submit_activity_request'){
-            const {p_type,p_row_id,p_values,p_original}=route.request().postDataJSON();
+            const {p_type,p_row_id,p_values,p_original,p_note}=route.request().postDataJSON();
             try {
-              const result=await sql('select submit_activity_request($1,$2,$3,$4) v',[p_type,p_row_id,p_values,p_original||{}]);
+              const result=await sql('select submit_activity_request($1,$2,$3,$4,$5) v',[p_type,p_row_id,p_values||{},p_original||{},p_note]);
               return route.fulfill({json:result.rows[0].v});
             } catch(e){return route.fulfill({status:400,json:{message:e.message}});}
+          }
+          if(url.pathname==='/rest/v1/rpc/activity_removal_impact') return route.fulfill({json:{school:'School',links:[]}});
+          if(url.pathname==='/rest/v1/rpc/review_activity_request'){
+            const {p_id,p_decision,p_note}=route.request().postDataJSON();
+            const {rows}=await sql('select review_activity_request($1,$2,$3) r',[p_id,p_decision,p_note]);
+            return route.fulfill({json:rows[0].r});
           }
           return route.abort();
         });
@@ -1463,10 +1472,53 @@ test('direct activity policy with authenticated roles and numbered review', {ski
             }
             return buttons;
           },{id,role});
-          assert.deepEqual(result,role==='admin'?['save-edit','cancel-edit','delete-activity']:['save-edit','cancel-edit']);
+          assert.deepEqual(result,role==='admin'?['save-edit','cancel-edit','request-delete','delete-activity']:['save-edit','cancel-edit','request-delete']);
           await sql('reset role');
         }
         assert.equal((await sql('select count(*)::int n from edit_requests')).rows[0].n,1);
+        await sql("update users set user_id='6000',role='operation_manager';set role authenticated");
+        await page.evaluate(()=>{
+          const root=document.querySelector('main');
+          const user=App.state.user=App.effectiveActivityUser({user_id:'6000',role:'operation_manager',is_active:true});
+          root.innerHTML=App.activityWorkDrawerHtml({activity_name:'Test',school:'School',activity_type:'course',
+            activity_season:'school_2027',status:'פתוח',row_id:'edited'},{user,canEdit:true,canDirectEdit:true});
+          App.bindActivityEditForm(root,{api:App.api,appState:App.state});
+          root.querySelector('[data-action="request-delete"]').click();
+        });
+        await page.fill('dialog textarea','duplicate');
+        await page.click('dialog button[value=delete]');
+        await page.waitForSelector('[data-action=request-delete]:disabled',{state:'attached'});
+        await page.waitForFunction(()=>document.querySelector('[data-action=request-delete]').textContent.includes('ממתין'));
+        await sql("reset role;update users set user_id='8000',role='admin';set role authenticated");
+        const queue=(await sql("select * from edit_requests where request_type='delete_activity' and status='pending'")).rows;
+        assert.equal(queue.length,1);
+        assert.equal(queue[0].request_note,'duplicate');
+        await page.evaluate(group=>{
+          App.state.user=App.effectiveActivityUser({user_id:'8000',role:'admin',is_active:true});
+          const root=document.querySelector('main');
+          root.innerHTML=App.renderGroup({...group,can_approve:true,fields:[],removal_impact:{links:[]}},true);
+          App.editRequestsScreen.bind({root,api:App.api});
+        },queue[0]);
+        page.once('dialog',d=>d.accept('keep'));
+        await page.click('[data-action=reject]');
+        await page.waitForSelector('[data-action=reject]',{state:'detached'});
+        assert.equal((await sql("select status from edit_requests where request_type='delete_activity'")).rows[0].status,'rejected');
+        await sql('reset role');
+        for(const width of [390,1366]){
+          await page.setViewportSize({width,height:760});
+          const decision=page.evaluate(()=>App.confirmDirectSchedule({warnings:['2027-01-11','2027-01-18'].map(date=>({
+            date,change:'unchanged',instructor:'מדריכה',school:'אלון',activityName:'חלל',otherActivity:'ACT-private'
+          }))}));
+          const dialog=page.locator('dialog');
+          await dialog.waitFor();
+          assert.equal(await dialog.locator('details').count(),1);
+          assert.doesNotMatch(await dialog.innerText(),/ACT-|2027/);
+          assert.ok(await dialog.evaluate(d=>d.scrollWidth<=d.clientWidth+1));
+          await dialog.locator('summary').click();
+          assert.match(await dialog.innerText(),/11\/01\/2027/);
+          await dialog.locator('[value=save]').click();
+          assert.equal(await decision,true);
+        }
         const pair=page.evaluate(()=>App.directPairHours({date_1:'2030-01-02',date_2:'2030-01-03'},{date_2:'2030-01-02'}));
         for(const [i,time] of ['09:00','10:00','10:15','11:15'].entries()) await page.locator('dialog input[type=time]').nth(i).fill(time);
         await page.locator('dialog button[value=save]').click();
@@ -1502,5 +1554,36 @@ test('direct edit distinguishes legacy report numbers from physical slots', {ski
     const result=await save({date_13:'2027-01-19',date_14:'2027-01-27',start_time:'10:10'});
     assert.equal(result.row.date_13,'2027-01-19');
     assert.equal(result.row.date_14,'2027-01-27');
+  } finally { await client.end(); }
+});
+
+test('direct series edits preserve history and deletion requests are distinct from writes', {skip:!connectionString},async()=>{
+  assertDisposable(connectionString);
+  const client=new Client({connectionString});
+  await client.connect();
+  const sql=(q,args)=>client.query(q,args);
+  try {
+    await installNumberedReview(client);
+    await installDirectPolicy(client);
+    await sql(`update activities set emp_id=null where row_id='edited';
+      insert into attendance_records(activity_row_id,report_date,meeting_no,emp_id)
+        values('edited','2026-10-21',1,1507);
+      update users set user_id='6000',role='operation_manager';
+      set role authenticated`);
+    const save=patch=>sql("select submit_activity_request('edit_activity','edited',$1) r",[patch]);
+    const {row}= (await save({start_time:'10:15',end_time:'11:55'})).rows[0].r;
+    assert.deepEqual(row.meeting_time_overrides['2026-10-21'],{start_time:'10:10',end_time:'11:50'});
+    assert.equal(row.start_time,'10:15:00');
+    assert.equal(row.meeting_time_overrides['2027-01-27'],undefined);
+    await assert.rejects(save({date_1:'2026-10-22'}),/meeting_already_reported/);
+    const request=()=>sql("select submit_activity_request('delete_activity','edited',p_note=>'duplicate') r");
+    const {request_id,status}=(await request()).rows[0].r;
+    assert.equal(status,'pending');
+    await assert.rejects(request(),/duplicate_removal_request/);
+    const review=()=>sql("select review_activity_request($1,'rejected','keep') r",[request_id]);
+    await assert.rejects(review(),e=>e.code==='42501');
+    await sql("reset role;update users set user_id='8000',role='admin';set role authenticated");
+    assert.equal((await review()).rows[0].r.status,'rejected');
+    assert.equal((await sql("select status from activities where row_id='edited'")).rows[0].status,'פתוח');
   } finally { await client.end(); }
 });

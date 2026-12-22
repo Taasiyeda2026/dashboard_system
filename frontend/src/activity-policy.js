@@ -25,6 +25,9 @@ export function isDelegatedActivityManager(user) {
 export function activityGrant(user, permission) {
   const delegated = isDelegatedActivityManager(user);
   if (delegated && ['view_operations_scheduling', 'send_activity_coordination_approvals'].includes(permission)) return true;
+  if (permission === 'can_request_delete_activity' && delegated) {
+    return !user.activityPolicySeason || user.activityPolicySeason === 'school_2027';
+  }
   if (['can_delete_activity', 'can_request_delete_activity', 'can_approve_delete_activity'].includes(permission)) {
     return user?.is_active !== false && user?.role === 'admin';
   }

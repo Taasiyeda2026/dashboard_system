@@ -1,4 +1,4 @@
-import { activityGrant } from '../../activity-policy.js';
+import { activityGrant, isDelegatedActivityManager } from '../../activity-policy.js';
 import { meetingCancellationCheckboxHtml } from './activity-meeting-cancellation.js';
 import { activityManagementPanelHtml, activityPlanningFactsHtml } from './activity-management-summary.js';
 import { escapeHtml } from './html.js';
@@ -626,7 +626,7 @@ function blockAssignment(row, { settings = {} } = {}) {
   `;
 }
 
-function blockTeamTimes(row, { settings = {}, schedulingManaged = false } = {}) {
+function blockTeamTimes(row, { settings = {}, schedulingManaged = false, futureOnly = false } = {}) {
   const options = settings?.dropdown_options || {};
   const managers = getManagerUsers(settings || {});
   const rosterUsers = getValidInstructorUsers(settings || {});
@@ -676,7 +676,7 @@ function blockTeamTimes(row, { settings = {}, schedulingManaged = false } = {}) 
         )}
         ${fieldEditOnly(twoInstructors ? 'מדריך/ה 1 + 2' : 'מדריך/ה', instructorEditHtml)}
         ${fieldEditOnly(
-          'שעת התחלה / סיום',
+          futureOnly ? 'שעות מהיום והלאה' : 'שעת התחלה / סיום',
           `<div class="activity-drawer__field-controls activity-drawer__field-controls--inline">
             ${timeSelectHtml({ name: 'start_time', value: formatTimeShort(row.start_time) })}
             ${timeSelectHtml({ name: 'end_time', value: formatTimeShort(row.end_time), minimum: normalizeActivityTime(row.start_time) })}
@@ -1170,8 +1170,8 @@ function blockViewFooter({ canEdit = false, canDirectEdit = false } = {}) {
   `;
 }
 
-function blockEditActions({ canEdit = false, canDirectEdit = false, canRequestAlternativeEdit = false, canDeleteActivity = false } = {}) {
-  if (!canEdit && !canDeleteActivity) return '';
+function blockEditActions({ canEdit = false, canDirectEdit = false, canRequestAlternativeEdit = false, canRequestDelete = false, canDeleteActivity = false } = {}) {
+  if (!canEdit && !canDeleteActivity && !canRequestDelete) return '';
   const requestOnlyEdit = canEdit && !canDirectEdit;
   return `
     <section class="activity-drawer__section activity-drawer__section--actions" data-mode="edit" hidden>
@@ -1179,6 +1179,7 @@ function blockEditActions({ canEdit = false, canDirectEdit = false, canRequestAl
         ${canEdit ? `<button type="button" class="activity-drawer__action activity-drawer__action--primary" data-action="save-edit">${requestOnlyEdit ? 'שליחת בקשת עריכה לאישור' : 'שמור'}</button>
         <button type="button" class="activity-drawer__action" data-action="cancel-edit">ביטול</button>` : ''}
         ${canRequestAlternativeEdit ? '<button type="button" class="activity-drawer__action" data-action="request-edit">שליחת בקשת עדכון</button>' : ''}
+        ${canRequestDelete ? '<button type="button" class="activity-drawer__action" data-action="request-delete">בקשת מחיקה</button>' : ''}
         ${canDeleteActivity ? '<button type="button" class="activity-drawer__action activity-drawer__action--danger" data-action="delete-activity">מחיקת פעילות</button>' : ''}
         <p class="ds-activity-edit-status ds-muted" role="status"></p>
       </div>
@@ -1393,7 +1394,7 @@ function activitySchedulingStatusCardHtml(row, { canSchedule = false, planningRo
   </div>`;
 }
 
-function singleForm(row, { settings = {}, privateNote = null, canEdit = false, canDirectEdit = false, canRequestEdit = false, canDeleteActivity = false, canRequestAlternativeEdit = false, canSchedule = false, showPrivateNote = false, idx = 0, datesLoading = false, instructorLimited = false, currentInstructorIds = [], currentInstructorName = '', planningRow = null } = {}) {
+function singleForm(row, { settings = {}, privateNote = null, canEdit = false, canDirectEdit = false, canRequestEdit = false, settingsFutureHours = false, canRequestDelete = false, canDeleteActivity = false, canRequestAlternativeEdit = false, canSchedule = false, showPrivateNote = false, idx = 0, datesLoading = false, instructorLimited = false, currentInstructorIds = [], currentInstructorName = '', planningRow = null } = {}) {
   if (instructorLimited && currentInstructorName) {
     const ids = new Set((Array.isArray(currentInstructorIds) ? currentInstructorIds : [currentInstructorIds])
       .map((value) => String(value || '').trim()).filter(Boolean));
@@ -1469,10 +1470,10 @@ function singleForm(row, { settings = {}, privateNote = null, canEdit = false, c
       ${blockPrivateNote(row, { privateNote, showPrivateNote })}
       ${instructorLimited ? '' : blockActivityDetails(row, { settings })}
       ${instructorLimited ? '' : blockAssignment(row, { settings })}
-      ${instructorLimited ? '' : blockTeamTimes(row, { settings, schedulingManaged: is2027 })}
+      ${instructorLimited ? '' : blockTeamTimes(row, { settings, schedulingManaged: is2027, futureOnly: settingsFutureHours })}
       ${instructorLimited ? '' : blockExtraEditInfo(row, { settings })}
       ${is2027 ? blockContact2027(row, { viewOnly: instructorLimited }) : ''}
-      ${blockEditActions({ canEdit, canDirectEdit, canDeleteActivity,
+      ${blockEditActions({ canEdit, canDirectEdit, canDeleteActivity, canRequestDelete,
         canRequestAlternativeEdit: canEdit && canDirectEdit && canRequestAlternativeEdit })}
       ${blockViewFooter({ canEdit, canDirectEdit })}
     </form>
@@ -1507,9 +1508,11 @@ export function activityWorkDrawerHtml(row, opts = {}) {
       canEdit: opts.canEdit === true,
       canDirectEdit: opts.canDirectEdit === true,
       canRequestEdit: opts.canRequestEdit === true,
+      canRequestDelete: opts.canEdit === true && activityGrant(opts.user,'can_request_delete_activity'),
       canDeleteActivity: opts.canDeleteActivity === true && activityGrant(opts.user, "can_delete_activity"),
       canSchedule: opts.canSchedule === true
     }, { activity: activityRow }),
+    settingsFutureHours: isDelegatedActivityManager(opts.user),
     canRequestAlternativeEdit: opts.canRequestEdit === true && opts.user?.role !== 'admin'
   });
   if (mode === 'summary') {

@@ -1,3 +1,5 @@
+import { meetingClock } from '../meeting-clock.js';
+import { displayName, scheduleMessages } from './shared/schedule-messages.js';
 import { isActiveSchedulingInstructor } from './shared/course-scheduling-instructors.js';
 import { escapeHtml } from './shared/html.js';
 
@@ -85,7 +87,7 @@ export function manualWarningLabel(warning) {
   const label = labels[warning.code] || business[warning.code] || 'נדרשת בדיקה של מגבלת השיבוץ.';
   return label + (warning.date && !labels[warning.code] ? ' תאריך: ' + warning.date + '.' : '')
     + (warning.school ? ' בית ספר: ' + warning.school + '.' : '')
-    + (warning.otherActivity ? ' פעילות: ' + warning.otherActivity + '.' : '')
+    + (displayName(warning.activityName) ? ' פעילות: ' + displayName(warning.activityName) + '.' : '')
     + (warning.startTime || warning.endTime ? ' שעות: ' + (warning.startTime || '—') + '–' + (warning.endTime || '—') + '.' : '');
 }
 
@@ -98,7 +100,10 @@ export function manualActivityIssues(activity) {
   if (!dates.some(Boolean) || (count > 0 && count <= 35 && dates.slice(0, count).some(date => !date))) issues.push('scheduling_proposed_dates_invalid');
   if (count > 0 && count <= 35 && dates.filter(Boolean).length !== count) issues.push('scheduling_existing_official_meeting_count_conflict');
   const official = dates.filter(Boolean);
-  if (official.some((date, index) => !/^\d{4}-\d{2}-\d{2}$/.test(date) || date < '2026-09-01' || date > '2027-08-31' || (index > 0 && date <= official[index - 1]))) issues.push('scheduling_proposed_dates_invalid');
+  if (official.some((date, index) => !/^\d{4}-\d{2}-\d{2}$/.test(date) || date < '2026-09-01' || date > '2027-08-31' || (index > 0 && (
+    date < official[index - 1] || (date === official[index - 1]
+      && !(activity.meeting_time_overrides?.[date]?.by_slot?.[index] && activity.meeting_time_overrides[date].by_slot[index+1]))
+  )))) issues.push('scheduling_proposed_dates_invalid');
   if (!time(activity.start_time) || !time(activity.end_time) || time(activity.start_time) >= time(activity.end_time)) issues.push('scheduling_activity_hours_missing');
   return [...new Set(issues)];
 }
@@ -119,11 +124,6 @@ export function manualOperationPayload(editor) {
   const issue = manualActivityIssues(editor.activity)[0];
   if (issue) throw Error(issue);
   if (!/^[0-9]+$/.test(text(editor.empId))) throw Error('instructor_not_found');
-  if (!editor.dates.length) throw Error('scheduling_activity_sessions_invalid');
-  if (!editor.startTime || !editor.endTime || editor.startTime >= editor.endTime) throw Error('scheduling_activity_hours_missing');
-  if (editor.dates.some((date, index) => !/^\d{4}-\d{2}-\d{2}$/.test(date) || (index > 0 && date <= editor.dates[index - 1]))) {
-    throw Error('scheduling_proposed_dates_invalid');
-  }
   return {
     p_activity_id: editor.activity.row_id, p_emp_id: Number(editor.empId),
     p_meetings: null,
@@ -133,10 +133,8 @@ export function manualOperationPayload(editor) {
 }
 
 export function canCommitManualOperation(editor) {
-  return !!editor?.preview?.previewHash && !editor.busy
-    && !(editor.preview.blockers || []).length
-    && (!(editor.preview.warnings || []).length || editor.acknowledged)
-    && (!editor.preview.reasonRequired || !!text(editor.reason));
+  return !!editor?.preview && canConfirmPreview(editor)
+    && (!(editor.preview.warnings || []).length || editor.acknowledged);
 }
 
 export function createManualOperationsController({ state, rpc, onChange = () => {}, onSaved = () => {}, onRequested = () => {}, onEditActivity = () => {}, reloadActivity = null }) {
@@ -279,6 +277,11 @@ export function createManualOperationsController({ state, rpc, onChange = () => 
   };
 }
 
+function canConfirmPreview(editor) {
+  return !editor.busy && !!editor.preview.previewHash && !editor.preview.blockers.length
+    && (!editor.preview.reasonRequired || !!text(editor.reason));
+}
+
 export function manualOperationsDialogHtml(state) {
   const editor = state?.[editorKey];
   if (!editor) return '';
@@ -304,7 +307,7 @@ export function manualOperationsDialogHtml(state) {
         <div><dt>תחילת הפעילות</dt><dd>${escapeHtml(iso(activity.start_date) || 'חסר')}</dd></div>
         <div><dt>מספר מפגשים</dt><dd>${escapeHtml(activity.sessions || 'חסר')}</dd></div>
       </dl>
-      <details><summary>פירוט מועדי המפגשים</summary><ol>${officialDates.map(date => `<li>${escapeHtml(date || 'חסר מועד')}${activity.cancelled_meeting_dates?.includes(date) ? ' · בוטל' : ''} · <bdi dir="ltr">${escapeHtml(editor.startTime)}–${escapeHtml(editor.endTime)}</bdi></li>`).join('') || '<li>לא הוגדרו מועדים</li>'}</ol></details>
+      <details><summary>פירוט מועדי המפגשים</summary><ol>${officialDates.map((date,index) => { const clock = meetingClock(activity,date,{slot:index+1}); return `<li>${escapeHtml(date || 'חסר מועד')}${activity.cancelled_meeting_dates?.includes(date) ? ' · בוטל' : ''} · <bdi dir="ltr">${escapeHtml(time(clock.start_time))}–${escapeHtml(time(clock.end_time))}</bdi></li>`; }).join('') || '<li>לא הוגדרו מועדים</li>'}</ol></details>
       ${activityIssues.length ? '<ul role="alert">' + activityIssues.map(code => '<li>' + escapeHtml(manualOperationError(code)) + '</li>').join('') + '</ul>' : ''}
       <button type="button" class="course-scheduling-btn course-scheduling-btn--secondary" data-manual-operation-activities>לתיקון נתוני הפעילות בכל הפעילויות</button>
       <div data-manual-operation-fields${reviewing ? ' hidden' : ''}>
@@ -318,22 +321,21 @@ export function manualOperationsDialogHtml(state) {
       </div>
       ${changingInstructor ? `<label>תחולת החלפת מדריך<input class="course-scheduling-input" type="date" value="${escapeHtml(editor.effectiveFrom)}" data-manual-operation-field="effectiveFrom"${disabled}><small>מפגשים קודמים יישארו משויכים למדריך הקודם.</small></label>` : ''}
       </div>
-      ${reviewing && !preview?.delegatedApprovalReason ? '<p>קראו את כל החריגות. אפשר להמשיך בהתאם להחלטה העסקית או לאישור שקיבלתם מראש; ההחלטה תתועד.</p>' : ''}
-      ${preview?.reasonRequired ? `<label>סיבה להחלטה / אישור שניתן מראש<textarea class="course-scheduling-input" data-manual-operation-field="reason"${disabled}>${escapeHtml(editor.reason)}</textarea></label>` : ''}
+      ${reviewing && !preview?.delegatedApprovalReason ? '<p>אפשר להמשיך לאחר בדיקת האזהרות. ההחלטה תתועד.</p>' : ''}
+      ${preview?.reasonRequired && !preview.blockers.length ? `<label>סיבה להחלטה / אישור שניתן מראש<textarea class="course-scheduling-input" data-manual-operation-field="reason"${disabled}>${escapeHtml(editor.reason)}</textarea></label>` : ''}
       <p role="alert" data-manual-operation-error>${escapeHtml(editor.error)}</p>
       <div data-manual-operation-preview${preview ? '' : ' hidden'}>
         ${preview ? `
           <p>מדריך קודם: ${escapeHtml(preview.previousInstructorName || 'ללא שיבוץ')} ← מדריך נבחר: ${escapeHtml(preview.instructorName)}</p>
-          ${preview.delegatedApprovalReason ? `<p>${escapeHtml(preview.delegatedApprovalReason)}</p>` : ''}
+          ${preview.delegatedApprovalReason ? `<p>${escapeHtml(displayName(preview.delegatedApprovalReason))}</p>` : ''}
           ${preview.managementInstructor && !preview.delegatedApprovalReason ? '<p><b>מדריך/ה בתפקיד ניהולי:</b> אישור סופי מותר לאדמין בלבד. בחירה של מנהל/ת אינה משנה את תפקיד העובד.</p>' : ''}
-          ${preview.blockers.length ? '<ul role="alert">' + preview.blockers.map(code => '<li>' + escapeHtml(manualOperationError(code)) + '</li>').join('') + '</ul>' : preview.warnings.length ? '' : '<p>הבדיקה הושלמה. השמירה תבדוק שוב את הנתונים העדכניים.</p>'}
-          ${preview.warnings.length ? '<ul>' + preview.warnings.map(warning => '<li>' + escapeHtml(manualWarningLabel(warning)) + '</li>').join('') + '</ul><label><input type="checkbox" data-manual-operation-field="acknowledged"' + (editor.acknowledged ? ' checked' : '') + disabled + '> בדקתי את האזהרות ואני מאשר/ת לשמור את הבחירה.</label>' : ''}
-          ${preview.reasonRequired ? '<p>יש להזין סיבה לפני השמירה.</p>' : ''}
+          ${preview.blockers.length ? '<strong>השיבוץ חסום. יש לתקן את הבחירה או את נתוני הפעילות.</strong><ul role="alert">' + [...new Set(preview.blockers)].map(code => '<li>' + escapeHtml(manualOperationError(code)) + '</li>').join('') + '</ul>' : preview.warnings.length ? '' : '<p>הבדיקה הושלמה. השמירה תבדוק שוב את הנתונים העדכניים.</p>'}
+          ${!preview.blockers.length && preview.warnings.length ? scheduleMessages(preview.warnings, manualWarningLabel) : ''}
         ` : ''}
       </div>
       <div class="course-scheduling-detail-actions course-scheduling-manual-dialog__actions">
         <button type="button" class="course-scheduling-btn course-scheduling-btn--secondary" ${reviewing ? 'data-manual-operation-back' : 'data-manual-operation-close'}${disabled}>חזרה</button>
-        <button type="button" class="course-scheduling-btn course-scheduling-btn--primary" data-manual-operation-save${editor.busy || activityIssues.length || (preview && !canCommitManualOperation(editor)) ? ' disabled' : ''}>${saving ? 'שומר…' : editor.busy ? 'בודק…' : preview?.delegatedApprovalReason ? 'שליחה לאישור' : reviewing ? 'מאשר/ת את החריגות ושומר/ת' : editor.action === 'draft' ? 'בדיקה ושמירת טיוטה' : 'בדיקה ושמירת שיבוץ'}</button>
+        <button type="button" class="course-scheduling-btn course-scheduling-btn--primary" data-manual-operation-save${editor.busy || activityIssues.length || (preview && !canConfirmPreview(editor)) ? ' disabled' : ''}>${saving ? 'שומר…' : editor.busy ? 'בודק…' : preview?.delegatedApprovalReason ? 'אישור האזהרות ושליחה לאישור' : reviewing ? 'מאשר/ת את החריגות ושומר/ת' : editor.action === 'draft' ? 'בדיקה ושמירת טיוטה' : 'בדיקה ושמירת שיבוץ'}</button>
       </div>
     </section>
   </div>`;
@@ -349,7 +351,7 @@ export function bindManualOperationsEditor(root, state, controller) {
     if (preview && !editor.preview) preview.hidden = true;
     host.querySelector('[data-manual-operation-field="reason"]')?.closest('label')?.toggleAttribute('hidden', !editor.preview?.reasonRequired);
     const save = host.querySelector('[data-manual-operation-save]');
-    if (save) save.disabled = !!editor.busy || !!manualActivityIssues(editor.activity).length || (!!editor.preview && !canCommitManualOperation(editor));
+    if (save) save.disabled = !!editor.busy || !!manualActivityIssues(editor.activity).length || (!!editor.preview && !canConfirmPreview(editor));
     const error = host.querySelector('[data-manual-operation-error]');
     if (error) error.textContent = editor.error;
   };
@@ -380,7 +382,12 @@ export function bindManualOperationsEditor(root, state, controller) {
   });
   host.querySelector('[data-manual-operation-back]')?.addEventListener('click', () => controller.back());
   host.querySelector('[data-manual-operation-close]')?.addEventListener('click', () => controller.close());
-  host.querySelector('[data-manual-operation-save]')?.addEventListener('click', () => { void controller.submit(); });
+  const shown = state[editorKey]?.preview;
+  host.querySelector('[data-manual-operation-save]')?.addEventListener('click', () => {
+    if (shown && shown !== state[editorKey]?.preview) return;
+    if (shown?.warnings?.length && canConfirmPreview(state[editorKey])) controller.edit('acknowledged', true);
+    void controller.submit();
+  });
   host.querySelector('[data-manual-instructor-search]')?.focus();
   host.addEventListener('keydown', event => {
     if (event.key === 'Escape') { event.preventDefault(); controller.close(); }

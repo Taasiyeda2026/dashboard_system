@@ -177,7 +177,7 @@ test('review card shows cancelled meeting numbers, local dates and conflict deta
   assert.deepEqual(reviewScheduleConflictLines(JSON.stringify({scheduleBlockers:[{
     code:'scheduling_conflict_detected',date:'2026-12-30',otherActivity:'B',activityName:'תוכנית',
     school:'בית ספר',startTime:'10:05:00',endTime:'11:45:00'
-  }]})), ['חפיפה בשיבוץ המדריך · תוכנית · B · בית ספר · 30/12/2026 · 10:05–11:45']);
+  }]})), ['חפיפה בשיבוץ המדריך · תוכנית · בית ספר · 30/12/2026 · 10:05–11:45']);
 });
 
 test('review delta card confirms only displayed warnings and clears stale confirmation on a new conflict', async t => {
@@ -253,7 +253,7 @@ test('availability review separates blockers, acknowledged warnings and finished
   assert.equal(panel.querySelector('test'),null);
   assert.equal(panel.querySelector('details').open,false);
   await click();
-  assert.equal(panel.querySelector('details').open,true);
+  assert.equal(panel.querySelector('details').open,false);
   assert.match(btn.textContent,/אישור השינוי עם החריגות הקיימות/);
   await click();
   assert.deepEqual(calls,[undefined,undefined,scheduleWarnings]);

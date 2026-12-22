@@ -1027,6 +1027,7 @@ export function bindActivityEditForm(contentRoot, {
       }
     } catch (err) {
       const errMsg = err?.message || err?.status || err?.code || '';
+      if (errMsg === 'activity_save_cancelled') { setStatus(statusEl,'',''); return; }
       if (persistenceSucceeded) {
         // The activity/request was already persisted. Do not overwrite a
         // successful save with the generic "server error" just because a local
@@ -1142,15 +1143,22 @@ export function bindActivityEditForm(contentRoot, {
         void saveActivityForm(form);
         return;
       }
-      const removalButton = ev.target.closest('[data-action="delete-activity"]');
+      const removalButton = ev.target.closest('[data-action="delete-activity"], [data-action="request-delete"]');
       if (removalButton) {
         ev.preventDefault();
         if (blockReadOnlyActivityMutation(form, appState)) return;
         const rowId = String(form.getAttribute('data-row-id') || '').trim();
         if (!rowId) return;
-        removeActivity({api, button:removalButton, rowId})
+        const request = removalButton.dataset.action === 'request-delete';
+        removeActivity({api, button:removalButton, rowId, request})
           .then(async removed => {
             if (!removed) return;
+            if (request) {
+              removalButton.disabled = true;
+              removalButton.textContent = 'ממתין לאישור מחיקה';
+              showToast('בקשת המחיקה נשלחה. אפשר לעקוב אחריה בבקשות ששלחתי.', 'success');
+              return;
+            }
             showToast('הפעילות נמחקה מהדשבורד', 'success', 2400);
             clearScreenDataCache?.();
             ui?.closeDrawer?.();

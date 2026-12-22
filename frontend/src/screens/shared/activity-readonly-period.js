@@ -90,6 +90,7 @@ export function applyReadOnlyActivityCapabilities(capabilities = {}, context = {
     canDirectEdit: false,
     canRequestEdit: false,
     canDeleteActivity: false,
+    canRequestDelete: false,
     canSchedule: false,
     canReopen: false,
     canAddActivity: false

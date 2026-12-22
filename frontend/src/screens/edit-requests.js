@@ -1,3 +1,4 @@
+import { displayName, scheduleMessages } from './shared/schedule-messages.js';
 import { correctionEditor, readCorrection, bindCorrection, missingPairClock } from './review-correction.js';
 import { isDelegatedActivityManager } from '../activity-policy.js';
 import { describeImpact } from '../activity-removal.js';
@@ -239,12 +240,33 @@ export function scheduleLines(rows) {
       const previous = w.previousStart && w.previousEnd && (w.previousStart !== w.editedStart || w.previousEnd !== w.editedEnd)
         ? `לפני העריכה \u2066${formatTimeDisplay(w.previousStart)}–${formatTimeDisplay(w.previousEnd)}\u2069` : '';
       return [formatDateDisplay(w.date), changes[w.change], w.instructor, w.editedActivity, w.editedSchool,
-        editedTimes && `\u2066${editedTimes}\u2069`, previous, `מול ${w.activityName || w.otherActivity || 'פעילות נוספת'}`,
+        editedTimes && `\u2066${editedTimes}\u2069`, previous, `מול ${displayName(w.activityName) || 'פעילות נוספת'}`,
         w.school, times && `\u2066${times}\u2069`].filter(Boolean).join(' · ');
     }
-    return [reasons[w.code] || translateApiErrorForUser(w.code), w.activityName, w.otherActivity,
+    return [reasons[w.code] || 'יש לבדוק את השיבוץ', w.activityName,
       w.school, formatDateDisplay(w.date), times].filter(Boolean).join(' · ');
   });
+}
+
+const groupedSchedule = rows => scheduleMessages(rows, row => scheduleLines([row])[0]);
+
+export async function confirmDirectSchedule({blockers = [], warnings = []}) {
+  const dialog = document.createElement('dialog');
+  dialog.dir = 'rtl';
+  dialog.style.cssText = 'width:min(92vw,34rem);box-sizing:border-box;max-height:85dvh;overflow:auto;overflow-wrap:anywhere;border:0;border-radius:16px;padding:20px;font:inherit;line-height:1.5';
+  const blocked = blockers.length > 0;
+  dialog.innerHTML = `<form method="dialog"><strong>${blocked ? 'השמירה נחסמה' : 'אפשר לשמור עם החריגות הקיימות'}</strong>
+    <p>${blocked ? 'יש לתקן את המועדים או לבחור מדריך מתאים בשיבוצים.' : 'השינוי אינו מחמיר את החריגות. ניתן לטפל בהן בשיבוצים.'}</p>
+    ${groupedSchedule(blocked ? blockers : warnings)}
+    <button class="ds-btn" value="cancel" autofocus>חזרה לעריכה</button>
+    ${blocked ? '' : '<button class="ds-btn ds-btn--primary" value="save">שמירת השינוי</button>'}</form>`;
+  document.body.append(dialog);
+  try {
+    const closed = new Promise(resolve => dialog.addEventListener('close',resolve,{once:true}));
+    dialog.showModal();
+    await closed;
+    return !blocked && dialog.returnValue === 'save';
+  } finally { dialog.remove(); }
 }
 
 function displayOldNew(fieldName, oldVal, newVal) {
@@ -669,7 +691,7 @@ export const editRequestsScreen = {
           reviewOptions.note = window.prompt('נימוק לדחייה (לא חובה)', '');
           if (reviewOptions.note === null) return;
         }
-        if (requestType === 'delete_activity' && status === 'approved' && !window.confirm('לאשר את הבקשה ולהעביר את הפעילות לארכיון?')) return;
+        if (requestType === 'delete_activity' && status === 'approved' && !window.confirm('לאשר את הבקשה ולמחוק את הפעילות לצמיתות?')) return;
         const controls = editor ? [...card.querySelectorAll('[data-action]:enabled')] : [btn];
         if (editor) {
           cancelPreview.get(editor)?.();
@@ -741,26 +763,18 @@ export const editRequestsScreen = {
             };
             if (blockers.length) {
               append('strong', 'האישור נחסם');
-              scheduleLines(blockers).forEach(line => append('p', line));
+              panel.insertAdjacentHTML('beforeend',groupedSchedule(blockers));
             }
             if (warnings.length) {
               const availability = warnings.filter(w => w.code === availabilityCode);
               const overlaps = warnings.filter(w => w.code !== availabilityCode);
               if (overlaps.length) {
                 append('strong', `חפיפות קיימות לטיפול בשיבוצים (${overlaps.length})`);
-                scheduleLines(overlaps).forEach(line => append('p', line));
+                panel.insertAdjacentHTML('beforeend',groupedSchedule(overlaps));
               }
               if (availability.length) {
-                const details = append('details', '');
-                const summary = document.createElement('summary');
-                summary.textContent = `חריגות זמינות קיימות (${availability.length})`;
-                details.append(summary);
-                scheduleLines(availability).forEach(line => {
-                  const p = document.createElement('p');
-                  p.textContent = line;
-                  details.append(p);
-                });
-                details.open = !blockers.length;
+                append('strong', `חריגות זמינות קיימות (${availability.length})`);
+                panel.insertAdjacentHTML('beforeend',groupedSchedule(availability));
               }
               if (!blockers.length && err.message === 'existing_schedule_conflicts' && status === 'approved') {
                 append('p', availability.length
