@@ -2069,3 +2069,11 @@ dialog.gt-work-dialog::backdrop {
 .gt-ministry textarea,.gt-ministry input:not([type=checkbox]) { display:block; width:100%; min-width:0; box-sizing:border-box; }
 .gt-ministry .gt-toolbar { display:flex; flex-wrap:wrap; gap:.4rem; }
 .gt-ministry button[aria-pressed=true] { background:#125664; color:white; }
+
+.gt-library { margin-block: .6rem; min-width: 0; }
+.gt-library [data-lib-list] { max-height: 58vh; overflow: auto; }
+.gt-library article { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; padding:.65rem; border-block-end:1px solid #d4e1e5; }
+.gt-library article div { flex:1 1 15rem; overflow-wrap:anywhere; }
+.gt-library small { display:block; margin-top:.2rem; color:#425b64; }
+.gt-library .gt-toolbar { flex-wrap:wrap; }
+.gt-library :is(input,select,label) { min-width:0; max-width:100%; }

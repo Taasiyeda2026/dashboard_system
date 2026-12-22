@@ -872,3 +872,4 @@ config.HOTFIX_VERSION += "-direct-activities-20261222-v1";
 config.HOTFIX_VERSION += "-admin-delete-dialog-20261222-v1";
 config.HOTFIX_VERSION += "-activity-operations-20261222-v1";
 config.HOTFIX_VERSION += "-gefen-ministry-20261222-v1";
+config.HOTFIX_VERSION += "-gefen-documents-20261222-v2";

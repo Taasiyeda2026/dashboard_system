@@ -1,3 +1,4 @@
+import { mountLibrary } from '../gefen-tender/document-library.js';
 import { renderMinistry } from '../gefen-tender/ministry-ui.js';
 import { codes, collectMinistry, entries, revise, selectedCodes } from '../gefen-tender/ministry-records.js';
 import { visibleQuestionDocuments } from '../gefen-tender/question-documents.js';
@@ -917,7 +918,7 @@ export async function mountGefenTender(root) {
         content = submissionTab(row, { associations, association, readiness, requiredAssocs, reqTotals });
       }
     } else if (area === 'documents') {
-      content = `<nav class="gt-subnav" aria-label="מסמכים ומאגר ידע">${[['documents', 'מסמכים'], ['knowledge', 'מאגר ידע'], ['historical', 'תשובות היסטוריות']].map(([key, label]) =>
+      content = `<div class="gt-library" data-library></div><nav class="gt-subnav" aria-label="מסמכים ומאגר ידע">${[['documents', 'מסמכים'], ['knowledge', 'מאגר ידע'], ['historical', 'תשובות היסטוריות']].map(([key, label]) =>
         `<button type="button" data-program-sub="${key}" aria-current="${programSub === key}">${label}</button>`).join('')}</nav>
         ${programPanel(row)}`;
     } else {
@@ -1366,7 +1367,7 @@ export async function mountGefenTender(root) {
   function documentsTab() {
     const listedPath = docsListing?.folder_path || '';
     const listedOk = Boolean(docsListing && Array.isArray(docsListing.items));
-    return `<div class="gt-toolbar"><strong>מנהל מסמכים</strong>
+    return `<div class="gt-library" data-library></div><div class="gt-toolbar"><strong>מנהל מסמכים</strong>
       <a class="gt-doc-link" target="_blank" rel="noopener noreferrer" href="${SHAREPOINT_BASE}">${icon('folder')}שורש SharePoint</a>
       <button type="button" class="gt-btn--sm" data-docs-root>${icon('search')}עיון בשורש</button>
 
@@ -1766,6 +1767,11 @@ export async function mountGefenTender(root) {
     } finally {
       rendering = false;
     }
+    const library = root.querySelector('[data-library]');
+    if (library) mountLibrary(library, {
+      rows, esc, programId: tab === 'documents' ? '' : selected,
+      rpc: (name, args) => supabase.rpc(name, args), download: downloadFormBytes
+    });
     setStatus(statusMessage || (get()?.kind === 'program' ? 'נשמר' : ''), statusTone);
     root.querySelectorAll('[data-question-card]').forEach((card) => {
       const key = questionKey();
