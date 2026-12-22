@@ -16,10 +16,10 @@ for (const user of people) {
       view_operations_management: 'yes'
     } });
     for (const key of [
-      'view_activities', 'can_request_edit', 'can_request_create_activity',
-      'can_request_delete_activity', 'view_operations_scheduling', 'send_activity_coordination_approvals'
+      'view_activities', 'can_add_activity', 'can_edit_direct',
+      'view_operations_scheduling', 'send_activity_coordination_approvals'
     ]) assert.equal(hasPermission(profile, key), true, key);
-    for (const key of ['can_add_activity', 'can_edit_direct', 'can_delete_activity', 'can_review_requests', 'can_review_requests_2']) {
+    for (const key of ['can_request_edit', 'can_request_create_activity', 'can_request_delete_activity', 'can_delete_activity', 'can_review_requests', 'can_review_requests_2']) {
       assert.equal(hasPermission(profile, key), false, key);
       assert.equal(hasPermission(activityUserForPeriod(profile, 'regular'), key), false, key);
     }

@@ -23,30 +23,22 @@ export function describeImpact(impact = {}) {
     .filter(Boolean).join(' · ');
 }
 
-export async function removeActivity({ api, button, rowId, request }) {
+export async function removeActivity({ api, button, rowId }) {
   if (!rowId || button.disabled) return false;
   button.disabled = true;
-  let pending = false;
   try {
     const impact = await api.activityRemovalImpact(rowId);
-    const title = request ? 'בקשת מחיקת פעילות' : 'מחיקת פעילות';
+    const title = 'מחיקת פעילות';
     const reason = window.prompt([title,describeImpact(impact),'סיבת המחיקה (חובה)'].join('\n'));
     if (reason === null) return false;
     if (!reason.trim()) {
       showToast('יש להזין סיבת מחיקה', 'error');
       return false;
     }
-    if (request) {
-      await api.submitDeleteActivityRequest(rowId,reason.trim());
-      pending = true;
-      button.textContent = 'בקשת מחיקה ממתינה';
-      showToast('בקשת המחיקה נשלחה לאישור', 'success');
-      return false;
-    }
     if (!window.confirm('למחוק את הפעילות לצמיתות מהדשבורד ומהארכיון?')) return false;
     await api.deleteActivity(rowId,reason.trim());
     return true;
   } finally {
-    button.disabled = pending;
+    button.disabled = false;
   }
 }

@@ -1057,6 +1057,7 @@ test('review 301 and 304: slot clocks, purchase, reporting, billing and retry', 
   const sql = (s,args) => client.query(s,args);
   try {
     await installNumberedReview(client);
+    await installDirectPolicy(client);
     // 288: five unchanged overlaps outside the replacement date are out of scope.
     await sql('begin');
     assert.equal((await sql("select review_activity_request('req','approved') r")).rows[0].r.status,'approved');
@@ -1333,4 +1334,136 @@ test('impact delta preserves worsened conflicts, acknowledgements, closed eviden
       values('[{"row_id":"edited","meeting_no":14}]','2027-01-27')`);
     await assert.rejects(check('10:25',warnings),/meeting_already_reported/);
   } finally { await db.end(); }
+});
+
+async function installDirectPolicy(client) {
+  const sql=q=>client.query(q);
+  const migration=name=>readFile(new URL('../supabase/migrations/'+name+'.sql',import.meta.url),'utf8');
+  const delegated=await migration('20261218121000_delegated_activity_operations');
+  const workflow=await migration('20261215131500_activity_role_requests');
+  await sql(delegated.slice(delegated.indexOf('create function public.is_delegated_activity_operator'),delegated.indexOf('create function activity_workflow.is_designated_reviewer')));
+  await sql(`
+    create table activity_schools(activity_id bigint,school_id bigint,primary key(activity_id,school_id));
+    alter table activities add activity_family text,add item_type text;
+    create table activity_workflow.transitions(xid bigint,activity_id bigint,primary key(xid,activity_id));
+    create table activity_workflow.scheduling_writes(xid bigint);
+    alter table edit_requests add activity_submission_key text,add source_sheet text,add activity_name text,
+      add school text,add authority text,add requested_by_name text,add requested_at text,add active text,
+      add request_note text,add changed_fields text;
+    grant usage on schema auth to authenticated;
+    grant select on users to authenticated;
+    grant update,delete on activities to authenticated;
+    create or replace function public.app_has_permission(flag text) returns boolean language sql stable as $$
+      select case when public.is_delegated_activity_operator() then
+        case app_has_permission.flag when 'can_edit_direct' then false else false end
+      else public.app_current_role()='admin' end $$;
+  `);
+  await sql(workflow.match(/create function public\.activity_role_allows[\s\S]*?\$\$;/)[0]);
+  await sql(workflow.slice(workflow.indexOf('create function activity_workflow.funding'),workflow.indexOf('create function public.pending_activity_deletions')));
+  await sql(delegated.slice(delegated.indexOf('create function activity_workflow.scheduling_only_change'),delegated.indexOf('do $scheduling_scope$')));
+  await sql(delegated.match(/create function activity_workflow\.guard_delegated_request[\s\S]*?execute function activity_workflow\.guard_delegated_request\(\);/)[0]);
+  await sql(await migration('20261222020000_direct_activity_management'));
+}
+
+test('direct activity policy with authenticated roles and numbered review', {skip:!connectionString}, async t=>{
+  assertDisposable(connectionString);
+  const client=new Client({connectionString});
+  await client.connect();
+  const sql=(q,args)=>client.query(q,args);
+  try {
+    await installNumberedReview(client);
+    await installDirectPolicy(client);
+    for(const [id,role] of [['1500','activities_manager'],['5000','activities_manager'],['6000','operation_manager'],['6001','operation_manager'],['8000','admin']]){
+      await sql('update users set user_id=$1,role=$2 where auth_user_id=$3',[id,role,actor]);
+      await sql('set role authenticated');
+      const allowed=(await sql("select activity_allowed('can_delete_activity') ok")).rows[0].ok;
+      assert.equal(allowed,id==='8000');
+      if(!allowed){
+        await assert.rejects(sql("select archive_activity('edited','test')"),/forbidden_delete_activity/);
+        await assert.rejects(sql("update activities set status='נמחק' where row_id='edited'"),/forbidden_delete_activity/);
+        await assert.rejects(sql("delete from activities where row_id='edited'"),/forbidden_delete_activity/);
+      }
+      if(['1500','5000','6000'].includes(id)){
+        const save=async(type,row,values)=> (await sql('select submit_activity_request($1,$2,$3) result',[type,row,values])).rows[0].result;
+        await assert.rejects(sql("update activities set notes='raw' where row_id='edited'"),/use_activity_workflow/);
+        await assert.rejects(save('delete_activity','edited',{}),/forbidden_request/);
+        await assert.rejects(save('edit_activity','edited',{emp_id:1508}),/use_scheduling/);
+        await assert.rejects(save('edit_activity','edited',{sessions:'15'}),/pending_activity_overlap/);
+        const payload={activity_name:'Test '+id,school:'Test',status:'פתוח',instruction_language:'he',activity_season:'school_2027'};
+        const created=await save('create_activity',null,payload);
+        assert.equal(created.status,'saved');
+        await assert.rejects(save('create_activity',null,payload),/existing_activity_submission/);
+        const edited=await save('edit_activity','edited',{notes:id,meeting_note_1:id});
+        assert.equal(edited.row.notes,id);
+        assert.equal((await sql('select count(*)::int n from edit_requests')).rows[0].n,1);
+      }
+      await sql('reset role');
+    }
+    assert.equal((await sql('select count(*)::int n from activity_workflow.direct_writes where row_id is not null')).rows[0].n,6);
+    if (process.env.REVIEW_CHROMIUM) await t.test('Chromium direct form permissions and API to PostgreSQL',async()=>{
+      const {chromium}=await import('playwright');
+      const {build}=await import('esbuild');
+      const bundle=await build({stdin:{resolveDir:process.cwd(),contents:`
+        export {api} from './frontend/src/api.js';
+        export {state} from './frontend/src/state.js';
+        export {effectiveActivityUser} from './frontend/src/activity-policy.js';
+        export {activityWorkDrawerHtml} from './frontend/src/screens/shared/activity-detail-html.js';
+        export {directPairHours} from './frontend/src/screens/review-correction.js';
+      `},format:'iife',globalName:'App',bundle:true,write:false,logLevel:'silent',
+        define:{'import.meta.env':JSON.stringify({VITE_SUPABASE_URL:'http://localhost',VITE_SUPABASE_ANON_KEY:'fixture'})}});
+      const browser=await chromium.launch({executablePath:process.env.REVIEW_CHROMIUM});
+      try {
+        const page=await browser.newPage();
+        page.setDefaultTimeout(4000);
+        await page.route('**/*',async route=>{
+          const url=new URL(route.request().url());
+          if(url.origin!=='http://localhost') return route.abort();
+          if(url.pathname==='/') return route.fulfill({contentType:'text/html',body:'<main></main>'});
+          if(url.pathname==='/rest/v1/activities' && route.request().method()==='GET'){
+            const id=url.searchParams.get('row_id').slice(3);
+            return route.fulfill({json:(await sql('select * from activities where row_id=$1',[id])).rows});
+          }
+          if(url.pathname==='/rest/v1/rpc/submit_activity_request'){
+            const {p_type,p_row_id,p_values,p_original}=route.request().postDataJSON();
+            try {
+              const result=await sql('select submit_activity_request($1,$2,$3,$4) v',[p_type,p_row_id,p_values,p_original||{}]);
+              return route.fulfill({json:result.rows[0].v});
+            } catch(e){return route.fulfill({status:400,json:{message:e.message}});}
+          }
+          return route.abort();
+        });
+        await page.goto('http://localhost/');
+        await page.addScriptTag({content:bundle.outputFiles[0].text});
+        for(const [id,role] of [['1500','activities_manager'],['5000','activities_manager'],['6000','operation_manager'],['8000','admin']]){
+          await sql('update users set user_id=$1,role=$2 where auth_user_id=$3',[id,role,actor]);
+          await sql('set role authenticated');
+          const result=await page.evaluate(async({id,role})=>{
+            const user=App.effectiveActivityUser({user_id:id,role,is_active:true});
+            App.state.user=user;
+            const payload={activity_name:'Browser '+id,activity_type:'course',school:'School',status:'פתוח',instruction_language:'he',activity_season:'school_2027'};
+            const main=document.querySelector('main');
+            main.innerHTML=App.activityWorkDrawerHtml({...payload,row_id:'fixture'},{
+              user,canEdit:true,canDirectEdit:user.can_edit_direct,canRequestEdit:user.can_request_edit,canDeleteActivity:true});
+            const buttons=[...main.querySelectorAll('.activity-drawer__edit-actions button')].map(b=>b.dataset.action);
+            if(role!=='admin'){
+              const {row_id}=await App.api.addActivity(payload);
+              const saved=await App.api.saveActivity(row_id,{notes:id});
+              if(saved.row.notes!==id) throw Error('browser_save_failed');
+              await App.api.deleteActivity(row_id,'test').then(()=>{throw Error('unexpected_delete')},e=>{
+                if(e.message!=='forbidden_delete_activity')throw e;
+              });
+            }
+            return buttons;
+          },{id,role});
+          assert.deepEqual(result,role==='admin'?['save-edit','cancel-edit','delete-activity']:['save-edit','cancel-edit']);
+          await sql('reset role');
+        }
+        assert.equal((await sql('select count(*)::int n from edit_requests')).rows[0].n,1);
+        const pair=page.evaluate(()=>App.directPairHours({date_1:'2030-01-02',date_2:'2030-01-03'},{date_2:'2030-01-02'}));
+        for(const [i,time] of ['09:00','10:00','10:15','11:15'].entries()) await page.locator('dialog input[type=time]').nth(i).fill(time);
+        await page.locator('dialog button[value=save]').click();
+        assert.equal((await pair).times.date_2.start_time,'10:15');
+      }finally{await browser.close();}
+    });
+  } finally {await client.end();}
 });

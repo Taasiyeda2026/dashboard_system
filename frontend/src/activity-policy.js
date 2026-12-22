@@ -7,10 +7,10 @@ const grants = {
   view_activities: [...requesters, 'authorized_user'],
   can_edit_direct: editors,
   can_add_activity: managers,
-  can_delete_activity: managers,
+  can_delete_activity: ['admin'],
   can_request_edit: ['admin', ...coordinators, 'finance'],
   can_request_create_activity: ['admin', 'business_development_manager', ...coordinators],
-  can_request_delete_activity: requesters,
+  can_request_delete_activity: ['admin'],
   can_review_requests: managers,
   can_approve_delete_activity: ['admin'],
   manage_activity_archive: ['admin']
@@ -25,6 +25,13 @@ export function isDelegatedActivityManager(user) {
 export function activityGrant(user, permission) {
   const delegated = isDelegatedActivityManager(user);
   if (delegated && ['view_operations_scheduling', 'send_activity_coordination_approvals'].includes(permission)) return true;
+  if (['can_delete_activity', 'can_request_delete_activity', 'can_approve_delete_activity'].includes(permission)) {
+    return user?.is_active !== false && user?.role === 'admin';
+  }
+  if (delegated && ['can_add_activity','can_edit_direct'].includes(permission)) {
+    return !user.activityPolicySeason || user.activityPolicySeason === 'school_2027';
+  }
+  if (delegated && ['can_request_edit','can_request_edit_2','can_request_create_activity'].includes(permission)) return false;
   if (!delegated && user?.activityPolicySeason && user.activityPolicySeason !== 'school_2027') return undefined;
   const role = delegated ? 'activities_manager' : user?.role;
   const key = permission === 'can_request_edit_2' ? 'can_request_edit'

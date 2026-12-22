@@ -1,5 +1,6 @@
 import { supabase } from './supabase-client.js';
 import { state, clearScreenDataCache } from './state.js';
+import { isDelegatedActivityManager } from './activity-policy.js';
 import { canAddActivityDirect, canRequestCreateActivity } from './permissions.js';
 import { showToast } from './screens/shared/toast.js';
 import { escapeHtml } from './screens/shared/html.js';
@@ -280,7 +281,9 @@ function bindProposalCreatorHost(root, host) {
         toast(outcome.duplicate ? 'כבר קיימת בקשת יצירה' : 'בקשת היצירה נשלחה לאישור');
         return;
       }
-      const { data: result, error } = await supabase.rpc('create_activity_from_proposal_item_with_language', {
+      const { data: result, error } = isDelegatedActivityManager(state.user)
+        ? { data: await (await import('./api.js')).api.requestProposalActivity(proposalItemId, language) }
+        : await supabase.rpc('create_activity_from_proposal_item_with_language', {
         p_proposal_item_id: proposalItemId,
         p_instruction_language: language
       });
