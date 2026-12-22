@@ -42,7 +42,7 @@ test('workspace metrics count unique programs separately from required basket su
   const result = workspaceMetrics(rows);
   assert.deepEqual({ programs: result.programs, requiredPrograms: result.requiredPrograms, required: result.required,
     completed: result.completed, inProgress: result.inProgress, gaps: result.gaps },
-  { programs: 3, requiredPrograms: 1, required: 2, completed: 0, inProgress: 1, gaps: 2 });
+  { programs: 3, requiredPrograms: 1, required: 1, completed: 0, inProgress: 1, gaps: 1 });
 });
 
 test('all structured editors and non-112 question normalization retain unrecognized source fields', () => {

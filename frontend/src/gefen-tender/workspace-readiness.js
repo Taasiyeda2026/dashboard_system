@@ -5,11 +5,11 @@ import { administrativeCompleted } from './readiness.js';
 import { answerText } from './final-answers.js';
 import { limitedAnswerText, countWords, detailRequiresYes, enrichQuestion112 } from './questionnaire-112.js';
 import { normalizeSyllabusSessions, experienceFilled, recommendationsFilled, documentsFilled } from './program-records.js';
-import { stemAssessment } from './stem-criteria.js';
+import { codes, visibleEntries, stemStatus } from './ministry-records.js';
 
 const requiredDetailFields = PROGRAM_DETAIL_FIELDS.filter(([key]) => key !== 'research');
 const filled = (value) => Boolean(answerText(value).trim());
-export const requiresSubmission = (association) => ['תוכנית חדשה', 'חידוש / תוכנית חדשה', 'להגיש'].includes(association?.status);
+export const requiresSubmission = (association) => Number(association?.code) !== 706 && ['תוכנית חדשה', 'חידוש / תוכנית חדשה', 'להגיש'].includes(association?.status);
 
 export function questionnaireAssessment(association = {}, payload = {}) {
   const questions = association.questions || [];
@@ -48,6 +48,16 @@ export function questionnaireAssessment(association = {}, payload = {}) {
     mappingVerified: association.mapping_verified === true, rows };
 }
 
+export function currentAssessment(association, payload) {
+  if (!codes.includes(+association.code)) return questionnaireAssessment(association, payload);
+  const qs = visibleEntries(payload, +association.code).filter(q => q.required);
+  return {
+    total: qs.length, filled: qs.filter(q => !q.gap).length, started: qs.some(q => q.answer),
+    over: qs.filter(q => q.over).length, complete: qs.every(q => q.approved),
+    mappingVerified: !qs.some(q => q.unknown), stem: qs.some(q => q.key === 'stem'), rows: []
+  };
+}
+
 export function workspaceReadiness(row, allRows = []) {
   const p = row.payload || {};
   const associations = (p.associations || []).filter(requiresSubmission);
@@ -55,7 +65,7 @@ export function workspaceReadiness(row, allRows = []) {
     return { areas: [], checks: [], gaps: [], reviews: [], stem: null,
       total: 0, answered: 0, over: 0, contentPct: 0, complianceVerified: false };
   }
-  const questions = associations.map((a) => questionnaireAssessment(a, p));
+  const questions = associations.map((a) => currentAssessment(a, p));
   const total = questions.reduce((n, q) => n + q.total, 0);
   const answered = questions.reduce((n, q) => n + q.filled, 0);
   const over = questions.reduce((n, q) => n + q.over, 0);
@@ -63,10 +73,10 @@ export function workspaceReadiness(row, allRows = []) {
   const people = allRows.filter((item) => item.kind === 'operator');
   const developers = (p.developer_ids || []).filter((id) => people.some((person) => person.id === id));
   const operators = (p.operator_ids || []).filter((id) => people.some((person) => person.id === id));
-  const hasStem = associations.some((a) => Number(a.code) === 706);
-  const stem = hasStem ? stemAssessment(p) : null;
+  const hasStem = questions.some(q => q.stem);
+  const stem = hasStem ? stemStatus(p) : null;
   const admin = allRows.find((item) => item.kind === 'administrative');
-  const forms = hasStem ? [151, 159, 160, 174] : [159, 160, 174];
+  const forms = [159, 160, 174];
   const formsVerified = forms.every((code) => {
     const template = admin?.payload?.excel_templates?.[code];
     return template?.mapping_verified === true && Boolean(template.base64 || template.storage_path);
@@ -89,7 +99,7 @@ export function workspaceReadiness(row, allRows = []) {
   ];
   const checks = [
     { id: 'questionnaires', label: 'תנאי סף', professional: true, verified: thresholdVerified && questions.every((q) => q.mappingVerified) },
-    ...(hasStem ? [{ id: 'questionnaires', label: 'דרישות STEM', professional: true, field: 'stem', verified: stem.mappingVerified && stem.quotaMet }] : []),
+    ...(hasStem ? [{ id: 'questionnaires', label: 'דרישות STEM', professional: true, field: 'stem', verified: stem.passed }] : []),
     { id: 'documents', label: 'הכנת טפסים להגשה', field: 'forms', verified: formsVerified },
     { id: 'administrative', label: 'הגשה מנהלית', verified: administrativeCompleted(admin) === ADMIN_SECTIONS.length }
   ];
@@ -135,7 +145,7 @@ export function workspaceMetrics(rows) {
   const completed = required.filter(({ association }) => Boolean(association.submitted_at)).length;
   return { programs: programs.length, requiredPrograms: programs.filter((row) => (row.payload?.associations || []).some(requiresSubmission)).length,
     required: required.length, completed,
-    inProgress: required.filter(({ association }) => !association.submitted_at && questionnaireAssessment(association).started).length,
+    inProgress: required.filter(({ row, association }) => !association.submitted_at && currentAssessment(association, row.payload).started).length,
     gaps: required.filter(({ row, association }) => {
       const { gaps, reviews } = submissionReadiness(row, association, rows);
       return gaps.length > 0 || reviews.length > 0;

@@ -70,7 +70,10 @@ export const BASKETS = {
   106: 'מיומנויות למידה הוראה',
   112: 'חדשנות ויזמות טכנולוגית',
   114: 'חינוך טכנולוגי: התנסות תעשייה ושירותים',
-  706: 'מסגרת STEM'
+  105: 'מדע, טכנולוגיה ומתמטיקה',
+  708: 'חוסן אישי ומצוינות חברתית',
+  709: 'מצוינות',
+  706: 'STEM היסטורי'
 };
 
 export const ADMIN_STATUSES = [
@@ -138,7 +141,7 @@ export const EXCEL_FORMS = [
   { code: 159, title: 'ניסיון מפתחים', file: 'NISAYON_MEFATCHIM_159 (4).XLSX', kind: 'developers' },
   { code: 160, title: 'ניסיון מפעילים', file: 'NISAYON_MAFIILIM_160 (1).XLSX', kind: 'operators' },
   { code: 174, title: 'תוכנית למידה', file: 'TOCHNIT_LEMIDA_174.XLSX', kind: 'syllabus' },
-  { code: 151, title: 'קריטריוני STEM', file: 'STEM_TECHUMIM_151.xlsx', kind: 'stem', requiresBasket: 706 }
+  { code: 151, title: 'STEM היסטורי', file: 'STEM_TECHUMIM_151.xlsx', kind: 'stem', requiresBasket: 706 }
 ];
 
 export const KNOWLEDGE_TYPES = [

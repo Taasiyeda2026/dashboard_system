@@ -1,0 +1,172 @@
+import { ministryQuestions } from './ministry-forms.js';
+import { groupAssessment, stemQuestions } from './ministry-stem.js';
+import { answerText } from './final-answers.js';
+
+export const codes = [105, 112, 114, 708, 709];
+export const selectedCodes = (p) =>
+  (p.associations || [])
+    .filter((a) => codes.includes(+a.code) && ['תוכנית חדשה', 'חידוש / תוכנית חדשה', 'להגיש'].includes(a.status))
+    .map((a) => +a.code);
+const normalized = (s) =>
+  String(s || '')
+    .replace(/[^א-תa-zA-Z0-9]/g, '')
+    .toLowerCase();
+const equivalents = {
+  aims: /^(מהן )?מטרות (התוכנית|המענה)/,
+  syllabus: /^תוכנית הלמידה/,
+  theory: /תיאורטי ואמפירי|תיאורטי והאמפירי/,
+  developers: /^ניסיון רלוונטי של מפתחי/,
+  operators: /^ניסיון רלוונטי של מפעילי/,
+  recommendations: /^3 המלצות/,
+  institutes: /^פירוט המוסדות/,
+  digital: /^במידה ובמסגרת התוכנית נעשה שימוש/,
+  teaching: /יועברו רק בשפת ההוראה/,
+  materials: /^יש לקרוא את המסמך המצורף בנושא חומרי/,
+  ads: /^אני מאשר כי בפרסומי/,
+  evaluation: /^מהם מדדי ההערכה/,
+  supporting: /^מסמכים.*נוספים התומכים/,
+};
+function previous(q, questions) {
+  if (q.unknown || ['check', 'menu'].includes(q.type) || q.key === 'stem') return;
+  const matches = questions.filter(
+    (x) => normalized(x.label) === normalized(q.label) || equivalents[q.key]?.test(x.label),
+  );
+  if (matches.length === 1) return matches[0];
+}
+export function entries(p, code) {
+  const old = p.associations?.find((a) => Number(a.code) === +code)?.questions || [];
+  const list = code === 'stem' ? stemQuestions(p) : ministryQuestions(code);
+  return list.map((q) => {
+    const src = previous(q, old);
+    const record = p.ministry_20261222?.[q.id];
+    const answer = record?.answer ?? q.answer ?? answerText(src?.answer);
+    const extra = record?.extra ?? answerText(src?.answer_extra);
+    const links = src?.id ? p.question_documents?.[code]?.[src.id] : null;
+    const evidence =
+      record?.evidence ??
+      (answerText(q.evidence) ||
+        (Array.isArray(links)
+          ? links
+              .map((d) => d.url)
+              .filter(Boolean)
+              .join(' ')
+          : ''));
+    const text = q.type === 'yes' ? extra : answer;
+    const over = Boolean(
+      (q.limit && text.length > q.limit) || (q.words && text.trim().split(/\s+/).length > q.words),
+    );
+    const needsEvidence = code === 'stem' || q.attachment === 'חובה';
+    const gap = q.unknown
+      ? 'נדרש מקור'
+      : over
+        ? 'חריגה'
+        : !answer.trim()
+          ? q.required || code === 'stem'
+            ? 'חסר'
+            : 'רשות'
+          : q.type === 'yes' && !['כן', 'לא'].includes(answer)
+            ? 'נדרשת בחירה'
+            : q.type === 'check' && answer !== 'כן'
+              ? 'נדרש אישור'
+              : ['materials', 'license', 'water'].includes(q.key) && answer === 'כן' && !extra.trim()
+                ? 'חסר פירוט'
+                : needsEvidence && !evidence.trim()
+                  ? 'חסרה אסמכתה'
+                  : '';
+    const approved = !gap && !!record?.approvedAt;
+    return {
+      ...q,
+      origin: record?.origin ?? q.origin ?? src?.id,
+      answer,
+      extra,
+      evidence,
+      over,
+      gap,
+      approved,
+      state: gap || (approved ? (code === 'stem' ? 'מוכחת' : 'מאושר') : code === 'stem' ? 'חלקית' : 'לבדיקה'),
+    };
+  });
+}
+export function stemStatus(p) {
+  return groupAssessment(
+    entries(p, 'stem')
+      .filter((q) => q.approved)
+      .map((q) => q.number),
+  );
+}
+export function visibleEntries(p, code) {
+  const qs = entries(p, code);
+  const selector = qs.find((q) => ['domain', 'tech'].includes(q.key));
+  return qs.filter((q) => q.key !== 'stem' || /\bSTEM\b/i.test(selector?.answer || ''));
+}
+
+// Store only fields explicitly edited in the new version. Keep prior approvals as immutable snapshots.
+export function revise(p, q, changes, approve = false) {
+  const records = { ...p.ministry_20261222 };
+  const last = records[q.id];
+  const values = { answer: q.answer, extra: q.extra, evidence: q.evidence, ...changes };
+  if (!approve && ['answer', 'extra', 'evidence'].every((k) => q[k] === values[k])) return p;
+  if (approve && (q.gap || q.approved || Object.keys(changes).length))
+    throw new Error('יש להשלים ולשמור לפני אישור');
+  const history = [...(last?.history || [])];
+  if (last?.approvedAt) {
+    const { history: ignored, ...snapshot } = last;
+    history.push(snapshot);
+  }
+  const now = new Date().toISOString();
+  records[q.id] = {
+    ...values,
+    origin: q.origin ?? null,
+    history,
+    updatedAt: now,
+    approvedAt: approve ? now : null,
+  };
+  return { ...p, ministry_20261222: records };
+}
+
+export function collectMinistry(p, root, code) {
+  const qs = entries(p, code);
+  for (const box of root.querySelectorAll('[data-ministry-id]')) {
+    const q = qs.find((item) => item.id === box.dataset.ministryId);
+    if (!q) continue;
+    const changes = {};
+    for (const el of box.querySelectorAll('[data-ministry-field][data-edited]'))
+      changes[el.dataset.ministryField] = el.value;
+    if (Object.keys(changes).length) p = revise(p, q, changes);
+  }
+  return p;
+}
+
+export function linkedFiles(p) {
+  const files = [];
+  function visit(value, scope) {
+    if (!value || typeof value !== 'object') return;
+    if (typeof value.url === 'string' && /^https:\/\//i.test(value.url)) {
+      files.push({
+        scope,
+        name: value.name || value.type || scope,
+        url: value.url,
+        date: value.uploaded_at || value.linked_at || '',
+        source: value.source || 'קישור בתיק',
+      });
+      return;
+    }
+    for (const [name, child] of Object.entries(value)) visit(child, Array.isArray(value) ? scope : name);
+  }
+  for (const name of [
+    'documents',
+    'research_document',
+    'evaluation_research_document',
+    'syllabus_documents',
+    'question_documents',
+    'experience_documents',
+    'recommendation_documents',
+  ])
+    visit(p[name], name);
+  if (p.recommendations_folder_url) visit({ name: 'תיקיית המלצות', url: p.recommendations_folder_url }, 'המלצות');
+  return files;
+}
+export const stemReview = (p) =>
+  p.associations?.some(
+    (a) => +a.code === 706 && ['להגיש', 'תוכנית חדשה', 'חידוש / תוכנית חדשה'].includes(a.status),
+  );

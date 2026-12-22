@@ -55,7 +55,7 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
           { id: '106.3', number: 3, label: 'בחירה קיימת', answer: 0, answer_type: 'number' }
         ] }, { code: 706, status: 'בתוקף', questions: [{ id: '706.fixture', number: 1, label: 'STEM fixture question', answer: 'stored STEM response' }] }]
       } },
-      { id: 'single-program', kind: 'program', title: 'תוכנית בשיוך אחד', payload: {
+      { id: 'single-program', revision: 1, kind: 'program', title: 'תוכנית בשיוך אחד', payload: {
         number: 456, associations: [
           { code: 106, status: 'בתוקף', questions: [{ id: '106.example', label: 'שאלה משיוך קיים', answer: 'תשובה קיימת' }] },
           { code: 114, status: 'להגיש', validity: '2027', questions: [] }
@@ -194,7 +194,17 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
     await expect(page.locator('[data-q-text]')).toHaveValue('תשובה קיימת');
     await page.locator('[data-program-gaps="single-program"]').click();
     await page.locator('dialog [data-gap-field="questionnaires"]').click();
-    await expect(page.locator('[data-submission-code-select]')).toHaveValue('114');
+    await expect(page.locator('[data-ministry-id="114.42"]')).toBeVisible();
+    await page.locator('[data-ministry="code-stem"]').click();
+    await expect(page.locator('[data-ministry-id]')).toHaveCount(19);
+    await page.setViewportSize({ width: 390, height: 844 });
+    const firstCriterion = page.locator('[data-ministry-id="stem.1"]');
+    await firstCriterion.locator('summary').click();
+    await firstCriterion.locator('textarea').fill('ניסיון לבדיקת שמירה');
+    await firstCriterion.locator('[data-ministry="refresh"]').click();
+    await expect(page.locator('[data-gt-status]')).toContainText('נשמר');
+    await expect(firstCriterion.locator('textarea')).toHaveValue('ניסיון לבדיקת שמירה');
+    await page.setViewportSize({ width: 1366, height: 900 });
     await page.locator('[data-list-back]').click();
     const filters = page.locator('input[type="search"], [data-required-only], [data-syllabus-age], [data-history-area], [data-history-date], [class*="gt-badge"], [class*="gt-qnav__dot"]');
     await expect(filters).toHaveCount(0);
@@ -206,7 +216,7 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
     await expect(page.getByText('שאלון טרם הוזן.', { exact: true })).toHaveCount(0);
     await page.locator('[data-list-back]').click();
     await page.locator('[data-select="test-program"][data-submission-code="106"]').click();
-    await expect(page.locator('.gt-dossier-nav [data-dossier-toggle]')).toHaveCount(6);
+    await expect(page.locator('.gt-dossier-nav [data-dossier-toggle]')).toHaveCount(7);
     await expect(page.locator('[data-dossier-section]')).toHaveCount(1);
     const editor = page.locator('.gt-program-editor');
     await expect(editor.getByRole('heading', { level: 3 })).toHaveText([
@@ -385,7 +395,7 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
     await expect(page.locator('[data-gt-status]')).toContainText('שגיאת שמירה');
     await expect(page.locator('[data-field="summary"]')).toHaveValue('טיוטה בזמן כשל תקשורת');
     await page.locator('[data-list-back]').click();
-    await expect(page.locator('.gt-dossier-nav [data-dossier-toggle]')).toHaveCount(6);
+    await expect(page.locator('.gt-dossier-nav [data-dossier-toggle]')).toHaveCount(7);
     await expect(page.locator('[data-dossier-section]')).toHaveCount(1);
     await page.evaluate(() => { window.fixtureFailure = null; });
     await page.locator('[data-save-program]').click();
@@ -661,7 +671,7 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
     }
     await page.evaluate(() => window.TenderFixture.mountGefenTender(document.querySelector('#fixture')));
     for (const id of ids) {
-      await page.locator(`[data-select="${id}"]`).click();
+      await page.locator(`[data-select="${id}"][data-submission-code="112"]`).click();
       await expect(page.locator('[data-initialize-stem]')).toHaveCount(0);
       await page.locator('[data-dossier-toggle="questionnaires"]').click();
       await page.locator('[data-submission-code-select]').selectOption('706');
@@ -831,7 +841,7 @@ test('Round 2 shell layout, full-width workspace, status clarity and non-overlap
       assert.ok(metrics.gtW >= metrics.stageW - 24, `gt must fill shell-stage at ${width}x${height} (${metrics.gtW} vs ${metrics.stageW})`);
     }
 
-    // Open Program 6089 questionnaire (basket 112 is valid, basket 706 is required)
+    // Open Program 6089 questionnaire (basket 112 is valid, basket 706 is historical)
     await page.setViewportSize({ width: 1366, height: 768 });
     await expect(page.locator('[data-goto-submission="prog-6089"][data-submission-code="112"]')).toHaveCount(0);
     const validRow = page.locator('.gt-submission-group--valid [data-submission-row="prog-6089"][data-submission-code="112"]');
@@ -850,16 +860,14 @@ test('Round 2 shell layout, full-width workspace, status clarity and non-overlap
     await validRow.locator('td').first().click();
     await expect(page.locator('[data-submission-code-select]')).toHaveValue('112');
     await page.locator('[data-list-back]').click();
-    const currentProgress = page.locator('[data-goto-submission="prog-6089"][data-submission-code="706"]');
-    await expect(currentProgress.locator('progress')).toHaveAttribute('value', '2');
-    await currentProgress.click();
-    await expect(page.locator('[data-status-required]')).toContainText('706: 2/2');
+    const historical = page.locator('[data-submission-row="prog-6089"][data-submission-code="706"]');
+    await expect(historical.locator('progress')).toHaveCount(0);
+    await historical.locator('td').first().click();
+    await expect(page.locator('[data-submission-code-select]')).toHaveValue('706');
     await page.locator('[data-submission-code-select]').selectOption('112');
     await expect(page.locator('[data-dossier-section="questionnaires"]')).toBeVisible();
-
-    // Sidebar blends naturally (transparent background) and clarifies required scope explicitly
     await expect(page.locator('.gt-dossier-nav')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-    await expect(page.locator('.gt-dossier-nav [data-dossier-toggle="questionnaires"]')).toContainText('להגשה 2/2');
+    await expect(page.locator('.gt-dossier-nav [data-dossier-toggle="ministry"]')).toContainText('ללא חובת הגשה');
 
     const strip = page.locator('[data-status-clarification]');
     await expect(strip.locator('[data-status-validity]')).toContainText('בתוקף');
