@@ -1,5 +1,3 @@
-import { showToast } from './screens/shared/toast.js';
-
 export function describeImpact(impact = {}) {
   const links = impact?.links || [];
   const categories = [
@@ -23,20 +21,45 @@ export function describeImpact(impact = {}) {
     .filter(Boolean).join(' · ');
 }
 
+async function confirmRemoval(impact) {
+  const dialog = document.createElement('dialog');
+  dialog.dir = 'rtl';
+  dialog.setAttribute('aria-label', 'מחיקת פעילות');
+  dialog.style.cssText = 'width:min(92vw, 32rem);box-sizing:border-box;border:0;border-radius:16px;padding:22px;font:inherit;color:inherit;line-height:1.5';
+  dialog.innerHTML = `<form method="dialog">
+    <strong>מחיקת פעילות</strong>
+    <p style="overflow-wrap:anywhere"></p>
+    <label>סיבת המחיקה (חובה)
+      <textarea autofocus required rows="3" style="display:block;width:100%;box-sizing:border-box;font:inherit;padding:8px;border-radius:8px"></textarea>
+    </label>
+    <div style="display:flex;gap:10px;margin-top:16px">
+      <button type="submit" class="ds-btn ds-btn--danger" value="delete" disabled>מחיקה לצמיתות</button>
+      <button type="submit" class="ds-btn" value="cancel" formnovalidate>ביטול</button>
+    </div>
+  </form>`;
+  dialog.querySelector('p').textContent = describeImpact(impact);
+  const reason = dialog.querySelector('textarea');
+  const submit = dialog.querySelector('[value="delete"]');
+  reason.oninput = () => { submit.disabled = !reason.value.trim(); };
+  document.body.append(dialog);
+  try {
+    const closed = new Promise(resolve => dialog.addEventListener('close', resolve, {once:true}));
+    dialog.showModal();
+    await closed;
+    return dialog.returnValue === 'delete' ? reason.value.trim() : '';
+  } finally {
+    dialog.remove();
+  }
+}
+
 export async function removeActivity({ api, button, rowId }) {
   if (!rowId || button.disabled) return false;
   button.disabled = true;
   try {
     const impact = await api.activityRemovalImpact(rowId);
-    const title = 'מחיקת פעילות';
-    const reason = window.prompt([title,describeImpact(impact),'סיבת המחיקה (חובה)'].join('\n'));
-    if (reason === null) return false;
-    if (!reason.trim()) {
-      showToast('יש להזין סיבת מחיקה', 'error');
-      return false;
-    }
-    if (!window.confirm('למחוק את הפעילות לצמיתות מהדשבורד ומהארכיון?')) return false;
-    await api.deleteActivity(rowId,reason.trim());
+    const reason = await confirmRemoval(impact);
+    if (!reason) return false;
+    await api.deleteActivity(rowId, reason);
     return true;
   } finally {
     button.disabled = false;
