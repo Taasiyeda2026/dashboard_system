@@ -2060,3 +2060,12 @@ dialog.gt-work-dialog::backdrop {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+.gt-ministry { display:grid; grid-template-columns:minmax(0,1fr); gap:.6rem; overflow-wrap:anywhere; }
+.gt-ministry details { background:var(--surface,#fff); border:1px solid #d4e1e5; border-radius:.6rem; padding:.7rem; }
+.gt-ministry summary { cursor:pointer; line-height:1.6; }
+.gt-ministry summary small { color:#136263; font-weight:700; margin-inline-end:.5rem; }
+.gt-ministry label { display:block; margin-block:.45rem; }
+.gt-ministry textarea,.gt-ministry input:not([type=checkbox]) { display:block; width:100%; min-width:0; box-sizing:border-box; }
+.gt-ministry .gt-toolbar { display:flex; flex-wrap:wrap; gap:.4rem; }
+.gt-ministry button[aria-pressed=true] { background:#125664; color:white; }

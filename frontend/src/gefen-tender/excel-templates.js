@@ -136,7 +136,10 @@ export function validateOfficialTemplate(XLSX, bytes, code) {
   if (!mapping) throw new Error('טופס לא נתמך');
   const wb = XLSX.read(bytes, {type:'array'});
   const ws = wb.Sheets[mapping.sheet];
-  if (!ws || Object.entries(OFFICIAL_HEADERS[code]).some(([cell, expected]) => String(ws[cell]?.v ?? '').trim() !== expected.trim())) throw new Error('הקובץ אינו תואם לתבנית החובה');
+  const current174 = 'לכל פריט תוכן, כלי או פלטפורמה דיגיטליים שבהם נעשה שימוש בתוכנית, ציינו את מספר הפריט וקישור ישיר אליו בקטלוג החינוכי של משרד החינוך';
+  const headers = Number(code) === 174 && ws?.G2?.v === current174
+    ? { ...OFFICIAL_HEADERS[174], G2: current174 } : OFFICIAL_HEADERS[code];
+  if (!ws || Object.entries(headers).some(([cell, expected]) => String(ws[cell]?.v ?? '').trim() !== expected.trim())) throw new Error('הקובץ אינו תואם לתבנית החובה');
   return mapping;
 }
 
