@@ -36,10 +36,11 @@ function previous(q, questions) {
 export function entries(p, code) {
   const old = p.associations?.find((a) => Number(a.code) === +code)?.questions || [];
   const list = code === 'stem' ? stemQuestions(p) : ministryQuestions(code);
+  const suggested = Number(code) === 709 ? excellenceDraft(p) : {};
   return list.map((q) => {
     const src = previous(q, old);
     const record = p.ministry_20261222?.[q.id];
-    const answer = record?.answer ?? q.answer ?? answerText(src?.answer);
+    const answer = record?.answer ?? q.answer ?? (src ? answerText(src.answer) : suggested[q.key] || '');
     const extra = record?.extra ?? answerText(src?.answer_extra);
     const links = src?.id ? p.question_documents?.[code]?.[src.id] : null;
     const evidence =
@@ -74,8 +75,10 @@ export function entries(p, code) {
                   ? 'חסרה אסמכתה'
                   : '';
     const approved = !gap && !!record?.approvedAt;
+    const proposal = !record && Boolean(suggested[q.key]) && !src;
     return {
       ...q,
+      proposal,
       origin: record?.origin ?? q.origin ?? src?.id,
       answer,
       extra,
@@ -83,7 +86,17 @@ export function entries(p, code) {
       over,
       gap,
       approved,
-      state: gap || (approved ? (code === 'stem' ? 'מוכחת' : 'מאושר') : code === 'stem' ? 'חלקית' : 'לבדיקה'),
+      state:
+        gap ||
+        (proposal
+          ? 'הצעה לבחינה'
+          : approved
+            ? code === 'stem'
+              ? 'מוכחת'
+              : 'מאושר'
+            : code === 'stem'
+              ? 'חלקית'
+              : 'לבדיקה'),
     };
   });
 }
@@ -170,3 +183,20 @@ export const stemReview = (p) =>
   p.associations?.some(
     (a) => +a.code === 706 && ['להגיש', 'תוכנית חדשה', 'חידוש / תוכנית חדשה'].includes(a.status),
   );
+
+// Internal planning proposals, not claims of prior execution or a new association.
+export function excellenceDraft(p) {
+  const sessions = (p.syllabus_sessions || []).filter((s) => !s.optional && s.topic && s.content);
+  if (!sessions.length || !stemReview(p)) return {};
+  const first = sessions[0],
+    last = sessions.at(-1);
+  const example = sessions.find((s) => /חקר|בדיק|תצפי|תכנון|תיכון/.test(s.content)) || first;
+  const drafts = {
+    fit: `התוכנית מקדמת מצוינות באמצעות מעבר מ״${first.topic}״ ל״${last.topic}״. התלמידים יתעדו את השיקולים שלהם ויבחנו את התוצר לפי משוב.`,
+    relevance: `מיקוד מוצע ל־STEM מתוך הסילבוס • ${example.topic} • ${example.content}`,
+    culture: `בשלב ״${last.topic}״ כל צוות יציג ניסיון ראשוני ושיפור בעקבות קושי. המשוב יתייחס למאמץ, לאיכות ההסבר ולהישג ביחס לנקודת הפתיחה. כל צוות יבחר יעד לשיפור נוסף וינמק אותו.`,
+    targets: `ב״${last.topic}״ כל צוות יתעד לפחות שיפור מנומק אחד. נמדוד את שיעור הצוותים שהציגו ראיה לשיפור ונבחן במחוון את בהירות ההסבר ואת הקשר בין הראיה למסקנה.`,
+    active: `במפגש ״${example.topic}״ • ${example.content} כל תלמיד יציע כיוון עצמאי. הצוות ישווה חלופות, ישלב רעיונות וינמק את הבחירה.`,
+  };
+  return Object.fromEntries(Object.entries(drafts).filter(([k, v]) => k === 'culture' || v.length <= 250));
+}

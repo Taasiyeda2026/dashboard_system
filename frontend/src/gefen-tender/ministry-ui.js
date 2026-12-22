@@ -37,13 +37,13 @@ export function renderMinistry(row, rows, code, esc) {
       return `<li>${role} • ${esc(person?.title || id)} • ${esc(d.training_hours ?? 'לא ידוע')} שעות הכשרה • ${esc(missing.join(' / ') || 'בדיקה מקצועית נדרשת')}</li>`;
     }),
   );
-  const active = code === 'stem' || selected.includes(+code);
+  const active = code === 'stem' || selected.includes(+code) || (code === 709 && stemReview(p));
   const visible = qs.filter((q) => q.required || code === 'stem');
   return `<div class="gt-ministry" dir="rtl">
  <nav class="gt-toolbar">${[...codes, 'stem'].map((c) => `<button type="button" data-ministry="code-${c}" aria-pressed="${c === code}">${c === 'stem' ? 'STEM' : c}${selected.includes(c) ? ' • להגשה' : ''}</button>`).join('')}</nav>
  ${code === 709 && stemReview(p) ? '<p>מועמדות לבחינה לפי סימון STEM קודם • נדרש אימות זכאות ומכסה</p>' : ''}
  <details><summary>מכסה ותוקף • ${count} הצעות מסומנות מתוך 5 ${count > 5 ? '• חריגה לבדיקה' : ''}</summary>
- <p>חידוש נספר. חריג לפעילות קודמת דורש אסמכתאות עד 20.01.2027. סגירת ההגשה לפי צילום המערכת 21.01.2027 בשעה 14:01. מכסת מסגרות בבירור.</p>
+ <p>חידוש נספר. חריג לפעילות קודמת דורש אסמכתאות עד 20.01.2027. יש להשלים הגשה עד 21.01.2027 בשעה 14:00 לכל המאוחר. בצילום מופיעה 14:01. מכסת מסגרות בבירור.</p>
  ${programs.map((r) => `<p><b>${esc(r.title)}</b> ${(r.payload.associations || []).map((a) => esc([a.code, +a.code === 706 ? 'היסטורי' : a.status, a.validity].filter(Boolean).join(' '))).join(' · ')}</p>`).join('')}
  </details>
  ${
@@ -51,7 +51,7 @@ export function renderMinistry(row, rows, code, esc) {
      ? `<b>${stem.total}/19 • ${stem.passed ? 'מכסות הושלמו' : 'נדרשות השלמות'} • חובה 1, 2, 3 ואחד מ־4 או 5</b>
  <div class="gt-toolbar">${stem.results.map((g) => `<span>${g.name} ${g.count}/${g.min} ${g.ok ? '✓' : 'חסר'}</span>`).join('')}</div>
  <div class="gt-toolbar">${[1, 2, 3, 4].map((n) => link('stem-' + n + '.webp', 'מקור ' + n)).join('')}</div>`
-     : `<details><summary>תנאי סף וכשירות • ${active ? 'נדרשת בדיקה' : 'עיון בלבד • אין בחירה להגשה'}</summary>
+     : `<details><summary>תנאי סף וכשירות • ${active ? 'נדרשת בדיקה' : 'אין בחירה להגשה'}</summary>
  <p>${rules[code]} ${link(code + '.pdf', 'מסמך קריטריונים')}</p>
  <p>בדקו תעודות מקור, עובד הוראה, היתר וניגוד עניינים לכל אדם. כשירות טרם אומתה.</p>
  <ul>${people.join('') || '<li>אין שיוכי אנשים לבדיקה</li>'}</ul></details>
@@ -83,6 +83,7 @@ export function renderMinistry(row, rows, code, esc) {
  ${q.template ? link(q.template + ({ 16: '.pdf', 32: '.docx' }[q.template] || '.xlsx'), 'מקור ' + q.template) : q.key === 'syllabus' ? 'תבנית מקור חסרה' : ''}
  ${active && [159, 160, 174].includes(q.template) ? btn('form-' + q.template, 'מילוי מהתיק') : ''}
  ${q.key === 'private' ? '<p>תוכן פנימי • לא ייכלל בייצוא השאלון</p>' : ''}
+ ${q.proposal ? '<p>טיוטה לפי הסילבוס • אין אישור ביצוע קודם</p>' : ''}
  <label>תשובה${select ? `<select data-ministry-field="answer">${[...new Set(['', 'כן', ...(q.type === 'yes' ? ['לא'] : []), q.answer])].map((v) => `<option value="${esc(v)}" ${v === q.answer ? 'selected' : ''}>${esc(v || 'בחירה')}</option>`).join('')}</select>` : `<textarea rows="4" data-ministry-field="answer">${esc(q.answer)}</textarea>`}</label>
  ${q.type === 'yes' ? `<label>פירוט<textarea data-ministry-field="extra">${esc(q.extra)}</textarea></label>` : ''}
  <output>${q.limit ? `עד ${q.limit} תווים` : q.words ? 'עד 70 מילים' : ''}</output>

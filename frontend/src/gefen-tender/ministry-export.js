@@ -24,6 +24,10 @@ export function report(row, c) {
     'טיוטה לבקרה • מקור השדות 22.12.2026 • גרסת תוכנית ' + row.revision,
     [p.number, p.subtitle, p.grades].filter(Boolean).join(' • '),
   ];
+  if (c === 709)
+    lines.push(
+      'מועמדות לבחינה בלבד • נדרשים מסלול ירוק, הגשת תת סל ובדיקת מכסה. דוגמאות שבוצעו בעבר דורשות תיעוד.',
+    );
   if (c === 'stem')
     lines.push(
       ...stemStatus(p).results.map((g) => g.name + ' ' + g.count + '/' + g.min + (g.ok ? ' ✓' : ' • חסר')),
@@ -104,7 +108,7 @@ export async function packageFiles(rows, source, only, scope) {
   for (const row of rows.filter((r) => r.kind === 'program' && (!only || only === r.id))) {
     const p = row.payload;
     const selected = selectedCodes(p);
-    const scopes = scope ? [scope] : [...selected, ...(stemReview(p) ? ['stem'] : [])];
+    const scopes = scope ? [scope] : [...selected, ...(stemReview(p) ? ['stem', 709] : [])];
     if (!scopes.length) continue;
     const base = clean(row.title) + ' ' + clean(row.id) + '/';
     const gaps = [

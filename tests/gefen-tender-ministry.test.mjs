@@ -127,3 +127,17 @@ test('official source structure and RTL documents preserve answer text without i
   assert.ok(docs.some((x) => x.includes('استبيان')));
   assert.ok(docs.every((x) => x.includes('<w:bidi/>') && !x.includes('PRIVATE_TEST')));
 });
+test('709 proposals stay conditional with no claims of past implementation', () => {
+  const p = {
+    associations: [{ code: 706, status: 'להגיש' }],
+    syllabus_sessions: [{ topic: 'חלל', content: 'תכנון לוויין' }],
+  };
+  const qs = entries(p, 709);
+  assert.deepEqual(
+    qs.filter((q) => q.proposal).map((q) => q.number),
+    [2, 3, 5, 6, 7],
+  );
+  assert.ok(qs.every((q) => !q.approved && !q.over));
+  assert.deepEqual(selectedCodes(p), []);
+  assert.equal(qs[7].answer + qs[8].answer, '');
+});
