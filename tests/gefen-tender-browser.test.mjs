@@ -162,8 +162,9 @@ test('tender workspace saves real DOM edits, protects drafts and keeps four main
       window.tenderTestState.user = { role: 'admin' };
     });
     await expect(page.locator('.gt-metrics > div')).toHaveCount(6);
-    await expect(page.locator('[data-submission-row]')).toHaveCount(5);
-    await expect(page.locator('[data-submission-row="test-program"]')).toHaveCount(2);
+    await expect(page.locator('[data-submission-row]')).toHaveCount(4);
+    await expect(page.locator('[data-submission-row="test-program"]')).toHaveCount(1);
+    await expect(page.locator('[data-submission-row][data-submission-code="706"]')).toHaveCount(0);
     await expect(page.locator('.gt-submission-group--valid [data-submission-row="test-program"] progress')).toHaveCount(0);
     assert.ok(await page.locator('[data-submission-row]').evaluateAll((rows) => rows.every((row) =>
       row.cells.length === 7 && [...row.cells].every((cell) => cell.colSpan === 1))));
@@ -861,8 +862,13 @@ test('Round 2 shell layout, full-width workspace, status clarity and non-overlap
     await expect(page.locator('[data-submission-code-select]')).toHaveValue('112');
     await page.locator('[data-list-back]').click();
     const historical = page.locator('[data-submission-row="prog-6089"][data-submission-code="706"]');
-    await expect(historical.locator('progress')).toHaveCount(0);
-    await historical.locator('td').first().click();
+    await expect(historical).toHaveCount(0);
+    await validRow.locator('td').first().click();
+    await page.locator('[data-dossier-toggle="documents"]').click();
+    await page.locator('[data-program-sub="knowledge"]').click();
+    await expect(page.locator('[data-historical-associations]')).toContainText('שאלת STEM 1');
+    await page.locator('[data-dossier-toggle="questionnaires"]').click();
+    await page.locator('[data-submission-code-select]').selectOption('706');
     await expect(page.locator('[data-submission-code-select]')).toHaveValue('706');
     await page.locator('[data-submission-code-select]').selectOption('112');
     await expect(page.locator('[data-dossier-section="questionnaires"]')).toBeVisible();
