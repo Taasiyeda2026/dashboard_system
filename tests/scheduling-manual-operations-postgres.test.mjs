@@ -1151,7 +1151,14 @@ test('review 301 and 304: slot clocks, purchase, reporting, billing and retry', 
     await assert.rejects(sql(report,[13,'13:30','15:00']),/attendance_month_locked/);
     await sql("delete from fixture_closed_months");
     await sql(report,[13,'13:30','15:00']);
+    const checkPair=slot=>sql(`select activity_workflow.check_numbered_review(a,
+      jsonb_build_object('meeting_time_overrides',jsonb_set(meeting_time_overrides,
+        array['2026-12-22','by_slot',$1,'end_time'],to_jsonb($2::text))),true) from activities a where row_id='edited'`,
+      [String(slot),slot===13?'14:55':'16:25']);
+    await assert.rejects(checkPair(13),/meeting_already_reported/);
+    await checkPair(14);
     await sql(report,[14,'15:00','16:30']);
+    await assert.rejects(checkPair(14),/meeting_already_reported/);
     await assert.rejects(sql(report,[14,'15:00','16:30']),/meeting_already_reported/);
     await assert.rejects(sql(report,[13,'15:00','16:30']),/invalid_meeting_slot/);
     await assert.rejects(sql(`insert into attendance_records(activity_id,emp_id,report_date,meeting_no,start_time,end_time)
@@ -1363,6 +1370,7 @@ async function installDirectPolicy(client) {
   await sql(delegated.slice(delegated.indexOf('create function activity_workflow.scheduling_only_change'),delegated.indexOf('do $scheduling_scope$')));
   await sql(delegated.match(/create function activity_workflow\.guard_delegated_request[\s\S]*?execute function activity_workflow\.guard_delegated_request\(\);/)[0]);
   await sql(await migration('20261222020000_direct_activity_management'));
+  await sql(await migration('20261222120000_review_report_identity'));
 }
 
 test('direct activity policy with authenticated roles and numbered review', {skip:!connectionString}, async t=>{
@@ -1466,4 +1474,33 @@ test('direct activity policy with authenticated roles and numbered review', {ski
       }finally{await browser.close();}
     });
   } finally {await client.end();}
+});
+
+test('direct edit distinguishes legacy report numbers from physical slots', {skip:!connectionString}, async()=>{
+  assertDisposable(connectionString);
+  const client=new Client({connectionString});
+  await client.connect();
+  const sql=(q,args)=>client.query(q,args);
+  try {
+    await installNumberedReview(client);
+    await installDirectPolicy(client);
+    await sql(`update activities set emp_id=1508 where row_id='other';
+      update users set user_id='1500',role='activities_manager';
+      insert into course_meeting_cancellations values('edited','2026-10-21');
+      insert into fixture_closed_months values(1507,'2026-10');
+      insert into finance_transaction_accounts values(1,'issued');
+      insert into finance_transaction_account_lines values(1,1,'edited','performance');
+      insert into finance_transaction_account_meetings values(1,3);
+      insert into attendance_records(activity_row_id,report_date,meeting_no,emp_id)
+        values('edited','2027-01-27',13,1507);
+      set role authenticated`);
+    const save=async patch=>(await sql("select submit_activity_request('edit_activity','edited',$1) r",[patch])).rows[0].r;
+    await assert.rejects(save({date_14:'2027-01-28'}),/meeting_already_reported/);
+    await assert.rejects(save({date_3:'2026-11-05'}),/meeting_already_reported/);
+    await assert.rejects(save({date_1:'2026-10-22'}),/meeting_already_reported/);
+    await assert.rejects(save({date_2:'2026-10-29'}),/attendance_month_locked/);
+    const result=await save({date_13:'2027-01-19',date_14:'2027-01-27',start_time:'10:10'});
+    assert.equal(result.row.date_13,'2027-01-19');
+    assert.equal(result.row.date_14,'2027-01-27');
+  } finally { await client.end(); }
 });
