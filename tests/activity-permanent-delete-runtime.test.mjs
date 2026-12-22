@@ -3,22 +3,44 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { removeActivity, describeImpact } from '../frontend/src/activity-removal.js';
 
-test('direct removal requires confirmation and sends the reason to the reversible archive', async () => {
+test('one explicit deletion per drawer action, with a required reason', async () => {
   const calls = [];
   const api = {
     activityRemovalImpact: async () => ({links:['attendance_records']}),
     deleteActivity: async (...args) => calls.push(args)
   };
   const button = {};
-  const previous = globalThis.window;
+  const previous = globalThis.document;
+  let close;
+  const input = {}, submit = {};
+  const dialog = {
+    style:{}, setAttribute(){}, showModal(){}, remove(){},
+    querySelector: selector => selector === 'textarea' ? input : selector === 'p' ? {} : submit,
+    addEventListener: (_,fn) => { close = fn; }
+  };
+  const remove = () => removeActivity({api,button,rowId:'A'});
   try {
-    globalThis.window = {prompt:()=> ' reason ',confirm:()=>false};
-    assert.equal(await removeActivity({api,button,rowId:'A'}),false);
-    assert.deepEqual(calls,[]);
-    window.confirm=()=>true;
-    assert.equal(await removeActivity({api,button,rowId:'A'}),true);
+    globalThis.document = {createElement:()=>dialog,body:{append(){}}};
+    for (const action of ['cancel','','delete']) {
+      const result = remove();
+      assert.equal(await remove(),false);
+      input.value = '   ';
+      input.oninput();
+      assert.equal(submit.disabled,true);
+      input.value = ' reason ';
+      input.oninput();
+      assert.equal(submit.disabled,false);
+      assert.deepEqual(calls,[]);
+      dialog.returnValue = action;
+      close();
+      assert.equal(await result,action==='delete');
+      assert.equal(button.disabled,false);
+    }
     assert.deepEqual(calls,[['A','reason']]);
-  } finally { globalThis.window=previous; }
+  } finally {
+    if (previous === undefined) delete globalThis.document;
+    else globalThis.document = previous;
+  }
 });
 
 test('read-only historical activities continue to use the existing mutation guard', async () => {
