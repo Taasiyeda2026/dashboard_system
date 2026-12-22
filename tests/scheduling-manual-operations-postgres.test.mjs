@@ -476,6 +476,107 @@ test('manual operations gateway on isolated local PostgreSQL', { skip: !connecti
     });
 
 
+    await t.test('eight Sundays: delegated preview and final write use the same travel facts', async () => {
+      await reset();
+      await client.query(`
+        update users set user_id='6000';
+        update activities set sessions='8',start_time='11:00',end_time='12:30',
+          start_date='2027-01-10',end_date='2027-02-28',date_1='2027-01-10',date_2='2027-01-17',
+          date_3='2027-01-24',date_4='2027-01-31',date_5='2027-02-07',date_6='2027-02-14',
+          date_7='2027-02-21',date_8='2027-02-28' where row_id='manual-a';
+        insert into fixture_routes values('home-a','school-10',43.508,50);
+        insert into activities(row_id,activity_season,status,activity_type,emp_id,school_id,
+          date_1,date_2,date_3,date_4,start_time,end_time)
+        values('earlier','school_2027','פתוח','קורס',1507,11,'2027-01-10','2027-01-17',
+          '2027-02-14','2027-02-28','08:45','10:15');
+        create function public.scheduling_agent_team_draft_policy_applies(text,bigint)
+          returns boolean language sql stable as $$select false$$;
+        create function public.scheduling_agent_team_draft_approval_details(text,bigint)
+          returns jsonb language sql stable as $$select '{"approval_required":true}'::jsonb$$;
+        create or replace function public.scheduling_manual_draft_requires_manager_approval(text,bigint,text)
+          returns boolean language plpgsql stable as $$begin raise exception 'scheduling_transition_unverified'; end$$;
+      `);
+      const args=await params({p_meetings:null,p_start_time:null,p_end_time:null});
+      await assert.rejects(preview(args),/scheduling_transition_unverified/);
+      await client.query(await readFile(new URL('../supabase/migrations/20261222144500_manual_transition_approval.sql',import.meta.url),'utf8'));
+      const plan=await preview(args);
+      assert.deepEqual(plan.blockers,[]);
+      assert.equal(plan.delegatedApprovalReason,null);
+      assert.equal(plan.warnings.filter(w=>w.code==='manual_transition_unknown' && w.gapMinutes===45).length,4);
+      await assert.rejects(commit(args,plan,{p_acknowledge_warnings:false}),/acknowledgement_required/);
+      await assert.rejects(commit(args,plan,{p_reason:null}),/reason_required/);
+      await client.query("insert into fixture_routes values('school-11','school-10',8,50)");
+      assert.ok((await preview(args)).blockers.includes('scheduling_transition_insufficient'));
+      await assert.rejects(commit(args,plan),/scheduling_transition_insufficient/);
+      await client.query("update fixture_routes set minutes=10 where km=8");
+      await assert.rejects(commit(args,plan),/scheduling_manual_preview_changed/);
+      await client.query("delete from fixture_routes where km=8");
+      await client.query("create or replace function public.scheduling_agent_team_draft_policy_applies(text,bigint) returns boolean language sql stable as $$select true$$");
+      assert.ok((await preview(args)).delegatedApprovalReason);
+      await assert.rejects(commit(args,plan),/manager_approval_required/);
+      await client.query("create or replace function public.scheduling_agent_team_draft_policy_applies(text,bigint) returns boolean language sql stable as $$select false$$");
+      if (process.env.REVIEW_CHROMIUM) {
+        const {chromium}=await import('playwright');
+        const {build}=await import('esbuild');
+        const bundle=await build({entryPoints:['frontend/src/screens/course-scheduling-manual-operations.js'],
+          format:'iife',globalName:'Manual',bundle:true,write:false});
+        const browser=await chromium.launch({executablePath:process.env.REVIEW_CHROMIUM});
+        try {
+          for (const width of [390,1366]) {
+            await client.query('begin');
+            const page=await browser.newPage({viewport:{width,height:800}});
+            try {
+              page.setDefaultTimeout(4000);
+              const activity=(await client.query("select to_jsonb(a) a from activities a where row_id='manual-a'")).rows[0].a;
+              await client.query('grant usage on schema public to authenticated; grant select on activities to authenticated; set local role authenticated');
+              const calls=[];
+              await page.exposeFunction('send',async(name,body)=>{
+                calls.push(name);
+                assert.equal(body.p_action,'confirm');
+                assert.equal(body.p_emp_id,1507);
+                assert.equal(body.p_expected_updated_at,activity.updated_at);
+                if(name==='get_scheduling_manual_assignment_preview') return {data:await preview(args)};
+                assert.equal(name,'commit_scheduling_manual_assignment');
+                assert.equal(body.p_acknowledge_warnings,true);
+                assert.equal(body.p_reason,'בדיקת מעבר');
+                assert.equal(body.p_preview_hash,plan.previewHash);
+                return {data:await rpc(name,{...args,p_preview_hash:body.p_preview_hash,
+                  p_acknowledge_warnings:body.p_acknowledge_warnings,p_reason:body.p_reason},true)};
+              });
+              await page.setContent('<main dir="rtl"></main>');
+              await page.addScriptTag({content:bundle.outputFiles[0].text});
+              await page.evaluate(row=>{
+                const state={},root=document.querySelector('main');
+                const controller=Manual.createManualOperationsController({state,rpc:window.send,
+                  onChange(){root.innerHTML=Manual.manualOperationsDialogHtml(state);Manual.bindManualOperationsEditor(root,state,controller);},
+                  onSaved(saved){window.saved=saved;}});
+                controller.open(row,[{emp_id:'1507',full_name:'מדריך א'}]);
+              },activity);
+              await page.selectOption('[data-manual-operation-field=empId]','1507');
+              await page.selectOption('[data-manual-operation-field=action]','confirm');
+              await page.click('[data-manual-operation-save]');
+              await page.waitForSelector('[role=alertdialog]');
+              assert.equal(await page.locator('[data-manual-operation-preview] summary').count(),1);
+              assert.ok(await page.isDisabled('[data-manual-operation-save]'));
+              await page.fill('textarea','בדיקת מעבר');
+              await page.click('[data-manual-operation-save]');
+              await page.waitForFunction(()=>window.saved?.instructor_assignment_locked===true);
+              assert.equal(await page.evaluate(()=>window.saved.instructor_assignment_status),'שובץ');
+              assert.equal(calls.length,2);
+              assert.equal((await client.query("select emp_id from activities where row_id='manual-a'")).rows[0].emp_id,'1507');
+            } finally {await client.query('rollback');await page.close();}
+          }
+        } finally {await browser.close();}
+      }
+      await commit(args,plan);
+      const {rows:[saved]}=await client.query("select * from activities where row_id='manual-a'");
+      assert.equal(saved.emp_id,'1507');
+      assert.equal(saved.instructor_assignment_status,'שובץ');
+      assert.equal(saved.instructor_assignment_locked,true);
+      const {rows:[receipt]}=await client.query('select warnings from scheduling_manual_private.decisions');
+      assert.deepEqual(receipt.warnings,plan.warnings);
+    });
+
     await t.test('a delegated manager exception stays pending until Idan approves through the existing queue', async () => {
       const idan = '00000000-0000-4000-8000-000000000008';
       const anotherAdmin = '00000000-0000-4000-8000-000000000009';
