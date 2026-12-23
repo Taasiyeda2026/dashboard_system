@@ -25,22 +25,27 @@ export function schoolBelongsToAuthority(schoolRecords = [], schoolId = '', auth
   const wantedAuthority = text(authorityId);
   if (!wantedSchool || !wantedAuthority) return false;
   return schoolsForAuthority(schoolRecords, wantedAuthority).some(
-    (school) => text(school?.school_id ?? school?.id) === wantedSchool,
+    (school) => text(school?.school_id ?? school?.selectionKey ?? school?.id) === wantedSchool,
   );
 }
+
+const displayName = value => text(value).replace(/[_\s]+/g, ' ');
 
 export function resolveAuthorityRecord(authorityRecords = [], value = '') {
   const wanted = text(value);
   return (Array.isArray(authorityRecords) ? authorityRecords : []).find(
-    (record) => text(record?.id) === wanted || text(record?.name ?? record?.value) === wanted,
+    (record) => text(record?.id) === wanted || displayName(record?.name ?? record?.value) === displayName(wanted),
   ) || null;
 }
 
 export function resolveSchoolRecord(schoolRecords = [], value = '', authorityId = '') {
   const wanted = text(value);
-  return schoolsForAuthority(schoolRecords, authorityId).find(
-    (record) => text(record?.school_id ?? record?.id) === wanted || text(record?.name ?? record?.value) === wanted,
-  ) || null;
+  if (!wanted) return null;
+  const rows = schoolsForAuthority(schoolRecords, authorityId);
+  const matches = rows.filter(record => displayName(record.label || record.name || record.value) === displayName(wanted)
+    || text(record.semel_mosad) === wanted);
+  if (matches.length) return matches.length === 1 ? matches[0] : null;
+  return rows.find(record => text(record.school_id ?? record.id) === wanted) || null;
 }
 
 export function deriveActivityMeetingRange(values = []) {
