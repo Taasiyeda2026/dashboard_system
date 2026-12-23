@@ -2104,3 +2104,69 @@ dialog.gt-work-dialog::backdrop {
   .gt .gt-dossier-nav button { font-size:12px; padding:4px 2px; }
   .gt .gt-dossier-head__actions { flex-wrap:wrap; }
 }
+
+
+/* Gefen-only compact workspace. No data or event-handler changes. */
+.gt { --gt-control-h: 30px; --gt-radius: 7px; }
+.gt .gt-topbar { gap: 6px; min-height: 34px; flex-wrap: wrap; }
+.gt .gt-nav { flex-wrap: wrap; overflow: visible; }
+.gt button.gt-nav__btn { height: 32px; min-height: 32px; padding-inline: 8px; }
+.gt .gt-metrics { margin-top: 6px; }
+.gt .gt-metrics > div { padding: 6px 9px; gap: 5px; }
+.gt .gt-metrics dt { white-space: normal; line-height: 1.3; }
+.gt .gt-metrics dd { font-size: 18px; }
+.gt .gt-list-toolbar { display: flex; gap: 6px 10px; align-items: center; flex-wrap: wrap; padding-block: 4px; margin-bottom: 5px; }
+.gt .gt-list-toolbar > * { min-width: 0; max-width: 100%; }
+.gt .gt-list-toolbar .gt-result-count { margin: 0; }
+.gt .gt-list-toolbar label { flex: 0 1 auto; min-width: 0; }
+.gt .gt-list-toolbar label:has([data-list-basket]) { flex: 1 1 270px; max-width: 390px; }
+.gt .gt-list-toolbar select[data-list-basket] { flex: 1 1 auto; width: 100%; min-width: 0; }
+.gt .gt-list-toolbar select[data-list-sort] { width: 120px; min-width: 0; }
+.gt .gt-program-list-wrap { min-width: 0; max-width: 100%; overflow-x: visible; container-type: inline-size; }
+.gt .gt-program-table { width: 100%; table-layout: fixed; font-size: 12px; }
+.gt .gt-program-table :is(th,td) { padding: 6px 8px; border-inline-end: 1px solid var(--gt-border-subtle); overflow-wrap: anywhere; white-space: normal; }
+.gt .gt-program-table :is(th,td):last-child { border-inline-end: 0; }
+.gt .gt-program-table thead th { background: var(--gt-muted); font-weight: 700; }
+.gt .gt-program-table .gt-submission-group-heading th { background: var(--gt-accent-soft); color: var(--gt-text); padding: 7px 9px; }
+.gt .gt-program-table td:first-child, .gt .gt-program-table td:nth-child(4) { font-variant-numeric: tabular-nums; }
+.gt .gt-program-table .gt-list-basket { white-space: nowrap; font-size: 12px; }
+.gt .gt-program-table .gt-program-name { font-weight: 600; }
+.gt .gt-program-table button { max-width: 100%; min-width: 0; white-space: normal; overflow-wrap: anywhere; font-size: 12px; }
+.gt .gt-program-table .gt-status-text { font-size: 12px; white-space: normal; }
+.gt .gt-program-table .gt-association-progress { gap: 4px; width: 100%; }
+.gt .gt-program-table .gt-association-progress progress { flex: 1 1 24px; min-width: 0; max-width: 68px; }
+.gt .gt-program-table .gt-association-progress bdi { flex-shrink: 0; }
+.gt .gt-dossier-nav { gap: 4px; padding: 3px; grid-template-columns: repeat(4,minmax(0,1fr)); }
+.gt .gt-dossier-nav button { min-height: 32px; padding: 4px 8px; }
+.gt .gt-dossier-head__actions > * { max-width: 100%; }
+.gt .gt-edit-group { padding-block: 9px; gap: 7px; }
+.gt .gt-program-editor { padding: 10px 14px; }
+.gt .gt-research-actions { margin: 0; align-items: center; }
+.gt .gt-research-actions button { flex: 0 1 auto; width: auto; align-self: start; }
+.gt .gt-research-file { margin: 0; gap: 6px; }
+.gt .gt-research-file > span { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
+.gt .gt-research-file > a { display: inline-flex; align-items: center; padding: 4px 8px; border: 1px solid var(--gt-border); border-radius: 4px; color: var(--gt-accent); text-decoration: none; white-space: nowrap; }
+.gt .gt-research-file label { flex-wrap: wrap; min-width: 0; max-width: 100%; }
+.gt .gt-research-file input[type=file] { width: 190px; max-width: 100%; font-size: 12px; }
+.gt .gt-research-file input[type=file]::file-selector-button { font: inherit; padding: 4px 7px; border: 1px solid var(--gt-border); border-radius: 4px; background: var(--gt-muted); color: var(--gt-text); cursor: pointer; }
+/* At narrower widths keep full basket text visible instead of clipping it. */
+@container (max-width: 1100px) {
+  .gt .gt-program-table .gt-list-basket { white-space: normal; }
+  .gt .gt-program-table :is(th,td) { padding-inline: 5px; }
+}
+@container (max-width: 680px) {
+  .gt .gt-program-table, .gt .gt-program-table tbody { display: block; }
+  .gt .gt-program-table colgroup, .gt .gt-program-table thead { display: none; }
+  .gt .gt-program-table tr[data-submission-row] { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); padding: 6px; border-bottom: 1px solid var(--gt-border); gap: 3px; }
+  .gt .gt-program-table tr[data-submission-row] td { display: block; border: 0; min-width: 0; }
+  .gt .gt-program-table tr[data-submission-row] td:nth-child(2), .gt .gt-program-table tr[data-submission-row] td:nth-child(3) { grid-column: 1 / -1; }
+  .gt .gt-program-table tr[data-submission-row] td::before { display: block; color: var(--gt-faint); font-size: 10px; margin-bottom: 2px; }
+  .gt .gt-program-table td:nth-child(1)::before { content: "מס׳"; }
+  .gt .gt-program-table td:nth-child(2)::before { content: "שם התוכנית"; }
+  .gt .gt-program-table td:nth-child(3)::before { content: "תת סל"; }
+  .gt .gt-program-table td:nth-child(4)::before { content: "תוקף"; }
+  .gt .gt-program-table td:nth-child(5)::before { content: "סטטוס הגשה"; }
+  .gt .gt-program-table td:nth-child(6)::before { content: "התקדמות"; }
+  .gt .gt-program-table td:nth-child(7)::before { content: "פערים להשלמה"; }
+  .gt .gt-program-table .gt-submission-group-heading, .gt .gt-program-table .gt-submission-group-heading th { display: block; }
+}

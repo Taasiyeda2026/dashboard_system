@@ -712,7 +712,7 @@ export async function mountGefenTender(root) {
       return `<tr data-submission-row="${esc(row.id)}" ${scope}>
         <td><bdi>${esc(row.payload?.number ?? '—')}</bdi></td>
         <td><button type="button" class="gt-text-action gt-program-name" data-select="${esc(row.id)}" ${scope}>${esc(row.title)}</button></td>
-        <td>${code ? `${esc(code)} · ${esc(BASKETS[code] || '')}` : 'טרם נבחר'}</td>
+        <td class="gt-list-basket" title="${esc(code ? `${code} · ${BASKETS[code] || ''} ` : 'טרם נבחר')}">${code ? `${esc(code)} · ${esc(BASKETS[code] || '')}` : 'טרם נבחר'}</td>
         <td>${statusText(association.validity || '—')}</td>
         <td>${statusText(association.status, required ? 'info' : 'muted')}</td>
         <td>${assessment ? `<button type="button" class="gt-text-action gt-association-progress" data-goto-submission="${esc(row.id)}" ${scope} aria-label="פתיחת שאלון ${code}">
@@ -728,7 +728,7 @@ export async function mountGefenTender(root) {
       ${items.filter(({ association }) => required === null ? Number(association.code) === 0 : Number(association.code) !== 0 && needsSubmission(association) === required).map(renderRow).join('')
         || '<tr><td colspan="7">אין שיוכים להצגה.</td></tr>'}
     </tbody>`;
-    return `<div class="gt-toolbar">
+    return `<div class="gt-toolbar gt-list-toolbar">
       <button type="button" data-archive>${archive ? 'חזרה לתוכניות פעילות' : 'תוכניות מחוץ לרשימה הפעילה'}</button><p class="gt-result-count" role="status">${new Set(items.map(({ row }) => row.id)).size} תוכניות · ${items.filter(({ association }) => needsSubmission(association)).length} הצעות להגשה</p>
       <label>תת סל <select data-list-basket>
         <option value="">כל תתי הסלים</option>
@@ -738,8 +738,8 @@ export async function mountGefenTender(root) {
         .map(([key, label]) => `<option value="${key}"${key === listSort ? ' selected' : ''}>${label}</option>`).join('')}</select></label>
       <button type="button" data-chat-import>קליטה מ־ChatGPT</button>
     </div>
-    <div class="gt-overflow gt-overflow--natural"><table class="gt-table gt-program-table">
-      <colgroup><col style="width:6%"><col style="width:22%"><col style="width:14%"><col style="width:9%"><col style="width:12%"><col style="width:14%"><col style="width:23%"></colgroup>
+    <div class="gt-overflow gt-overflow--natural gt-program-list-wrap"><table class="gt-table gt-program-table">
+      <colgroup><col style="width:5%"><col style="width:25%"><col style="width:29%"><col style="width:7%"><col style="width:12%"><col style="width:10%"><col style="width:12%"></colgroup>
       <thead><tr><th>מס׳</th><th>שם התוכנית</th><th>תת סל</th><th>תוקף</th><th>סטטוס הגשה</th><th>התקדמות</th><th>פערים להשלמה</th></tr></thead>
       ${renderGroup(true, 'הגשות נדרשות במכרז 2027')}
       ${renderGroup(false, 'תוכניות בתוקף')}
@@ -971,7 +971,7 @@ export async function mountGefenTender(root) {
         link += `<a href="${esc(url.href)}" target="_blank" rel="noopener">עריכה ב־SharePoint</a>`;
       }
     } catch { /* No valid link */ }
-    return `<div class="gt-toolbar">${link || 'חסר מסמך'}
+    return `<div class="gt-toolbar gt-research-file">${link || 'חסר מסמך'}
       <label>${link ? 'החלפה' : 'העלאה'} <input type="file" accept="application/pdf" data-doc-file="program:${esc(get().id)}:research_document"></label>
       ${evaluation ? `<a data-evaluation-research-document href="${esc(evaluation.url)}" target="_blank" rel="noopener">צפייה במחקר הערכה</a>` : ''}</div>`;
   }
@@ -1029,8 +1029,8 @@ export async function mountGefenTender(root) {
         </section>
         <section class="gt-edit-group" data-research-document><h3>מסמך מחקר אקדמי</h3>
           ${researchPanel(p)}
-          <button type="button" data-program-sub="documents">מרכז מסמכים</button>
-          <button type="button" data-program-sub="knowledge">מאגר ידע ושיוכים היסטוריים</button>
+          <div class="gt-toolbar gt-research-actions"><button type="button" data-program-sub="documents">מרכז מסמכים</button>
+          <button type="button" data-program-sub="knowledge">מאגר ידע ושיוכים היסטוריים</button></div>
         </section>
         <section class="gt-edit-group"><h3>איש קשר לתוכנית</h3><div class="gt-edit-grid gt-edit-grid--3">
           ${field('contact_name','שם',p.contact_name)}${field('contact_phone','טלפון',p.contact_phone)}${field('contact_email','דוא״ל',p.contact_email)}
