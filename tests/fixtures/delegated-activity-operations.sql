@@ -68,6 +68,7 @@ drop trigger trg_hard_delete_activity_after_deleted_status on public.activities;
 \ir ../../supabase/migrations/20261218125946_separate_activity_closure_and_deletion.sql
 select set_config('qa.lifecycle','true',true);
 \endif
+\ir client-institution-links.sql
 set local role authenticated;
 do $$
 declare actor text; rid text; result jsonb; new_row text;
@@ -119,11 +120,17 @@ begin
     perform qa_actor(actor);
     result:=public.submit_activity_request('create_activity',null,
       jsonb_build_object('activity_name','New '||actor,'activity_season','school_2027',
-        'instruction_language','he','status','פתוח','school','Test school'));
+        'instruction_language','he','status','פתוח','school','אייל','authority','עכו',
+        'authority_id',341,'school_id',(select id from schools where semel_mosad=220038)));
     perform qa_assert(not exists(select from activities where activity_name='New '||actor));
     perform qa_actor('8000');
     new_row:=public.review_activity_request(result->>'request_id','approved')->>'row_id';
-    perform qa_assert(exists(select from activities where row_id=new_row and activity_name='New '||actor));
+    perform qa_assert(exists(select from activities a
+      join activity_schools l on l.activity_id=a.id and l.school_id=a.school_id
+      join schools s on s.id=a.school_id and s.authority_id=a.authority_id
+      join contacts_schools c on c.school_id=s.id and c.semel_mosad=s.semel_mosad
+      where a.row_id=new_row and a.activity_name='New '||actor and s.semel_mosad=220038
+        and a.school='אייל' and a.authority_id=341));
 
     perform qa_actor(actor);
     result:=public.submit_activity_request('edit_activity',new_row,'{"notes":"approved edit","date_1":"2027-04-11"}');

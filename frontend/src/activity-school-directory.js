@@ -67,10 +67,10 @@ export function activitySchoolOptions(catalog, clients) {
   return { school_records: records, authority_records: authorities, authority: namesList, authorities: namesList };
 }
 
-export function matchesClientSchool(client, activity) {
-  if (!isClientSchool(client) || client.school_id || !text(client.school_name) || text(client.school_name) !== text(activity.school)) return false;
-  if (text(client.semel_mosad) !== text(activity.directorySemel)) return false;
-  return client.authority_id
-    ? text(client.authority_id) === text(activity.authority_id)
-    : !!normalized(client.authority_name) && normalized(client.authority_name) === normalized(activity.authority);
+export function assertDirectorySchool(school, semel, authorityId) {
+  if (!school?.id || !text(semel) || text(school.semel_mosad) !== text(semel)
+    || text(school.authority_id) !== text(authorityId)
+    || ['no', 'false', '0', 'inactive', 'לא', 'לא פעיל'].includes(text(school.active).toLowerCase())) {
+    throw new Error('פרטי המוסד השתנו. יש לרענן את רשימת בתי הספר ולבחור מחדש.');
+  }
 }
