@@ -874,4 +874,6 @@ config.HOTFIX_VERSION += "-activity-operations-20261222-v1";
 config.HOTFIX_VERSION += "-gefen-ministry-20261222-v1";
 config.HOTFIX_VERSION += "-gefen-documents-20261222-v2";
 config.HOTFIX_VERSION += "-activity-client-schools-v1";
-config.HOTFIX_VERSION += "-gefen-four-tabs-2027-v1";
+config.HOTFIX_VERSION += "-client-institution-link-v1";
+
+config.HOTFIX_VERSION += "-gefen-four-tabs-2027-v2";

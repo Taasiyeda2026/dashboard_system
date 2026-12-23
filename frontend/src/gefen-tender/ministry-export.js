@@ -125,7 +125,7 @@ export async function packageFiles(rows, source, only, scope) {
   for (const row of rows.filter((r) => r.kind === 'program' && (only || !r.payload.archive_2027) && (!only || only === r.id))) {
     const p = row.payload;
     const selected = selectedCodes(p);
-    const scopes = scope ? [scope] : [...selected, ...(stemReview(p) ? ['stem'] : [])];
+    const scopes = scope ? (scope === 'stem' || selected.includes(+scope) ? [scope] : []) : [...selected, ...(stemReview(p) ? ['stem'] : [])];
     if (!scopes.length) continue;
     const base = clean(row.title) + ' ' + clean(row.id) + '/';
     const gaps = [

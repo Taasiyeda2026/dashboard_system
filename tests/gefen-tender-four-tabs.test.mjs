@@ -20,6 +20,8 @@ test('only selected questionnaires appear and switching does not discard data', 
     assert.deepEqual(off.associations[0].questions,p.associations[0].questions);
     assert.deepEqual(off.final_answers,p.final_answers);
     assert.deepEqual(toggleSubmission(off,code),draft);
+    assert.equal(draft.associations[0].status,'בתוקף');
+    assert.equal(draft.associations[0].validity,p.associations[0].validity);
   }
 });
 test('historical STEM does not select 709 or consume quota',async () => {
@@ -37,4 +39,13 @@ test('question status distinguishes missing evidence, drafts and approvals',()=>
   assert.equal(questionState({...q, answer:'x'}),'מלאה');
   assert.equal(questionState({...q, answer:'x',attachment:'חובה'}),'מסמך חסר');
   assert.equal(questionState({...q, answer:'x',approved:true}),'מאושרת');
+});
+
+test('deselecting an existing renewal keeps its original status and validity', () => {
+  const p={associations:[{code:112,status:'חידוש / תוכנית חדשה',validity:'תשפ״ז',questions:[]}]};
+  const off=toggleSubmission(p,112);
+  assert.deepEqual(selectedCodes(off),[]);
+  assert.equal(off.associations[0].status,p.associations[0].status);
+  assert.equal(off.associations[0].validity,p.associations[0].validity);
+  assert.deepEqual(selectedCodes(toggleSubmission(off,112)),[112]);
 });

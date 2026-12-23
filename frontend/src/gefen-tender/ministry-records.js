@@ -1,12 +1,14 @@
 import { ministryQuestions } from './ministry-forms.js';
 import { groupAssessment, stemQuestions } from './ministry-stem.js';
 import { answerText } from './final-answers.js';
+import { visibleQuestionDocuments } from './question-documents.js';
 
 export const codes = [105, 112, 114, 708, 709];
+export const isSubmissionSelected = a => codes.includes(+a?.code) && (typeof a.submission_selected === 'boolean' ? a.submission_selected : ['תוכנית חדשה', 'חידוש / תוכנית חדשה', 'להגיש'].includes(a.status));
 export const selectedCodes = (p) =>
   (p.associations || [])
-    .filter((a) => codes.includes(+a.code) && ['תוכנית חדשה', 'חידוש / תוכנית חדשה', 'להגיש'].includes(a.status))
-    .map((a) => +a.code);
+    .filter(isSubmissionSelected)
+    .map((a) => +a.code).filter((code, i, all) => all.indexOf(code) === i);
 const normalized = (s) =>
   String(s || '')
     .replace(/[^א-תa-zA-Z0-9]/g, '')
@@ -42,7 +44,7 @@ export function entries(p, code) {
     const record = p.ministry_20261222?.[q.id];
     const answer = record?.answer ?? q.answer ?? (src ? answerText(src.answer) : suggested[q.key] || '');
     const extra = record?.extra ?? answerText(src?.answer_extra);
-    const links = src?.id ? p.question_documents?.[code]?.[src.id] : null;
+    const links = [...visibleQuestionDocuments(p, code, q.id), ...(src?.id ? visibleQuestionDocuments(p, code, src.id) : [])];
     const evidence =
       record?.evidence ??
       (answerText(q.evidence) ||
@@ -57,6 +59,7 @@ export function entries(p, code) {
       (q.limit && text.length > q.limit) || (q.words && text.trim().split(/\s+/).length > q.words),
     );
     const needsEvidence = code === 'stem' || q.attachment === 'חובה';
+    const evidencePresent = Boolean(evidence.trim() || links.length);
     const gap = q.unknown
       ? 'נדרש מקור'
       : over
@@ -71,7 +74,7 @@ export function entries(p, code) {
               ? 'נדרש אישור'
               : ['materials', 'license', 'water'].includes(q.key) && answer === 'כן' && !extra.trim()
                 ? 'חסר פירוט'
-                : needsEvidence && !evidence.trim()
+                : needsEvidence && !evidencePresent
                   ? 'חסרה אסמכתה'
                   : '';
     const approved = !gap && !!record?.approvedAt;
@@ -83,6 +86,7 @@ export function entries(p, code) {
       answer,
       extra,
       evidence,
+      evidencePresent,
       over,
       gap,
       approved,
@@ -207,20 +211,14 @@ export function toggleSubmission(p, code) {
   const associations = [...(p.associations || [])];
   const index = associations.findIndex(a => +a.code === code);
   const prior = associations[index];
-  if (!prior) associations.push({ code, status: 'להגיש', validity: '', questions: [] });
-  else if (selectedCodes(p).includes(code)) {
-    const { previous_status, ...rest } = prior;
-    associations[index] = { ...rest, status: previous_status || 'לא נכלל בהגשה', submission_status: prior.status };
-  } else {
-    const { submission_status, ...rest } = prior;
-    associations[index] = { ...rest, status: submission_status || 'להגיש', previous_status: prior.status };
-  }
+  if (!prior) associations.push({ code, status: 'להגיש', validity: '', questions: [], submission_selected: true });
+  else associations[index] = { ...prior, submission_selected: !isSubmissionSelected(prior) };
   return { ...p, associations };
 }
 
 export function questionState(q, stem = false) {
   if (q.approved) return 'מאושרת';
-  if ((stem || q.attachment === 'חובה') && !q.evidence.trim()) return 'מסמך חסר';
+  if ((stem || q.attachment === 'חובה') && !(q.evidencePresent ?? Boolean(q.evidence.trim()))) return 'מסמך חסר';
   if (!q.answer.trim()) return q.extra || q.evidence ? 'חלקית' : q.required || stem ? 'חסרה' : 'רשות';
   return q.gap ? 'חלקית' : 'מלאה';
 }

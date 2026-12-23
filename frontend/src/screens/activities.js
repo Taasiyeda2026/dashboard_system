@@ -3537,7 +3537,7 @@ export const activitiesScreen = {
         activity_family: isOneDay ? 'one_day' : 'program',
         activity_manager: humanDisplayText(get('activity_manager')),
         authority_id: selectedAuthority?.directoryOnly ? null : String(selectedAuthority?.id || '').trim() || null,
-        ...(selectedSchool?.source_id ? { directorySourceId: selectedSchool.source_id, directorySemel: selectedSchool.semel_mosad } : {}),
+        ...(selectedSchool?.semel_mosad ? { directorySemel: selectedSchool.semel_mosad } : {}),
         school_id: String(selectedSchool?.school_id || '').trim() || null,
         authority: authorityValue || humanDisplayText(selectedSchool?.authority),
         school: selectedSchool?.name || schoolValue,
@@ -3679,6 +3679,11 @@ export const activitiesScreen = {
       }
       if (!isSchool2027Activity && !String(payload.activity_no || '').trim()) {
         setAddActivityStatus(statusEl, 'לא ניתן לשמור: חסר מזהה פעילות מקור', { isError: true });
+        resetAddActivitySavingState(form, submitBtn);
+        return;
+      }
+      if (selectedSchool && !selectedSchool.school_id) {
+        setAddActivityStatus(statusEl, 'בית הספר אינו מקושר למוסד בקטלוג. יש להשלים את הקישור בתיק הלקוח לפני השמירה.', { isError: true });
         resetAddActivitySavingState(form, submitBtn);
         return;
       }

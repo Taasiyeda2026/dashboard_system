@@ -1,4 +1,4 @@
-import { clientSchoolQuery, matchesClientSchool } from './activity-school-directory.js';
+import { assertDirectorySchool } from './activity-school-directory.js';
 import { ensureSchoolAuthorityCatalogInState } from './school-catalog-bootstrap-hotfix.js';
 import { activeContact, directoryContact } from './screens/shared/school-2027-contact.js';
 import { persistNewClientContact } from './client-contact-persistence.js';
@@ -5683,21 +5683,18 @@ function assertNewActivityHasNoInstructors(activity = {}) {
 async function assertSchoolAuthorityLink(activity = {}, directory = activity) {
   const schoolId = String(activity?.school_id || '').trim();
   const authorityId = String(activity?.authority_id || '').trim();
-  if (!schoolId && directory.directorySourceId) {
-    const { data, error } = await clientSchoolQuery(supabase).eq('source_id', directory.directorySourceId).maybeSingle();
-    if (error || !matchesClientSchool(data, { ...activity, directorySemel: directory.directorySemel })) {
-      throw new Error('פרטי בית הספר השתנו. יש לבחור מחדש מתיק הלקוח');
-    }
-    return;
+  if (!schoolId && (directory.directorySourceId || directory.directorySemel)) {
+    throw new Error('חסר קישור למוסד בקטלוג בתי הספר. יש להשלים את הקישור בתיק הלקוח לפני השמירה.');
   }
   if (!schoolId && !authorityId) return;
   if (!schoolId || !authorityId) throw new Error('יש לבחור רשות ובית ספר תואמים');
   const { data: school, error } = await supabase
     .from('schools')
-    .select('id,authority_id')
+    .select('id,authority_id,semel_mosad,active')
     .eq('id', schoolId)
     .maybeSingle();
   if (error) throw new Error(error.message || 'school_authority_validation_failed');
+  if (directory.directorySemel) assertDirectorySchool(school, directory.directorySemel, authorityId);
   if (!school || String(school.authority_id) !== authorityId) {
     throw new Error('בית הספר שנבחר אינו שייך לרשות שנבחרה');
   }

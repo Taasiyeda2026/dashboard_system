@@ -75,7 +75,7 @@ export function renderMinistry(row, rows, code, esc) {
    .map((q) => {
      const select = q.type === 'yes' || q.type === 'check';
      const history = p.ministry_20261222?.[q.id]?.history || [];
-     return `<details data-ministry-id="${q.id}" data-complete="${q.approved || q.gap === 'רשות'}">
+     return `<details data-ministry-id="${q.id}" data-complete="${!q.gap || q.gap === 'רשות'}">
  <summary><small>${q.chapter} · ${q.state}</small> ${q.number}. ${q.required ? '* ' : ''}${esc(q.label)}</summary>
  ${q.detail ? `<p>${esc(q.detail)}</p>` : ''}
  ${

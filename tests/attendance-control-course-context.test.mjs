@@ -46,10 +46,12 @@ test('separate business reports share a physical workday without duplicating hom
  assert.deepEqual(result.comparisons.map(x=>x.dashboard.kilometers),[2.85,2.76]);
  assert.equal(result.dailyKilometers[0].calculated,5.61);
 });
-test('an unresolved physical stop keeps all course bundle components unavailable',async()=>{
+test('an unresolved later stop preserves only the verified inbound leg for the school bundle',async()=>{
  const reports=[report(),report({recordId:'unknown',activityType:'תפעול',program:'Other',startTime:'16:00',destinationAddress:'',destinationEntityKey:'',_source:{}})];
  const dashboard=await load(reports,[activity('class-a','10:00','12:00'),activity('class-b','12:00','14:00')]);
- assert.ok(dashboard.filter(x=>!x.__profile).every(x=>x.kilometers==null));
+ // Same verified-leg policy as attendance-route-actual-day, with two classes at one school.
+ const classes=dashboard.filter(x=>!x.__profile);
+ assert.deepEqual(classes.map(x=>[x.activityId,x.schoolId,x.kilometers]),[['class-a',10,2.85],['class-b',10,0]]);
 });
 test('public transport zero km is not compared against a driving route; car discrepancies remain visible',()=>{
  const attendance=report({kilometers:0,workHours:2,endTime:'12:00',activityId:'class-a',publicTransport:true,publicTransportCost:29});

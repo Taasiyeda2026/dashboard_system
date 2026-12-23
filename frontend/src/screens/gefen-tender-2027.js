@@ -897,7 +897,6 @@ export async function mountGefenTender(root) {
     const p = row.payload || {};
     const sections = [['details','פרטי התוכנית'],['baskets','תתי סלים'],['frames','מסגרות'],['stem','STEM']];
     const selected = selectedCodes(p);
-    const stats = progress(selected.flatMap(code => visibleEntries(p, code)));
     const readiness = workspaceReadiness(row, rows);
     const submitted = (p.associations || []).filter(a => selected.includes(+a.code) && a.submitted_at).length;
     const stage = educationStage(p) || 'שלב חינוך חסר';
@@ -938,10 +937,10 @@ export async function mountGefenTender(root) {
       <div class="gt-dossier-head__actions">
 
         <span>${esc(stage)} · ${selected.length ? selected.join(' · ') : 'ללא שיוך להגשה'}</span>
-        <span data-readiness>${stats.total ? `מוכנות ${Math.round(100*stats.approved/stats.total)}% · ${stats.missing} חוסרים בשאלונים` : 'טרם נבחר שאלון'}</span>
+        <span data-readiness>${selected.length ? `מוכנות ${readiness.readinessPct || 0}% · ${readiness.gaps.length} חוסרים · ${readiness.reviews.length} לבדיקת כשירות` : 'טרם נבחר שאלון'}</span>
         ${selected.length ? `<button type="button" data-program-gaps="${esc(row.id)}">${esc(gapSummary(readiness))}</button>` : ''}
         <span>${esc(p.submission_status || (submitted ? `הוגשו ${submitted}/${selected.length}` : selected.length ? 'להגשה' : 'ממתינה להחלטה'))}</span>
-        <button type="button" data-ministry="program">הורדת תיק הגשה</button>
+        <button type="button" data-ministry="program" ${selected.length || (p.associations || []).some(a => +a.code === 706 && ['להגיש','תוכנית חדשה','חידוש / תוכנית חדשה'].includes(a.status)) ? '' : 'disabled title="טרם נבחר שיוך להגשה"'}>הורדת תיק הגשה</button>
         <button type="button" data-chat-import>קליטה מ־ChatGPT</button>
         <button type="button" data-change-history>היסטוריית שינויים</button>
         <button type="button"${tab === 'submission' ? ' class="gt-btn--primary"' : ''} data-export-dialog>הפקת מסמכים</button>
@@ -3544,7 +3543,7 @@ export async function mountGefenTender(root) {
       const qs = visibleEntries(draft, ministryCode);
       const q = qs.find(x => x.id === box.dataset.ministryId);
       box.querySelector('small').textContent = q?.state || 'טיוטה';
-      box.dataset.complete = String(Boolean(q?.approved || q?.gap === 'רשות'));
+      box.dataset.complete = String(Boolean(q && (!q.gap || q.gap === 'רשות')));
       const aside = root.querySelector('[data-legend]');
       const top = aside.scrollTop;
       aside.innerHTML = legend(qs, ministryCode, esc);
