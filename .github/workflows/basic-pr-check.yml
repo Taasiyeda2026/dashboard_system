@@ -88,6 +88,22 @@ jobs:
       - name: Protect production Supabase Auth configuration
         run: node scripts/ci/guard-supabase-production-auth.mjs
 
+      - name: Run focused Gefen tender regression tests
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE_SHA="$(git rev-parse "origin/${BASE_REF}")"
+          if git diff --name-only "$BASE_SHA" "$HEAD_SHA" | grep -Eq '^(frontend/src/(gefen-tender/|screens/gefen-tender-2027[.]js)|tests/gefen-tender-)'; then
+            if [[ ! -f "$RUNNER_TEMP/basic-pr-npm-ready" ]]; then
+              npm ci --ignore-scripts --no-audit --no-fund
+              touch "$RUNNER_TEMP/basic-pr-npm-ready"
+            fi
+            node --test tests/gefen-tender-four-tabs.test.mjs tests/gefen-tender-ministry.test.mjs tests/gefen-tender-workspace-readiness.test.mjs tests/gefen-tender-template-preservation.test.mjs tests/gefen-tender-save-coordinator.test.mjs
+          fi
+
       - name: Run proposal program display regression tests
         env:
           BASE_REF: ${{ github.base_ref }}

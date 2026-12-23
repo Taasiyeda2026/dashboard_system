@@ -128,3 +128,34 @@ export function mountLibrary(host, {rpc, rows, download, esc, programId=''}) {
     }
   };
 }
+
+// Reuse the authenticated index and verified download path for inline attachments.
+export async function attachQuestionFiles(host, { programId, index, rpc, download }) {
+  const targets = host.querySelectorAll('[data-question-files]');
+  if (!targets.length) return;
+  const files = await index();
+  if (!host.isConnected) return;
+  for (const target of targets) {
+    if (!files) {
+      target.textContent = 'מרכז המסמכים אינו זמין';
+      continue;
+    }
+    const matches = libraryFiles(files, programId, target.dataset.questionFiles);
+    for (const file of new Map(matches.map(f => [f.digest, f])).values()) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      const name = file.path.split('/').at(-1);
+      button.textContent = name + ' · ' + file.status;
+      button.onclick = async () => {
+        button.disabled = true;
+        try {
+          const [result] = await fetchLibraryFiles(rpc, [file]);
+          download(result.bytes, name, mime[ext(file)]);
+        } catch (error) {
+          button.textContent = name + ' · ' + error.message;
+        } finally { button.disabled = false; }
+      };
+      target.append(button);
+    }
+  }
+}

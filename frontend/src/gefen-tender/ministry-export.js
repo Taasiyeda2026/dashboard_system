@@ -122,17 +122,17 @@ export function learningTools(row) {
 }
 export async function packageFiles(rows, source, only, scope) {
   const files = {};
-  for (const row of rows.filter((r) => r.kind === 'program' && (!only || only === r.id))) {
+  for (const row of rows.filter((r) => r.kind === 'program' && (only || !r.payload.archive_2027) && (!only || only === r.id))) {
     const p = row.payload;
     const selected = selectedCodes(p);
-    const scopes = scope ? [scope] : [...selected, ...(stemReview(p) ? ['stem', 709] : [])];
+    const scopes = scope ? (scope === 'stem' || selected.includes(+scope) ? [scope] : []) : [...selected, ...(stemReview(p) ? ['stem'] : [])];
     if (!scopes.length) continue;
     const base = clean(row.title) + ' ' + clean(row.id) + '/';
     const gaps = [
       'דוח חוסרים • ' + row.title,
       'טיוטה • חסרים אישורי כשירות, ראיות הגשה מנהלית, מחירון ומפעילים עד לאימות נפרד.',
     ];
-    const docs = linkedFiles(p);
+    const docs = linkedFiles(p, scopes);
     if (docs.length)
       files[base + 'אסמכתאות/מקורות וקישורים.docx'] = word([
         'קישורי מקור • ' + row.title,
@@ -143,6 +143,7 @@ export async function packageFiles(rows, source, only, scope) {
       gaps.push('706 היסטורי • בחינת 709 מחייבת אישור מסלול ירוק, הגשה לתת סל ובירור מכסה.');
     const needsStem =
       scopes.includes('stem') || scopes.some((c) => visibleEntries(p, c).some((q) => q.key === 'stem'));
+    if (needsStem) gaps.push('טופס 151: תבנית היסטורית של 18 שורות; מיפוי 19 הקריטריונים העדכניים טרם אומת. מסמך STEM העדכני מצורף בנפרד.');
     for (const c of new Set([...scopes, ...(needsStem ? ['stem'] : [])])) {
       const folder = c === 'stem' ? 'STEM' : c >= 700 ? 'מסגרות' : 'שאלונים';
       files[base + folder + '/' + clean(titleFor(row, c)) + '.docx'] = word(report(row, c));

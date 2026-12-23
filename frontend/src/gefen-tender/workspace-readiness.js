@@ -5,11 +5,11 @@ import { administrativeCompleted } from './readiness.js';
 import { answerText } from './final-answers.js';
 import { limitedAnswerText, countWords, detailRequiresYes, enrichQuestion112 } from './questionnaire-112.js';
 import { normalizeSyllabusSessions, experienceFilled, recommendationsFilled, documentsFilled } from './program-records.js';
-import { codes, visibleEntries, stemStatus } from './ministry-records.js';
+import { codes, visibleEntries, stemStatus, isSubmissionSelected, stemReview } from './ministry-records.js';
 
 const requiredDetailFields = PROGRAM_DETAIL_FIELDS.filter(([key]) => key !== 'research');
 const filled = (value) => Boolean(answerText(value).trim());
-export const requiresSubmission = (association) => Number(association?.code) !== 706 && ['תוכנית חדשה', 'חידוש / תוכנית חדשה', 'להגיש'].includes(association?.status);
+export const requiresSubmission = (association) => isSubmissionSelected(association) || (!codes.includes(+association?.code) && Number(association?.code) !== 706 && ['תוכנית חדשה', 'חידוש / תוכנית חדשה', 'להגיש'].includes(association?.status));
 
 export function questionnaireAssessment(association = {}, payload = {}) {
   const questions = association.questions || [];
@@ -53,8 +53,8 @@ export function currentAssessment(association, payload) {
   const qs = visibleEntries(payload, +association.code).filter(q => q.required);
   return {
     total: qs.length, filled: qs.filter(q => !q.gap).length, started: qs.some(q => q.answer),
-    over: qs.filter(q => q.over).length, complete: qs.every(q => q.approved),
-    mappingVerified: !qs.some(q => q.unknown), stem: qs.some(q => q.key === 'stem'), rows: []
+    over: qs.filter(q => q.over).length, complete: qs.length > 0 && qs.every(q => q.approved),
+    mappingVerified: !qs.some(q => q.unknown), stem: qs.some(q => q.key === 'stem'), rows: questionnaireAssessment(association, payload).rows
   };
 }
 
@@ -73,7 +73,7 @@ export function workspaceReadiness(row, allRows = []) {
   const people = allRows.filter((item) => item.kind === 'operator');
   const developers = (p.developer_ids || []).filter((id) => people.some((person) => person.id === id));
   const operators = (p.operator_ids || []).filter((id) => people.some((person) => person.id === id));
-  const hasStem = questions.some(q => q.stem);
+  const hasStem = questions.some(q => q.stem) || stemReview(p);
   const stem = hasStem ? stemStatus(p) : null;
   const admin = allRows.find((item) => item.kind === 'administrative');
   const forms = [159, 160, 174];
@@ -95,7 +95,8 @@ export function workspaceReadiness(row, allRows = []) {
     { id: 'syllabus', label: 'סילבוס', state: syllabusState },
     { id: 'people', label: 'מפתחים ומפעילים', state: developers.length && operators.length ? 'מולא' : developers.length || operators.length ? 'חלקי' : 'חסר' },
     { id: 'experience', label: 'ניסיון והמלצות', state: experienceFilled(p) && recommendationsFilled(p) ? 'מולא' : experienceFilled(p) || recommendationsFilled(p) ? 'חלקי' : 'חסר' },
-    { id: 'documents', label: 'מסמכים ואסמכתאות', state: completeOrMissing(documentsFilled(p)) }
+    { id: 'documents', label: 'מסמכים ואסמכתאות', state: completeOrMissing(documentsFilled(p)) },
+    { id: 'research', label: 'מסמך מחקר אקדמי', state: completeOrMissing(/^https:\/\//i.test(p.research_document?.url || '')) }
   ];
   const checks = [
     { id: 'questionnaires', label: 'תנאי סף', professional: true, verified: thresholdVerified && questions.every((q) => q.mappingVerified) },
@@ -130,9 +131,11 @@ export function workspaceReadiness(row, allRows = []) {
   const reviews = checks.filter((check) => check.professional && (
     ['stem', 'basket114'].includes(check.field) ? !check.verified : !thresholdVerified
   )).map((check) => ({ ...check, state: 'לבדיקה' }));
-  return { areas, checks, gaps, reviews, stem, total, answered, over,
+  const readinessTotal = areas.length + checks.length;
+  const readinessDone = areas.filter(a => ['מולא', 'לא רלוונטי'].includes(a.state)).length + checks.filter(c => c.verified).length;
+  return { readinessPct: readinessTotal ? Math.round(100 * readinessDone / readinessTotal) : 0, areas, checks, gaps, reviews, stem, total, answered, over,
     contentPct: total ? Math.round(answered / total * 100) : 0,
-    complianceVerified: checks.every((check) => check.verified) && areas.every((area) => ['מולא', 'לא רלוונטי'].includes(area.state)) };
+    complianceVerified: gaps.length === 0 && checks.every((check) => check.verified) && areas.every((area) => ['מולא', 'לא רלוונטי'].includes(area.state)) };
 }
 
 export function submissionReadiness(row, association, allRows) {
