@@ -2077,3 +2077,30 @@ dialog.gt-work-dialog::backdrop {
 .gt-library small { display:block; margin-top:.2rem; color:#425b64; }
 .gt-library .gt-toolbar { flex-wrap:wrap; }
 .gt-library :is(input,select,label) { min-width:0; max-width:100%; }
+
+.gt .gt-dossier-layout { grid-template-columns:minmax(0,1fr); }
+.gt .gt-dossier-nav {
+  display:grid; grid-template-columns:repeat(4,minmax(0,1fr));
+  background:var(--surface,#fff); z-index:3; top:0; border:0; padding:3px;
+}
+.gt .gt-dossier-nav button { justify-content:center; text-align:center; min-width:0; }
+.gt .gt-dossier-nav [aria-current=true], .gt .gt-toolbar [aria-pressed=true] {
+  background:#125664; color:#fff;
+}
+.gt-question-grid { display:grid; grid-template-columns: minmax(190px,23%) minmax(0,1fr); gap:12px; align-items:start; }
+.gt [data-legend] { position:sticky; top:64px; max-height:70vh; overflow:auto; display:grid; gap:3px; }
+.gt [data-legend] progress { width:100%; accent-color:#125664; }
+.gt [data-legend] button { display:flex; justify-content:space-between; min-width:0; gap:5px; background:#f3f6f8; color:#243948; padding:5px; }
+.gt [data-jump] span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.gt [data-jump] small { color:#954011; white-space:nowrap; }
+.gt [data-state="מאושרת"] small { color:#116540; font-weight:bold; }
+.gt [data-state="מלאה"] small,.gt [data-state="רשות"] small { color:#245778; }
+.gt [data-question-files] button,.gt .gt-picker button { height:auto; white-space:normal; }
+.gt [data-research-document] { overflow-wrap:anywhere; }
+.gt [data-research-document] input { max-width:100%; }
+@media(max-width:720px) {
+  .gt-question-grid { grid-template-columns:minmax(0,1fr); }
+  .gt [data-legend] { position:static; max-height:25vh; }
+  .gt .gt-dossier-nav button { font-size:12px; padding:4px 2px; }
+  .gt .gt-dossier-head__actions { flex-wrap:wrap; }
+}

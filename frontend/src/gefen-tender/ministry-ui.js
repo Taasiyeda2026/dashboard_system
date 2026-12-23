@@ -1,5 +1,14 @@
-import { linkedFiles, stemReview, codes, selectedCodes, visibleEntries, stemStatus } from './ministry-records.js';
+import { linkedFiles, progress, questionState, selectedCodes, visibleEntries, stemStatus } from './ministry-records.js';
 import { normalizeDocuments, renderDocumentUploader } from './document-upload.js';
+export function legend(qs, code, esc) {
+  const { total, approved, missing } = progress(qs);
+  return `<strong>מולאו ${total-missing}/${total} · אושרו ${approved}</strong>
+    <progress value="${total-missing}" max="${total || 1}" aria-label="שאלות מלאות"></progress>
+    ${qs.map(q => {
+      const status = questionState(q, code === 'stem');
+      return `<button type="button" data-jump="${esc(q.id)}" data-state="${status}" title="${esc(q.label)}"><span>${q.number}. ${esc(q.label)}</span><small>${status}</small></button>`;
+    }).join('')}`;
+}
 const rules = {
   105: 'מפתחים ומפעילים • שנתיים ניסיון לכל תפקיד. עורך תוכן מדעי • תואר שני רלוונטי וחמש שנות ניסיון. מפתח • תואר שני רלוונטי או ראשון רלוונטי ושני בהוראה בתחום. מפעיל ביסודי ובחטיבה • שנה ב׳ לפחות בתחום מתאים. בחטיבה העליונה ולצוותים • תואר ראשון מתאים. שלוש המלצות מארבע השנים האחרונות.',
   112: 'מפתחים • תואר מתאים או הכשרה רלוונטית של 500 שעות ושלוש שנות ניסיון בפיתוח. מפעילים • שנה ב׳ לפחות במסלול מתאים או הכשרת 100 שעות ושנת ניסיון. שלוש המלצות מארבע השנים האחרונות.',
@@ -10,15 +19,16 @@ const rules = {
 export const asset = (name) => './gefen-2027/' + name;
 export function renderMinistry(row, rows, code, esc) {
   const p = row.payload;
+  if (code !== 'stem' && !selectedCodes(p).includes(code)) return '';
   const qs = visibleEntries(p, code);
   const selected = selectedCodes(p);
-  const programs = rows.filter((r) => r.kind === 'program');
-  const count = programs.reduce((n, r) => n + selectedCodes(r.payload).filter((c) => c < 700).length, 0);
+
+
   const stem = stemStatus(p);
   const link = (file, label) => `<a href="${asset(file)}" download>${label}</a>`;
   const btn = (op, label) => `<button type="button" data-ministry="${op}">${label}</button>`;
   const docs = normalizeDocuments(p.documents);
-  const links = linkedFiles(p);
+  const links = linkedFiles(p, [code]);
   const roles = [
     ['developer_ids', 'מפתח'],
     ['operator_ids', 'מפעיל'],
@@ -37,27 +47,21 @@ export function renderMinistry(row, rows, code, esc) {
       return `<li>${role} • ${esc(person?.title || id)} • ${esc(d.training_hours ?? 'לא ידוע')} שעות הכשרה • ${esc(missing.join(' / ') || 'בדיקה מקצועית נדרשת')}</li>`;
     }),
   );
-  const active = code === 'stem' || selected.includes(+code) || (code === 709 && stemReview(p));
+  const active = code === 'stem' || selected.includes(+code);
   const visible = qs.filter((q) => q.required || code === 'stem');
   return `<div class="gt-ministry" dir="rtl">
- <nav class="gt-toolbar">${[...codes, 'stem'].map((c) => `<button type="button" data-ministry="code-${c}" aria-pressed="${c === code}">${c === 'stem' ? 'STEM' : c}${selected.includes(c) ? ' • להגשה' : ''}</button>`).join('')}</nav>
- ${code === 709 && stemReview(p) ? '<p>מועמדות לבחינה לפי סימון STEM קודם • נדרש אימות זכאות ומכסה</p>' : ''}
- <details><summary>מכסה ותוקף • ${count} הצעות מסומנות מתוך 5 ${count > 5 ? '• חריגה לבדיקה' : ''}</summary>
- <p>חידוש נספר. חריג לפעילות קודמת דורש אסמכתאות עד 20.01.2027. יש להשלים הגשה עד 21.01.2027 בשעה 14:00 לכל המאוחר. בצילום מופיעה 14:01. מכסת מסגרות בבירור.</p>
- ${programs.map((r) => `<p><b>${esc(r.title)}</b> ${(r.payload.associations || []).map((a) => esc([a.code, +a.code === 706 ? 'היסטורי' : a.status, a.validity].filter(Boolean).join(' '))).join(' · ')}</p>`).join('')}
- </details>
  ${
    code === 'stem'
      ? `<b>${stem.total}/19 • ${stem.passed ? 'מכסות הושלמו' : 'נדרשות השלמות'} • חובה 1, 2, 3 ואחד מ־4 או 5</b>
  <div class="gt-toolbar">${stem.results.map((g) => `<span>${g.name} ${g.count}/${g.min} ${g.ok ? '✓' : 'חסר'}</span>`).join('')}</div>
  <div class="gt-toolbar">${[1, 2, 3, 4].map((n) => link('stem-' + n + '.webp', 'מקור ' + n)).join('')}</div>`
      : `<details><summary>תנאי סף וכשירות • ${active ? 'נדרשת בדיקה' : 'אין בחירה להגשה'}</summary>
- <p>${rules[code]} ${link(code + '.pdf', 'מסמך קריטריונים')}</p>
+ <p>${code === 708 && Number(p.meeting_count || p.syllabus_sessions?.length || 0) < 5 ? 'חסרה הוכחה לחמישה מפגשים לפחות. ' : ''}${code >= 700 && !p.associations?.some(a => [105,112,114].includes(+a.code) && a.status === 'בתוקף') ? 'נדרש אימות מסלול ירוק ותוקף תת סל. ' : ''}${rules[code]} ${link(code + '.pdf', 'מסמך קריטריונים')}</p>
  <p>בדקו תעודות מקור, עובד הוראה, היתר וניגוד עניינים לכל אדם. כשירות טרם אומתה.</p>
  <ul>${people.join('') || '<li>אין שיוכי אנשים לבדיקה</li>'}</ul></details>
  <p>פדגוגי • ${visible.filter((q) => q.approved).length}/${visible.length} מאושרים | מנהלי, מחירון ומפעילים • נדרשת ראיית הגשה</p>`
  }
- <div class="gt-toolbar">${btn('refresh', 'שמירה ורענון')}${active ? btn('word', 'הורדת Word') + btn('print', 'הדפסה / PDF') + btn('basket', 'ZIP לתיק') : ''}${selected.length ? btn('program', 'ZIP לתוכנית') : ''}${btn('all', 'ZIP להצעות שנבחרו')}</div>
+ <div class="gt-toolbar">${code === 'stem' ? `<button type="button" data-direct-form="151">טופס 151${p.stem_criteria?.length ? '' : ' · תבנית ריקה'}</button>` : ''}${active ? btn('word', 'הורדת Word') + btn('print', 'הדפסה / PDF') + btn('basket', 'ZIP לתיק') : ''}${btn('all', 'ZIP להצעות שנבחרו')}</div>
  <details><summary>מסמכים ואסמכתאות • ${links.length}</summary>
  <ul>${links.map((d) => `<li><a href="${esc(d.url)}" target="_blank" rel="noopener noreferrer">${esc(d.name)}</a> • ${esc(d.scope)} • ${esc(d.source)} • ${esc(String(d.date).slice(0, 10))} • לבדיקת גרסה ואישור</li>`).join('')}</ul>
  ${renderDocumentUploader({ docs, area: 'evidence', scopeKey: 'program:' + row.id + ':documents' })}
@@ -66,6 +70,7 @@ export function renderMinistry(row, rows, code, esc) {
    .map((d) => `<option value="${esc(d.url)}">${esc(d.name || '')}</option>`)
    .join('')}</datalist></details>
  <div class="gt-toolbar"><input type="search" data-ministry-search placeholder="חיפוש בשאלות ובתשובות" aria-label="חיפוש"><label><input type="checkbox" data-ministry-missing> חוסרים בלבד</label></div>
+ <div class="gt-question-grid"><aside data-legend>${legend(qs, code, esc)}</aside><div>
  ${qs
    .map((q) => {
      const select = q.type === 'yes' || q.type === 'check';
@@ -84,14 +89,16 @@ export function renderMinistry(row, rows, code, esc) {
  ${active && [159, 160, 174].includes(q.template) ? btn('form-' + q.template, 'מילוי מהתיק') : ''}
  ${q.key === 'private' ? '<p>תוכן פנימי • לא ייכלל בייצוא השאלון</p>' : ''}
  ${q.proposal ? '<p>טיוטה לפי הסילבוס • אין אישור ביצוע קודם</p>' : ''}
- <label>תשובה${select ? `<select data-ministry-field="answer">${[...new Set(['', 'כן', ...(q.type === 'yes' ? ['לא'] : []), q.answer])].map((v) => `<option value="${esc(v)}" ${v === q.answer ? 'selected' : ''}>${esc(v || 'בחירה')}</option>`).join('')}</select>` : `<textarea rows="4" data-ministry-field="answer">${esc(q.answer)}</textarea>`}</label>
- ${q.type === 'yes' ? `<label>פירוט<textarea data-ministry-field="extra">${esc(q.extra)}</textarea></label>` : ''}
+ <label>תשובה${select ? `<select data-ministry-field="answer">${[...new Set(['', 'כן', ...(q.type === 'yes' ? ['לא'] : []), q.answer])].map((v) => `<option value="${esc(v)}" ${v === q.answer ? 'selected' : ''}>${esc(v || 'בחירה')}</option>`).join('')}</select>` : `<textarea rows="4" data-ministry-field="answer" ${q.limit ? `maxlength="${q.limit}"` : ''}>${esc(q.answer)}</textarea>`}</label>
+ ${q.type === 'yes' ? `<label>פירוט<textarea data-ministry-field="extra" ${q.limit ? `maxlength="${q.limit}"` : ''}>${esc(q.extra)}</textarea></label>` : ''}
  <output>${q.limit ? `עד ${q.limit} תווים` : q.words ? 'עד 70 מילים' : ''}</output>
+ <div data-question-files="${esc(q.id)}"></div>
+ ${q.evidence.split(/\s+/).filter(url => /^https:\/\//i.test(url)).map(url => `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">צפייה באסמכתה</a>`).join(' ')}
  <label>אסמכתה ${q.attachment || ''}<input list="gt-ministry-links" data-ministry-field="evidence" value="${esc(q.evidence)}"></label>
  <div class="gt-toolbar">${btn('copy', 'העתקה')}${btn('approve', code === 'stem' ? 'אישור עמידה' : 'אישור תשובה')}${btn('refresh', 'שמירה')}</div>
  ${history.map((h) => `<details><summary>גרסה מאושרת ${esc(h.approvedAt)}</summary><p>${esc([h.answer, h.extra, h.evidence].join(' • '))}</p></details>`).join('')}`
  }
  </details>`;
    })
-   .join('')}</div>`;
+   .join('')}</div></div></div>`;
 }

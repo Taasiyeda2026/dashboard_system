@@ -54,7 +54,7 @@ export function currentAssessment(association, payload) {
   return {
     total: qs.length, filled: qs.filter(q => !q.gap).length, started: qs.some(q => q.answer),
     over: qs.filter(q => q.over).length, complete: qs.every(q => q.approved),
-    mappingVerified: !qs.some(q => q.unknown), stem: qs.some(q => q.key === 'stem'), rows: []
+    mappingVerified: !qs.some(q => q.unknown), stem: qs.some(q => q.key === 'stem'), rows: questionnaireAssessment(association, payload).rows
   };
 }
 

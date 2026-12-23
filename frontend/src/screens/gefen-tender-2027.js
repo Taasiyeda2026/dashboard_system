@@ -1,6 +1,6 @@
-import { mountLibrary } from '../gefen-tender/document-library.js';
-import { renderMinistry } from '../gefen-tender/ministry-ui.js';
-import { codes, collectMinistry, entries, revise, selectedCodes } from '../gefen-tender/ministry-records.js';
+import { mountLibrary, attachQuestionFiles } from '../gefen-tender/document-library.js';
+import { renderMinistry, legend } from '../gefen-tender/ministry-ui.js';
+import { codes, collectMinistry, entries, revise, selectedCodes, toggleSubmission, visibleEntries, progress } from '../gefen-tender/ministry-records.js';
 import { visibleQuestionDocuments } from '../gefen-tender/question-documents.js';
 import { BASKET_114, copyCandidates114, peopleReview114 } from '../gefen-tender/questionnaire-114.js';
 import './../styles/gefen-tender-2027.css';
@@ -257,7 +257,9 @@ export async function mountGefenTender(root) {
   const openQuestionCards = new Map();
   const editedAnswers = new Set();
   let stemMode = false;
-  let ministryCode = 112;
+  let ministryCode = null;
+  let mainSection = 'details';
+  let archive = false;
   let questionView = 'single';
   let rendering = false;
   let listBasket = '';
@@ -357,7 +359,7 @@ export async function mountGefenTender(root) {
           ${original.length ? `<p class="gt-saved-choice-text"><strong>מידע שנשמר בטקסט חופשי</strong> ${original.map(esc).join(' · ')}</p>` : ''}
         </fieldset>`;
       }
-      input = `<select${attr}><option value="">בחרו</option>${opts(choices, value)}</select>`;
+      input = `<select${attr}><option value="">בחרו</option>${opts(value && !choices.includes(value) ? [value, ...choices] : choices, value)}</select>`;
       return `<div class="gt-field"><label>${esc(label)}</label>${input}</div>`;
     }
     const lim = Number(limit) || 0;
@@ -480,6 +482,10 @@ export async function mountGefenTender(root) {
     PROGRAM_DETAIL_FIELDS.forEach(([k]) => {
       if (k in v) p.details[k] = v[k];
     });
+    if (v.age_stage === educationStage(p)) delete v.age_stage;
+    for (const key of ['number','age_stage','contact_name','contact_phone','contact_email','meeting_count','duration_minutes','total_hours','price_list']) {
+      if (key in v && String(p[key] ?? '') !== v[key]) p[key] = v[key];
+    }
     p.associations = (p.associations || []).map((a, i) => {
       const ensured = { ...a };
       // Do not re-apply catalog on every save — preserves production template limits.
@@ -580,7 +586,7 @@ export async function mountGefenTender(root) {
   }
 
   function headerHtml() {
-    const metrics = workspaceMetrics(rows);
+    const metrics = workspaceMetrics(rows.filter(r => !r.payload?.archive_2027));
     const latest = Math.max(0, ...rows.map((r) => Date.parse(r.updated_at) || 0));
     const scores = [
       ['תוכניות', metrics.programs], ['נדרשות להגשה', metrics.requiredPrograms],
@@ -682,7 +688,7 @@ export async function mountGefenTender(root) {
   }
 
   function programList() {
-    const all = rows.filter((row) => row.kind === 'program').flatMap((row) => {
+    const all = rows.filter((row) => row.kind === 'program' && Boolean(row.payload.archive_2027) === archive).flatMap((row) => {
       const current = (row.payload?.associations || []).filter((a) => Number(a.code) !== 706 && (needsSubmission(a) || a.status === 'בתוקף'));
       return current.length ? current.map((association) => ({ row, association })) : [{ row, association: { code: 0, status: 'ממתינה להחלטה' } }];
     });
@@ -723,7 +729,7 @@ export async function mountGefenTender(root) {
         || '<tr><td colspan="7">אין שיוכים להצגה.</td></tr>'}
     </tbody>`;
     return `<div class="gt-toolbar">
-      <p class="gt-result-count" role="status">${new Set(items.map(({ row }) => row.id)).size} תוכניות · ${items.filter(({ association }) => needsSubmission(association)).length} הצעות להגשה</p>
+      <button type="button" data-archive>${archive ? 'חזרה לתוכניות פעילות' : 'תוכניות מחוץ לרשימה הפעילה'}</button><p class="gt-result-count" role="status">${new Set(items.map(({ row }) => row.id)).size} תוכניות · ${items.filter(({ association }) => needsSubmission(association)).length} הצעות להגשה</p>
       <label>תת סל <select data-list-basket>
         <option value="">כל תתי הסלים</option>
         ${baskets.map((code) => `<option value="${code}"${String(code) === listBasket ? ' selected' : ''}>${code} · ${esc(BASKETS[code] || '')}</option>`).join('')}
@@ -880,47 +886,42 @@ export async function mountGefenTender(root) {
     return initializeStemPayload(row, saves.baseline(row?.id), template?.payload);
   }
 
+  function educationStage(p) {
+    const stages = (p.syllabus_sessions || []).map(s => s.age_stage).filter(s => s && s !== 'כללי');
+    return p.age_stage || [...new Set(stages)].join(' / ') || p.grades || p.details?.grades || '';
+  }
+
   function programDetail() {
     const row = get();
     if (!row || row.kind !== 'program') return programList();
     const p = row.payload || {};
+    const sections = [['details','פרטי התוכנית'],['baskets','תתי סלים'],['frames','מסגרות'],['stem','STEM']];
+    const selected = selectedCodes(p);
+    const stats = progress(selected.flatMap(code => visibleEntries(p, code)));
     const readiness = workspaceReadiness(row, rows);
-    const research = researchDocument(p.research_document, p.number);
-    const evaluation = researchDocument(p.evaluation_research_document, p.number);
-    const sections = [
-      ['details', 'פרטי התוכנית'],
-      ['ministry', 'שאלוני הגשה'],
-      ['syllabus', 'סילבוס'],
-      ['people', 'מפתחים ומפעילים'],
-      ['experience', 'ניסיון והמלצות'],
-      ['documents', 'מסמכים ומאגר ידע']
-    ];
+    const submitted = (p.associations || []).filter(a => selected.includes(+a.code) && a.submitted_at).length;
+    const stage = educationStage(p) || 'שלב חינוך חסר';
     const area = ['knowledge', 'historical'].includes(programSub) ? 'documents' : programSub;
     const associations = p.associations || [];
-    const requiredAssocs = associations.filter(needsSubmission);
-    const reqTotals = requiredAssocs.reduce((acc, item) => {
-      const a = currentAssessment(item, p);
-      return { filled: acc.filled + a.filled, total: acc.total + a.total };
-    }, { filled: 0, total: 0 });
     let content;
     if (area === 'ministry') {
-      content = renderMinistry(row, rows, ministryCode, esc);
-    } else if (area === 'questionnaires') {
-      const association = associations.find((a) => Number(a.code) === submissionCode);
-      if (stemMode && Number(association?.code) === 706) {
-        const required = needsSubmission(association);
-        const status = [association.validity, association.status].filter(Boolean).join(' · ');
-        content = `<div class="gt-toolbar gt-submission-scope">
-          ${associations.length > 1
-            ? `<label>תת סל <select data-submission-code-select>${scopeOptions(associations, submissionCode)}</select></label>`
-            : association ? `<strong>${esc(association.code)} · ${esc(BASKETS[association.code] || '')}</strong>` : ''}
-          ${status ? `<span class="gt-scope-status">סטטוס השיוך: ${statusText(status, required ? 'info' : 'muted')}</span>` : ''}
-          <button type="button" data-questionnaire-mode>לשאלון תת סל 706</button>
-          ${required ? '<button type="button" data-direct-form="151">ייצוא היסטורי</button>' : ''}
-        </div>${renderStemCriteria(p, esc, required)}`;
-      } else {
-        content = submissionTab(row, { associations, association, readiness, requiredAssocs, reqTotals });
-      }
+      const group = codes.filter(c => mainSection === 'frames' ? c >= 700 : c < 700);
+      const count = rows.filter(r => r.kind === 'program' && !r.payload.archive_2027)
+        .reduce((n,r) => n + selectedCodes(r.payload).filter(c => c < 700).length, 0);
+      const picker = mainSection === 'stem' ? '' : `<div class="gt-toolbar gt-picker">
+        ${group.map(code => {
+          const active = selected.includes(code);
+          const a = associations.find(a => +a.code === code);
+          const locked = !active && code >= 700 && selected.some(c => c >= 700);
+          return `<button type="button" data-add-current-basket="${code}" ${locked ? 'disabled title="יש לבטל את המסגרת שנבחרה לפני החלפה"' : ''} aria-pressed="${active}">
+            ${active ? '✓' : '+'} ${code} · ${esc(BASKETS[code])} ${a?.status === 'בתוקף' ? '(בתוקף)' : ''}</button>`;
+        }).join('')}
+        <strong>${mainSection === 'frames' ? 'מכסת מסגרות בבירור' : `מכסת הגשות ${count}/5 · כל בחירה מוסיפה הצעה${count > 5 ? ' · חריגה לבדיקה' : ''}`}</strong></div>
+        <div class="gt-toolbar">${group.filter(c => selected.includes(c)).map(c => `<button type="button" data-ministry="code-${c}" aria-pressed="${ministryCode === c}">שאלון ${c}</button>`).join('')}</div>`;
+      content = picker + (ministryCode ? `<div class="gt-toolbar">
+        ${[['syllabus','סילבוס'],['people','מפתחים ומפעילים'],['experience','ניסיון והמלצות'],['documents','מסמכים']].map(([key,label]) =>
+          `<button type="button" data-program-sub="${key}">${label}</button>`).join('')}
+        </div>${renderMinistry(row, rows, ministryCode, esc)}` : '');
     } else if (area === 'documents') {
       content = `<div class="gt-library" data-library></div><nav class="gt-subnav" aria-label="מסמכים ומאגר ידע">${[['documents', 'מסמכים'], ['knowledge', 'מאגר ידע'], ['historical', 'תשובות היסטוריות']].map(([key, label]) =>
         `<button type="button" data-program-sub="${key}" aria-current="${programSub === key}">${label}</button>`).join('')}</nav>
@@ -936,40 +937,44 @@ export async function mountGefenTender(root) {
       </div>
       <div class="gt-dossier-head__actions">
 
-        ${requiredAssocs.length ? `<button type="button" data-program-gaps="${esc(row.id)}">${statusText(gapSummary(readiness), readiness.gaps.length ? 'warn' : readiness.reviews.length ? 'info' : 'ok')}</button>` : ''}
+        <span>${esc(stage)} · ${selected.length ? selected.join(' · ') : 'ללא שיוך להגשה'}</span>
+        <span data-readiness>${stats.total ? `מוכנות ${Math.round(100*stats.approved/stats.total)}% · ${stats.missing} חוסרים בשאלונים` : 'טרם נבחר שאלון'}</span>
+        ${selected.length ? `<button type="button" data-program-gaps="${esc(row.id)}">${esc(gapSummary(readiness))}</button>` : ''}
+        <span>${esc(p.submission_status || (submitted ? `הוגשו ${submitted}/${selected.length}` : selected.length ? 'להגשה' : 'ממתינה להחלטה'))}</span>
+        <button type="button" data-ministry="program">הורדת תיק הגשה</button>
         <button type="button" data-chat-import>קליטה מ־ChatGPT</button>
         <button type="button" data-change-history>היסטוריית שינויים</button>
         <button type="button"${tab === 'submission' ? ' class="gt-btn--primary"' : ''} data-export-dialog>הפקת מסמכים</button>
         ${tab === 'submission' ? '' : `<button type="button" class="gt-btn--primary" data-save-program>${icon('save')}שמירה</button>`}
       </div>
     </div>
-    <div class="gt-toolbar" data-research-document>
-      <strong>ביסוס אקדמי ומחקרי</strong>
-      ${research ? `${statusText('מסמך משויך', 'ok')}
-        <span>${esc(research.name)}</span>
-        <a class="gt-btn--sm" href="${esc(research.url)}" target="_blank" rel="noopener noreferrer">צפייה במסמך</a>`
-        : requiredAssocs.length ? statusText('טרם שויך מסמך') : ''}
-    </div>
-    <div class="gt-toolbar" data-evaluation-research-document>
-      <strong>מחקר הערכה אקדמי על התוכנית (רשות)</strong>
-      ${evaluation ? `<span>${esc(evaluation.name)}</span>
-        <a class="gt-btn--sm" href="${esc(evaluation.url)}" target="_blank" rel="noopener noreferrer">צפייה במחקר</a>` : ''}
-    </div>
     <div class="gt-dossier-layout">
       <nav class="gt-dossier-nav" aria-label="אזורי תיק התוכנית">${sections.map(([id, title]) => {
-        const state = readiness.areas.find((item) => item.id === id)?.state;
-        const scopeHint = id === 'ministry'
-          ? (requiredAssocs.length
-            ? `להגשה ${reqTotals.filled}/${reqTotals.total}`
-            : 'ללא חובת הגשה')
-          : '';
-        return `<button type="button" data-dossier-toggle="${id}" aria-current="${id === area}" aria-controls="gt-dossier-content">
-          <span class="gt-dossier-nav__label">${title}</span>
-          <span class="gt-dossier-nav__meta">${state ? statusText(state) : ''}${scopeHint ? `<span class="gt-dossier-nav__scope">${esc(scopeHint)}</span>` : ''}</span>
-        </button>`;
+        return `<button type="button" data-dossier-toggle="${id}" aria-current="${id === mainSection}" aria-controls="gt-dossier-content">${title}</button>`;
       }).join('')}</nav>
       <section id="gt-dossier-content" class="gt-dossier-content" data-dossier-section="${esc(area)}" tabindex="-1">${content}</section>
     </div>`;
+  }
+
+  function researchPanel(p) {
+    const doc = p.research_document;
+    const evaluation = researchDocument(p.evaluation_research_document, p.number);
+    let link = '';
+    try {
+      const url = new URL(doc.url);
+      if (url.origin === new URL(SHAREPOINT_BASE).origin && !url.username && !url.password) {
+        const view = esc(url.href);
+        url.searchParams.set('download', '1');
+        link = `<span>${esc(doc.name)}</span><a href="${view}" target="_blank" rel="noopener">צפייה</a>
+          <a href="${esc(url.href)}" download>הורדה</a>`;
+        url.searchParams.delete('download');
+        url.searchParams.set('action','edit');
+        link += `<a href="${esc(url.href)}" target="_blank" rel="noopener">עריכה ב־SharePoint</a>`;
+      }
+    } catch { /* No valid link */ }
+    return `<div class="gt-toolbar">${link || 'חסר מסמך'}
+      <label>${link ? 'החלפה' : 'העלאה'} <input type="file" accept="application/pdf" data-doc-file="program:${esc(get().id)}:research_document"></label>
+      ${evaluation ? `<a data-evaluation-research-document href="${esc(evaluation.url)}" target="_blank" rel="noopener">צפייה במחקר הערכה</a>` : ''}</div>`;
   }
 
   function programPanel(row) {
@@ -1006,38 +1011,35 @@ export async function mountGefenTender(root) {
             <button type="button" class="gt-btn--sm" data-knowledge-fill>${icon('check')}השלמת פרטים ממאגר הידע</button>
           </div>
           ${fillPanel}
-          ${grid(['name', 'domain', 'topic', 'secondary', 'type', 'audience'])}
+          <div class="gt-edit-grid gt-edit-grid--3">
+            ${field('number','מספר תוכנית גפ״ן',p.number ?? '')}
+            ${['name','domain','topic','secondary','audience'].map(k => fields.get(k)).join('')}
+            ${field('age_stage','שלב חינוך',educationStage(p),0,['יסודי','חטיבת ביניים','חטיבה עליונה','חטיבה וחטיבה עליונה'])}
+            ${fields.get('type')}
+          </div>
         </section>
         <section class="gt-edit-group"><h3>תוכן פדגוגי</h3>
           ${grid(['summary', 'goal'], 2)}
           ${grid(['ministry', 'research'], 2)}
         </section>
         <section class="gt-edit-group"><h3>התאמה למערכת החינוך</h3>
-          ${grid(['sector', 'supervision', 'education', 'mode', 'emergency'])}
+          ${grid(['sector', 'supervision', 'education', 'emergency', 'mode'])}
         </section>
         <section class="gt-edit-group gt-skills-group"><h3>מיומנויות</h3>
           ${fields.get('skills')}
         </section>
-        <section class="gt-edit-group"><h3>שיוכים</h3>
-          <p>בחירת תתי סל ומסגרות להגשה. שיוך קיים בתוקף נשמר; שיוכים היסטוריים נמצאים במאגר הידע.</p>
-          <div class="gt-toolbar">${codes.map(code => {
-            const a = (p.associations || []).find(x => Number(x.code) === code);
-            return `<button type="button" data-add-current-basket="${code}"${a && (needsSubmission(a) || a.status === 'בתוקף') ? ' disabled' : ''}>${esc(code)} · ${esc(BASKETS[code] || '')}${a && (needsSubmission(a) || a.status === 'בתוקף') ? ' ✓' : ' + '}</button>`;
-          }).join('')}</div>
+        <section class="gt-edit-group" data-research-document><h3>מסמך מחקר אקדמי</h3>
+          ${researchPanel(p)}
+          <button type="button" data-program-sub="documents">מרכז מסמכים</button>
           <button type="button" data-program-sub="knowledge">מאגר ידע ושיוכים היסטוריים</button>
-          <div class="gt-overflow"><table class="gt-table gt-table--assoc"><thead><tr>
-            <th>תת סל</th><th>שם</th><th>תוקף</th><th>סטטוס הגשה</th>
-          </tr></thead><tbody>
-          ${(p.associations || []).filter(a => Number(a.code) !== 706 && a.status !== 'היסטורי' && a.status !== 'לא נכלל בהגשה').map((raw) => {
-            const assoc = ensureAssociationQuestions(raw);
-            return `<tr class="gt-assoc-row">
-              <td>${esc(assoc.code)}</td>
-              <td>${esc(BASKETS[assoc.code] || '')}</td>
-              <td>${statusText(assoc.validity || '—')}</td>
-              <td>${statusText(assoc.status || '—', needsSubmission(assoc) ? 'info' : 'muted')}</td>
-            </tr>`;
-          }).join('') || '<tr><td colspan="4"><div class="gt-empty">אין שיוכים</div></td></tr>'}
-          </tbody></table></div>
+        </section>
+        <section class="gt-edit-group"><h3>איש קשר לתוכנית</h3><div class="gt-edit-grid gt-edit-grid--3">
+          ${field('contact_name','שם',p.contact_name)}${field('contact_phone','טלפון',p.contact_phone)}${field('contact_email','דוא״ל',p.contact_email)}
+        </div></section>
+        <section class="gt-edit-group"><h3>היקף הפעילות ומחירון</h3><div class="gt-edit-grid gt-edit-grid--3">
+          ${field('meeting_count','מפגשים',p.meeting_count)}${field('duration_minutes','דקות למפגש',p.duration_minutes)}
+          ${field('total_hours','שעות',p.total_hours)}${field('price_list','מחירון',p.price_list)}
+        </div>
         </section></div>`;
     } else if (programSub === 'knowledge') {
       body = knowledgePanel(p);
@@ -1757,6 +1759,18 @@ export async function mountGefenTender(root) {
     return h;
   }
 
+  let fileIndex;
+  async function questionFileIndex() {
+    if (!fileIndex) {
+      fileIndex = Promise.resolve(supabase.rpc('gefen_tender_file_index'))
+        .then(({ data, error }) => !error && Array.isArray(data) ? data : null)
+        .catch(() => null);
+    }
+    const result = await fileIndex;
+    if (!result) fileIndex = null;
+    return result;
+  }
+
   function draw() {
     if (!canUseTender() || !root.isConnected) return;
     if (contextPreview && (contextPreview.recordId !== submissionId || contextPreview.code !== submissionCode)) contextPreview = null;
@@ -1777,6 +1791,11 @@ export async function mountGefenTender(root) {
     } finally {
       rendering = false;
     }
+    const questionnaire = root.querySelector('.gt-ministry');
+    if (questionnaire) void attachQuestionFiles(questionnaire, {
+      programId: selected, index: questionFileIndex,
+      rpc: (name, args) => supabase.rpc(name, args), download: downloadFormBytes
+    });
     const library = root.querySelector('[data-library]');
     if (library) mountLibrary(library, {
       rows, esc, programId: tab === 'documents' ? '' : selected,
@@ -1895,6 +1914,11 @@ export async function mountGefenTender(root) {
     if (kind === 'program') {
       const row = rows.find((r) => r.id === id);
       if (!row || row.kind !== 'program') return false;
+      if (field === 'research_document') {
+        const doc = list.at(-1);
+        if (!doc?.url) return false;
+        return saveViaRpc(row, { ...row.payload, [field]: { name: doc.name, url: doc.url } });
+      }
       return saveViaRpc(row, { ...row.payload, [field]: list });
     }
     if (kind === 'operator') {
@@ -1913,6 +1937,7 @@ export async function mountGefenTender(root) {
     }
     if (kind === 'program') {
       const row = rows.find((r) => r.id === id);
+      if (field === 'research_document') return [];
       return normalizeDocuments(row?.payload?.[field]);
     }
     if (kind === 'operator') {
@@ -1938,12 +1963,9 @@ export async function mountGefenTender(root) {
         uploaded.push(await uploadGefenDocument(file, meta, rule));
       }
       if (replaceIndex != null && Number.isInteger(replaceIndex) && docs[replaceIndex]) {
-        const previous = docs[replaceIndex];
+        // The audit history must keep pointing to a recoverable file.
         docs = docs.map((d, i) => (i === replaceIndex ? uploaded[0] : d));
         if (uploaded.length > 1) docs = docs.concat(uploaded.slice(1));
-        if (!administrativeUpload && previous?.item_id && previous.source === 'upload') {
-          void gefenSharePointInvoke('delete', { item_id: previous.item_id }).catch(() => {});
-        }
       } else if (rule.multiple === false) {
         docs = uploaded.slice(0, 1);
       } else {
@@ -2553,7 +2575,26 @@ export async function mountGefenTender(root) {
     if (!stored?.base64) throw new Error('חסר קובץ מקור לטופס ' + code);
     const bytes = Uint8Array.from(atob(stored.base64), char => char.charCodeAt(0));
     const XLSX = await import('xlsx');
-    return fillOfficialFormFile(XLSX, bytes, code, rowsForForm(code, row, rows.filter((item) => item.kind === 'operator')));
+    const values = rowsForForm(code, row, rows.filter(item => item.kind === 'operator'));
+    if (code === 151 && !values.length) {
+      validateOfficialTemplate(XLSX, bytes, code);
+      return bytes;
+    }
+    if (code === 151) {
+      const criteria = (row.payload.stem_criteria || []).flatMap(g => g.criteria || []);
+      for (const q of entries(row.payload, 'stem')) {
+        const saved = row.payload.ministry_20261222?.[q.id];
+        if (!saved || q.origin == null) continue;
+        const target = values[criteria.findIndex(c => String(c.id) === String(q.origin))];
+        if (target) {
+          if (target.students !== q.answer && [target.students, target.educators].filter(Boolean).join('\n') !== q.answer) {
+            target.students = q.answer;
+          }
+          target.evidence = q.evidence;
+        }
+      }
+    }
+    return fillOfficialFormFile(XLSX, bytes, code, values);
   }
 
   function downloadFormBytes(bytes, filename, mime) {
@@ -2655,18 +2696,17 @@ export async function mountGefenTender(root) {
       knowledgeFillProposals = null;
     }
     selected = id;
-    programSub = area || saved?.area || 'details';
-    if (programSub === 'questionnaires' && codes.includes(Number(code ?? saved?.code ?? defaultSubmissionCode(row)))) {
-      ministryCode = Number(code ?? saved?.code ?? defaultSubmissionCode(row));
+    programSub = area || 'details';
+    if (programSub === 'details') mainSection = 'details';
+    if (['questionnaires','ministry','baskets','frames','stem'].includes(programSub)) {
+      mainSection = stem || area === 'stem' || Number(code) === 706 ? 'stem'
+        : area === 'frames' || Number(code) >= 700 ? 'frames' : 'baskets';
+      const allowed = selectedCodes(row.payload).filter(c => mainSection === 'frames' ? c >= 700 : c < 700);
+      ministryCode = mainSection === 'stem' ? 'stem' : allowed.includes(Number(code)) ? Number(code) : allowed[0] || null;
       programSub = 'ministry';
     }
-    if (programSub === 'ministry') {
-      const allowed = (row.payload.associations || []).filter(a => codes.includes(Number(a.code)) && (needsSubmission(a) || a.status === 'בתוקף')).map(a => Number(a.code));
-      if (codes.includes(Number(code)) && allowed.includes(Number(code))) ministryCode = Number(code);
-      else if (ministryCode !== 'stem' && !allowed.includes(ministryCode)) ministryCode = allowed[0] || 'stem';
-    }
-    stemMode = programSub === 'questionnaires' && (area ? stem : saved?.stem === true && (code === undefined || code === 706));
-    tab = programSub === 'questionnaires' && !stemMode ? 'submission' : 'program';
+    stemMode = false;
+    tab = 'program';
     submissionId = id;
     submissionCode = stemMode ? 706 : code ?? saved?.code ?? defaultSubmissionCode(row);
     ({ questionIndex = 0, questionView = 'single' } = questionState.get(questionKey()) || {});
@@ -2674,6 +2714,23 @@ export async function mountGefenTender(root) {
   }
 
   root.onclick = async (ev) => {
+    if (ev.target.closest('[data-archive]')) {
+      archive = !archive;
+      listBasket = '';
+      draw();
+      return;
+    }
+    const jump = ev.target.closest('[data-jump]');
+    if (jump) {
+      const box = root.querySelector(`[data-ministry-id="${CSS.escape(jump.dataset.jump)}"]`);
+      if (box) {
+        box.hidden = false;
+        box.open = true;
+        box.querySelector('summary').focus();
+        box.scrollIntoView({ block: 'center' });
+      }
+      return;
+    }
     const addBasket = ev.target.closest('[data-add-current-basket]');
     if (addBasket) {
       const row = get();
@@ -2682,13 +2739,7 @@ export async function mountGefenTender(root) {
       addBasket.disabled = true;
       try {
         if (!(await saveQuestionBeforeNavigation()) || get() !== row) return;
-        const associations = [...(row.payload.associations || [])];
-        const index = associations.findIndex(a => Number(a.code) === code);
-        const prior = associations[index];
-        if (prior && (needsSubmission(prior) || prior.status === 'בתוקף')) return;
-        if (index >= 0) associations[index] = { ...prior, status: 'להגיש' };
-        else associations.push({ code, status: 'להגיש', validity: '', questions: [] });
-        if (await saveViaRpc(row, { ...row.payload, associations })) draw();
+        if (await saveViaRpc(row, toggleSubmission(row.payload, code))) showDossier(row.id, mainSection, code);
       } finally { addBasket.disabled = false; }
       return;
     }
@@ -2700,7 +2751,7 @@ export async function mountGefenTender(root) {
       action.disabled = true;
       try {
         if (!(await saveQuestionBeforeNavigation()) || row !== get()) return;
-        const q = entries(row.payload, ministryCode).find(x => x.id === id);
+        const q = id && entries(row.payload, ministryCode).find(x => x.id === id);
         if (op === 'copy') {
           await navigator.clipboard.writeText([q.answer, q.extra].filter(Boolean).join('\n'));
           return setStatus('הועתק', 'ok');
@@ -2709,7 +2760,7 @@ export async function mountGefenTender(root) {
           if (q.approved) return setStatus('כבר אושר', 'ok');
           if (!(await saveViaRpc(row, revise(row.payload, q, {}, true), 'ministry'))) return;
         } else if (op.startsWith('code-')) {
-          ministryCode = op === 'code-stem' ? 'stem' : Number(op.slice(5));
+          return showDossier(row.id, op === 'code-stem' ? 'stem' : mainSection, Number(op.slice(5)));
         } else if (op !== 'refresh') {
           const { ministryDownload } = await import('../gefen-tender/ministry-export.js');
           return await ministryDownload(op, row, rows, ministryCode, downloadFormBytes);
@@ -2737,7 +2788,7 @@ export async function mountGefenTender(root) {
         : row && gap.dataset.gapArea === 'questionnaires' ? defaultSubmissionCode(row) : undefined;
       if (gap.dataset.gapArea === 'questionnaires' && codes.includes(code)) {
         ministryCode = gap.dataset.gapField === 'stem' ? 'stem' : code;
-        showDossier(row.id, 'ministry', code);
+        showDossier(row.id, ministryCode === 'stem' ? 'stem' : 'ministry', code);
       } else showDossier(gap.dataset.programId, gap.dataset.gapArea, code, gap.dataset.gapField === 'stem');
       const section = root.querySelector('[data-dossier-section]');
       const target = gap.dataset.gapField === 'summary' ? section?.querySelector('[data-field="summary"]') : section;
@@ -2762,12 +2813,7 @@ export async function mountGefenTender(root) {
     const submissionRow = ev.target.closest('[data-submission-row]');
     if (submissionRow && !ev.target.closest('button, a, input, select')) {
       if (await saveQuestionBeforeNavigation()) {
-        const code = Number(submissionRow.dataset.submissionCode);
-        const id = submissionRow.dataset.submissionRow;
-        const current = selectedCodes(rows.find(r => r.id === id).payload).includes(code);
-        if (current) ministryCode = code;
-        if (codes.includes(code)) ministryCode = code;
-        showDossier(id, !code ? 'details' : codes.includes(code) ? 'ministry' : 'questionnaires', code || undefined);
+        showDossier(submissionRow.dataset.submissionRow, 'details');
       }
       return;
     }
@@ -2871,7 +2917,6 @@ export async function mountGefenTender(root) {
       draw();
       return;
     }
-    if (t.dataset.dossierToggle === 'ministry') ministryCode = selectedCodes(get().payload)[0] || (get().payload.associations || []).find(a => codes.includes(Number(a.code)) && a.status === 'בתוקף')?.code || 'stem';
     if (t.matches('[data-dossier-toggle],[data-stem-mode],[data-questionnaire-mode]')) {
       showDossier(selected, t.dataset.dossierToggle || 'questionnaires', t.hasAttribute('data-questionnaire-mode') ? 706 : undefined, t.hasAttribute('data-stem-mode'));
       return;
@@ -3495,12 +3540,21 @@ export async function mountGefenTender(root) {
     if (t.matches('[data-ministry-field]')) {
       t.dataset.edited = 'true';
       const box = t.closest('[data-ministry-id]');
-      box.querySelector('small').textContent = 'טיוטה • נדרשת בדיקה';
+      const draft = collectMinistry(get().payload, root, ministryCode);
+      const qs = visibleEntries(draft, ministryCode);
+      const q = qs.find(x => x.id === box.dataset.ministryId);
+      box.querySelector('small').textContent = q?.state || 'טיוטה';
+      box.dataset.complete = String(Boolean(q?.approved || q?.gap === 'רשות'));
+      const aside = root.querySelector('[data-legend]');
+      const top = aside.scrollTop;
+      aside.innerHTML = legend(qs, ministryCode, esc);
+      aside.scrollTop = top;
       scheduleAutosave();
       return;
     }
     const editingField = t.matches('[data-field],[data-a],[data-q-text],[data-q-extra],[data-q-choice],[data-q-multi],[data-dev-id],[data-op-id],[data-exp-field],[data-rec-field],[data-syl-field],[data-pexp-field],[data-prec-field],[data-stem-field],[data-person-field],[data-k-related]') || t.closest('[data-multi]') || t.closest('[data-add-knowledge-form]');
     if (!editingField && dirty && !(await saveQuestionBeforeNavigation())) return;
+    if (t.matches('[data-doc-file]') && ev.type === 'input') return;
     if (t.matches('[data-doc-file]') && t.files?.length) {
       const scope = t.dataset.docFile;
       const replaceIndex = t.dataset.replaceIndex != null && t.dataset.replaceIndex !== ''

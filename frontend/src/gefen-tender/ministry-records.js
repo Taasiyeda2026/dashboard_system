@@ -150,7 +150,7 @@ export function collectMinistry(p, root, code) {
   return p;
 }
 
-export function linkedFiles(p) {
+export function linkedFiles(p, scopes = selectedCodes(p)) {
   const files = [];
   function visit(value, scope) {
     if (!value || typeof value !== 'object') return;
@@ -171,13 +171,14 @@ export function linkedFiles(p) {
     'research_document',
     'evaluation_research_document',
     'syllabus_documents',
-    'question_documents',
+    'recommendations_documents',
     'experience_documents',
     'recommendation_documents',
   ])
     visit(p[name], name);
+  for (const code of scopes) visit(p.question_documents?.[code], String(code));
   if (p.recommendations_folder_url) visit({ name: 'תיקיית המלצות', url: p.recommendations_folder_url }, 'המלצות');
-  return files;
+  return [...new Map(files.map(file => [file.url, file])).values()];
 }
 export const stemReview = (p) =>
   p.associations?.some(
@@ -199,4 +200,34 @@ export function excellenceDraft(p) {
     active: `במפגש ״${example.topic}״ • ${example.content} כל תלמיד יציע כיוון עצמאי. הצוות ישווה חלופות, ישלב רעיונות וינמק את הבחירה.`,
   };
   return Object.fromEntries(Object.entries(drafts).filter(([k, v]) => k === 'culture' || v.length <= 250));
+}
+
+export function toggleSubmission(p, code) {
+  if (!codes.includes(code)) return p;
+  const associations = [...(p.associations || [])];
+  const index = associations.findIndex(a => +a.code === code);
+  const prior = associations[index];
+  if (!prior) associations.push({ code, status: 'להגיש', validity: '', questions: [] });
+  else if (selectedCodes(p).includes(code)) {
+    const { previous_status, ...rest } = prior;
+    associations[index] = { ...rest, status: previous_status || 'לא נכלל בהגשה', submission_status: prior.status };
+  } else {
+    const { submission_status, ...rest } = prior;
+    associations[index] = { ...rest, status: submission_status || 'להגיש', previous_status: prior.status };
+  }
+  return { ...p, associations };
+}
+
+export function questionState(q, stem = false) {
+  if (q.approved) return 'מאושרת';
+  if ((stem || q.attachment === 'חובה') && !q.evidence.trim()) return 'מסמך חסר';
+  if (!q.answer.trim()) return q.extra || q.evidence ? 'חלקית' : q.required || stem ? 'חסרה' : 'רשות';
+  return q.gap ? 'חלקית' : 'מלאה';
+}
+
+export function progress(qs) {
+  const required = qs.filter(q => q.required || q.id.startsWith('stem.'));
+  const approved = required.filter(q => q.approved).length;
+  const missing = required.filter(q => q.gap).length;
+  return { total: required.length, approved, missing };
 }
