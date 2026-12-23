@@ -96,7 +96,7 @@ export function workspaceReadiness(row, allRows = []) {
     { id: 'people', label: 'מפתחים ומפעילים', state: developers.length && operators.length ? 'מולא' : developers.length || operators.length ? 'חלקי' : 'חסר' },
     { id: 'experience', label: 'ניסיון והמלצות', state: experienceFilled(p) && recommendationsFilled(p) ? 'מולא' : experienceFilled(p) || recommendationsFilled(p) ? 'חלקי' : 'חסר' },
     { id: 'documents', label: 'מסמכים ואסמכתאות', state: completeOrMissing(documentsFilled(p)) },
-    { id: 'details', label: 'מסמך מחקר אקדמי', state: completeOrMissing(/^https:\/\//i.test(p.research_document?.url || '')) }
+    { id: 'research', label: 'מסמך מחקר אקדמי', state: completeOrMissing(/^https:\/\//i.test(p.research_document?.url || '')) }
   ];
   const checks = [
     { id: 'questionnaires', label: 'תנאי סף', professional: true, verified: thresholdVerified && questions.every((q) => q.mappingVerified) },
@@ -135,7 +135,7 @@ export function workspaceReadiness(row, allRows = []) {
   const readinessDone = areas.filter(a => ['מולא', 'לא רלוונטי'].includes(a.state)).length + checks.filter(c => c.verified).length;
   return { readinessPct: readinessTotal ? Math.round(100 * readinessDone / readinessTotal) : 0, areas, checks, gaps, reviews, stem, total, answered, over,
     contentPct: total ? Math.round(answered / total * 100) : 0,
-    complianceVerified: checks.every((check) => check.verified) && areas.every((area) => ['מולא', 'לא רלוונטי'].includes(area.state)) };
+    complianceVerified: gaps.length === 0 && checks.every((check) => check.verified) && areas.every((area) => ['מולא', 'לא רלוונטי'].includes(area.state)) };
 }
 
 export function submissionReadiness(row, association, allRows) {

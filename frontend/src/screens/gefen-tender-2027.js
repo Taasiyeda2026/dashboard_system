@@ -2579,20 +2579,7 @@ export async function mountGefenTender(root) {
       validateOfficialTemplate(XLSX, bytes, code);
       return bytes;
     }
-    if (code === 151) {
-      const criteria = (row.payload.stem_criteria || []).flatMap(g => g.criteria || []);
-      for (const q of entries(row.payload, 'stem')) {
-        const saved = row.payload.ministry_20261222?.[q.id];
-        if (!saved || q.origin == null) continue;
-        const target = values[criteria.findIndex(c => String(c.id) === String(q.origin))];
-        if (target) {
-          if (target.students !== q.answer && [target.students, target.educators].filter(Boolean).join('\n') !== q.answer) {
-            target.students = q.answer;
-          }
-          target.evidence = q.evidence;
-        }
-      }
-    }
+    // Form 151 is the verified legacy 18-row layout. Never overwrite its distinct learner/educator cells with the new 19-criterion combined answers.
     return fillOfficialFormFile(XLSX, bytes, code, values);
   }
 
@@ -2788,7 +2775,7 @@ export async function mountGefenTender(root) {
       if (gap.dataset.gapArea === 'questionnaires' && codes.includes(code)) {
         ministryCode = gap.dataset.gapField === 'stem' ? 'stem' : code;
         showDossier(row.id, ministryCode === 'stem' ? 'stem' : 'ministry', code);
-      } else showDossier(gap.dataset.programId, gap.dataset.gapArea, code, gap.dataset.gapField === 'stem');
+      } else showDossier(gap.dataset.programId, gap.dataset.gapArea === 'research' ? 'details' : gap.dataset.gapArea, code, gap.dataset.gapField === 'stem');
       const section = root.querySelector('[data-dossier-section]');
       const target = gap.dataset.gapField === 'summary' ? section?.querySelector('[data-field="summary"]') : section;
       target?.focus();

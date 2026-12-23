@@ -61,7 +61,7 @@ export function renderMinistry(row, rows, code, esc) {
  <ul>${people.join('') || '<li>אין שיוכי אנשים לבדיקה</li>'}</ul></details>
  <p>פדגוגי • ${visible.filter((q) => q.approved).length}/${visible.length} מאושרים | מנהלי, מחירון ומפעילים • נדרשת ראיית הגשה</p>`
  }
- <div class="gt-toolbar">${code === 'stem' ? `<button type="button" data-direct-form="151">טופס 151${p.stem_criteria?.length ? '' : ' · תבנית ריקה'}</button>` : ''}${active ? btn('word', 'הורדת Word') + btn('print', 'הדפסה / PDF') + btn('basket', 'ZIP לתיק') : ''}${btn('all', 'ZIP להצעות שנבחרו')}</div>
+ <div class="gt-toolbar">${code === 'stem' ? `<p>טופס 151 הקיים כולל 18 קריטריונים היסטוריים. התשובות ל־19 הקריטריונים העדכניים מיוצאות במסמך STEM נפרד; מיפוי לתבנית חדשה טרם אומת.</p><button type="button" data-direct-form="151">טופס 151 · ${p.stem_criteria?.length ? 'נתונים היסטוריים' : 'תבנית ריקה'}</button>` : ''}${active ? btn('word', 'הורדת Word') + btn('print', 'הדפסה / PDF') + btn('basket', 'ZIP לתיק') : ''}${btn('all', 'ZIP להצעות שנבחרו')}</div>
  <details><summary>מסמכים ואסמכתאות • ${links.length}</summary>
  <ul>${links.map((d) => `<li><a href="${esc(d.url)}" target="_blank" rel="noopener noreferrer">${esc(d.name)}</a> • ${esc(d.scope)} • ${esc(d.source)} • ${esc(String(d.date).slice(0, 10))} • לבדיקת גרסה ואישור</li>`).join('')}</ul>
  ${renderDocumentUploader({ docs, area: 'evidence', scopeKey: 'program:' + row.id + ':documents' })}

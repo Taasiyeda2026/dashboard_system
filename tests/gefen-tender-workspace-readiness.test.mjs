@@ -95,4 +95,5 @@ test('evaluation research is optional even when no research documents are linked
   const readiness = workspaceReadiness(row);
   assert.equal(readiness.areas.find(({ id }) => id === 'details').state, 'מולא');
   assert.ok(!readiness.gaps.some(({ id }) => id === 'details'));
+  assert.ok(readiness.gaps.some(({ id }) => id === 'research'));
 });

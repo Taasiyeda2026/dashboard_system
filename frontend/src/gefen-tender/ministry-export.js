@@ -143,6 +143,7 @@ export async function packageFiles(rows, source, only, scope) {
       gaps.push('706 היסטורי • בחינת 709 מחייבת אישור מסלול ירוק, הגשה לתת סל ובירור מכסה.');
     const needsStem =
       scopes.includes('stem') || scopes.some((c) => visibleEntries(p, c).some((q) => q.key === 'stem'));
+    if (needsStem) gaps.push('טופס 151: תבנית היסטורית של 18 שורות; מיפוי 19 הקריטריונים העדכניים טרם אומת. מסמך STEM העדכני מצורף בנפרד.');
     for (const c of new Set([...scopes, ...(needsStem ? ['stem'] : [])])) {
       const folder = c === 'stem' ? 'STEM' : c >= 700 ? 'מסגרות' : 'שאלונים';
       files[base + folder + '/' + clean(titleFor(row, c)) + '.docx'] = word(report(row, c));
