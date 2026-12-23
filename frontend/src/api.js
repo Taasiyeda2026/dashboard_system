@@ -1,3 +1,4 @@
+import { clientSchoolQuery, matchesClientSchool } from './activity-school-directory.js';
 import { ensureSchoolAuthorityCatalogInState } from './school-catalog-bootstrap-hotfix.js';
 import { activeContact, directoryContact } from './screens/shared/school-2027-contact.js';
 import { persistNewClientContact } from './client-contact-persistence.js';
@@ -5679,9 +5680,16 @@ function assertNewActivityHasNoInstructors(activity = {}) {
   }
 }
 
-async function assertSchoolAuthorityLink(activity = {}) {
+async function assertSchoolAuthorityLink(activity = {}, directory = activity) {
   const schoolId = String(activity?.school_id || '').trim();
   const authorityId = String(activity?.authority_id || '').trim();
+  if (!schoolId && directory.directorySourceId) {
+    const { data, error } = await clientSchoolQuery(supabase).eq('source_id', directory.directorySourceId).maybeSingle();
+    if (error || !matchesClientSchool(data, { ...activity, directorySemel: directory.directorySemel })) {
+      throw new Error('פרטי בית הספר השתנו. יש לבחור מחדש מתיק הלקוח');
+    }
+    return;
+  }
   if (!schoolId && !authorityId) return;
   if (!schoolId || !authorityId) throw new Error('יש לבחור רשות ובית ספר תואמים');
   const { data: school, error } = await supabase
@@ -5715,7 +5723,7 @@ async function upsertActivityToSupabase(payload = {}) {
   const existingEndDate = normalizeDateFieldForSupabase(row.end_date);
   const startDate = normalizeDateFieldForSupabase(row.start_date);
   row.end_date = derivedEnd || existingEndDate || startDate || null;
-  await assertSchoolAuthorityLink(row);
+  await assertSchoolAuthorityLink(row, act);
   logActivityMutationDebug('request', 'addActivity', { source_sheet: 'activities', source_row_id: row.row_id, changes: row });
   const { data, error } = await supabase.from('activities').insert(row).select().single();
   if (error) {

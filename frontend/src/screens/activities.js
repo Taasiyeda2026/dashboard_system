@@ -6,7 +6,7 @@ import { activityManagementPanelHtml, activityManagementIndicatorsHtml, activity
 import { activityMobileSummaryHtml } from './shared/activity-management-summary.js';
 import { escapeHtml } from './shared/html.js';
 import { exportActivitiesToExcel } from './shared/excel-export.js';
-import { ensureSchoolAuthorityCatalogInState } from '../school-catalog-bootstrap-hotfix.js';
+import { ensureSchoolAuthorityCatalogInState, loadActivitySchoolOptions } from '../school-catalog-bootstrap-hotfix.js';
 import { formatDateHe, formatActivityDateColumnsHe } from './shared/format-date.js';
 import {
   visibleActivityCategoryLabel, hebrewExceptionType
@@ -3412,7 +3412,7 @@ export const activitiesScreen = {
         if (schoolInput.value && !current) schoolInput.value = '';
         schoolInput.disabled = !authorityId;
         schoolInput.placeholder = authorityId ? 'חיפוש בית ספר…' : 'בחרו קודם רשות';
-        list.innerHTML = filtered.map((school) => `<option value="${escapeHtml(humanDisplayText(school?.name || school?.value))}"></option>`).join('');
+        list.innerHTML = filtered.map((school) => `<option value="${escapeHtml(humanDisplayText(school?.label || school?.name || school?.value))}"></option>`).join('');
       };
       authorityInput.addEventListener('input', sync, addActivitySig);
       authorityInput.addEventListener('change', () => { sync(); void regenerateAddActivitySessionDates(form); }, addActivitySig);
@@ -3496,9 +3496,7 @@ export const activitiesScreen = {
       const authorityValue = humanDisplayText(authorityCustom || get('authority'));
       const schoolValue = humanDisplayText(schoolCustom || get('school'));
       const selectedAuthority = resolveAuthorityRecord(authorityRecords, authorityValue);
-      const selectedSchool = !schoolCustom
-        ? resolveSchoolRecord(schoolRecords, schoolValue, selectedAuthority?.id)
-        : null;
+      const selectedSchool = resolveSchoolRecord(schoolRecords, schoolValue, selectedAuthority?.id);
       const selectedName = get('activity_name');
       const selectedType = normalizeOneDayActivityType(get('activity_type')) || normalizeActivityTypeKey(get('activity_type'));
       let activityAddDiagnostics = {};
@@ -3538,10 +3536,11 @@ export const activitiesScreen = {
         source: isOneDay ? 'short' : 'long',
         activity_family: isOneDay ? 'one_day' : 'program',
         activity_manager: humanDisplayText(get('activity_manager')),
-        authority_id: String(selectedAuthority?.id || '').trim() || null,
+        authority_id: selectedAuthority?.directoryOnly ? null : String(selectedAuthority?.id || '').trim() || null,
+        ...(selectedSchool?.source_id ? { directorySourceId: selectedSchool.source_id, directorySemel: selectedSchool.semel_mosad } : {}),
         school_id: String(selectedSchool?.school_id || '').trim() || null,
         authority: authorityValue || humanDisplayText(selectedSchool?.authority),
-        school: schoolValue,
+        school: selectedSchool?.name || schoolValue,
         grade: get('grade'),
         class_group: get('class_group'),
         ...(selectedType === 'tour' && activitySeason === ACTIVITY_SEASON_SCHOOL_2027
@@ -3683,7 +3682,7 @@ export const activitiesScreen = {
         resetAddActivitySavingState(form, submitBtn);
         return;
       }
-      if (!schoolCustom && (!selectedAuthority || !selectedSchool || !schoolBelongsToAuthority(schoolRecords, selectedSchool.school_id, selectedAuthority.id))) {
+      if (!schoolCustom && (!selectedAuthority || !selectedSchool || !schoolBelongsToAuthority(schoolRecords, selectedSchool.school_id ?? selectedSchool.selectionKey, selectedAuthority.id))) {
         setAddActivityStatus(statusEl, 'לא ניתן לשמור: בית הספר שנבחר אינו שייך לרשות שנבחרה. יש לבחור בית ספר מהרשימה המסוננת.', { isError: true });
         resetAddActivitySavingState(form, submitBtn);
         return;
@@ -3797,14 +3796,25 @@ export const activitiesScreen = {
     const addBtn = root.querySelector('[data-activities-add-btn]');
     if (canAddActivity && ui && addBtn) {
       addBtn.addEventListener('click', async () => {
-        // Load school/authority catalog before rendering — deduped and cached after first call.
-        await ensureSchoolAuthorityCatalogInState(state);
+        let directory;
+        addBtn.disabled = true;
+        try {
+          directory = await loadActivitySchoolOptions(state);
+        } catch {
+          showToast('טעינת רשימת בתי הספר נכשלה. נסו שוב.', 'error');
+          return;
+        } finally {
+          addBtn.disabled = false;
+        }
         ui.openModal({
           title: isCreateRequestOnly ? 'בקשה להוספת פעילות' : 'הוספת פעילות',
           modalClass: 'ds-modal--activity-add',
           // חשוב: חלון הוספת פעילות חייב להשתמש ב-client settings האחידים
           // (כמו admin), ללא בניית רשימות fallback מתוך rows חלקיים של המסך.
-          content: addActivityModalHtml(state?.clientSettings || {}, state.activityPeriodTab),
+          content: addActivityModalHtml({
+            ...state.clientSettings,
+            dropdown_options: { ...state.clientSettings?.dropdown_options, ...directory }
+          }, state.activityPeriodTab),
           actions: `
             <button type="button" class="ds-btn ds-btn--primary" data-add-activity-submit>${isCreateRequestOnly ? 'שליחת בקשה לאישור' : 'שמור'}</button>
             <button type="button" class="ds-btn" data-ui-close-modal>ביטול</button>

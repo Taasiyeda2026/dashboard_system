@@ -1,3 +1,4 @@
+import { activitySchoolOptions, clientSchoolQuery } from './activity-school-directory.js';
 import { supabase, waitForSupabaseAuthSession } from './supabase-client.js';
 
 const PAGE_SIZE = 1000;
@@ -159,4 +160,23 @@ export async function ensureSchoolAuthorityCatalogInState(state) {
     console.warn('[school-catalog] catalog load failed; school/authority lists may be empty', err);
     return null;
   }
+}
+
+// Load active client identities on opening the form. Never cache contact rows across sessions.
+export async function loadActivitySchoolOptions(state) {
+  const catalog = await ensureSchoolAuthorityCatalogInState(state);
+  if (!catalog) throw new Error('school_catalog_unavailable');
+  const clients = [];
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const { data, error } = await clientSchoolQuery(supabase).order('source_id')
+      .range(from, from + PAGE_SIZE - 1);
+    if (error) throw error;
+    clients.push(...data);
+    if (data.length < PAGE_SIZE) break;
+  }
+  const options = state.clientSettings.dropdown_options;
+  return activitySchoolOptions({
+    school_records: options.school_records || [],
+    authority_records: options.authority_records || []
+  }, clients);
 }
