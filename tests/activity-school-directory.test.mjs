@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { activitySchoolOptions, matchesClientSchool } from '../frontend/src/activity-school-directory.js';
+import { activitySchoolOptions, assertDirectorySchool } from '../frontend/src/activity-school-directory.js';
 import { resolveSchoolRecord, schoolBelongsToAuthority } from '../frontend/src/screens/shared/activity-form-rules.js';
 
 const catalog = {
@@ -17,11 +17,21 @@ test('active client without a school FK, quote or activity resolves once by code
   assert.equal(resolveSchoolRecord(rows, '220038', 341), selected);
   assert.ok(schoolBelongsToAuthority(rows, selected.selectionKey, 341));
   assert.equal(resolveSchoolRecord(rows, 'אייל', 2), null);
-  const activity = { school: selected.name, authority_id: '341', directorySemel: selected.semel_mosad };
-  assert.ok(matchesClientSchool(client, activity));
-  assert.ok(!matchesClientSchool(null, activity));
-  assert.ok(!matchesClientSchool(client, { ...activity, authority_id: '2' }));
-  assert.ok(!matchesClientSchool(client, { ...activity, directorySemel: '123456' }));
+  assert.throws(() => assertDirectorySchool(selected, selected.semel_mosad, 341));
+});
+
+test('catalog identity survives selection and cannot change before saving', () => {
+  const school = { id: 45, semel_mosad: 220038, authority_id: 341, active: 'yes' };
+  const linked = { ...catalog, school_records: [...catalog.school_records,
+    { ...school, school_id: '45', name: 'אייל' }] };
+  const rows = activitySchoolOptions(linked, [{ ...client, school_id: 45 }]).school_records;
+  assert.equal(rows.filter(row => row.semel_mosad == 220038).length, 1);
+  const selected = resolveSchoolRecord(rows, 'אייל', 341);
+  assert.equal(selected.school_id, '45');
+  assertDirectorySchool(school, selected.semel_mosad, 341);
+  for (const changed of [null, { ...school, active: 'no' }, { ...school, authority_id: 2 }, { ...school, semel_mosad: 123456 }]) {
+    assert.throws(() => assertDirectorySchool(changed, selected.semel_mosad, 341));
+  }
 });
 
 test('canonical FK wins over aliases and homonyms require unambiguous selection', () => {
