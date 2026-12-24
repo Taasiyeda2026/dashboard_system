@@ -151,6 +151,7 @@ function managementTilesHtml() {
     isAdmin && routes.has('impact-feedback') && tileButton({title: 'משובים', description: 'ניהול ובקרת משובים', icon: 'reports', route: 'impact-feedback'}),
     isAdmin && hasActivityIdeasAccess(state.user) && tileButton({title: 'אישור רעיונות', description: 'בדיקה ואישור רעיונות הקבוצות', icon: 'control', route: ACTIVITY_IDEAS_ROUTE}),
     isAdmin && posterNavigationPlacement(state.user) === 'admin-management' && tileButton({title: 'פוסטרים', description: 'ניהול ובקרת פוסטרים', icon: 'posters'}).replace('class="admin-management-tile"', 'class="admin-management-tile" data-poster-manager-nav="true"'),
+    isAdmin && tileButton({title: 'קטלוג סדנאות MAKERS LAB', description: 'בחירת סדנאות והדפסה', icon: 'workshops', capabilityId: 'admin.makers_lab_catalog'}).replace('class="admin-management-tile"', 'class="admin-management-tile" data-makers-lab-open="true"'),
     isAdmin && tileButton({title: 'מחולל מצגות', description: 'המרת PowerPoint למצגות HTML', icon: 'presentation'}).replace('class="admin-management-tile"', 'class="admin-management-tile" data-presentation-converter-open="true"'),
     routes.has('israa-management') && tileButton({
       title: 'איסראא',
@@ -622,6 +623,23 @@ export const adminHomeScreen = {
       frame.src = new URL('presentation-converter/index.html', new URL(import.meta.env.BASE_URL, document.baseURI)).href;
       back.addEventListener('click', () => { section.remove(); main.hidden = false; });
       section.append(back, frame); main.after(section); main.hidden = true;
+    });
+    root?.querySelector?.('[data-makers-lab-open]')?.addEventListener('click', () => {
+      if (!canViewAdminOnlyTools()) return;
+      const main = root.querySelector('[data-course-results-main]');
+      if (!main) return;
+      const section = document.createElement('section');
+      section.setAttribute('aria-label', 'קטלוג סדנאות MAKERS LAB');
+      const back = document.createElement('button');
+      back.type = 'button'; back.className = 'admin-course-results-back'; back.textContent = 'חזרה לניהול';
+      const host = document.createElement('div');
+      let dispose;
+      let closed = false;
+      back.addEventListener('click', () => { closed = true; dispose?.(); section.remove(); main.hidden = false; });
+      section.append(back, host); main.after(section); main.hidden = true;
+      void import('./makers-lab-catalog.js')
+        .then(({ mountMakersLabCatalog }) => { if (!closed) dispose = mountMakersLabCatalog(host, { isAllowed: canViewAdminOnlyTools }); })
+        .catch(() => { host.textContent = 'טעינת הממשק נכשלה'; });
     });
     let closeWorkshopFrame;
     root?.querySelectorAll?.('[data-admin-hub-url]').forEach((button) => {

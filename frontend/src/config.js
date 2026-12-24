@@ -877,3 +877,4 @@ config.HOTFIX_VERSION += "-activity-client-schools-v1";
 config.HOTFIX_VERSION += "-client-institution-link-v1";
 
 config.HOTFIX_VERSION += "-gefen-four-tabs-2027-v2";
+config.HOTFIX_VERSION += "-makers-lab-catalog-20261225-v1";
