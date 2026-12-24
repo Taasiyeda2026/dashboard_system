@@ -1,5 +1,6 @@
 import { zipSync, strToU8 } from 'fflate';
-import { linkedFiles, stemReview, visibleEntries, selectedCodes, stemStatus } from './ministry-records.js';
+import { exportScopes, preparationEntry } from './preparation-plan.js';
+import { linkedFiles, stemReview, visibleEntries, stemStatus } from './ministry-records.js';
 import { rowsForForm, fillOfficialFormFile } from './excel-templates.js';
 
 const clean = (s) =>
@@ -120,17 +121,17 @@ export function learningTools(row) {
     'משוב צוות בסיום • באיזה שלב ראיתם שינוי עצמאי? איזו התאמה סייעה ועל סמך מה? מה כדאי לשנות במחזור הבא? יש לתעד החלטה ולבחון אותה במחזור הבא.',
   ];
 }
-export async function packageFiles(rows, source, only, scope) {
+export async function packageFiles(rows, source, only, scope, mode = 'selected') {
   const files = {};
-  for (const row of rows.filter((r) => r.kind === 'program' && (only || !r.payload.archive_2027) && (!only || only === r.id))) {
+  for (const row of rows.filter((r) => r.kind === 'program' && (!only || only === r.id))) {
     const p = row.payload;
-    const selected = selectedCodes(p);
-    const scopes = scope ? (scope === 'stem' || selected.includes(+scope) ? [scope] : []) : [...selected, ...(stemReview(p) ? ['stem'] : [])];
+    const scopes = exportScopes(row, mode, scope);
     if (!scopes.length) continue;
-    const base = clean(row.title) + ' ' + clean(row.id) + '/';
+    const base = clean(preparationEntry(row)?.title || row.title) + ' ' + clean(row.id) + '/';
     const gaps = [
       'דוח חוסרים • ' + row.title,
-      'טיוטה • חסרים אישורי כשירות, ראיות הגשה מנהלית, מחירון ומפעילים עד לאימות נפרד.',
+      mode === 'selected' ? 'תיק עבודה לשיוכים שנבחרו בלבד • אינו הוכחת הגשה או כשירות.' : 'טיוטת הכנה בלבד • אינה בחירה להגשה.',
+      'חסרים אישורי כשירות, ראיות הגשה מנהלית, מחירון ומפעילים עד לאימות נפרד.',
     ];
     const docs = linkedFiles(p, scopes);
     if (docs.length)
@@ -167,7 +168,7 @@ export async function packageFiles(rows, source, only, scope) {
     }
     files[base + 'דוח חוסרים.docx'] = word(gaps);
   }
-  if (!Object.keys(files).length) throw new Error('אין הצעות שנבחרו');
+  if (!Object.keys(files).length) throw new Error(mode === 'selected' ? 'אין הצעות שנבחרו במפורש' : 'אין שאלונים זמינים להכנה');
   return files;
 }
 export async function ministryDownload(op, row, rows, code, download) {
@@ -205,6 +206,7 @@ export async function ministryDownload(op, row, rows, code, download) {
       'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     );
   }
-  const files = await packageFiles(rows, source, op === 'all' ? null : row.id, op === 'basket' ? code : null);
-  download(zipSync(files), 'גפן 2027 - טיוטות.zip', 'application/zip');
+  const mode = op === 'all' ? 'selected' : 'draft';
+  const files = await packageFiles(rows, source, op === 'all' ? null : row.id, op === 'basket' ? code : null, mode);
+  download(zipSync(files), mode === 'selected' ? 'גפן 2027 - הצעות שנבחרו - לבקרה.zip' : 'גפן 2027 - טיוטות הכנה.zip', 'application/zip');
 }
