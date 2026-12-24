@@ -70,3 +70,13 @@ export function explicitSelection(p, code) {
   else associations[i] = {...associations[i], submission_selected: !explicitlySelected(associations[i])};
   return {...p, associations};
 }
+
+export const supportedPreparationCodes = [105,112,114,708,709];
+// Bulk exports of selected proposals must never inherit legacy status flags.
+export function exportScopes(row, mode, scope) {
+  if (!isPreparationProgram(row)) return [];
+  const selected = (row.payload.associations || []).filter(explicitlySelected).map(a=>+a.code);
+  const available = (mode === 'selected' ? selected : preparationCodes(row)).filter(c=>supportedPreparationCodes.includes(c));
+  if (scope === 'stem') return mode === 'draft' ? ['stem'] : [];
+  return [...new Set(scope == null ? available : available.filter(c=>c===+scope))];
+}
