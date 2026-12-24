@@ -1,6 +1,6 @@
 import { zipSync, strToU8 } from 'fflate';
 import { exportScopes, preparationEntry } from './preparation-plan.js';
-import { linkedFiles, stemReview, visibleEntries, stemStatus } from './ministry-records.js';
+import { linkedFiles, stemReview, visibleEntries, selectedCodes, stemStatus } from './ministry-records.js';
 import { rowsForForm, fillOfficialFormFile } from './excel-templates.js';
 
 const clean = (s) =>
@@ -121,11 +121,17 @@ export function learningTools(row) {
     'משוב צוות בסיום • באיזה שלב ראיתם שינוי עצמאי? איזו התאמה סייעה ועל סמך מה? מה כדאי לשנות במחזור הבא? יש לתעד החלטה ולבחון אותה במחזור הבא.',
   ];
 }
-export async function packageFiles(rows, source, only, scope, mode = 'selected') {
+export async function packageFiles(rows, source, only, scope, mode = 'legacy-draft') {
   const files = {};
   for (const row of rows.filter((r) => r.kind === 'program' && (!only || only === r.id))) {
     const p = row.payload;
-    const scopes = exportScopes(row, mode, scope);
+    // Existing internal callers retain historical draft exports. The current UI
+    // always specifies draft or selected explicitly, never the legacy mode.
+    if (mode === 'legacy-draft' && !only && p.archive_2027) continue;
+    const legacy = selectedCodes(p);
+    const scopes = mode === 'legacy-draft'
+      ? (scope ? (scope === 'stem' || legacy.includes(+scope) ? [scope] : []) : [...legacy, ...(stemReview(p) ? ['stem'] : [])])
+      : exportScopes(row, mode, scope);
     if (!scopes.length) continue;
     const base = clean(preparationEntry(row)?.title || row.title) + ' ' + clean(row.id) + '/';
     const gaps = [
@@ -168,7 +174,7 @@ export async function packageFiles(rows, source, only, scope, mode = 'selected')
     }
     files[base + 'דוח חוסרים.docx'] = word(gaps);
   }
-  if (!Object.keys(files).length) throw new Error(mode === 'selected' ? 'אין הצעות שנבחרו במפורש' : 'אין שאלונים זמינים להכנה');
+  if (!Object.keys(files).length) throw new Error(mode === 'draft' ? 'אין שאלונים זמינים להכנה' : 'אין הצעות שנבחרו במפורש');
   return files;
 }
 export async function ministryDownload(op, row, rows, code, download) {
