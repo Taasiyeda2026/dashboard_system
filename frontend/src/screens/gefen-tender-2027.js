@@ -268,7 +268,7 @@ export async function mountGefenTender(root) {
   let submissionId = '';
   let submissionCode = 112;
   const needsSubmission = requiresSubmission;
-  const activeAssociations = row => (row?.payload?.associations || []).filter(needsSubmission);
+  const activeAssociations = row => preparationAssociations(row).filter(a => codes.includes(+a.code));
   const questionnaireAssociations = row => (row?.payload?.associations || []).filter((a) => Array.isArray(a.questions) && a.questions.length);
   const scopeOptions = (associations, selectedCode) => [
     ['נדרש להגשה', associations.filter(needsSubmission)],
@@ -936,7 +936,7 @@ export async function mountGefenTender(root) {
         <span data-readiness>${selected.length ? `מוכנות ${readiness.readinessPct || 0}% · ${readiness.gaps.length} חוסרים · ${readiness.reviews.length} לבדיקת כשירות` : 'טרם נבחר שאלון'}</span>
         ${selected.length ? `<button type="button" data-program-gaps="${esc(row.id)}">${esc(gapSummary(readiness))}</button>` : ''}
         <span>${esc(preparing ? ((associations.filter(explicitlySelected).length) ? 'נבחרו שיוכים להגשה' : 'הכנה בלבד · טרם הוחלט') : (p.submission_status || 'לא נדרשת הגשה'))}</span>
-        <button type="button" data-ministry="program" ${selected.length || (p.associations || []).some(a => +a.code === 706 && ['להגיש','תוכנית חדשה','חידוש / תוכנית חדשה'].includes(a.status)) ? '' : 'disabled title="טרם נבחר שיוך להגשה"'}>הורדת תיק טיוטה</button>
+        <button type="button" data-ministry="program" ${selected.length ? '' : 'disabled title="אין שאלונים להכנה"'}>הורדת תיק טיוטה</button>
         <button type="button" data-chat-import>קליטה מ־ChatGPT</button>
         <button type="button" data-change-history>היסטוריית שינויים</button>
         <button type="button"${tab === 'submission' ? ' class="gt-btn--primary"' : ''} data-export-dialog>הפקת מסמכים</button>
@@ -2594,7 +2594,7 @@ export async function mountGefenTender(root) {
     const requiredAssocs = activeAssociations(row);
     const forms = EXCEL_FORMS.filter((form) => form.code !== 151 && requiredAssocs.some((association) =>
       !form.requiresBasket || Number(association.code) === form.requiresBasket));
-    const questionnaires = questionnaireAssociations(row);
+    const questionnaires = questionnaireAssociations(row).filter(a => requiredAssocs.some(x=>+x.code===+a.code));
     const preferredCode = selected === row.id && questionnaires.some((item) => Number(item.code) === submissionCode)
       ? submissionCode : Number((questionnaires.find(needsSubmission) || questionnaires[0])?.code);
     const dialog = openWorkDialog('הפקת מסמכים', `${forms.length ? '<div class="gt-toolbar"><button type="button" class="gt-btn--primary" data-export-all-official>הורדת כל טופסי החובה (ZIP)</button></div>' : ''}<div class="gt-overflow"><table class="gt-table gt-export-table">
