@@ -604,7 +604,7 @@ export async function mountGefenTender(root) {
           ${isAdmin() && root.closest('[data-gefen-tender-section]') ? '<button type="button" class="gt-btn--ghost" data-return-to-admin>חזרה לניהול</button>' : ''}
         </div>
       </div>
-      ${!selected ? `<dl class="gt-metrics">${scores.map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join('')}</dl>` : ''}
+      ${!selected ? `<dl class="gt-metrics${tab === 'program' ? ' gt-list-metrics' : ''}">${scores.map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join('')}</dl>` : ''}
     </header>`;
   }
 
