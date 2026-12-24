@@ -2130,7 +2130,6 @@ dialog.gt-work-dialog::backdrop {
 .gt .gt-program-table .gt-submission-group-heading th { background: var(--gt-accent-soft); color: var(--gt-text); padding: 7px 9px; }
 .gt .gt-program-table td:first-child, .gt .gt-program-table td:nth-child(4) { font-variant-numeric: tabular-nums; }
 .gt .gt-program-table .gt-list-basket { white-space: nowrap; font-size: 12px; }
-.gt .gt-program-table .gt-program-name { font-weight: 600; }
 .gt .gt-program-table button { max-width: 100%; min-width: 0; white-space: normal; overflow-wrap: anywhere; font-size: 12px; }
 .gt .gt-program-table .gt-status-text { font-size: 12px; white-space: normal; }
 .gt .gt-program-table .gt-association-progress { gap: 4px; width: 100%; }
@@ -2240,7 +2239,14 @@ dialog.gt-work-dialog::backdrop {
 }
 .gt .gt-program-table thead th,
 .gt .gt-program-table .gt-submission-group-heading th { font-weight: 600; }
-.gt .gt-program-table :is(.gt-program-name,.gt-status-text,.gt-count-action bdi) { font-weight: 500; }
+.gt .gt-program-table tbody tr[data-submission-row] > td,
+.gt .gt-program-table tbody tr[data-submission-row] > td :is(button,span,bdi,strong,b) {
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.35;
+  letter-spacing: normal;
+}
 .gt .gt-program-table tr[data-submission-row] { height: 34px; }
 .gt .gt-program-table tr[data-submission-row] > td { padding-block: 3px; }
 .gt .gt-program-table button { min-height: 24px; height: auto; padding-block: 1px; }
