@@ -1,7 +1,7 @@
 import { preparationGroups, preparationRows, preparationEntry, preparationAssociations, preparationCodes, isPreparationProgram, explicitlySelected, explicitSelection } from '../gefen-tender/preparation-plan.js';
 import { mountLibrary, attachQuestionFiles } from '../gefen-tender/document-library.js';
 import { renderMinistry, legend } from '../gefen-tender/ministry-ui.js';
-import { codes, collectMinistry, entries, revise, selectedCodes, toggleSubmission, visibleEntries, progress } from '../gefen-tender/ministry-records.js';
+import { codes, collectMinistry, entries, revise, selectedCodes, visibleEntries, progress } from '../gefen-tender/ministry-records.js';
 import { visibleQuestionDocuments } from '../gefen-tender/question-documents.js';
 import { BASKET_114, copyCandidates114, peopleReview114 } from '../gefen-tender/questionnaire-114.js';
 import './../styles/gefen-tender-2027.css';
@@ -12,7 +12,7 @@ import { state } from '../state.js';
 import { createSaveCoordinator, mergeEditedRecords, compareDraft } from '../gefen-tender/save-coordinator.js';
 import { historyAreaLabel, historyChanges, historyValue } from '../gefen-tender/history-display.js';
 import { collectStemCriteria, initializeStemPayload, renderStemCriteria } from '../gefen-tender/stem-criteria.js';
-import { currentAssessment, workspaceReadiness, submissionReadiness, workspaceMetrics, questionnaireAssessment, requiresSubmission } from '../gefen-tender/workspace-readiness.js';
+import { currentAssessment, workspaceReadiness, submissionReadiness, questionnaireAssessment, requiresSubmission } from '../gefen-tender/workspace-readiness.js';
 import {
   ADMIN_SECTIONS, ADMIN_STATUSES, BASKETS, EXCEL_FORMS, GOOGLE_DRIVE_PROGRAMS,
   KNOWLEDGE_TYPES, PROGRAM_DETAIL_FIELDS, RECOMMENDATION_FOLDER_BY_PROGRAM,
@@ -883,15 +883,19 @@ export async function mountGefenTender(root) {
     return p.age_stage || [...new Set(stages)].join(' / ') || p.grades || p.details?.grades || '';
   }
 
+  function preparationReadiness(row) {
+    const associations = preparationAssociations(row).filter(a=>codes.includes(+a.code)).map(a=>({...a,submission_selected:true}));
+    return workspaceReadiness({...row,payload:{...row.payload,associations}},rows);
+  }
+
   function programDetail() {
     const row = get();
     if (!row || row.kind !== 'program') return programList();
     const p = row.payload || {};
     const sections = [['details','פרטי התוכנית'],['baskets','תתי סלים'],['frames','מסגרות'],['stem','STEM']];
     const preparing = isPreparationProgram(row);
-    const selected = preparing ? preparationCodes(row).filter(c=>codes.includes(c)) : selectedCodes(p);
-    const readiness = workspaceReadiness(row, rows);
-    const submitted = (p.associations || []).filter(a => selected.includes(+a.code) && a.submitted_at).length;
+    const selected = preparing ? preparationCodes(row).filter(c=>codes.includes(c)) : [];
+    const readiness = preparationReadiness(row);
     const stage = educationStage(p) || 'שלב חינוך חסר';
     const area = ['knowledge', 'historical'].includes(programSub) ? 'documents' : programSub;
     const associations = p.associations || [];
@@ -899,7 +903,7 @@ export async function mountGefenTender(root) {
     if (area === 'ministry') {
       const group = codes.filter(c => mainSection === 'frames' ? c >= 700 : c < 700);
       const count = rows.filter(isPreparationProgram).reduce((n,r) => n + (r.payload.associations || []).filter(a=>explicitlySelected(a) && +a.code<700).length,0);
-      const picker = mainSection === 'stem' ? '' : `<div class="gt-toolbar gt-picker">
+      const picker = mainSection === 'stem' || !preparing ? '' : `<div class="gt-toolbar gt-picker">
         ${group.map(code => {
           const a = associations.find(a => +a.code === code);
           const active = explicitlySelected(a);
@@ -909,7 +913,7 @@ export async function mountGefenTender(root) {
         }).join('')}
         <strong>${mainSection === 'frames' ? 'מכסת מסגרות בבירור' : `הגשות שנבחרו ${count}/5 · ההכנה אינה נספרת במכסה${count > 5 ? ' · חריגה לבדיקה' : ''}`}</strong></div>
         <div class="gt-toolbar">${group.filter(c => selected.includes(c)).map(c => `<button type="button" data-ministry="code-${c}" aria-pressed="${ministryCode === c}">טיוטת שאלון ${c}</button>`).join('')}</div>`;
-      content = picker + (ministryCode ? `<div class="gt-toolbar">
+      content = !preparing ? '<p class="gt-empty">רשומה לשימור בלבד. מסמכים היסטוריים זמינים בתיק.</p>' : picker + (ministryCode ? `<div class="gt-toolbar">
         ${[['syllabus','סילבוס'],['people','מפתחים ומפעילים'],['experience','ניסיון והמלצות'],['documents','מסמכים']].map(([key,label]) =>
           `<button type="button" data-program-sub="${key}">${label}</button>`).join('')}
         </div>${renderMinistry(row, rows, ministryCode, esc, preparing)}` : '');
@@ -928,11 +932,11 @@ export async function mountGefenTender(root) {
       </div>
       <div class="gt-dossier-head__actions">
 
-        <span>${esc(stage)} · ${selected.length ? selected.join(' · ') : 'ללא שיוך להגשה'}</span>
+        <span>${esc(stage)} · ${selected.length ? selected.join(' · ') : 'ללא שאלונים להכנה'}</span>
         <span data-readiness>${selected.length ? `מוכנות ${readiness.readinessPct || 0}% · ${readiness.gaps.length} חוסרים · ${readiness.reviews.length} לבדיקת כשירות` : 'טרם נבחר שאלון'}</span>
         ${selected.length ? `<button type="button" data-program-gaps="${esc(row.id)}">${esc(gapSummary(readiness))}</button>` : ''}
         <span>${esc(preparing ? ((associations.filter(explicitlySelected).length) ? 'נבחרו שיוכים להגשה' : 'הכנה בלבד · טרם הוחלט') : (p.submission_status || 'לא נדרשת הגשה'))}</span>
-        <button type="button" data-ministry="program" ${selected.length || (p.associations || []).some(a => +a.code === 706 && ['להגיש','תוכנית חדשה','חידוש / תוכנית חדשה'].includes(a.status)) ? '' : 'disabled title="טרם נבחר שיוך להגשה"'}>הורדת תיק הגשה</button>
+        <button type="button" data-ministry="program" ${selected.length || (p.associations || []).some(a => +a.code === 706 && ['להגיש','תוכנית חדשה','חידוש / תוכנית חדשה'].includes(a.status)) ? '' : 'disabled title="טרם נבחר שיוך להגשה"'}>הורדת תיק טיוטה</button>
         <button type="button" data-chat-import>קליטה מ־ChatGPT</button>
         <button type="button" data-change-history>היסטוריית שינויים</button>
         <button type="button"${tab === 'submission' ? ' class="gt-btn--primary"' : ''} data-export-dialog>הפקת מסמכים</button>
@@ -2713,7 +2717,7 @@ export async function mountGefenTender(root) {
     if (addBasket) {
       const row = get();
       const code = Number(addBasket.dataset.addCurrentBasket);
-      if (!row || row.kind !== 'program' || !codes.includes(code) || busy) return;
+      if (!row || !isPreparationProgram(row) || !codes.includes(code) || busy) return;
       addBasket.disabled = true;
       try {
         if (!(await saveQuestionBeforeNavigation()) || get() !== row) return;
@@ -2780,7 +2784,7 @@ export async function mountGefenTender(root) {
       if (row) {
         const code = gapButton.hasAttribute('data-submission-code') ? Number(gapButton.dataset.submissionCode) : undefined;
         const association = row.payload?.associations?.find((item) => Number(item.code) === code);
-        const readiness = association ? submissionReadiness(row, association, rows) : workspaceReadiness(row, rows);
+        const readiness = association ? submissionReadiness(row, {...association,submission_selected:true}, rows) : preparationReadiness(row);
         const total = readiness.gaps.length + readiness.reviews.length;
         openWorkDialog(row.title, gapList(row, readiness, code), {
           variant: 'gaps', subtitle: total === 1 ? 'נושא אחד לטיפול' : `${total} נושאים לטיפול`
