@@ -718,29 +718,27 @@ export async function mountGefenTender(root) {
         <td>${assessment ? `<button type="button" class="gt-text-action gt-association-progress" data-goto-submission="${esc(row.id)}" ${scope} aria-label="פתיחת שאלון ${code}">
           ${assessment.total ? `<progress max="${assessment.total}" value="${assessment.filled}" aria-label="תשובות שמולאו"></progress><bdi>${assessment.filled}/${assessment.total}</bdi>` : 'שאלון טרם הוזן'}
         </button>` : ''}</td>
-        <td>${readiness ? `<button type="button" class="gt-text-action" data-program-gaps="${esc(row.id)}" ${scope}>
-          ${statusText(gapSummary(readiness), readiness.gaps.length ? 'warn' : readiness.reviews.length ? 'info' : 'muted')}
-        </button>` : ''}</td>
+        ${['gaps','reviews'].map((key) => `<td class="gt-list-count">${readiness ? `<button type="button" class="gt-text-action gt-count-action" data-program-gaps="${esc(row.id)}" ${scope} aria-label="${key === 'gaps' ? 'להשלמה' : 'לבדיקה'}: ${readiness[key].length}">${statusText(String(readiness[key].length), readiness[key].length ? (key === 'gaps' ? 'warn' : 'info') : 'muted')}</button>` : '—'}</td>`).join('')}
       </tr>`;
     };
     const renderGroup = (required, title) => `<tbody class="gt-submission-group${required === false ? ' gt-submission-group--valid' : ''}">
-      <tr class="gt-submission-group-heading"><th colspan="7" scope="rowgroup">${title}</th></tr>
+      <tr class="gt-submission-group-heading"><th colspan="8" scope="rowgroup">${title}</th></tr>
       ${items.filter(({ association }) => required === null ? Number(association.code) === 0 : Number(association.code) !== 0 && needsSubmission(association) === required).map(renderRow).join('')
-        || '<tr><td colspan="7">אין שיוכים להצגה.</td></tr>'}
+        || '<tr><td colspan="8">אין שיוכים להצגה.</td></tr>'}
     </tbody>`;
     return `<div class="gt-toolbar gt-list-toolbar">
       <button type="button" data-archive>${archive ? 'חזרה לתוכניות פעילות' : 'תוכניות מחוץ לרשימה הפעילה'}</button><p class="gt-result-count" role="status">${new Set(items.map(({ row }) => row.id)).size} תוכניות · ${items.filter(({ association }) => needsSubmission(association)).length} הצעות להגשה</p>
-      <label>תת סל <select data-list-basket>
+      <label><span class="gt-filter-label">תת סל</span> <select data-list-basket>
         <option value="">כל תתי הסלים</option>
         ${baskets.map((code) => `<option value="${code}"${String(code) === listBasket ? ' selected' : ''}>${code} · ${esc(BASKETS[code] || '')}</option>`).join('')}
       </select></label>
-      <label>מיון לפי <select data-list-sort>${[['number', 'מספר תוכנית'], ['title', 'שם התוכנית'], ['basket', 'תת סל'], ['status', 'סטטוס הגשה']]
+      <label><span class="gt-filter-label">מיון לפי</span> <select data-list-sort>${[['number', 'מספר תוכנית'], ['title', 'שם התוכנית'], ['basket', 'תת סל'], ['status', 'סטטוס הגשה']]
         .map(([key, label]) => `<option value="${key}"${key === listSort ? ' selected' : ''}>${label}</option>`).join('')}</select></label>
       <button type="button" data-chat-import>קליטה מ־ChatGPT</button>
     </div>
     <div class="gt-overflow gt-overflow--natural gt-program-list-wrap"><table class="gt-table gt-program-table">
-      <colgroup><col style="width:5%"><col style="width:25%"><col style="width:29%"><col style="width:7%"><col style="width:12%"><col style="width:10%"><col style="width:12%"></colgroup>
-      <thead><tr><th>מס׳</th><th>שם התוכנית</th><th>תת סל</th><th>תוקף</th><th>סטטוס הגשה</th><th>התקדמות</th><th>פערים להשלמה</th></tr></thead>
+      <colgroup><col style="width:5%"><col style="width:25%"><col style="width:29%"><col style="width:6%"><col style="width:12%"><col style="width:11%"><col style="width:6%"><col style="width:6%"></colgroup>
+      <thead><tr><th>מס׳</th><th>שם התוכנית</th><th>תת סל</th><th>תוקף</th><th>סטטוס הגשה</th><th>התקדמות</th><th scope="col">להשלמה</th><th scope="col">לבדיקה</th></tr></thead>
       ${renderGroup(true, 'הגשות נדרשות במכרז 2027')}
       ${renderGroup(false, 'תוכניות בתוקף')}
       ${!listBasket ? renderGroup(null, 'תוכניות הממתינות לבחירת סל או מסגרת') : ''}
