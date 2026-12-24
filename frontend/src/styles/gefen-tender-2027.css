@@ -2204,3 +2204,53 @@ dialog.gt-work-dialog::backdrop {
   .gt .gt-program-table td:nth-child(8)::before { content: "לבדיקה"; }
   .gt .gt-program-table tr[data-submission-row] { height: auto; }
 }
+
+
+/* Main tender list only: equal compact summary tiles and consistent typography. */
+.gt .gt-list-metrics {
+  display: grid; grid-template-columns: repeat(6,minmax(0,1fr));
+  width: 100%; max-width: 100%; gap: 8px; padding: 0;
+  background: transparent; border: 0; margin: 6px 0;
+}
+.gt .gt-list-metrics > div {
+  min-width: 0; min-height: 34px; padding: 5px 8px;
+  justify-content: space-between; align-items: center; gap: 6px;
+  background: var(--gt-surface); border: 1px solid var(--gt-border);
+  border-radius: 5px;
+}
+.gt .gt-list-metrics > div:last-child { border-inline-end: 1px solid var(--gt-border); }
+.gt .gt-list-metrics dt, .gt .gt-list-metrics dd {
+  font-family: inherit; font-size: 12px; line-height: 1.3; letter-spacing: normal;
+}
+.gt .gt-list-metrics dt { font-weight: 400; white-space: normal; overflow: visible; }
+.gt .gt-list-metrics dd { font-weight: 600; color: var(--gt-text); }
+.gt .gt-list-metrics > div:last-child dd { color: var(--gt-warn); }
+.gt .gt-list-toolbar { gap: 5px 8px; padding-block: 2px; font-size: 12px; }
+.gt .gt-list-toolbar :is(button,select,label,.gt-filter-label,.gt-result-count) {
+  font-family: inherit; font-size: 12px; line-height: 1.3; font-weight: 400;
+}
+.gt .gt-list-toolbar :is(button,select) { height: 28px; min-height: 28px; padding-inline: 7px; }
+.gt .gt-list-toolbar .gt-result-count { font-size: 11px; color: var(--gt-faint); }
+.gt .gt-list-toolbar label:has([data-list-basket]) { flex: 0 1 325px; }
+.gt .gt-list-toolbar select[data-list-sort] { width: 108px; }
+.gt .gt-program-table,
+.gt .gt-program-table :is(th,td,button,bdi,.gt-status-text,.gt-program-name,.gt-list-basket) {
+  font-family: inherit; font-size: 12px; line-height: 1.35; letter-spacing: normal;
+  font-weight: 400;
+}
+.gt .gt-program-table thead th,
+.gt .gt-program-table .gt-submission-group-heading th { font-weight: 600; }
+.gt .gt-program-table :is(.gt-program-name,.gt-status-text,.gt-count-action bdi) { font-weight: 500; }
+.gt .gt-program-table tr[data-submission-row] { height: 34px; }
+.gt .gt-program-table tr[data-submission-row] > td { padding-block: 3px; }
+.gt .gt-program-table button { min-height: 24px; height: auto; padding-block: 1px; }
+.gt .gt-program-table .gt-submission-group-heading th { padding-block: 5px; }
+@media(max-width:1120px) {
+  .gt .gt-list-metrics { grid-template-columns: repeat(3,minmax(0,1fr)); }
+}
+@media(max-width:640px) {
+  .gt .gt-list-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+@container(max-width:680px) {
+  .gt .gt-program-table tr[data-submission-row] { height: auto; }
+}
