@@ -82,6 +82,7 @@ export const CAPABILITY_REGISTRY = Object.freeze([
   { id: 'manager_board.gantt', parent: 'admin.team_board', label: 'גאנט מנהל צוות', type: 'tab', permission: 'view_manager_gantt' },
   { id: 'admin.messages', parent: 'admin.home', label: 'הודעות לעובדים', type: 'tool', adminOnly: true },
   { id: 'admin.data', parent: 'admin.home', label: 'כלי נתונים', type: 'tool', adminOnly: true },
+  { id: 'admin.makers_lab_catalog', parent: 'admin.home', label: 'קטלוג סדנאות MAKERS LAB', type: 'tool', adminOnly: true },
   { id: 'admin.summer_feedback', parent: 'admin.home', label: 'משוב קיץ', type: 'external_app', adminOnly: true },
   { id: 'admin.impact_feedback', parent: 'admin.home', label: 'משובים', type: 'page', adminOnly: true, route: 'impact-feedback' }
 ]);
