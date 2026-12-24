@@ -17,9 +17,9 @@ const rules = {
   709: 'מסלול ירוק והגשה קודמת לתת סל. נדרשים התאמה לתחום, יעדים מדידים, חדשנות, נגישות, מעורבות פעילה ותרבות מצוינות. המכסה טעונה בירור. אין הבטחת תקצוב.',
 };
 export const asset = (name) => './gefen-2027/' + name;
-export function renderMinistry(row, rows, code, esc) {
+export function renderMinistry(row, rows, code, esc, preparing = false) {
   const p = row.payload;
-  if (code !== 'stem' && !selectedCodes(p).includes(code)) return '';
+  if (code !== 'stem' && !preparing && !selectedCodes(p).includes(code)) return '';
   const qs = visibleEntries(p, code);
   const selected = selectedCodes(p);
 
@@ -47,7 +47,7 @@ export function renderMinistry(row, rows, code, esc) {
       return `<li>${role} • ${esc(person?.title || id)} • ${esc(d.training_hours ?? 'לא ידוע')} שעות הכשרה • ${esc(missing.join(' / ') || 'בדיקה מקצועית נדרשת')}</li>`;
     }),
   );
-  const active = code === 'stem' || selected.includes(+code);
+  const active = code === 'stem' || preparing || selected.includes(+code);
   const visible = qs.filter((q) => q.required || code === 'stem');
   return `<div class="gt-ministry" dir="rtl">
  ${
