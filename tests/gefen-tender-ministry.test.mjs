@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { unzipSync, strFromU8 } from 'fflate';
 import { ministryQuestions } from '../frontend/src/gefen-tender/ministry-forms.js';
+import { renderMinistry, legend } from '../frontend/src/gefen-tender/ministry-ui.js';
 import {
   entries,
+  collectMinistry,
   visibleEntries,
   revise,
   codes,
@@ -140,4 +142,43 @@ test('709 proposals stay conditional with no claims of past implementation', () 
   assert.ok(qs.every((q) => !q.approved && !q.over));
   assert.deepEqual(selectedCodes(p), []);
   assert.equal(qs[7].answer + qs[8].answer, '');
+});
+
+
+test('112 official screenshots: six chapters, 40 required questions and five mandatory attachments', () => {
+  const qs = ministryQuestions(112);
+  assert.equal(qs.length, 42);
+  assert.deepEqual([...new Set(qs.map(q => q.chapter))], ['שאלות כלליות','תוכן','מפתחי ומפעילי התוכנית','ניסיון','המלצות','חשיפות מיוחדות']);
+  assert.deepEqual([...new Set(qs.map(q => q.chapter))].map(ch => qs.filter(q => q.chapter === ch && q.required).length), [10,11,3,2,1,13]);
+  assert.deepEqual(qs.filter(q => q.attachment === 'חובה').map(q => q.number), [8,16,24,25,29]);
+  assert.deepEqual(qs.filter(q => q.attachment === 'אפשרי').map(q => q.number), [6,11,21,28,40,42]);
+  assert.deepEqual(qs[0].choices, ['חדשנות פדגוגית ארגונית','יזמות פדגוגית ארגונית','יזמות טכנולוגית']);
+  assert.equal(qs[5].limit, 250);
+  assert.equal(qs[8].limit, 100);
+  assert.equal(qs[11].type, 'check');
+  assert.equal(qs[14].meetingMenu, true);
+  assert.equal(qs[15].template, 174);
+  assert.equal(qs[19].words, 70);
+  assert.equal(qs[23].template, 159);
+  assert.equal(qs[24].template, 160);
+  const html = renderMinistry({id:'p-test',payload:{}}, [], 112, s => String(s ?? ''), true);
+  assert.equal((html.match(/class="gt-ministry-chapter-heading"/g)||[]).length, 6);
+  assert.equal((html.match(/data-attachment-required="true"/g)||[]).length, 5);
+  assert.match(html, /<select data-ministry-field="answer">.*יזמות טכנולוגית/);
+  assert.match(html, /type="checkbox" data-ministry-field="answer" value="כן"/);
+  assert.match(html, /type="radio" name="gt-answer-112\.2"/);
+  assert.match(legend(entries({},112),112,String), /שאלות כלליות · 0\/10/);
+});
+
+test('112 checkbox and radio changes preserve other stored answers', () => {
+  const p = revise({},entries({},112)[1],{answer:'כן',extra:'נוסח קיים'});
+  const control = (type,value,checked) => ({type,value,checked,dataset:{ministryField:'answer'}});
+  const box = (id,controls) => ({dataset:{ministryId:id},querySelectorAll:()=>controls});
+  const root = {querySelectorAll:()=>[box('112.2',[control('radio','כן',false),control('radio','לא',true)]),box('112.12',[control('checkbox','כן',true)])]};
+  const next = collectMinistry(p,root,112);
+  assert.equal(entries(next,112)[1].answer,'לא');
+  assert.equal(entries(next,112)[1].extra,'נוסח קיים');
+  assert.equal(entries(next,112)[11].answer,'כן');
+  const cleared = collectMinistry(next,{querySelectorAll:()=>[box('112.12',[control('checkbox','כן',false)])]},112);
+  assert.equal(entries(cleared,112)[11].answer,'');
 });
