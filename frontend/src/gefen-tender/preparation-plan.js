@@ -117,13 +117,49 @@ export function setSubmissionChoice(p,code,choice) {
   return setDecision(p,code,choice==='exception' ? (state.startsWith('exception_') ? state : 'exception_prepare') : choice);
 }
 // Programs without a proposed scope may be declined without inventing a basket.
+// Recommendations are user-editable planning data, never a submission decision.
+export const recommendedScopeGroups = [
+  {label:'תתי סלים', options:[
+    ['112','112 – חדשנות, יזמות ויזמות טכנולוגית'],
+    ['105','105 – תחומי מדע, טכנולוגיה ומתמטיקה'],
+    ['114','114 – חינוך טכנולוגי: התנסות, תעשייה ושירותים'],
+    ['106','106 – מיומנויות למידה הוראה']
+  ]},
+  {label:'מסגרות ו-STEM', options:[
+    ['708','708 – חוסן אישי ומצוינות חברתית־ערכית'],
+    ['709','709 – מצוינות – תקומה ותנופה'],
+    ['stem','STEM'],
+    ['706','706 – STEM היסטורי']
+  ]}
+];
+const recommendedScopeValues = recommendedScopeGroups.flatMap(g=>g.options.map(([value])=>value));
+const submitScopeValues = ['112','105','114','106','708','709'];
+export function recommendedScope(item) {
+  if (!item || item.group==='rights' || item.group==='archive') return '';
+  const payload=item.row?.payload || {};
+  if (Object.hasOwn(payload,'recommended_scope_2027')) {
+    return recommendedScopeValues.includes(payload.recommended_scope_2027) ? payload.recommended_scope_2027 : '';
+  }
+  return (item.codes||[]).map(String).find(v=>submitScopeValues.includes(v)) || '';
+}
+export function hasHistoricalStem(row) {
+  return [...(row?.payload?.associations || []),...currentApprovals(row)].some(a=>+a.code===706);
+}
+export function setRecommendedScope(row,value) {
+  if (!isPreparationProgram(row) || (value!=='' && !recommendedScopeValues.includes(value)) || (value==='706' && !hasHistoricalStem(row))) throw Error('שיוך לא תקין');
+  return {...row.payload,recommended_scope_2027:value};
+}
+export function recommendedSubmissionCodes(item) {
+  const scope=recommendedScope(item);
+  return submitScopeValues.includes(scope) ? [Number(scope)] : [];
+}
 export const unscopedDecisionOptions = [['','טרם הוחלט'],['not_submit','לא להגיש']];
 export function unscopedDecision(row) {
   return row?.payload?.planning_decision_2027==='not_submit' ? 'not_submit' : '';
 }
 export function setUnscopedDecision(row,value) {
   const plan=preparationEntry(row);
-  if (!plan || plan.group==='rights' || plan.codes.length || (row.payload.associations||[]).some(a=>decisionState(a) && +a.code!==706) || !unscopedDecisionOptions.some(([key])=>key===value)) throw Error('החלטה לא תקינה');
+  if (!plan || plan.group==='rights' || recommendedSubmissionCodes({...plan,row}).length || (row.payload.associations||[]).some(a=>decisionState(a) && +a.code!==706) || !unscopedDecisionOptions.some(([key])=>key===value)) throw Error('החלטה לא תקינה');
   return {...row.payload,planning_decision_2027:value};
 }
 export function setDecision(p, code, decision) {
