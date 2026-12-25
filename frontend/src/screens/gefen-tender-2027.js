@@ -1,3 +1,4 @@
+import { activityHours, formatActivityHours } from '../gefen-tender/activity-hours.js';
 import { preparationRows, preparationEntry, preparationAssociations, preparationCodes, isPreparationProgram, explicitlySelected, explicitSelection, currentApprovals, decisionState, setDecision, decisionCounts, decisionError, treatmentTypes, treatmentType, treatmentOptions, setTreatmentType, treatmentMetrics, programWorkTitle, registrationDecisionOptions, registrationDecision, setRegistrationDecision, submissionChoice, submissionChoiceOptions, setSubmissionChoice, exceptionStatusOptions, unscopedDecisionOptions, unscopedDecision, setUnscopedDecision, recommendedScopeGroups, recommendedScope, recommendedSubmissionCodes, setRecommendedScope, hasHistoricalStem, isDecisionLocked, canLockDecision, setDecisionLock, isHiddenTenderProgram } from '../gefen-tender/preparation-plan.js';
 import { mountLibrary, attachQuestionFiles } from '../gefen-tender/document-library.js';
 import { renderMinistry, legend } from '../gefen-tender/ministry-ui.js';
@@ -488,6 +489,11 @@ export async function mountGefenTender(root) {
     if (v.age_stage === educationStage(p)) delete v.age_stage;
     for (const key of ['number','age_stage','contact_name','contact_phone','contact_email','meeting_count','duration_minutes','total_hours','price_list']) {
       if (key in v && String(p[key] ?? '') !== v[key]) p[key] = v[key];
+    }
+    if ('meeting_count' in v && 'duration_minutes' in v) {
+      const totals = activityHours(v.meeting_count, v.duration_minutes);
+      p.total_hours = totals?.clock ?? null;
+      p.total_academic_hours = totals?.academic ?? null;
     }
     p.associations = (p.associations || []).map((a, i) => {
       const ensured = { ...a };
@@ -1053,7 +1059,9 @@ export async function mountGefenTender(root) {
         </div></section>
         <section class="gt-edit-group"><h3>היקף הפעילות ומחירון</h3><div class="gt-edit-grid gt-edit-grid--3">
           ${field('meeting_count','מפגשים',p.meeting_count)}${field('duration_minutes','דקות למפגש',p.duration_minutes)}
-          ${field('total_hours','שעות',p.total_hours)}${field('price_list','מחירון',p.price_list)}
+          <div class="gt-field"><label>שעות שעון (60 דקות)</label><input type="text" data-calculated-hours="clock" readonly value="${esc(formatActivityHours(activityHours(p.meeting_count,p.duration_minutes)?.clock))}"></div>
+          <div class="gt-field"><label>שעות אקדמיות (45 דקות)</label><input type="text" data-calculated-hours="academic" readonly value="${esc(formatActivityHours(activityHours(p.meeting_count,p.duration_minutes)?.academic))}"></div>
+          ${field('price_list','מחירון',p.price_list)}
         </div>
         </section></div>`;
     } else if (programSub === 'knowledge') {
@@ -3782,6 +3790,10 @@ export async function mountGefenTender(root) {
       scheduleAutosave();
       if (t.matches('[data-field]')) {
         const key = t.dataset.field;
+        if (key === 'meeting_count' || key === 'duration_minutes') {
+          const totals = activityHours(root.querySelector('[data-field="meeting_count"]')?.value, root.querySelector('[data-field="duration_minutes"]')?.value);
+          root.querySelectorAll('[data-calculated-hours]').forEach(el => { el.value = formatActivityHours(totals?.[el.dataset.calculatedHours]); });
+        }
         const counter = root.querySelector(`[data-count="${CSS.escape(key)}"]`);
         if (counter) {
           const lim = Number(counter.dataset.countLimit) || 0;
