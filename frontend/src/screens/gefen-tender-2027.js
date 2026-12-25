@@ -687,7 +687,7 @@ export async function mountGefenTender(root) {
 
   function programList() {
   const planned = preparationRows(rows);
-  const all = (archive ? preparationRows(rows,true) : planned.filter(item=>rightsOnly ? item.group==='rights' : item.group!=='rights'));
+  const all = archive ? preparationRows(rows,true) : listTreatment ? planned : planned.filter(item=>rightsOnly ? item.group==='rights' : item.group!=='rights');
   const basketName = code => BASKETS[code] || (+code===116 ? 'למידה משולבת דיגיטל' : String(code));
   const collator = new Intl.Collator('he', { numeric: true });
   const scopes = item => [...new Set([...item.codes, ...currentApprovals(item.row).map(a=>+a.code), ...preparationCodes(item.row)])].map(code=>({code}));
@@ -701,7 +701,7 @@ export async function mountGefenTender(root) {
   const renderRow = item => {
     const row = item.row;
     const actual = row?.payload?.associations || [];
-    const active = !archive && !rightsOnly && item.group !== 'rights';
+    const active = !archive && item.group !== 'rights';
     const number = item.id.startsWith('p-new-') ? '—' : item.id;
     const name = row ? `<button type="button" class="gt-text-action gt-program-name" data-select="${esc(row.id)}" data-submission-code="0">${esc(item.title)}</button>` : esc(item.title);
     const approvals = currentApprovals(row).map(a=>`${a.code} · ${a.validity || 'תוקף לא צוין'}`);
@@ -727,7 +727,7 @@ export async function mountGefenTender(root) {
       }).join('') || '—'}</td></tr>`;
   };
   return `<div class="gt-toolbar gt-list-toolbar">
-    <div class="gt-decision-tabs"><button type="button" data-list-view="active" aria-pressed="${!archive&&!rightsOnly}">תוכניות לבחינה (${planned.filter(item=>item.group!=='rights').length})</button><button type="button" data-list-view="rights" aria-pressed="${rightsOnly}">מיצוי אישורים (${planned.filter(item=>item.group==='rights').length})</button><button type="button" data-list-view="archive" aria-pressed="${archive}">ארכיון</button></div>
+    <div class="gt-decision-tabs"><button type="button" data-list-view="active" aria-pressed="${!archive&&!rightsOnly}">תוכניות לבחינה (${planned.filter(item=>item.group!=='rights').length})</button><button type="button" data-list-view="rights" aria-pressed="${rightsOnly}">רישומים קיימים (${planned.filter(item=>item.group==='rights').length})</button><button type="button" data-list-view="archive" aria-pressed="${archive}">ארכיון</button></div>
     <p class="gt-result-count" role="status">${items.length} רשומות בתצוגה · המלצה אינה החלטת הגשה</p>
     <label><span class="gt-filter-label">תת סל</span> <select data-list-basket><option value="">כל תתי הסלים</option>${baskets.map(code=>`<option value="${code}"${String(code)===listBasket?' selected':''}>${code} · ${esc(basketName(code))}</option>`).join('')}</select></label>
     <label><span class="gt-filter-label">מיון לפי</span> <select data-list-sort>${[['number','מספר תוכנית'],['title','שם התוכנית'],['basket','תת סל'],['status','סוג טיפול']].map(([key,label])=>`<option value="${key}"${key===listSort?' selected':''}>${label}</option>`).join('')}</select></label>
