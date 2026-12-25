@@ -979,6 +979,18 @@ export async function mountGefenTender(root) {
       ${evaluation ? `<a data-evaluation-research-document href="${esc(evaluation.url)}" target="_blank" rel="noopener">צפייה במחקר הערכה</a>` : ''}</div>`;
   }
 
+  function innovationTracksPanel(p, expanded = false) {
+    const tracks = Array.isArray(p.innovation_tracks) ? p.innovation_tracks : [];
+    return `<section class="gt-edit-group gt-innovation-tracks" data-innovation-tracks>
+      <div class="gt-edit-heading"><h3>מסלולי INNOVATION LAB</h3></div>
+      <div class="gt-overflow gt-overflow--natural"><table class="gt-table"><thead><tr><th>מסלול</th><th>שכבות גיל</th><th>תחום</th><th>מפגשים</th><th>משך מפגש</th></tr></thead>
+      <tbody>${tracks.map(track=>`<tr><td><strong><bdi>${esc(track.name)}</bdi></strong></td><td>${esc(track.grades)}</td><td>${esc(track.subtitle)}</td><td>${esc(track.sessions.length)}</td><td>90 דקות</td></tr>`).join('')}</tbody></table></div>
+      ${tracks.map(track=>`<details class="gt-details"${expanded?' open':''}><summary><bdi>${esc(track.name)}</bdi> · ${esc(track.grades)}</summary>
+        <div class="gt-details__body"><p>${esc(track.summary)}</p><table class="gt-table"><thead><tr><th>מפגש</th><th>נושא</th><th>תוכן</th></tr></thead><tbody>${track.sessions.map((session,i)=>`<tr><td>${i+1}</td><td><bdi>${esc(session.topic)}</bdi></td><td>${esc(session.content)}</td></tr>`).join('')}</tbody></table></div>
+      </details>`).join('')}
+    </section>`;
+  }
+
   function programPanel(row) {
     const p = row.payload || {};
     let body = '';
@@ -1016,10 +1028,11 @@ export async function mountGefenTender(root) {
           <div class="gt-edit-grid gt-edit-grid--3">
             ${field('number','מספר תוכנית גפ״ן',p.number ?? '')}
             ${['name','domain','topic','secondary','audience'].map(k => fields.get(k)).join('')}
-            ${field('age_stage','שלב חינוך',educationStage(p),0,['יסודי','חטיבת ביניים','חטיבה עליונה','חטיבה וחטיבה עליונה'])}
+            ${field('age_stage','שלב חינוך',educationStage(p),0,['יסודי','חטיבת ביניים','חטיבה עליונה','חטיבה וחטיבה עליונה',...(row.id==='p-new-innovation-lab'?['יסודי וחטיבת ביניים']:[])])}
             ${fields.get('type')}
           </div>
         </section>
+        ${row.id==='p-new-innovation-lab' ? innovationTracksPanel(p) : ''}
         <section class="gt-edit-group"><h3>תוכן פדגוגי</h3>
           ${grid(['summary', 'goal'], 2)}
           ${grid(['ministry', 'research'], 2)}
@@ -1143,6 +1156,8 @@ export async function mountGefenTender(root) {
           <td><input type="checkbox" aria-label="שיוך לפיתוח · ${esc(person.title)}" data-dev-id value="${esc(person.id)}"${dev.has(person.id) ? ' checked' : ''}></td>
           <td><input type="checkbox" aria-label="שיוך להפעלה · ${esc(person.title)}" data-op-id value="${esc(person.id)}"${ops.has(person.id) ? ' checked' : ''}></td></tr>`).join('')}
         </tbody></table></div></details>` : ''}`;
+    } else if (programSub === 'syllabus' && row.id==='p-new-innovation-lab') {
+      body = innovationTracksPanel(p,true);
     } else if (programSub === 'syllabus') {
       const sessions = normalizeSyllabusSessions(p.syllabus_sessions);
       const inferred = inferAgeStageFromGrades(p.grades || p.details?.grades || '') || '';
