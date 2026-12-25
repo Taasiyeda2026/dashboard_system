@@ -2335,3 +2335,8 @@ dialog.gt-work-dialog::backdrop {
 .gt .gt-program-table .gt-decision-lock {flex:0 0 25px;display:inline-flex;align-items:center;justify-content:center;width:25px;min-height:28px;padding:0;border:1px solid var(--gt-border);border-radius:4px;color:var(--gt-sub);background:var(--gt-surface);}
 .gt .gt-program-table .gt-decision-lock[aria-pressed="true"] {color:var(--gt-accent);background:var(--gt-accent-soft);border-color:var(--gt-accent);}
 .gt .gt-program-table .gt-decision-lock[aria-pressed="true"]:disabled {opacity:1;}
+
+/* The LAB heading is display-only and inherits the dashboard color selection. */
+.gt .gt-program-table .gt-lab-family-heading th { text-align:start; background:var(--gt-accent-soft); color:var(--gt-accent); font-weight:650; padding:4px 7px; border-block-start:1px solid var(--gt-border); }
+.gt .gt-program-table .gt-lab-family-heading th bdi { font-weight:inherit; }
+@media(max-width:700px) { .gt .gt-program-table .gt-lab-family-heading, .gt .gt-program-table .gt-lab-family-heading th { display:block; width:100%; } }
