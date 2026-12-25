@@ -2267,7 +2267,7 @@ dialog.gt-work-dialog::backdrop {
 .gt .gt-program-table tr.gt-decision-row :is(button,bdi,span) { font-weight: 400; font-size: inherit; line-height: inherit; }
 .gt .gt-program-table tr.gt-decision-row td:nth-child(2) { text-align: start; }
 .gt .gt-program-table tr.gt-decision-row td:nth-child(3) { font-variant-numeric: tabular-nums; }
-.gt .gt-program-table tr.gt-decision-row td:nth-child(8) .gt-association-progress { justify-content: center; }
+.gt .gt-program-table tr.gt-decision-row td:nth-child(7) .gt-association-progress { justify-content: center; }
 .gt .gt-program-table tr.gt-decision-row td:nth-child(1) { white-space: nowrap; }
 @container(max-width:680px) {
   .gt .gt-program-table tr.gt-decision-row { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 3px; padding: 6px; height: auto; border-bottom: 1px solid var(--gt-border); }
@@ -2279,9 +2279,8 @@ dialog.gt-work-dialog::backdrop {
   .gt .gt-program-table tr.gt-decision-row td:nth-child(3)::before { content: "אישורים בתוקף"; }
   .gt .gt-program-table tr.gt-decision-row td:nth-child(4)::before { content: "סוג טיפול"; }
   .gt .gt-program-table tr.gt-decision-row td:nth-child(5)::before { content: "תת סל מומלץ"; }
-  .gt .gt-program-table tr.gt-decision-row td:nth-child(6)::before { content: "מסלול מוצע"; }
-  .gt .gt-program-table tr.gt-decision-row td:nth-child(7)::before { content: "החלטת הגשה"; }
-  .gt .gt-program-table tr.gt-decision-row td:nth-child(8)::before { content: "התקדמות הכנה"; }
+  .gt .gt-program-table tr.gt-decision-row td:nth-child(6)::before { content: "החלטת הגשה"; }
+  .gt .gt-program-table tr.gt-decision-row td:nth-child(7)::before { content: "התקדמות"; }
 }
 
 /* Decision workspace: three list views, inline decisions and compact hierarchy. */
@@ -2296,12 +2295,35 @@ dialog.gt-work-dialog::backdrop {
 .gt .gt-list-metrics dt { color:var(--gt-text); font-weight:500; }
 .gt .gt-list-metrics dd, .gt .gt-list-metrics > div:last-child dd { color:var(--gt-text); font-weight:600; font-variant-numeric:tabular-nums; white-space:nowrap; }
 
-/* Six equal-size treatment counters, independent of submission quota. */
-.gt .gt-treatment-metrics { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:6px; margin-block:6px 2px; width:100%; }
-.gt .gt-treatment-card { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; height:58px; min-width:0; width:100%; padding:4px; border:1px solid var(--gt-border); border-radius:6px; font-family:inherit; color:var(--gt-text); background:transparent; }
-.gt .gt-treatment-card span { font-size:12px; line-height:1.25; font-weight:500; text-align:center; white-space:normal; }
-.gt .gt-treatment-card strong { font-size:18px; line-height:1.15; font-weight:600; font-variant-numeric:tabular-nums; }
-.gt .gt-treatment-card[aria-pressed="true"] { background:var(--gt-accent-soft); border-color:var(--gt-accent); }
+/* Compact treatment cards: constrained width, subtle accent and depth. */
+.gt .gt-treatment-metrics { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:6px; margin-block:6px 4px; width:min(100%, 780px); }
+.gt .gt-treatment-metrics .gt-treatment-card { display:flex; flex-direction:row; align-items:center; justify-content:space-between; gap:5px; height:43px; min-height:43px; min-width:0; width:100%; padding:4px 7px; border:1px solid var(--gt-border); border-inline-start:3px solid var(--gt-accent); border-radius:6px; font-family:inherit; color:var(--gt-text); background:linear-gradient(135deg,var(--gt-surface),var(--gt-accent-soft)); box-shadow:0 1px 3px rgba(15,23,42,.08); }
+.gt .gt-treatment-card span { font-size:12px; line-height:1.25; font-weight:500; text-align:start; white-space:normal; }
+.gt .gt-treatment-card strong { flex-shrink:0; font-size:18px; line-height:1.15; font-weight:600; color:var(--gt-accent); font-variant-numeric:tabular-nums; }
+.gt .gt-treatment-metrics .gt-treatment-card:nth-child(2) { border-inline-start-color:#5578ad; }
+.gt .gt-treatment-metrics .gt-treatment-card:nth-child(3) { border-inline-start-color:#478a80; }
+.gt .gt-treatment-metrics .gt-treatment-card:nth-child(4) { border-inline-start-color:#bd9354; }
+.gt .gt-treatment-metrics .gt-treatment-card:nth-child(5) { border-inline-start-color:#7f72a8; }
+.gt .gt-treatment-metrics .gt-treatment-card:nth-child(6) { border-inline-start-color:#648499; }
+.gt .gt-treatment-metrics .gt-treatment-card[aria-pressed="true"] { background:var(--gt-accent-soft); border-color:var(--gt-accent); box-shadow:inset 0 0 0 1px var(--gt-accent); }
 .gt .gt-treatment-card:focus-visible { outline:2px solid var(--gt-accent); outline-offset:2px; }
 @media(max-width:800px) { .gt .gt-treatment-metrics { grid-template-columns:repeat(3,minmax(0,1fr)); } }
 @media(max-width:420px) { .gt .gt-treatment-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+
+/* Keep the operational filters compact and the import action intact. */
+.gt .gt-list-toolbar { gap:5px 8px; padding:2px 0; margin-block:2px 5px; justify-content:flex-start; }
+.gt .gt-list-toolbar .gt-decision-tabs { flex:0 0 auto; gap:4px; }
+.gt .gt-list-toolbar label:has([data-list-basket]) { flex:0 1 205px; min-width:150px; max-width:205px; }
+.gt .gt-list-toolbar label:has([data-list-sort]) { flex:0 0 auto; }
+.gt .gt-list-toolbar select[data-list-basket] { width:100%; min-width:0; }
+.gt .gt-list-toolbar select[data-list-sort] { width:110px; }
+.gt .gt-list-toolbar [data-chat-import] { flex:0 0 auto; white-space:nowrap; }
+.gt .gt-list-toolbar :is(button,select) { min-height:28px; height:28px; padding-inline:7px; }
+.gt .gt-program-table thead th { font-weight:600; }
+.gt .gt-program-table tr.gt-decision-row .gt-program-name { font-weight:400; }
+.gt .gt-program-table tr.gt-decision-row > td { padding-block:3px; }
+.gt .gt-program-table tr.gt-decision-row :is(td:nth-child(6),td:nth-child(7)) { text-align:center; }
+@container(max-width:680px) {
+  .gt .gt-list-toolbar .gt-decision-tabs { flex:0 1 auto; }
+  .gt .gt-program-table tr.gt-decision-row :is(td:nth-child(6),td:nth-child(7)) { text-align:start; }
+}
