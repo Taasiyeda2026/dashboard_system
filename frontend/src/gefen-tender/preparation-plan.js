@@ -75,7 +75,7 @@ export function exportScopes(row, mode, scope) {
   if (!isPreparationProgram(row)) return [];
   const selected = (row.payload.associations || []).filter(explicitlySelected).map(a=>+a.code);
   const available = (mode === 'selected' ? selected : preparationCodes(row)).filter(c=>supportedPreparationCodes.includes(c));
-  if (scope === 'stem') return mode === 'draft' ? ['stem'] : [];
+  if (scope === 'stem') return mode === 'draft' && selected.some(c=>c===105||c===114) ? ['stem'] : [];
   return [...new Set(scope == null ? available : available.filter(c=>c===+scope))];
 }
 
