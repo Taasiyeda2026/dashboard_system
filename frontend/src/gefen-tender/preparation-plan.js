@@ -21,7 +21,6 @@ export const preparationGroups = [
     ['75028', 'ממציאים עם מיקרוביט', [105], 'רגיל · מותנה'],
     ['75030', 'מעבדת האפליקציות – APP LAB', [112], 'רגיל · מותנה'],
     ['75031', 'יוצרים בסקראץ׳', [112], 'רגיל · מותנה'],
-    ['p-new-google-ai', 'חדשנות טכנולוגית – יישומי Google AI', [112], 'רגיל · מותנה'],
   ] },
   { key: 'lab', label: 'INNOVATION LAB', items: [
     ['p-new-ai-innovation-lab', 'AI INNOVATION LAB', [112], 'רגיל · מותנה'],
@@ -40,7 +39,7 @@ export const programIdentity = row => String(row?.payload?.number || row?.id || 
 const items = preparationGroups.flatMap(group => group.items.map(([id,title,codes,route]) => ({id,title,codes,route:route || '',group:group.key,label:group.label})));
 export const preparationEntry = row => items.find(item => item.id === programIdentity(row));
 // Hide these registrations from the working interface without deleting their historical data.
-const hiddenProgramIds = new Set(['958','14139','46226']);
+const hiddenProgramIds = new Set(['958','14139','46226','p-new-google-ai']);
 export const isHiddenTenderProgram = row => row?.kind==='program' && hiddenProgramIds.has(programIdentity(row));
 // Approved display names never overwrite the original ministry record.
 const archivedWorkTitles = {'67867':'מנהיגות ירוקה'};
