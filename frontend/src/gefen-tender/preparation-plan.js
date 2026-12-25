@@ -98,7 +98,9 @@ export function canLockDecision(row) {
 }
 export function setDecisionLock(row,locked) {
   if (!preparationEntry(row) || typeof locked!=='boolean' || (locked && !canLockDecision(row))) throw Error('נדרשת החלטה לפני נעילה');
-  return {...row.payload,decision_locked_2027:locked};
+  const plan=preparationEntry(row);
+  const snapshot=locked && plan.group!=='rights' ? {recommended_scope_2027:recommendedScope({...plan,row})} : {};
+  return {...row.payload,...snapshot,decision_locked_2027:locked};
 }
 export const explicitlySelected = a => a?.submission_selected === true;
 export function preparationAssociations(row) {
