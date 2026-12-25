@@ -2332,3 +2332,5 @@ dialog.gt-work-dialog::backdrop {
 .gt .gt-program-table .gt-exception-status { text-align:start; font-size:11px; color:var(--gt-sub); margin-top:3px; }
 .gt .gt-program-table .gt-exception-status summary { cursor:pointer; }
 .gt .gt-program-table .gt-exception-status select { width:100%; min-width:0; margin-block:3px; font:inherit; }
+
+.gt .gt-program-table .gt-recommended-scope { width:100%; min-width:0; max-width:100%; font:inherit; min-height:28px; padding:2px 4px; color:var(--gt-text); text-overflow:ellipsis; }
