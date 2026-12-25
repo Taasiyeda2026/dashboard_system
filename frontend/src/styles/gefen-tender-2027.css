@@ -2315,7 +2315,7 @@ dialog.gt-work-dialog::backdrop {
 .gt .gt-list-toolbar [data-chat-import] { flex:0 0 auto; white-space:nowrap; }
 .gt .gt-list-toolbar :is(button,select) { min-height:28px; height:28px; padding-inline:7px; }
 .gt .gt-program-table thead th { font-weight:600; }
-.gt .gt-program-table tr.gt-decision-row .gt-program-name { font-weight:400; }
+.gt .gt-program-table tr.gt-decision-row .gt-program-name { font-weight:650; color:var(--gt-text); }
 .gt .gt-program-table tr.gt-decision-row > td { padding-block:3px; }
 .gt .gt-program-table tr.gt-decision-row :is(td:nth-child(6),td:nth-child(7)) { text-align:center; }
 @container(max-width:680px) {
