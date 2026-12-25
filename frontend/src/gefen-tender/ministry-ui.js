@@ -90,7 +90,7 @@ export function renderMinistry(row, rows, code, esc, preparing = false) {
      ? ''
      : `
  ${q.origin ? `<small>מקור קודם ${esc(String(q.origin))} • בדיקה מחדש</small>` : ''}
- ${q.type === 'menu' && !verifiedChoice && !officialMeetings ? '<p>אפשרויות התפריט לא אומתו. יש להעתיק את הבחירה המדויקת מהמערכת.</p>' : ''}
+ ${q.type === 'menu' && q.chapter !== 'חשיפות מיוחדות' && !verifiedChoice && !officialMeetings ? '<p>אפשרויות התפריט לא אומתו. יש להעתיק את הבחירה המדויקת מהמערכת.</p>' : ''}
  ${q.key === 'stem' ? '<p>שאלה מותנית: יש להשלים את הפירוט ואת המסמכים הנדרשים כאשר נבחר תחום STEM.</p>' + btn('code-stem', 'תיק STEM מרכזי') + btn('stem-doc', 'מסמך עמידה') : ''}
  ${q.template ? link(q.template + ({ 16: '.pdf', 32: '.docx' }[q.template] || '.xlsx'), 'מקור ' + q.template) : q.key === 'syllabus' ? 'תבנית מקור חסרה' : ''}
  ${active && [159, 160, 174].includes(q.template) ? btn('form-' + q.template, 'מילוי מהתיק') : ''}
