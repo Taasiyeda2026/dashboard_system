@@ -50,6 +50,7 @@ export function registrationDecision(row) {
   return registrationDecisionOptions.some(([key])=>key===value) ? value : '';
 }
 export function setRegistrationDecision(row, value) {
+  assertDecisionUnlocked(row.payload);
   if (preparationEntry(row)?.group!=='rights' || !registrationDecisionOptions.some(([key])=>key===value)) throw Error('החלטה לא תקינה');
   return {...row.payload, registration_decision_2027:value};
 }
@@ -78,6 +79,26 @@ export function treatmentType(item) {
 }
 export function treatmentMetrics(items) {
   return treatmentTypes.map(label=>({label,count:items.filter(item=>treatmentType(item)===label).length}));
+}
+export function isDecisionLocked(row) {
+  return row?.payload?.decision_locked_2027 === true;
+}
+function assertDecisionUnlocked(p) {
+  if (p?.decision_locked_2027 === true) throw Error('ההחלטה נעולה');
+}
+export function canLockDecision(row) {
+  const plan=preparationEntry(row);
+  if (!plan) return false;
+  if (plan.group==='rights') return Boolean(registrationDecision(row));
+  const recommended=recommendedSubmissionCodes({...plan,row});
+  const associations=(row.payload?.associations||[]).filter(a=>+a.code!==706);
+  const decisions=associations.filter(a=>decisionState(a));
+  if (recommended.length) return recommended.every(code=>decisions.some(a=>+a.code===code));
+  return Boolean(unscopedDecision(row) || decisions.length);
+}
+export function setDecisionLock(row,locked) {
+  if (!preparationEntry(row) || typeof locked!=='boolean' || (locked && !canLockDecision(row))) throw Error('נדרשת החלטה לפני נעילה');
+  return {...row.payload,decision_locked_2027:locked};
 }
 export const explicitlySelected = a => a?.submission_selected === true;
 export function preparationAssociations(row) {
@@ -146,6 +167,7 @@ export function hasHistoricalStem(row) {
   return [...(row?.payload?.associations || []),...currentApprovals(row)].some(a=>+a.code===706);
 }
 export function setRecommendedScope(row,value) {
+  assertDecisionUnlocked(row.payload);
   if (!isPreparationProgram(row) || (value!=='' && !recommendedScopeValues.includes(value)) || (value==='706' && !hasHistoricalStem(row))) throw Error('שיוך לא תקין');
   return {...row.payload,recommended_scope_2027:value};
 }
@@ -158,11 +180,13 @@ export function unscopedDecision(row) {
   return row?.payload?.planning_decision_2027==='not_submit' ? 'not_submit' : '';
 }
 export function setUnscopedDecision(row,value) {
+  assertDecisionUnlocked(row.payload);
   const plan=preparationEntry(row);
   if (!plan || plan.group==='rights' || recommendedSubmissionCodes({...plan,row}).length || (row.payload.associations||[]).some(a=>decisionState(a) && +a.code!==706) || !unscopedDecisionOptions.some(([key])=>key===value)) throw Error('החלטה לא תקינה');
   return {...row.payload,planning_decision_2027:value};
 }
 export function setDecision(p, code, decision) {
+  assertDecisionUnlocked(p);
   code = Number(code);
   const allowed = code >= 700 ? ['', 'not_submit', 'frame'] : ['', 'not_submit', 'regular', 'exception_prepare', 'exception_sent', 'exception_approved'];
   if (code === 706 || !Number.isInteger(code) || !allowed.includes(decision)) throw new Error('החלטה לא תקינה');
