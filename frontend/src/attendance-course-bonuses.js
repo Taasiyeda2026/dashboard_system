@@ -21,10 +21,18 @@ export function attendanceBonusErrorMessage(error, fallback = 'פעולת הבו
   return ERROR_MESSAGES.find(([pattern]) => pattern.test(raw))?.[1] || fallback;
 }
 
-async function rpc(name, args) {
+/** Before the bonus migration is deployed the RPCs do not exist; reads then mean "no bonuses". */
+export function isMissingAttendanceBonusRpc(error) {
+  const code = String(error?.code || '');
+  return code === 'PGRST202' || code === '42883'
+    || /could not find the function|function [^ ]+ does not exist/i.test(String(error?.message || ''));
+}
+
+async function rpc(name, args, { missing } = {}) {
   if (!supabase) throw new Error('שירות הנתונים אינו זמין כרגע.');
   const { data, error } = await supabase.rpc(name, args);
   if (error) {
+    if (missing !== undefined && isMissingAttendanceBonusRpc(error)) return missing;
     const raw = String(error.message || '');
     const wrapped = new Error(attendanceBonusErrorMessage(raw, raw || 'פעולת הבונוס נכשלה.'));
     wrapped.code = raw;
@@ -49,7 +57,7 @@ export function instructorBonusTermLabel(eligible, amount) {
 }
 
 export function loadInstructorBonusTerms(empId) {
-  return rpc('admin_get_instructor_bonus_terms', { p_employee_id: txt(empId) });
+  return rpc('admin_get_instructor_bonus_terms', { p_employee_id: txt(empId) }, { missing: null });
 }
 
 export function saveInstructorBonusTerms(empId, terms) {
@@ -108,7 +116,9 @@ const bonusMonthApplies = (month) => /^\d{4}-(0[1-9]|1[0-2])$/.test(txt(month)) 
 export async function loadAttendanceCourseBonuses(empId, month, { force = false } = {}) {
   const key = reviewKey(empId, month);
   if (!force && reviewCache.has(key)) return reviewCache.get(key);
-  const payload = await rpc('get_attendance_course_bonuses', { p_employee_id: txt(empId), p_month_key: txt(month) });
+  const payload = await rpc('get_attendance_course_bonuses', { p_employee_id: txt(empId), p_month_key: txt(month) }, {
+    missing: { employee_id: txt(empId), month_key: txt(month), editable: false, closed: false, rows: [] }
+  });
   reviewCache.set(key, payload);
   return payload;
 }
@@ -236,6 +246,6 @@ export function attendanceBonusStylesCss() {
 
 export async function loadPayrollCourseBonuses(month) {
   if (!bonusMonthApplies(month)) return [];
-  const data = await rpc('get_payroll_attendance_course_bonuses', { p_month_key: txt(month) });
+  const data = await rpc('get_payroll_attendance_course_bonuses', { p_month_key: txt(month) }, { missing: [] });
   return Array.isArray(data) ? data : [];
 }
