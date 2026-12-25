@@ -1,4 +1,4 @@
-import { preparationRows, preparationEntry, preparationAssociations, preparationCodes, isPreparationProgram, explicitlySelected, explicitSelection, currentApprovals, decisionState, setDecision, decisionCounts, decisionError, treatmentTypes, treatmentType, treatmentMetrics, programWorkTitle, registrationDecisionOptions, registrationDecision, setRegistrationDecision, submissionChoice, submissionChoiceOptions, setSubmissionChoice, exceptionStatusOptions, unscopedDecisionOptions, unscopedDecision, setUnscopedDecision } from '../gefen-tender/preparation-plan.js';
+import { preparationRows, preparationEntry, preparationAssociations, preparationCodes, isPreparationProgram, explicitlySelected, explicitSelection, currentApprovals, decisionState, setDecision, decisionCounts, decisionError, treatmentTypes, treatmentType, treatmentMetrics, programWorkTitle, registrationDecisionOptions, registrationDecision, setRegistrationDecision, submissionChoice, submissionChoiceOptions, setSubmissionChoice, exceptionStatusOptions, unscopedDecisionOptions, unscopedDecision, setUnscopedDecision, recommendedScopeGroups, recommendedScope, recommendedSubmissionCodes, setRecommendedScope, hasHistoricalStem } from '../gefen-tender/preparation-plan.js';
 import { mountLibrary, attachQuestionFiles } from '../gefen-tender/document-library.js';
 import { renderMinistry, legend } from '../gefen-tender/ministry-ui.js';
 import { codes, collectMinistry, entries, revise, selectedCodes, visibleEntries, progress } from '../gefen-tender/ministry-records.js';
@@ -688,14 +688,14 @@ export async function mountGefenTender(root) {
   function programList() {
   const planned = preparationRows(rows);
   const all = archive ? preparationRows(rows,true) : listTreatment ? planned : planned.filter(item=>rightsOnly ? item.group==='rights' : item.group!=='rights');
-  const basketName = code => BASKETS[code] || (+code===116 ? 'למידה משולבת דיגיטל' : String(code));
+  const basketName = code => code==='stem' ? 'STEM' : BASKETS[code] || (+code===116 ? 'למידה משולבת דיגיטל' : String(code));
   const collator = new Intl.Collator('he', { numeric: true });
-  const scopes = item => [...new Set([...item.codes, ...currentApprovals(item.row).map(a=>+a.code), ...preparationCodes(item.row)])].map(code=>({code}));
-  const baskets = [...new Set(all.flatMap(item => scopes(item).map(a => +a.code)))].sort((a,b)=>a-b);
+  const scopes = item => [...new Set([recommendedScope(item), ...currentApprovals(item.row).map(a=>String(a.code)), ...preparationCodes(item.row).map(String)].filter(Boolean))].map(code=>({code}));
+  const baskets = [...new Set(all.flatMap(item => scopes(item).map(a => a.code)))].sort(collator.compare);
   const items = all.filter(item => (!listTreatment || treatmentType(item)===listTreatment) && (!listBasket || scopes(item).some(a => String(a.code) === listBasket)));
   const byTitle = (a,b) => collator.compare(a.title,b.title);
   const comparators = {number:(a,b)=>collator.compare(a.id,b.id), title:byTitle,
-    basket:(a,b)=>(scopes(a)[0]?.code || 0)-(scopes(b)[0]?.code || 0),
+    basket:(a,b)=>collator.compare(scopes(a)[0]?.code || '',scopes(b)[0]?.code || ''),
     status:(a,b)=>treatmentTypes.indexOf(treatmentType(a))-treatmentTypes.indexOf(treatmentType(b))};
   items.sort((a,b)=>(comparators[listSort] || comparators.number)(a,b)||byTitle(a,b));
   const renderRow = item => {
@@ -706,13 +706,15 @@ export async function mountGefenTender(root) {
     const name = row ? `<button type="button" class="gt-text-action gt-program-name" data-select="${esc(row.id)}" data-submission-code="0">${esc(item.title)}</button>` : esc(item.title);
     const approvals = currentApprovals(row).map(a=>`${a.code} · ${a.validity || 'תוקף לא צוין'}`);
     const prep = active && row ? preparationAssociations(row).filter(a=>!listBasket || String(a.code)===listBasket) : [];
-    const chosenCodes = active ? [...new Set([...item.codes, ...actual.filter(a=>decisionState(a) && +a.code!==706).map(a=>+a.code)])] : [];
+    const recommendation = recommendedScope(item);
+    const chosenCodes = active ? [...new Set([...recommendedSubmissionCodes(item), ...actual.filter(a=>decisionState(a) && +a.code!==706).map(a=>+a.code)])] : [];
+    const recommendedHtml = active && row ? `<select class="gt-recommended-scope" data-recommended-scope="${esc(row.id)}" aria-label="תת סל מומלץ ${esc(item.title)}" ${!isAdmin()?'disabled':''}><option value=""${!recommendation?' selected':''}>טרם נבחר</option>${recommendedScopeGroups.map(group=>`<optgroup label="${esc(group.label)}">${group.options.map(([value,label])=>`<option value="${value}"${value===recommendation?' selected':''}${value==='706'&&!hasHistoricalStem(row)?' disabled':''}>${esc(label)}</option>`).join('')}</optgroup>`).join('')}</select>` : '—';
     const decisionHtml = active && row ? chosenCodes.map(code=>{
       const association = actual.find(a=>+a.code===+code);
       const current = submissionChoice(association);
       const options = submissionChoiceOptions(rows,row,code);
       const status = current==='exception' ? `<details class="gt-exception-status"><summary>חריגה: ${esc(exceptionStatusOptions.find(([value])=>value===decisionState(association))?.[1] || 'בהכנה')}</summary><select data-exception-status="${esc(row.id)}" data-decision-code="${code}" aria-label="סטטוס בקשת חריגה ${esc(item.title)}" ${!isAdmin()?'disabled':''}>${exceptionStatusOptions.map(([value,label])=>`<option value="${value}"${value===decisionState(association)?' selected':''}>${label}</option>`).join('')}</select></details>` : '';
-      return `<div class="gt-decision-control">${chosenCodes.length>1?`<span>${code}</span>`:''}<select data-list-decision="${esc(row.id)}" data-decision-code="${code}" aria-label="החלטה ${esc(item.title)} · ${code}" ${!isAdmin()?'disabled':''}>${options.map(([value,label])=>`<option value="${value}"${value===current?' selected':''}>${label}</option>`).join('')}</select></div>${status}`;
+      return `<div class="gt-decision-control">${chosenCodes.length>1||String(code)!==recommendation?`<span>${code}</span>`:''}<select data-list-decision="${esc(row.id)}" data-decision-code="${code}" aria-label="החלטה ${esc(item.title)} · ${code}" ${!isAdmin()?'disabled':''}>${options.map(([value,label])=>`<option value="${value}"${value===current?' selected':''}>${label}</option>`).join('')}</select></div>${status}`;
     }).join('') : '';
     const reuseDecision = item.group==='rights' && row && !archive ? `<div class="gt-decision-control"><select data-registration-decision="${esc(row.id)}" aria-label="החלטה ${esc(item.title)}" ${!isAdmin()?'disabled':''}>${registrationDecisionOptions.map(([value,label])=>`<option value="${value}"${value===registrationDecision(row)?' selected':''}>${label}</option>`).join('')}</select></div>` : '';
     const noScopeDecision = active && row && !chosenCodes.length ? `<div class="gt-decision-control"><select data-unscoped-decision="${esc(row.id)}" aria-label="החלטה ${esc(item.title)}" ${!isAdmin()?'disabled':''}>${unscopedDecisionOptions.map(([value,label])=>`<option value="${value}"${value===unscopedDecision(row)?' selected':''}>${label}</option>`).join('')}</select></div>` : '';
@@ -720,7 +722,7 @@ export async function mountGefenTender(root) {
       <td><bdi>${esc(number)}</bdi></td><td>${name}</td>
       <td>${approvals.map(a=>`<div>${esc(a)}</div>`).join('') || '—'}</td>
       <td>${esc(treatmentType(item) || '—')}</td>
-      <td>${active ? item.codes.map(code=>`<div>${esc(code)} · ${esc(basketName(code))}</div>`).join('') || '—' : '—'}</td>
+      <td>${recommendedHtml}</td>
       <td>${reuseDecision || decisionHtml || noScopeDecision || '—'}</td>
       <td>${prep.map(a=>{
         const code = +a.code;
@@ -731,7 +733,7 @@ export async function mountGefenTender(root) {
   };
   return `<div class="gt-toolbar gt-list-toolbar">
     <div class="gt-decision-tabs"><button type="button" data-list-view="active" aria-pressed="${!archive&&!rightsOnly}">תוכניות לבחינה (${planned.filter(item=>item.group!=='rights').length})</button><button type="button" data-list-view="rights" aria-pressed="${rightsOnly}">רישומים קיימים (${planned.filter(item=>item.group==='rights').length})</button><button type="button" data-list-view="archive" aria-pressed="${archive}">ארכיון</button></div>
-    <label><span class="gt-filter-label">תת סל</span> <select data-list-basket><option value="">כל תתי הסלים</option>${baskets.map(code=>`<option value="${code}"${String(code)===listBasket?' selected':''}>${code} · ${esc(basketName(code))}</option>`).join('')}</select></label>
+    <label><span class="gt-filter-label">תת סל</span> <select data-list-basket><option value="">כל תתי הסלים</option>${baskets.map(code=>`<option value="${code}"${String(code)===listBasket?' selected':''}>${code==='stem'?'STEM':`${code} · ${esc(basketName(code))}`}</option>`).join('')}</select></label>
     <label><span class="gt-filter-label">מיון לפי</span> <select data-list-sort>${[['number','מספר תוכנית'],['title','שם התוכנית'],['basket','תת סל'],['status','סוג טיפול']].map(([key,label])=>`<option value="${key}"${key===listSort?' selected':''}>${label}</option>`).join('')}</select></label>
     <button type="button" data-chat-import>קליטת נתונים</button></div>
     <div class="gt-overflow gt-overflow--natural gt-program-list-wrap"><table class="gt-table gt-program-table">
@@ -3526,6 +3528,18 @@ export async function mountGefenTender(root) {
     if (rendering) return;
     const t = ev.target;
     if (t.closest('dialog')) return;
+    if (t.matches('[data-recommended-scope]')) {
+      const row = rows.find(r=>r.id===t.dataset.recommendedScope);
+      if (!row || !isAdmin() || !isPreparationProgram(row) || busy) { draw(); return; }
+      const previous = recommendedScope({...preparationEntry(row),row});
+      let payload;
+      try { payload=setRecommendedScope(row,t.value); }
+      catch { t.value=previous; return; }
+      t.disabled=true;
+      if (await saveViaRpc(row,payload)) draw();
+      else { t.value=previous; t.disabled=false; }
+      return;
+    }
     if (t.matches('[data-registration-decision]')) {
       const row = rows.find(r=>r.id===t.dataset.registrationDecision);
       const value = t.value;
