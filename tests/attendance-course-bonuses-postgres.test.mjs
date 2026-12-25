@@ -230,3 +230,87 @@ test('course bonuses: eligibility, actual execution, decisions, payroll and isol
     await client.end();
   }
 });
+
+test('payroll summary: requested once per December+ dispatch without blocking the dispatch', { skip: !url }, async () => {
+  const client = new pg.Client({ connectionString: url });
+  await client.connect();
+  const calls = async () => (await client.query('select body from net_calls order by n')).rows.map((r) => r.body);
+  try {
+    await client.query('begin');
+    await setupSchema(client);
+    await client.query(`
+      do $$ begin
+        if not exists(select 1 from pg_roles where rolname='service_role') then create role service_role; end if;
+      end $$;
+      drop schema if exists net cascade;
+      drop schema if exists vault cascade;
+      create schema net;
+      create schema vault;
+      create table public.net_calls(n serial, url text, headers jsonb, body jsonb);
+      create function net.http_post(url text, body jsonb default '{}', params jsonb default '{}',
+        headers jsonb default '{}', timeout_milliseconds integer default 5000) returns bigint
+      language plpgsql as $$
+      begin
+        if body->>'employeeId' = 'boom' then raise exception 'pg_net unavailable'; end if;
+        insert into public.net_calls(url, headers, body) values (url, headers, body);
+        return 1;
+      end $$;
+      create table vault.decrypted_secrets(name text, decrypted_secret text);
+      create table public.payroll_attendance_dispatches(id uuid primary key default gen_random_uuid(),
+        approval_id uuid not null unique, employee_id text not null, month_key text not null,
+        dispatched_at timestamptz not null default now());
+    `);
+    await client.query(await readFile(new URL('../supabase/migrations/20261226020000_attendance_payroll_summary_mail.sql', import.meta.url), 'utf8'));
+    const dispatch = async (emp, month) => (await client.query(
+      'insert into public.payroll_attendance_dispatches(approval_id, employee_id, month_key) values (gen_random_uuid(), $1, $2) returning id',
+      [emp, month])).rows[0].id;
+
+    // Without the Vault secret the dispatch still succeeds and nothing is sent.
+    const noSecret = await dispatch('101', '2026-12');
+    assert.deepEqual(await calls(), []);
+    await client.query("insert into vault.decrypted_secrets values ('av2_trigger_secret', 's3cret')");
+
+    const dec = await dispatch('102', '2026-12');
+    await dispatch('103', '2026-11');
+    const sent = await calls();
+    assert.equal(sent.length, 1, 'November keeps the existing signature-time email');
+    assert.deepEqual(sent[0], { employeeId: '102', monthKey: '2026-12', dispatchId: dec, mode: 'payroll_summary', retry: true });
+    const header = (await client.query('select headers from net_calls')).rows[0].headers;
+    assert.equal(header['x-av2-trigger-secret'], 's3cret');
+
+    // A failing HTTP call never rolls back the payroll dispatch.
+    const failed = await dispatch('boom', '2026-12');
+    assert.ok(failed);
+
+    // A recorded delivery is final; a failure keeps the error for retry.
+    await client.query("select public.store_payroll_summary_result($1, null, 'https://sp/x.pdf', 'mail_send_failed:500')", [dec]);
+    let row = (await client.query('select * from public.payroll_attendance_dispatches where id=$1', [dec])).rows[0];
+    assert.equal(row.summary_mailed_at, null);
+    assert.equal(row.summary_error, 'mail_send_failed:500');
+    assert.equal(row.summary_attempts, 1);
+    await client.query("select public.store_payroll_summary_result($1, now(), 'https://sp/y.pdf', null)", [dec]);
+    row = (await client.query('select * from public.payroll_attendance_dispatches where id=$1', [dec])).rows[0];
+    assert.ok(row.summary_mailed_at);
+    assert.equal(row.summary_error, null);
+    assert.equal(row.summary_pdf_sharepoint_url, 'https://sp/y.pdf');
+    await client.query('select public.av2_request_payroll_summary($1)', [dec]);
+    assert.equal((await calls()).length, 1, 'a mailed summary is never requested again');
+
+    // Recovery picks only unmailed December+ dispatches whose last request is stale.
+    await client.query("update public.payroll_attendance_dispatches set summary_requested_at = now() - interval '1 hour'");
+    assert.equal((await client.query('select public.av2_retry_payroll_summaries() n')).rows[0].n, 1);
+    assert.deepEqual((await calls()).slice(1).map((b) => b.dispatchId), [noSecret]);
+
+    // Only service_role may request or store summaries.
+    await client.query('savepoint p');
+    await client.query('set local role authenticated');
+    await assert.rejects(() => client.query('select public.store_payroll_summary_result($1, now(), null, null)', [dec]), /permission denied/);
+    await client.query('rollback to savepoint p');
+    await client.query('set local role authenticated');
+    await assert.rejects(() => client.query('select public.av2_retry_payroll_summaries()'), /permission denied/);
+    await client.query('rollback to savepoint p');
+  } finally {
+    await client.query('rollback').catch(() => {});
+    await client.end();
+  }
+});

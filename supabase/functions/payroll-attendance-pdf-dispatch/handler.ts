@@ -13,6 +13,8 @@ const DEFAULT_DRIVE_ID = "b!7yHSW8aMokunngKw03vHhB5QSRQPWQ1JhXcgoDOvU2BFY5HnYLNM
 const SHAREPOINT_HOST = "think365orgil.sharepoint.com";
 const SHAREPOINT_SITE_PATH = "/sites/taasiyeda2027";
 const PAYROLL_SUBFOLDER = "04 דוחות שכר";
+// From this month the employee receives the report only after the admin sends it to payroll.
+const PAYROLL_SUMMARY_START_MONTH = "2026-12";
 const ALEF_REGULAR_URL = "https://raw.githubusercontent.com/Taasiyeda2026/dashboard_system/main/frontend/assets/fonts/Alef-Regular.ttf";
 const ALEF_BOLD_URL = "https://raw.githubusercontent.com/Taasiyeda2026/dashboard_system/main/frontend/assets/fonts/Alef-Bold.ttf";
 const HEBREW_MONTH_NAMES = [
@@ -489,6 +491,7 @@ async function buildPdfBytes(payload: {
   managerApprovalName: string;
   managerApprovalAt: string;
   approvedSnapshot: Record<string, unknown>;
+  bonusTotal?: number;
 }) {
   const [regularBytes, boldBytes] = await Promise.all([
     loadFontBytes(ALEF_REGULAR_URL, "regular"),
@@ -622,6 +625,10 @@ async function buildPdfBytes(payload: {
     cancellation > 0 ? `ביטול זמן: ${formatDurationHours(cancellation)}` : '',
     other > 0.001 ? `סוגי פעילות נוספים: ${formatDurationHours(other)}` : '',
   ].filter(Boolean);
+  const bonusTotal = toNumber(payload.bonusTotal);
+  if (bonusTotal > 0) {
+    drawRtl(`בונוסים מאושרים – סה״כ ${Number.isInteger(bonusTotal) ? bonusTotal : bonusTotal.toFixed(2)} ₪`, RIGHT, 518, 9.5, bold, darkNavy);
+  }
   if (extras.length) drawRtl(extras.join(' | '), RIGHT, 507, 8.5, regular, rgb(0.31, 0.4, 0.48));
   drawRtl('פירוט דיווחי נוכחות:', RIGHT, 489, 12.5, bold, darkNavy);
   y = 474;
@@ -774,12 +781,15 @@ Deno.serve(async (req) => {
     const wantsRetry = body?.retry === true || body?.retry === "true" || body?.mode === "retry";
     const wantsForceRegenerate = body?.forceRegenerate === true || body?.force_regenerate === true;
     const suppressEmail = body?.suppressEmail === true || body?.suppress_email === true;
+    const wantsPayrollSummary = body?.mode === "payroll_summary";
+    const payrollDispatchId = clean(body?.dispatchId || body?.dispatch_id);
     const bearerToken = authorization.replace(/^Bearer\s+/i, "").trim();
     const isServiceCaller = bearerToken === supabaseServiceRole;
     const isSecretRetry = wantsRetry && await verifyTriggerSecret(req, supabaseUrl, supabaseServiceRole);
     const isRetryCaller = wantsRetry && (isSecretRetry || isServiceCaller);
     if (wantsRetry && !isRetryCaller) throw new Error("not_authorized");
     if (wantsForceRegenerate && !isRetryCaller) throw new Error("not_authorized");
+    if (wantsPayrollSummary && (!isRetryCaller || !payrollDispatchId)) throw new Error("not_authorized");
 
     if (!employeeId || !monthKey) throw new Error("employee_id_and_month_required");
 
@@ -859,8 +869,30 @@ Deno.serve(async (req) => {
     if (!managerApprovalName) throw new Error("manager_name_required");
     managerApprovalAt = managerApprovalAt || new Date().toISOString();
 
+    let bonusTotal = 0;
+    if (wantsPayrollSummary) {
+      diagnosticStage = "read-payroll-dispatch";
+      if (!isLockedApproval) throw new Error("employee_month_not_signed");
+      const dispatchRows = await restReadService(
+        supabaseUrl,
+        supabaseServiceRole,
+        `payroll_attendance_dispatches?select=id,approval_id,summary_mailed_at&id=eq.${encodeURIComponent(payrollDispatchId)}&employee_id=eq.${encodeURIComponent(employeeId)}&month_key=eq.${encodeURIComponent(monthKey)}&limit=1`,
+      );
+      const dispatch = Array.isArray(dispatchRows) ? dispatchRows[0] : null;
+      if (!dispatch) throw new Error("payroll_dispatch_not_found");
+      if (clean(dispatch.summary_mailed_at)) {
+        return json({ employeeId, monthKey, payrollSummary: true, alreadyMailed: true, mailSent: false });
+      }
+      const bonusRows = await restReadService(
+        supabaseUrl,
+        supabaseServiceRole,
+        `attendance_course_bonuses?select=amount&emp_id=eq.${encodeURIComponent(employeeId)}&month_key=eq.${encodeURIComponent(monthKey)}&decision=eq.approved&payroll_approval_id=eq.${encodeURIComponent(clean(dispatch.approval_id))}`,
+      );
+      bonusTotal = (Array.isArray(bonusRows) ? bonusRows : []).reduce((sum, row) => sum + toNumber(row?.amount), 0);
+    }
+
     // Idempotent retry: never upload a second PDF once metadata is attached.
-    if (isLockedApproval && existingPdfUrl && existingPdfFileName && !wantsForceRegenerate) {
+    if (isLockedApproval && existingPdfUrl && existingPdfFileName && !wantsForceRegenerate && !wantsPayrollSummary) {
       return json({
         employeeId,
         employeeName: safeFileNamePart(employeeNameInput || clean((approvedSnapshot as { employeeName?: string })?.employeeName) || `עובד ${employeeId}`, `עובד ${employeeId}`),
@@ -902,7 +934,9 @@ Deno.serve(async (req) => {
       `עובד ${employeeId}`,
     );
     const employeeEmail = clean(contact?.email || user?.auth_email || user?.email).toLowerCase();
-    if (!employeeEmail && !suppressEmail) throw new Error("employee_email_missing");
+    const mailDeferred = !wantsPayrollSummary && !suppressEmail && monthKey >= PAYROLL_SUMMARY_START_MONTH;
+    const mailSuppressed = suppressEmail || mailDeferred;
+    if (!employeeEmail && !mailSuppressed) throw new Error("employee_email_missing");
 
     const monthText = hebrewMonthYearLabel(monthKey);
     const monthFolderName = hebrewMonthName(monthKey);
@@ -917,6 +951,7 @@ Deno.serve(async (req) => {
       managerApprovalName,
       managerApprovalAt,
       approvedSnapshot,
+      bonusTotal,
     });
 
     diagnosticStage = "resolve-employee-folder";
@@ -949,7 +984,7 @@ Deno.serve(async (req) => {
     if (!uploaded.sharepointWebUrl || !uploaded.sharepointItemId) throw new Error("sharepoint_upload_missing_url");
 
     let attachedToApproval = false;
-    if (isLockedApproval) {
+    if (isLockedApproval && !wantsPayrollSummary) {
       diagnosticStage = "attach-pdf-to-approval";
       const attached = await restRpcService(supabaseUrl, supabaseServiceRole, "store_manager_attendance_pdf_for_approval", {
         p_employee_id: employeeId,
@@ -987,13 +1022,13 @@ Deno.serve(async (req) => {
     // can be verified before any employee receives a replacement.
     let mailedAt = "";
     let mailError = "";
-    const mailSuppressed = suppressEmail;
     const sender = clean(Deno.env.get("MS_MAIL_SENDER")).toLowerCase();
     if (mailSuppressed) {
-      console.info("[payroll-attendance-pdf-dispatch] email suppressed for PDF regeneration", {
+      console.info("[payroll-attendance-pdf-dispatch] email suppressed", {
         employeeId,
         monthKey,
         managerPdfVersion: uploaded.version,
+        deferredToPayroll: mailDeferred,
       });
     } else if (!sender) {
       mailError = "mail_sender_not_configured";
@@ -1044,6 +1079,15 @@ Deno.serve(async (req) => {
         error: mailError,
       });
     }
+    if (wantsPayrollSummary) {
+      diagnosticStage = "store-payroll-summary";
+      await restRpcService(supabaseUrl, supabaseServiceRole, "store_payroll_summary_result", {
+        p_dispatch_id: payrollDispatchId,
+        p_mailed_at: mailedAt || null,
+        p_pdf_sharepoint_url: uploaded.sharepointWebUrl,
+        p_error: mailError ? mailError.split(":").slice(0, 2).join(":") : null,
+      });
+    }
 
     return json({
       employeeId,
@@ -1058,6 +1102,8 @@ Deno.serve(async (req) => {
       reusedExistingPdf: false,
       mailSent: !mailSuppressed && !mailError,
       mailSuppressed,
+      mailDeferred,
+      payrollSummary: wantsPayrollSummary,
       mailError: mailError ? mailError.split(":").slice(0, 2).join(":") : "",
       mailedAt,
       attachedToApproval,
