@@ -1,4 +1,4 @@
-import { preparationRows, preparationEntry, preparationAssociations, preparationCodes, isPreparationProgram, explicitlySelected, explicitSelection, currentApprovals, decisionState, setDecision, decisionCounts, decisionError, treatmentTypes, treatmentType, treatmentMetrics, programWorkTitle, registrationDecisionOptions, registrationDecision, setRegistrationDecision, submissionChoice, submissionChoiceOptions, setSubmissionChoice, exceptionStatusOptions, unscopedDecisionOptions, unscopedDecision, setUnscopedDecision, recommendedScopeGroups, recommendedScope, recommendedSubmissionCodes, setRecommendedScope, hasHistoricalStem, isDecisionLocked, canLockDecision, setDecisionLock, isHiddenTenderProgram } from '../gefen-tender/preparation-plan.js';
+import { preparationRows, preparationEntry, preparationAssociations, preparationCodes, isPreparationProgram, explicitlySelected, explicitSelection, currentApprovals, decisionState, setDecision, decisionCounts, decisionError, treatmentTypes, treatmentType, treatmentMetrics, programWorkTitle, registrationDecisionOptions, registrationDecision, setRegistrationDecision, submissionChoice, submissionChoiceOptions, setSubmissionChoice, exceptionStatusOptions, unscopedDecisionOptions, unscopedDecision, setUnscopedDecision, recommendedScopeGroups, recommendedScope, recommendedSubmissionCodes, setRecommendedScope, hasHistoricalStem, isDecisionLocked, canLockDecision, setDecisionLock, isHiddenTenderProgram, innovationLabSections, innovationLabTracks } from '../gefen-tender/preparation-plan.js';
 import { mountLibrary, attachQuestionFiles } from '../gefen-tender/document-library.js';
 import { renderMinistry, legend } from '../gefen-tender/ministry-ui.js';
 import { codes, collectMinistry, entries, revise, selectedCodes, visibleEntries, progress } from '../gefen-tender/ministry-records.js';
@@ -703,7 +703,9 @@ export async function mountGefenTender(root) {
     const actual = row?.payload?.associations || [];
     const active = !archive && item.group !== 'rights';
     const number = item.id.startsWith('p-new-') ? '—' : item.id;
-    const name = row ? `<button type="button" class="gt-text-action gt-program-name" data-select="${esc(row.id)}" data-submission-code="0">${esc(item.title)}</button>` : esc(item.title);
+    const track = !archive ? innovationLabTracks[item.id] : '';
+    const displayTitle = track && ['6089','53828'].includes(item.id) ? `${track} – ${item.title}` : item.title;
+    const name = row ? `<button type="button" class="gt-text-action gt-program-name" data-select="${esc(row.id)}" data-submission-code="0">${esc(displayTitle)}</button>` : `<strong class="gt-program-name">${esc(displayTitle)}</strong>`;
     const approvals = currentApprovals(row).map(a=>`${a.code} · ${a.validity || 'תוקף לא צוין'}`);
     const prep = active && row ? preparationAssociations(row).filter(a=>!listBasket || String(a.code)===listBasket) : [];
     const recommendation = recommendedScope(item);
@@ -741,7 +743,7 @@ export async function mountGefenTender(root) {
     <button type="button" data-chat-import>קליטת נתונים</button></div>
     <div class="gt-overflow gt-overflow--natural gt-program-list-wrap"><table class="gt-table gt-program-table">
     <colgroup><col style="width:6%"><col style="width:25%"><col style="width:9%"><col style="width:12%"><col style="width:28%"><col style="width:12%"><col style="width:8%"></colgroup><thead><tr><th>מס׳</th><th>שם התוכנית</th><th>אישורים בתוקף</th><th>סוג טיפול</th><th>תת סל מומלץ</th><th>החלטה</th><th>התקדמות</th></tr></thead>
-    <tbody>${items.length ? items.map(renderRow).join('') : '<tr><td colspan="7" class="gt-empty">אין תוכניות</td></tr>'}</tbody>
+    <tbody>${items.length ? innovationLabSections(items).map(section=>`${section.family ? `<tr class="gt-lab-family-heading"><th colspan="7" scope="rowgroup"><bdi>${esc(section.family)}</bdi></th></tr>` : ''}${section.items.map(renderRow).join('')}`).join('') : '<tr><td colspan="7" class="gt-empty">אין תוכניות</td></tr>'}</tbody>
     </table></div>`;
 }
 
