@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { preparationRows, preparationAssociations, explicitSelection, explicitlySelected, exportScopes, currentApprovals, decisionState, setDecision, decisionCounts, decisionError, treatmentTypes, treatmentType, treatmentMetrics, programWorkTitle, registrationDecision, setRegistrationDecision, submissionChoice, submissionChoiceOptions, setSubmissionChoice, unscopedDecision, setUnscopedDecision, recommendedScopeGroups, recommendedScope, recommendedSubmissionCodes, setRecommendedScope, hasHistoricalStem, isDecisionLocked, canLockDecision, setDecisionLock, isHiddenTenderProgram } from './preparation-plan.js';
+import { preparationRows, preparationAssociations, explicitSelection, explicitlySelected, exportScopes, currentApprovals, decisionState, setDecision, decisionCounts, decisionError, treatmentTypes, treatmentType, treatmentOptions, setTreatmentType, treatmentMetrics, programWorkTitle, registrationDecision, setRegistrationDecision, submissionChoice, submissionChoiceOptions, setSubmissionChoice, unscopedDecision, setUnscopedDecision, recommendedScopeGroups, recommendedScope, recommendedSubmissionCodes, setRecommendedScope, hasHistoricalStem, isDecisionLocked, canLockDecision, setDecisionLock, isHiddenTenderProgram } from './preparation-plan.js';
 const row=(id,number,associations=[],archive_2027=false)=>({id,kind:'program',title:id,payload:{number,associations,archive_2027}});
 test('working plan shows 17 distinct programs and three rights-only entries',()=>{
  const rows=preparationRows([]);
@@ -259,4 +259,40 @@ test('one Innovation Lab program contains four tracks, source drafts cannot beco
  assert.deepEqual(sources,before);
  assert.ok(list.some(x=>x.id==='6089'));
  assert.ok(list.some(x=>x.id==='53828'));
+});
+
+test('editable treatment changes the counters but not decisions and is frozen by the shared lock',()=>{
+ const p=row('p-960',960);
+ const item=()=>preparationRows([p]).find(x=>x.id==='960');
+ assert.deepEqual(treatmentOptions(item()),treatmentTypes);
+ assert.equal(treatmentType(item()),'החזרה לפעילות');
+ const before=structuredClone(p.payload);
+ const metricsBefore=treatmentMetrics(preparationRows([p]));
+ p.payload=setTreatmentType(p,'חידוש אישור');
+ assert.equal(treatmentType(item()),'חידוש אישור');
+ assert.deepEqual(p.payload.associations,before.associations);
+ assert.equal(decisionCounts([p]).regular,0);
+ const metricsAfter=treatmentMetrics(preparationRows([p]));
+ assert.equal(metricsAfter[1].count,metricsBefore[1].count+1);
+ assert.equal(metricsAfter[3].count,metricsBefore[3].count-1);
+ assert.throws(()=>setTreatmentType(p,'invalid'));
+ p.payload=setSubmissionChoice(p.payload,112,'regular');
+ p.payload=setDecisionLock(p,true);
+ assert.equal(p.payload.treatment_type_2027,'חידוש אישור');
+ assert.throws(()=>setTreatmentType(p,'עדכון תוכן'));
+ p.payload=setDecisionLock(p,false);
+ p.payload=setTreatmentType(p,'עדכון תוכן');
+ assert.equal(treatmentType(item()),'עדכון תוכן');
+ const r=row('p-9516',9516);
+ assert.deepEqual(treatmentOptions(preparationRows([r]).find(x=>x.id==='9516')),['עדכון אישור','שיפור אישור']);
+ assert.throws(()=>setTreatmentType(r,'עדכון תוכן'));
+ r.payload=setTreatmentType(r,'שיפור אישור');
+ r.payload=setRegistrationDecision(r,'convert');
+ r.payload=setDecisionLock(r,true);
+ assert.throws(()=>setTreatmentType(r,'עדכון אישור'));
+ assert.throws(()=>setTreatmentType(row('p-52279',52279),'הגשה חדשה'));
+ const existing=row('p-57651',57651);
+ existing.payload=setSubmissionChoice(existing.payload,709,'frame');
+ existing.payload=setDecisionLock(existing,true);
+ assert.equal(existing.payload.treatment_type_2027,'שיפור אישור');
 });
