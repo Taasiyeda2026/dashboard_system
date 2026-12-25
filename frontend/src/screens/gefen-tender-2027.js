@@ -710,7 +710,7 @@ export async function mountGefenTender(root) {
     const locked = isDecisionLocked(row);
     const canEditDecision = isAdmin() && !locked;
     const chosenCodes = active ? [...new Set([...recommendedSubmissionCodes(item), ...actual.filter(a=>decisionState(a) && +a.code!==706).map(a=>+a.code)])] : [];
-    const recommendedHtml = active && row ? `<select class="gt-recommended-scope" data-recommended-scope="${esc(row.id)}" aria-label="תת סל מומלץ ${esc(item.title)}" ${!canEditDecision?'disabled':''}><option value=""${!recommendation?' selected':''}>טרם נבחר</option>${recommendedScopeGroups.map(group=>`<optgroup label="${esc(group.label)}">${group.options.map(([value,label])=>`<option value="${value}"${value===recommendation?' selected':''}${value==='706'&&!hasHistoricalStem(row)?' disabled':''}>${esc(label)}</option>`).join('')}</optgroup>`).join('')}</select>` : '—';
+    const recommendedHtml = active && row ? `<select class="gt-recommended-scope" data-recommended-scope="${esc(row.id)}" aria-label="תת סל ${esc(item.title)}" ${!canEditDecision?'disabled':''}><option value=""${!recommendation?' selected':''}>טרם נבחר</option>${recommendedScopeGroups.map(group=>`<optgroup label="${esc(group.label)}">${group.options.map(([value,label])=>`<option value="${value}"${value===recommendation?' selected':''}${value==='706'&&!hasHistoricalStem(row)?' disabled':''}>${esc(label)}</option>`).join('')}</optgroup>`).join('')}</select>` : '—';
     const decisionHtml = active && row ? chosenCodes.map(code=>{
       const association = actual.find(a=>+a.code===+code);
       const current = submissionChoice(association);
@@ -726,22 +726,22 @@ export async function mountGefenTender(root) {
       <td>${approvals.map(a=>`<div>${esc(a)}</div>`).join('') || '—'}</td>
       <td>${row && !archive ? `<select class="gt-recommended-scope" data-treatment-type="${esc(row.id)}" aria-label="סוג טיפול ${esc(item.title)}" ${!canEditDecision?'disabled':''}>${treatmentOptions(item).map(value=>`<option value="${esc(value)}"${value===treatmentType(item)?' selected':''}>${esc(value)}</option>`).join('')}</select>` : esc(treatmentType(item) || '—')}</td>
       <td>${recommendedHtml}</td>
-      <td><div class="gt-decision-cell"><div class="gt-decision-fields">${reuseDecision || decisionHtml || noScopeDecision || '—'}</div>${lockButton}</div></td>
+      <td><div class="gt-decision-fields">${reuseDecision || decisionHtml || noScopeDecision || '—'}</div></td>
       <td>${prep.map(a=>{
         const code = +a.code;
         if (!codes.includes(code)) return `<span>—</span>`;
         const result = currentAssessment(a,row.payload);
         return `<div><button type="button" class="gt-text-action gt-association-progress" data-goto-submission="${esc(row.id)}" data-submission-code="${code}">${code} · ${result.filled}/${result.total || 0}</button></div>`;
-      }).join('') || '—'}</td></tr>`;
+      }).join('') || '—'}</td><td class="gt-lock-column">${lockButton || '—'}</td></tr>`;
   };
   return `<div class="gt-toolbar gt-list-toolbar">
     <div class="gt-decision-tabs"><button type="button" data-list-view="active" aria-pressed="${!archive&&!rightsOnly}">תוכניות לבחינה (${planned.filter(item=>item.group!=='rights').length})</button><button type="button" data-list-view="rights" aria-pressed="${rightsOnly}">רישומים קיימים (${planned.filter(item=>item.group==='rights').length})</button><button type="button" data-list-view="archive" aria-pressed="${archive}">ארכיון</button></div>
     <label><span class="gt-filter-label">תת סל</span> <select data-list-basket><option value="">כל תתי הסלים</option>${baskets.map(code=>`<option value="${code}"${String(code)===listBasket?' selected':''}>${code==='stem'?'STEM':`${code} · ${esc(basketName(code))}`}</option>`).join('')}</select></label>
     <label><span class="gt-filter-label">מיון לפי</span> <select data-list-sort>${[['number','מספר תוכנית'],['title','שם התוכנית'],['basket','תת סל'],['status','סוג טיפול']].map(([key,label])=>`<option value="${key}"${key===listSort?' selected':''}>${label}</option>`).join('')}</select></label>
     <button type="button" data-chat-import>קליטת נתונים</button></div>
-    <div class="gt-overflow gt-overflow--natural gt-program-list-wrap"><table class="gt-table gt-program-table">
-    <colgroup><col style="width:6%"><col style="width:25%"><col style="width:9%"><col style="width:12%"><col style="width:28%"><col style="width:12%"><col style="width:8%"></colgroup><thead><tr><th>מס׳</th><th>שם התוכנית</th><th>אישורים בתוקף</th><th>סוג טיפול</th><th>תת סל מומלץ</th><th>החלטה</th><th>התקדמות</th></tr></thead>
-    <tbody>${items.length ? items.map(renderRow).join('') : '<tr><td colspan="7" class="gt-empty">אין תוכניות</td></tr>'}</tbody>
+    <div class="gt-overflow gt-overflow--natural gt-program-list-wrap"><table class="gt-table gt-program-table gt-decision-table">
+    <colgroup><col style="width:6%"><col style="width:24%"><col style="width:11%"><col style="width:11%"><col style="width:22%"><col style="width:11%"><col style="width:11%"><col style="width:4%"></colgroup><thead><tr><th>מס׳</th><th>שם התוכנית</th><th>אישורים בתוקף</th><th>סוג טיפול</th><th>תת סל</th><th>החלטה</th><th>התקדמות</th><th class="gt-lock-column" scope="col">נעילה</th></tr></thead>
+    <tbody>${items.length ? items.map(renderRow).join('') : '<tr><td colspan="8" class="gt-empty">אין תוכניות</td></tr>'}</tbody>
     </table></div>`;
 }
 
