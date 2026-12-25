@@ -11,6 +11,7 @@ import {
   dsTableWrap
 } from './shared/layout.js';
 import { attendanceMonthLabel } from './attendance-control.js';
+import { loadPayrollCourseBonuses } from '../attendance-course-bonuses.js';
 import { canDeleteFinanceTransactionAccounts, hasPermission } from '../permission-policy.js';
 import {
   FINANCE_ATTENDANCE_EXPORT_OPTIONS,
@@ -282,6 +283,7 @@ function attendanceTableHtml(entries = []) {
     item.key !== 'uncategorized' || entries.some((entry) => Number(entry.hours?.uncategorized) > 0)
   );
   const hourHeaders = visibleHourCategories.map((item) => `<th class="ds-fin-num">${escapeHtml(item.label)}</th>`).join('');
+  const showBonuses = entries.some((entry) => Number(entry.bonuses) > 0);
   const dialogs = entries.map(expenseDialogHtml).join('');
   const body = entries.map((entry) => {
     const hourCells = visibleHourCategories.map((item) => `<td class="ds-fin-num">${escapeHtml(formatHours(entry.hours?.[item.key]))}</td>`).join('');
@@ -302,6 +304,7 @@ function attendanceTableHtml(entries = []) {
       <td class="ds-fin-num">${escapeHtml(String(Number(entry.kilometers) || 0))}</td>
       <td class="ds-fin-num">${escapeHtml(formatExpenseMoney(entry.publicTransportCost || 0))}</td>
       <td class="ds-fin-expense-cell-wrap">${expenseCell}</td>
+      ${showBonuses ? `<td class="ds-fin-num">${Number(entry.bonuses) > 0 ? escapeHtml(formatExpenseMoney(entry.bonuses)) : '—'}</td>` : ''}
       <td class="ds-fin-file-cell">${fileCell}</td>
       <td class="ds-fin-att-notes"><span title="${escapeHtml(entry.notes || '')}">${escapeHtml(entry.notes || '')}</span></td>
     </tr>`;
@@ -312,6 +315,7 @@ function attendanceTableHtml(entries = []) {
       ${visibleHourCategories.map(() => '<col class="ds-fin-col-hour">').join('')}
       <col class="ds-fin-col-hour"><col class="ds-fin-col-km">
       <col class="ds-fin-col-expenses"><col class="ds-fin-col-expenses">
+      ${showBonuses ? '<col class="ds-fin-col-km">' : ''}
       <col class="ds-fin-col-file"><col class="ds-fin-col-notes">
     </colgroup>
     <thead>
@@ -325,6 +329,7 @@ function attendanceTableHtml(entries = []) {
         <th rowspan="2" class="ds-fin-num">סה״כ ק״מ</th>
         <th rowspan="2">תחבורה ציבורית (₪)</th>
         <th rowspan="2">הוצאות (₪)</th>
+        ${showBonuses ? '<th rowspan="2">בונוסים (₪)</th>' : ''}
         <th rowspan="2">קובץ</th>
         <th rowspan="2">הערות</th>
       </tr>
@@ -340,7 +345,8 @@ function attendanceViewHtml(data, { state } = {}) {
   const exportType = normalizeFinanceAttendanceExportType(data.attendanceExportType);
   const summarized = summarizeFinanceAttendance(monthCache?.approvals || [], {
     employees: data.employees || [],
-    attendanceRecords: monthCache?.attendanceRecords || []
+    attendanceRecords: monthCache?.attendanceRecords || [],
+    bonuses: monthCache?.bonuses || []
   });
   const loading = data.attendanceLoading;
   const error = data.attendanceError;
@@ -366,6 +372,7 @@ function attendanceViewHtml(data, { state } = {}) {
       </div>
       ${data.notificationEmployeeId ? '<button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-finance-clear-notification-filter>הצג את כל העובדים</button>' : ''}
       ${monthCache?.evidenceError ? `<div class="ds-fin-att-evidence-warning" role="status">הנתונים המאושרים נטענו, אך לא ניתן היה לטעון קישורים לאסמכתאות ההוצאות.</div>` : ''}
+      ${monthCache?.bonusError ? `<div class="ds-fin-att-evidence-warning" role="alert">טעינת הבונוסים נכשלה. הייצוא חסום עד לטעינה מחדש.</div>` : ''}
       ${summarized.unmappedActivityTypes.length ? `<p class="ds-fin-att-evidence-warning" role="alert">קיימות שעות בסיווג ״לא מסווג – לבדיקה״: ${escapeHtml(summarized.unmappedActivityTypes.join(', '))}. השעות נכללות בסיכום ואין לקבוע להן תעריף ללא בדיקת הסיווג.</p>` : ''}
       ${body}
     </div>
@@ -494,9 +501,17 @@ async function ensureAttendanceLoaded(data, api, monthKey) {
         }
       }
     }
+    let bonuses = [];
+    let bonusError = '';
+    if (employeeIds.length) {
+      try { bonuses = await loadPayrollCourseBonuses(month); }
+      catch (error) { bonusError = error?.message || 'payroll_bonuses_load_failed'; }
+    }
     const payload = {
       approvals: normalizedApprovals,
       attendanceRecords: Array.isArray(attendanceRecords) ? attendanceRecords : [],
+      bonuses,
+      bonusError,
       evidenceError
     };
     data.attendanceByMonth = { ...(data.attendanceByMonth || {}), [month]: payload };
@@ -1337,13 +1352,19 @@ export const financeScreen = {
       if (exportBtn) {
         const month = visit.attendanceMonth || currentFinanceMonthKey();
         const monthCache = visit.attendanceByMonth?.[month];
+        if (monthCache?.bonusError) {
+          window.alert('טעינת הבונוסים נכשלה. יש לרענן את המסך לפני הייצוא.');
+          return;
+        }
         const summarized = summarizeFinanceAttendance(monthCache?.approvals || [], {
           employees: visit.employees || [],
-          attendanceRecords: monthCache?.attendanceRecords || []
+          attendanceRecords: monthCache?.attendanceRecords || [],
+          bonuses: monthCache?.bonuses || []
         });
         try {
           downloadFinanceAttendanceExcel(summarized.rows, month, {
             approvals: monthCache?.approvals || [],
+            bonuses: monthCache?.bonuses || [],
             exportType: normalizeFinanceAttendanceExportType(visit.attendanceExportType)
           });
         }

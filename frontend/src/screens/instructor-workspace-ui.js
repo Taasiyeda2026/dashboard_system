@@ -4,6 +4,7 @@ import { formatDateHe, formatTimeRangeShort } from './shared/format-date.js';
 import { activityTypeIconSvg } from './shared/activity-type-icons.js';
 import { INSTRUCTOR_WEEKDAYS } from './instructor-scheduling-data.js';
 import { formatInstructorSeniority, instructorSeniorityValues } from './instructor-seniority.js';
+import { instructorBonusTermLabel } from '../attendance-course-bonuses.js';
 
 export function text(value) {
   return String(value ?? '').trim().replace(/\s+/g, ' ');
@@ -102,7 +103,7 @@ function activitiesHtml(items) {
   }).join('')}</tbody></table></div>`;
 }
 
-export function profileHtml(row, activities, canEdit, schedulingLoaded, courseOptions = []) {
+export function profileHtml(row, activities, canEdit, schedulingLoaded, courseOptions = [], bonusTerms = null) {
   const profile = row.scheduling_profile || {};
   const exceptions = row.availability_exceptions || [];
   const profileMissing = schedulingProfileMissingFields(row);
@@ -122,6 +123,7 @@ export function profileHtml(row, activities, canEdit, schedulingLoaded, courseOp
   return `<div dir="rtl" class="instructor-profile">
     ${profileMissing.length ? `<p class="scheduling-warning"><b>חסר להשלמה:</b> ${escapeHtml(profileMissing.join(', '))}.</p>` : ''}
     <section class="instructor-profile__section"><div class="instructor-profile__section-head"><h3>פרטי מדריך</h3>${canEdit ? '<button type="button" class="ds-btn ds-btn--sm instructor-profile__action" data-edit-instructor-contact>עריכת פרטים</button>' : ''}</div><div class="instructor-profile__fields">${field('נייד', row.mobile || row.phone, 'ltr')}${field('דוא״ל', row.email, 'ltr')}${field('כתובת', row.address)}${field('סוג העסקה', row.employment_type)}${field('ותק', formatInstructorSeniority(row.seniority_years))}${field('מנהל ישיר', row.direct_manager)}</div></section>
+    ${bonusTerms ? `<section class="instructor-profile__section"><div class="instructor-profile__section-head"><h3>בונוסים</h3><button type="button" class="ds-btn ds-btn--sm instructor-profile__action" data-edit-instructor-bonus>עריכת בונוסים</button></div><div class="instructor-profile__fields">${field('בונוס אמצע קורס', instructorBonusTermLabel(bonusTerms.mid_eligible, bonusTerms.mid_amount))}${field('בונוס סיום קורס', instructorBonusTermLabel(bonusTerms.end_eligible, bonusTerms.end_amount))}</div></section>` : ''}
     <section class="instructor-profile__section"><div class="instructor-profile__section-head"><h3>זמינות ואילוצים</h3>${canEdit ? '<button type="button" class="ds-btn ds-btn--sm ds-btn--primary instructor-profile__action" data-edit-instructor-constraints>עדכון אילוצים</button>' : ''}</div>${schedulingLoaded ? `<div class="instructor-profile__availability">${weeklySummary(row).join('')}</div>${exceptions.length ? `<div class="ds-muted">${exceptions.length} חריגים לפי תאריך</div>` : ''}` : '<p class="ds-muted">אזור האילוצים אינו זמין לחשבון זה.</p>'}</section>
     <section style="display:grid;gap:10px"><div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0">התאמה לשיבוץ</h3>${canEdit ? '<button type="button" class="ds-btn ds-btn--sm ds-btn--primary" data-edit-instructor-matching>עריכת התאמה</button>' : ''}</div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:9px">${field('מגדר', profile.gender === 'female' ? 'מדריכה' : profile.gender === 'male' ? 'מדריך' : 'טרם הוגדר')}${field('שפות הדרכה', (profile.instruction_languages || []).map(v => v === 'he' ? 'עברית' : 'ערבית').join(', '))}${field('רשויות חסומות', blockedAuthoritiesLabel)}${field('קורסים חסומים', blockedCoursesLabel)}</div>${profile.matching_note ? `<p class="ds-muted">הערה פנימית: ${escapeHtml(profile.matching_note)}</p>` : ''}</section>
     <section style="display:grid;gap:10px"><h3 style="margin:0">פעילויות פעילות ועתידיות <span class="ds-badge">${activities.length}</span></h3>${activitiesHtml(activities)}</section>

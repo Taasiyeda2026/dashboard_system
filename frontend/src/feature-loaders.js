@@ -221,7 +221,7 @@ export function preloadScreenModule(route) {
       case 'exceptions':
         return import('./screens/exceptions.js');
       case 'instructors':
-        return import('./screens/instructors.js?v=20260809-guides-list-assignment-filter-fix-v2');
+        return import('./screens/instructors.js?v=20261226-instructor-bonus-terms-v1');
       case 'archive':
         return import('./screens/archive.js');
       case 'edit-requests':

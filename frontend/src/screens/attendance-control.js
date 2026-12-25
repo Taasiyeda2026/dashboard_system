@@ -7,6 +7,14 @@ import { requestAttendanceCorrectionReason } from '../manager-attendance-return-
 import { activityMeetings } from './instructor-scheduling-load.js';
 import { activityTypeDisplayLabel, isOneDayActivityType, normalizeActivityTypeKey } from './shared/activity-options.js';
 import {
+  attendanceBonusErrorMessage,
+  attendanceBonusPlaceholderHtml,
+  attendanceBonusStylesCss,
+  bindAttendanceBonusSections,
+  hydrateAttendanceBonusSections,
+  pendingAttendanceBonusCount
+} from '../attendance-course-bonuses.js';
+import {
   buildPayrollIdentityContext,
   payrollBundleHasContext,
   payrollEntityFieldsEquivalent
@@ -2357,6 +2365,7 @@ export function attendanceControlStylesHtml() {
 .attendance-control__review-reason{display:block;font-size:.8rem;white-space:normal;color:#78350f}
 .attendance-control__review-cell{display:grid;justify-items:start;gap:5px}
 .attendance-control__day[hidden],.attendance-control__review-empty[hidden]{display:none!important}
+${attendanceBonusStylesCss()}
 </style>`;
 }
 
@@ -3085,7 +3094,7 @@ export function resultsHtml(result, month = '', options = {}) {
       }
     }
     const readonlyAttr = currentEmployeeCanMutate ? '' : ' data-payroll-employee-readonly="1"';
-    return `<details class="attendance-control__employee" data-payroll-employee="${escapeHtml(employee.id)}"${readonlyAttr}><summary><strong>${shown(employee.name)}</strong>${recordProgressHtml}</summary>${reviewFiltersHtml}${duplicateNotice}${workflowHtml}${managerApprovedHtml}${approvedHtml}${finishControls}${expenseHtml}${bulkAction}${attendanceHead}<div class="attendance-control__employee-days">${days}</div></details>`;
+    return `<details class="attendance-control__employee" data-payroll-employee="${escapeHtml(employee.id)}"${readonlyAttr}><summary><strong>${shown(employee.name)}</strong>${recordProgressHtml}</summary>${reviewFiltersHtml}${duplicateNotice}${workflowHtml}${managerApprovedHtml}${approvedHtml}${finishControls}${expenseHtml}${attendanceBonusPlaceholderHtml(employee.id, month)}${bulkAction}${attendanceHead}<div class="attendance-control__employee-days">${days}</div></details>`;
   }).join('');
   const reviewEmployees = [...employees.values()].filter((employee) => {
     const hasWorkflowRow = Object.prototype.hasOwnProperty.call(workflowByEmployee, employee.id);
@@ -3203,6 +3212,7 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
   const title = panel.querySelector('[data-attendance-title]');
   const run = panel.querySelector('[data-attendance-run]'); const status = panel.querySelector('[data-attendance-status]'); const results = panel.querySelector('[data-attendance-results]');
   let result = null; let employees = null; let teamIds = []; let approvalsByEmployee = {}; let workflowByEmployee = {};
+  bindAttendanceBonusSections(results);
   const role = txt(state?.user?.role || state?.user?.display_role).toLowerCase();
   const isManager = ['manager', 'instructor_manager', 'activities_manager'].includes(role);
   const canChooseTeam = ['operations_controller', 'system_admin', 'operation_manager', 'admin'].includes(role);
@@ -3348,6 +3358,7 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
       const m = results.querySelector('details[data-payroll-metrics]');
       if (m) m.open = true;
     }
+    hydrateAttendanceBonusSections(results);
   };
   const loadApprovals = async () => {
     approvalsByEmployee = {};
@@ -4659,6 +4670,12 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
       }
       await loadRecordReviews();
       paintResults();
+      const pendingBonuses = await pendingAttendanceBonusCount(employeeId, result.month);
+      hydrateAttendanceBonusSections(results);
+      if (pendingBonuses > 0) {
+        showApprovalFeedback(`לא ניתן לאשר את החודש: ${pendingBonuses === 1 ? 'בונוס אחד ממתין' : `${pendingBonuses} בונוסים ממתינים`} להחלטה.`);
+        return;
+      }
       if (finishMod.payrollEmployeeHasUnresolvedEntries(result, employeeId)) {
         setStatusMessage('לא ניתן לאשר את החודש: יש רשומות שלא אושרו או שהשתנו מאז האישור האחרון. הרשימה רועננה — יש לאשר את הרשומות המסומנות ולנסות שוב.', { error: true });
         return;
@@ -4714,6 +4731,8 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
         setStatusMessage('לא ניתן לחתום: לפחות יום פיזי אחד חסר דיווח נסיעות תקף ומאושר. רעננו את הבקרה ובדקו ימים חסרים או ימים שמסלולם השתנה.', { error: true });
       } else if (txt(error?.message).includes('attendance_expense_reviews_pending')) {
         setStatusMessage('לא ניתן לחתום: יש הוצאות שממתינות לבדיקה. רעננו את רשימת ההוצאות והשלימו את הבקרה.', { error: true });
+      } else if (txt(error?.message).includes('attendance_bonus_decisions_pending')) {
+        setStatusMessage(attendanceBonusErrorMessage(error), { error: true });
       } else if (txt(error?.message).includes('attendance_duplicate_records_in_month')) {
         await loadAttendanceReview({ successMessage: 'האישור נעצר כי נמצאו דיווחי נוכחות כפולים.' });
       } else if (txt(error?.message).includes('attendance_records_not_fully_approved')) {

@@ -270,7 +270,7 @@ function ensurePatchedScreens() {
   if (patchPromise) return patchPromise;
   patchPromise = Promise.all([
     import('./screens/activities.js'),
-    import('./screens/instructors.js?v=20260809-guides-list-assignment-filter-fix-v2'),
+    import('./screens/instructors.js?v=20261226-instructor-bonus-terms-v1'),
     import('./screens/exceptions.js'),
     import('./screens/end-dates.js')
   ]).then(([activitiesModule, instructorsModule, exceptionsModule, endDatesModule]) => {
