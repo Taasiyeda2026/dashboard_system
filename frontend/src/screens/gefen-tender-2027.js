@@ -1,4 +1,4 @@
-import { preparationGroups, preparationRows, preparationEntry, preparationAssociations, preparationCodes, isPreparationProgram, explicitlySelected, explicitSelection, currentApprovals, decisionState, setDecision, decisionCounts, decisionError } from '../gefen-tender/preparation-plan.js';
+import { preparationRows, preparationEntry, preparationAssociations, preparationCodes, isPreparationProgram, explicitlySelected, explicitSelection, currentApprovals, decisionState, setDecision, decisionCounts, decisionError } from '../gefen-tender/preparation-plan.js';
 import { mountLibrary, attachQuestionFiles } from '../gefen-tender/document-library.js';
 import { renderMinistry, legend } from '../gefen-tender/ministry-ui.js';
 import { codes, collectMinistry, entries, revise, selectedCodes, visibleEntries, progress } from '../gefen-tender/ministry-records.js';
@@ -590,7 +590,6 @@ export async function mountGefenTender(root) {
   function headerHtml() {
     const plan = preparationRows(rows).filter(item => item.group !== 'rights');
     const live = plan.filter(item => item.row);
-    const decisions = live.flatMap(item => (item.row.payload.associations || []).filter(explicitlySelected).map(a=>({row:item.row,association:a})));
     const prep = live.flatMap(item => preparationAssociations(item.row).filter(a=>codes.includes(+a.code)).map(a=>currentAssessment(a,item.row.payload)));
     const counts = decisionCounts(rows);
     const metrics = {programs: plan.length, inProgress: prep.filter(a=>a.started&&!a.complete).length, completed: prep.filter(a=>a.complete).length, ...counts};
@@ -695,7 +694,9 @@ export async function mountGefenTender(root) {
   }
 
   function programList() {
-  const all = preparationRows(rows, archive).filter(item=>archive || (rightsOnly ? item.group==='rights' : item.group!=='rights'));
+  const planned = preparationRows(rows);
+  const all = (archive ? preparationRows(rows,true) : planned.filter(item=>rightsOnly ? item.group==='rights' : item.group!=='rights'));
+  const basketName = code => BASKETS[code] || (+code===116 ? 'למידה משולבת דיגיטל' : String(code));
   const collator = new Intl.Collator('he', { numeric: true });
   const scopes = item => [...new Set([...item.codes, ...currentApprovals(item.row).map(a=>+a.code), ...preparationCodes(item.row)])].map(code=>({code}));
   const baskets = [...new Set(all.flatMap(item => scopes(item).map(a => +a.code)))].sort((a,b)=>a-b);
@@ -714,7 +715,6 @@ export async function mountGefenTender(root) {
     const approvals = currentApprovals(row).map(a=>`${a.code} · ${a.validity || 'תוקף לא צוין'}`);
     const prep = active && row ? preparationAssociations(row).filter(a=>!listBasket || String(a.code)===listBasket) : [];
     const chosenCodes = active ? [...new Set([...item.codes, ...actual.filter(a=>decisionState(a) && +a.code!==706).map(a=>+a.code)])] : [];
-    const basketName = code => BASKETS[code] || (+code===116 ? 'למידה משולבת דיגיטל' : String(code));
     const decisionHtml = active && row ? chosenCodes.map(code=>{
       const current = decisionState(actual.find(a=>+a.code===+code));
       const options = [['','טרם הוחלט'],['not_submit','לא להגיש'],...(+code>=700 ? [['frame','לבחור מסגרת']] : [['regular','הגשה רגילה'], ...(!decisionError(rows,row,code,'exception_prepare') || current.startsWith('exception_') ? [['exception_prepare','להכין בקשת חריגה'],['exception_sent','בקשת חריגה נשלחה'],['exception_approved','חריגה אושרה ונבחרה']] : [])])];
@@ -726,7 +726,7 @@ export async function mountGefenTender(root) {
       <td>${esc(item.id==='960' ? 'החזרה לפעילות' : item.id==='27342' ? 'החזרה לפעילות' : item.id==='3604' ? 'חידוש מותנה' : item.label)}</td>
       <td>${active ? item.codes.map(code=>`<div>${esc(code)} · ${esc(basketName(code))}</div>`).join('') || '—' : '—'}</td>
       <td>${active ? esc((item.route || '—').replace(' · מותנה','')) : '—'}</td>
-      <td>${decisionHtml || '—'}</td>
+      <td>${decisionHtml || (active && item.route==='שימור' ? 'ללא הגשה מוצעת' : '—')}</td>
       <td>${prep.map(a=>{
         const code = +a.code;
         if (!codes.includes(code)) return `<span>${code} · נדרש אימות תבנית</span>`;
@@ -735,9 +735,9 @@ export async function mountGefenTender(root) {
       }).join('') || '—'}</td></tr>`;
   };
   return `<div class="gt-toolbar gt-list-toolbar">
-    <div class="gt-decision-tabs"><button type="button" data-list-view="active" aria-pressed="${!archive&&!rightsOnly}">תוכניות לבחינה (19)</button><button type="button" data-list-view="rights" aria-pressed="${rightsOnly}">מיצוי אישורים (6)</button><button type="button" data-list-view="archive" aria-pressed="${archive}">ארכיון</button></div>
+    <div class="gt-decision-tabs"><button type="button" data-list-view="active" aria-pressed="${!archive&&!rightsOnly}">תוכניות לבחינה (${planned.filter(item=>item.group!=='rights').length})</button><button type="button" data-list-view="rights" aria-pressed="${rightsOnly}">מיצוי אישורים (${planned.filter(item=>item.group==='rights').length})</button><button type="button" data-list-view="archive" aria-pressed="${archive}">ארכיון</button></div>
     <p class="gt-result-count" role="status">${items.length} רשומות בתצוגה · המלצה אינה החלטת הגשה</p>
-    <label><span class="gt-filter-label">תת סל</span> <select data-list-basket><option value="">כל תתי הסלים</option>${baskets.map(code=>`<option value="${code}"${String(code)===listBasket?' selected':''}>${code} · ${esc(BASKETS[code]||'')}</option>`).join('')}</select></label>
+    <label><span class="gt-filter-label">תת סל</span> <select data-list-basket><option value="">כל תתי הסלים</option>${baskets.map(code=>`<option value="${code}"${String(code)===listBasket?' selected':''}>${code} · ${esc(basketName(code))}</option>`).join('')}</select></label>
     <label><span class="gt-filter-label">מיון לפי</span> <select data-list-sort>${[['number','מספר תוכנית'],['title','שם התוכנית'],['basket','תת סל'],['status','סוג טיפול']].map(([key,label])=>`<option value="${key}"${key===listSort?' selected':''}>${label}</option>`).join('')}</select></label>
     <button type="button" data-chat-import>קליטה מ־ChatGPT</button></div>
     <div class="gt-overflow gt-overflow--natural gt-program-list-wrap"><table class="gt-table gt-program-table">
@@ -3529,7 +3529,7 @@ export async function mountGefenTender(root) {
       if (['exception_sent','exception_approved'].includes(previous) && decision!==previous && !window.confirm('שינוי זה מעדכן תיעוד חריגה קיים. האם אתה מאשר?')) { draw(); return; }
       t.disabled = true;
       if (await saveViaRpc(row,setDecision(row.payload,code,decision))) draw();
-      else t.disabled = false;
+      else { t.value = previous; t.disabled = false; }
       return;
     }
     if (t.matches('[data-list-basket],[data-list-sort]')) {
