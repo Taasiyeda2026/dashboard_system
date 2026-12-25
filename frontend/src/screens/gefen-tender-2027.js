@@ -735,7 +735,7 @@ export async function mountGefenTender(root) {
     <label><span class="gt-filter-label">מיון לפי</span> <select data-list-sort>${[['number','מספר תוכנית'],['title','שם התוכנית'],['basket','תת סל'],['status','סוג טיפול']].map(([key,label])=>`<option value="${key}"${key===listSort?' selected':''}>${label}</option>`).join('')}</select></label>
     <button type="button" data-chat-import>קליטת נתונים</button></div>
     <div class="gt-overflow gt-overflow--natural gt-program-list-wrap"><table class="gt-table gt-program-table">
-    <colgroup><col style="width:6%"><col style="width:28%"><col style="width:13%"><col style="width:12%"><col style="width:17%"><col style="width:16%"><col style="width:8%"></colgroup><thead><tr><th>מס׳</th><th>שם התוכנית</th><th>אישורים בתוקף</th><th>סוג טיפול</th><th>תת סל מומלץ</th><th>החלטה</th><th>התקדמות</th></tr></thead>
+    <colgroup><col style="width:6%"><col style="width:25%"><col style="width:9%"><col style="width:12%"><col style="width:28%"><col style="width:12%"><col style="width:8%"></colgroup><thead><tr><th>מס׳</th><th>שם התוכנית</th><th>אישורים בתוקף</th><th>סוג טיפול</th><th>תת סל מומלץ</th><th>החלטה</th><th>התקדמות</th></tr></thead>
     <tbody>${items.length ? items.map(renderRow).join('') : '<tr><td colspan="7" class="gt-empty">אין תוכניות</td></tr>'}</tbody>
     </table></div>`;
 }
