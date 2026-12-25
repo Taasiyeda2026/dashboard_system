@@ -1,4 +1,4 @@
-import { preparationRows, preparationEntry, preparationAssociations, preparationCodes, isPreparationProgram, explicitlySelected, explicitSelection, currentApprovals, decisionState, setDecision, decisionCounts, decisionError, treatmentTypes, treatmentType, treatmentMetrics, programWorkTitle, registrationDecisionOptions, registrationDecision, setRegistrationDecision } from '../gefen-tender/preparation-plan.js';
+import { preparationRows, preparationEntry, preparationAssociations, preparationCodes, isPreparationProgram, explicitlySelected, explicitSelection, currentApprovals, decisionState, setDecision, decisionCounts, decisionError, treatmentTypes, treatmentType, treatmentMetrics, programWorkTitle, registrationDecisionOptions, registrationDecision, setRegistrationDecision, submissionChoice, submissionChoiceOptions, setSubmissionChoice, exceptionStatusOptions, unscopedDecisionOptions, unscopedDecision, setUnscopedDecision } from '../gefen-tender/preparation-plan.js';
 import { mountLibrary, attachQuestionFiles } from '../gefen-tender/document-library.js';
 import { renderMinistry, legend } from '../gefen-tender/ministry-ui.js';
 import { codes, collectMinistry, entries, revise, selectedCodes, visibleEntries, progress } from '../gefen-tender/ministry-records.js';
@@ -708,17 +708,20 @@ export async function mountGefenTender(root) {
     const prep = active && row ? preparationAssociations(row).filter(a=>!listBasket || String(a.code)===listBasket) : [];
     const chosenCodes = active ? [...new Set([...item.codes, ...actual.filter(a=>decisionState(a) && +a.code!==706).map(a=>+a.code)])] : [];
     const decisionHtml = active && row ? chosenCodes.map(code=>{
-      const current = decisionState(actual.find(a=>+a.code===+code));
-      const options = [['','טרם הוחלט'],['not_submit','לא להגיש'],...(+code>=700 ? [['frame','לבחור מסגרת']] : [['regular','הגשה רגילה'], ...(!decisionError(rows,row,code,'exception_prepare') || current.startsWith('exception_') ? [['exception_prepare','להכין בקשת חריגה'],['exception_sent','בקשת חריגה נשלחה'],['exception_approved','חריגה אושרה ונבחרה']] : [])])];
-      return `<div class="gt-decision-control">${chosenCodes.length>1?`<span>${code}</span>`:''}<select data-list-decision="${esc(row.id)}" data-decision-code="${code}" aria-label="החלטת הגשה ${esc(item.title)} · ${code}" ${!isAdmin()?'disabled':''}>${options.map(([value,label])=>`<option value="${value}"${value===current?' selected':''}>${label}</option>`).join('')}</select></div>`;
+      const association = actual.find(a=>+a.code===+code);
+      const current = submissionChoice(association);
+      const options = submissionChoiceOptions(rows,row,code);
+      const status = current==='exception' ? `<details class="gt-exception-status"><summary>חריגה: ${esc(exceptionStatusOptions.find(([value])=>value===decisionState(association))?.[1] || 'בהכנה')}</summary><select data-exception-status="${esc(row.id)}" data-decision-code="${code}" aria-label="סטטוס בקשת חריגה ${esc(item.title)}" ${!isAdmin()?'disabled':''}>${exceptionStatusOptions.map(([value,label])=>`<option value="${value}"${value===decisionState(association)?' selected':''}>${label}</option>`).join('')}</select></details>` : '';
+      return `<div class="gt-decision-control">${chosenCodes.length>1?`<span>${code}</span>`:''}<select data-list-decision="${esc(row.id)}" data-decision-code="${code}" aria-label="החלטה ${esc(item.title)} · ${code}" ${!isAdmin()?'disabled':''}>${options.map(([value,label])=>`<option value="${value}"${value===current?' selected':''}>${label}</option>`).join('')}</select></div>${status}`;
     }).join('') : '';
-    const reuseDecision = item.id==='9516' && row && !archive ? `<div class="gt-decision-control"><select data-registration-decision="${esc(row.id)}" aria-label="החלטת שימוש במזהה 9516" ${!isAdmin()?'disabled':''}>${registrationDecisionOptions.map(([value,label])=>`<option value="${value}"${value===registrationDecision(row)?' selected':''}>${label}</option>`).join('')}</select></div>` : '';
+    const reuseDecision = item.group==='rights' && row && !archive ? `<div class="gt-decision-control"><select data-registration-decision="${esc(row.id)}" aria-label="החלטה ${esc(item.title)}" ${!isAdmin()?'disabled':''}>${registrationDecisionOptions.map(([value,label])=>`<option value="${value}"${value===registrationDecision(row)?' selected':''}>${label}</option>`).join('')}</select></div>` : '';
+    const noScopeDecision = active && row && !chosenCodes.length ? `<div class="gt-decision-control"><select data-unscoped-decision="${esc(row.id)}" aria-label="החלטה ${esc(item.title)}" ${!isAdmin()?'disabled':''}>${unscopedDecisionOptions.map(([value,label])=>`<option value="${value}"${value===unscopedDecision(row)?' selected':''}>${label}</option>`).join('')}</select></div>` : '';
     return `<tr data-preparation-group="${esc(item.group)}" class="gt-decision-row">
       <td><bdi>${esc(number)}</bdi></td><td>${name}</td>
       <td>${approvals.map(a=>`<div>${esc(a)}</div>`).join('') || '—'}</td>
       <td>${esc(treatmentType(item) || '—')}</td>
       <td>${active ? item.codes.map(code=>`<div>${esc(code)} · ${esc(basketName(code))}</div>`).join('') || '—' : '—'}</td>
-      <td>${reuseDecision || decisionHtml || '—'}</td>
+      <td>${reuseDecision || decisionHtml || noScopeDecision || '—'}</td>
       <td>${prep.map(a=>{
         const code = +a.code;
         if (!codes.includes(code)) return `<span>—</span>`;
@@ -732,7 +735,7 @@ export async function mountGefenTender(root) {
     <label><span class="gt-filter-label">מיון לפי</span> <select data-list-sort>${[['number','מספר תוכנית'],['title','שם התוכנית'],['basket','תת סל'],['status','סוג טיפול']].map(([key,label])=>`<option value="${key}"${key===listSort?' selected':''}>${label}</option>`).join('')}</select></label>
     <button type="button" data-chat-import>קליטת נתונים</button></div>
     <div class="gt-overflow gt-overflow--natural gt-program-list-wrap"><table class="gt-table gt-program-table">
-    <colgroup><col style="width:6%"><col style="width:28%"><col style="width:13%"><col style="width:12%"><col style="width:17%"><col style="width:16%"><col style="width:8%"></colgroup><thead><tr><th>מס׳</th><th>שם התוכנית</th><th>אישורים בתוקף</th><th>סוג טיפול</th><th>תת סל מומלץ</th><th>החלטת הגשה</th><th>התקדמות</th></tr></thead>
+    <colgroup><col style="width:6%"><col style="width:28%"><col style="width:13%"><col style="width:12%"><col style="width:17%"><col style="width:16%"><col style="width:8%"></colgroup><thead><tr><th>מס׳</th><th>שם התוכנית</th><th>אישורים בתוקף</th><th>סוג טיפול</th><th>תת סל מומלץ</th><th>החלטה</th><th>התקדמות</th></tr></thead>
     <tbody>${items.length ? items.map(renderRow).join('') : '<tr><td colspan="7" class="gt-empty">אין תוכניות</td></tr>'}</tbody>
     </table></div>`;
 }
@@ -3533,19 +3536,34 @@ export async function mountGefenTender(root) {
       else { t.value = previous; t.disabled = false; }
       return;
     }
-    if (t.matches('[data-list-decision]')) {
-      const row = rows.find(r=>r.id===t.dataset.listDecision);
+    if (t.matches('[data-unscoped-decision]')) {
+      const row = rows.find(r=>r.id===t.dataset.unscopedDecision);
+      if (!row || !isAdmin() || busy || !unscopedDecisionOptions.some(([key])=>key===t.value)) { draw(); return; }
+      const previous = unscopedDecision(row);
+      t.disabled = true;
+      if (await saveViaRpc(row,setUnscopedDecision(row,t.value))) draw();
+      else { t.value=previous; t.disabled=false; }
+      return;
+    }
+    if (t.matches('[data-list-decision],[data-exception-status]')) {
+      const statusChange = t.hasAttribute('data-exception-status');
+      const row = rows.find(r=>r.id===(statusChange ? t.dataset.exceptionStatus : t.dataset.listDecision));
       const code = Number(t.dataset.decisionCode);
       const decision = t.value;
       if (!row || !isAdmin() || !isPreparationProgram(row) || busy) { draw(); return; }
-      const error = decisionError(rows,row,code,decision);
+      const association = (row.payload.associations || []).find(a=>+a.code===code);
+      const previous = decisionState(association);
+      const previousChoice = submissionChoice(association);
+      if (statusChange ? previousChoice!=='exception' || !exceptionStatusOptions.some(([key])=>key===decision) : !submissionChoiceOptions(rows,row,code).some(([key])=>key===decision)) { draw(); return; }
+      const next = statusChange ? decision : decision==='exception' ? (previousChoice==='exception'?previous:'exception_prepare') : decision;
+      const error = decisionError(rows,row,code,next);
       if (error) { draw(); setStatus(error,'warn'); return; }
-      const previous = decisionState((row.payload.associations || []).find(a=>+a.code===code));
-      if ((decision==='exception_sent' || decision==='exception_approved') && decision!==previous && !window.confirm(decision==='exception_sent'?'האם הבקשה הוגשה בפועל למשרד החינוך?':'האם התקבל אישור חריגה מפורש ממשרד החינוך ואתה מאשר לפתוח תיק הגשה?')) { draw(); return; }
-      if (['exception_sent','exception_approved'].includes(previous) && decision!==previous && !window.confirm('שינוי זה מעדכן תיעוד חריגה קיים. האם אתה מאשר?')) { draw(); return; }
+      if (statusChange && (next==='exception_sent' || next==='exception_approved') && next!==previous && !window.confirm(next==='exception_sent'?'האם הבקשה הוגשה בפועל למשרד החינוך?':'האם התקבל אישור חריגה מפורש ממשרד החינוך ואתה מאשר לפתוח תיק הגשה?')) { draw(); return; }
+      if (['exception_sent','exception_approved'].includes(previous) && next!==previous && !window.confirm('שינוי זה מעדכן תיעוד חריגה קיים. האם אתה מאשר?')) { draw(); return; }
       t.disabled = true;
-      if (await saveViaRpc(row,setDecision(row.payload,code,decision))) draw();
-      else { t.value = previous; t.disabled = false; }
+      const payload = statusChange ? setDecision(row.payload,code,next) : setSubmissionChoice(row.payload,code,decision);
+      if (await saveViaRpc(row,payload)) draw();
+      else { t.value = statusChange ? previous : previousChoice; t.disabled = false; }
       return;
     }
     if (t.matches('[data-list-basket],[data-list-sort]')) {
