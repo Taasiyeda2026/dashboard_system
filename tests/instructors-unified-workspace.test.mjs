@@ -60,6 +60,16 @@ test('constraints edit action is rendered only when editing is allowed', () => {
   assert.doesNotMatch(readonly, /data-edit-instructor-contact/);
 });
 
+test('bonus terms section renders only when admin terms are supplied', () => {
+  const row = { ...rows()[0], availability_rules: [], availability_exceptions: [], scheduling_profile: null };
+  assert.doesNotMatch(profileHtml(row, [], true, true), /בונוס|data-edit-instructor-bonus/);
+  const dom = new JSDOM(profileHtml(row, [], false, true, [], { mid_eligible: true, mid_amount: 300, end_eligible: false, end_amount: null }));
+  const text = dom.window.document.body.textContent.replace(/\s+/g, ' ');
+  assert.ok(dom.window.document.querySelector('[data-edit-instructor-bonus]'));
+  assert.match(text, /בונוס אמצע קורס\s*₪300/);
+  assert.match(text, /בונוס סיום קורס\s*לא זכאי/);
+});
+
 test('profile body omits the identity status area while preserving warnings, sections and actions', () => {
   const incomplete = {
     ...rows()[1], availability_rules: [{ weekday: 0, available: true, start_time: '13:30:00', end_time: '15:00:00' }],

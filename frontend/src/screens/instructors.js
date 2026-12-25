@@ -20,7 +20,14 @@ import {
 import { loadInstructorSeniorityData, saveInstructorContactDetails } from './instructor-contact-data.js';
 import {
   text, activeFlag, instructorCard, profileHtml, contactForm, constraintsForm, matchingForm
-} from './instructor-workspace-ui.js?v=20260930-blocked-authorities-catalog-v1';
+} from './instructor-workspace-ui.js?v=20261226-instructor-bonus-terms-v1';
+import {
+  bindInstructorBonusTermsForm,
+  instructorBonusTermsFormHtml,
+  loadInstructorBonusTerms,
+  readInstructorBonusTermsForm,
+  saveInstructorBonusTerms
+} from '../attendance-course-bonuses.js';
 import {
   bindInstructorsWorkspaceNav,
   instructorsWorkspaceHeaderHtml,
@@ -461,6 +468,7 @@ export const instructorsScreen = {
   bind({ root, data, state, rerender, api, ui, clearScreenDataCache }) {
     const rows = data?.rows || [];
     const canEdit = hasPermission(state?.user, 'manage_instructor_maintenance');
+    const canEditBonusTerms = state?.user?.role === 'admin';
     const employeeFilesAllowed = canViewEmployeeFiles(state?.user);
     const onboardingAllowed = canManageInstructorOnboarding(state?.user);
     state.instructorsWorkspace = state.instructorsWorkspace || { q: '', active: 'yes', assignment: '' };
@@ -527,9 +535,15 @@ export const instructorsScreen = {
       const activities = activitiesFor(data, row);
       const reopen = () => requestAnimationFrame(() => openProfile(row));
       const profileTitle = row.full_name && row.emp_id ? `${row.full_name} | ${row.emp_id}` : row.full_name || row.emp_id;
-      ui.openDrawer({ title: profileTitle, content: profileHtml(row, activities, canEdit, !!data?.scheduling?.loaded, data.courseOptions || []) });
+      let bonusTerms = null;
+      if (canEditBonusTerms && row.emp_id) {
+        try { bonusTerms = await loadInstructorBonusTerms(row.emp_id); }
+        catch (error) { showToast(String(error?.message || 'טעינת הבונוסים נכשלה'), 'error'); }
+      }
+      ui.openDrawer({ title: profileTitle, content: profileHtml(row, activities, canEdit, !!data?.scheduling?.loaded, data.courseOptions || [], bonusTerms) });
       requestAnimationFrame(() => {
         document.querySelector('[data-edit-instructor-contact]')?.addEventListener('click', () => openContact(row, reopen));
+        document.querySelector('[data-edit-instructor-bonus]')?.addEventListener('click', () => openBonusTerms(row, bonusTerms, reopen));
         document.querySelector('[data-edit-instructor-constraints]')?.addEventListener('click', () => openConstraints(row, reopen));
         document.querySelector('[data-edit-instructor-matching]')?.addEventListener('click', () => openMatching(row, reopen));
         document.querySelectorAll('[data-open-instructor-activity]').forEach((button) => button.addEventListener('click', () => { const hit = activities.find((item) => text(item.row_id || item.RowID || item.source_row_id) === text(button.dataset.openInstructorActivity)); if (hit) openActivity(hit); }));
@@ -617,6 +631,29 @@ export const instructorsScreen = {
         const status = modal?.querySelector('[data-instructor-form-status]');
         if (!payload.full_name) { status.textContent = 'יש להזין שם מלא.'; return; }
         try { button.disabled = true; const saved = await saveInstructorContactDetails(payload); Object.assign(row, payload, saved || {}); clearScreenDataCache?.(); ui.closeModal(); showToast('פרטי המדריך נשמרו', 'success', 1800); rerender(); reopen?.(); } catch (error) { status.textContent = `שגיאה: ${String(error?.message || '')}`; } finally { button.disabled = false; }
+      };
+    };
+
+    const openBonusTerms = (row, terms, reopen) => {
+      if (!canEditBonusTerms || !terms) return;
+      ui.closeDrawer?.();
+      ui.openModal({ title: `בונוסים — ${row.full_name || row.emp_id}`, content: instructorBonusTermsFormHtml(terms), actions: '<button type="button" class="ds-btn ds-btn--primary" data-save-instructor-bonus>שמירה</button><button type="button" class="ds-btn" data-ui-close-modal>ביטול</button>' });
+      const form = document.querySelector('[data-instructor-bonus-form]');
+      bindInstructorBonusTermsForm(form);
+      const button = document.querySelector('[data-save-instructor-bonus]');
+      button.onclick = async () => {
+        const status = form?.querySelector('[data-instructor-bonus-status]');
+        try {
+          button.disabled = true;
+          await saveInstructorBonusTerms(row.emp_id, readInstructorBonusTermsForm(form));
+          ui.closeModal();
+          showToast('הבונוסים נשמרו', 'success', 1800);
+          reopen?.();
+        } catch (error) {
+          if (status) status.textContent = String(error?.message || 'שמירת הבונוסים נכשלה.');
+        } finally {
+          button.disabled = false;
+        }
       };
     };
 
