@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { preparationRows, preparationAssociations, explicitSelection, explicitlySelected, exportScopes, currentApprovals, decisionState, setDecision, decisionCounts, decisionError, treatmentTypes, treatmentType, treatmentMetrics } from './preparation-plan.js';
+import { preparationRows, preparationAssociations, explicitSelection, explicitlySelected, exportScopes, currentApprovals, decisionState, setDecision, decisionCounts, decisionError, treatmentTypes, treatmentType, treatmentMetrics, programWorkTitle, registrationDecision, setRegistrationDecision } from './preparation-plan.js';
 const row=(id,number,associations=[],archive_2027=false)=>({id,kind:'program',title:id,payload:{number,associations,archive_2027}});
 test('approved plan has 19 distinct programs and six rights-only entries',()=>{
  const rows=preparationRows([]);
@@ -95,4 +95,32 @@ test('six treatment counters classify each candidate once, without including arc
  assert.equal(treatmentType(preparationRows([archive,p],true)[0]),'');
  assert.equal(treatmentMetrics(plan).reduce((sum,x)=>sum+x.count,0),25);
  assert.deepEqual(treatmentMetrics(preparationRows([])),treatmentMetrics(plan));
+});
+
+test('approved working names are independent from original titles and identifiers',()=>{
+ const names={'57651':'ממציאים בחלל – SPIN OFF','6089':'ביומימיקרי – טכנולוגיה בהשראת הטבע','53828':'ביומימיקרי מתקדם – הנדסה בהשראת הטבע','13990':'התנסות בתעשייה – מהכיתה אל לב התעשייה','53819':'סוכני AI ויישומי הבינה בתעשיות המחר','9545':'יסודות הבינה המלאכותית ויישומי GOOGLE','3604':'פורצות דרך – יזמות, העצמה, טכנולוגיה','46091':'רוקחים עולם – יזמות בתחום הפרמצבטיקה','57646':'NEW SPACE – מדע וטכנולוגיות חלל','75028':'ממציאים עם מיקרוביט','67867':'מנהיגות ירוקה','75021':'מפתחים עם ארדואינו','75031':'יוצרים בסקראץ׳','75024':'סודות האור – מדע וטכנולוגיה','75030':'מעבדת האפליקציות – APP LAB','27342':'מעבדת המשחקים – GAME LAB','960':'יזמות בתעשייה הדור הבא'};
+ for(const [id,name] of Object.entries(names)) {
+   const p=row('p-'+id,+id); assert.equal(programWorkTitle(p),name); assert.equal(p.title,'p-'+id);
+ }
+ assert.equal(preparationRows([row('p-67867',67867)],true)[0].title,'מנהיגות ירוקה');
+});
+test('9516 remains a separate registration with no LAB transfer or submission approval',()=>{
+ const p=row('p-9516',9516,[{code:112,questions:[{answer:'historical'}]}]);
+ const ai=row('p-new-ai-innovation-lab',null), space=row('p-new-space-innovation-lab',null);
+ const plan=preparationRows([p,ai,space]);
+ assert.equal(plan.find(x=>x.id==='9516').title,'עתידולוגיה, מפצחים את אתגרי העתיד');
+ assert.equal(plan.find(x=>x.id==='9516').group,'rights');
+ assert.equal(plan.find(x=>x.id===ai.id).title,'AI INNOVATION LAB');
+ assert.equal(plan.find(x=>x.id===space.id).title,'SPACE INNOVATION LAB');
+ assert.equal(registrationDecision(p),'');
+ for(const choice of ['convert','not_use','']) {
+  const next={...p,payload:setRegistrationDecision(p,choice)};
+  assert.equal(registrationDecision(next),choice);
+  assert.deepEqual(next.payload.associations,p.payload.associations);
+  assert.equal(next.payload.number,9516);
+  assert.deepEqual(preparationAssociations(next),[]);
+  assert.deepEqual(exportScopes(next,'selected'),[]);
+ }
+ assert.throws(()=>setRegistrationDecision(ai,'convert'));
+ assert.throws(()=>setRegistrationDecision(p,'regular'));
 });

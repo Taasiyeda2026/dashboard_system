@@ -1,4 +1,4 @@
-import { preparationRows, preparationEntry, preparationAssociations, preparationCodes, isPreparationProgram, explicitlySelected, explicitSelection, currentApprovals, decisionState, setDecision, decisionCounts, decisionError, treatmentTypes, treatmentType, treatmentMetrics } from '../gefen-tender/preparation-plan.js';
+import { preparationRows, preparationEntry, preparationAssociations, preparationCodes, isPreparationProgram, explicitlySelected, explicitSelection, currentApprovals, decisionState, setDecision, decisionCounts, decisionError, treatmentTypes, treatmentType, treatmentMetrics, programWorkTitle, registrationDecisionOptions, registrationDecision, setRegistrationDecision } from '../gefen-tender/preparation-plan.js';
 import { mountLibrary, attachQuestionFiles } from '../gefen-tender/document-library.js';
 import { renderMinistry, legend } from '../gefen-tender/ministry-ui.js';
 import { codes, collectMinistry, entries, revise, selectedCodes, visibleEntries, progress } from '../gefen-tender/ministry-records.js';
@@ -712,12 +712,13 @@ export async function mountGefenTender(root) {
       const options = [['','טרם הוחלט'],['not_submit','לא להגיש'],...(+code>=700 ? [['frame','לבחור מסגרת']] : [['regular','הגשה רגילה'], ...(!decisionError(rows,row,code,'exception_prepare') || current.startsWith('exception_') ? [['exception_prepare','להכין בקשת חריגה'],['exception_sent','בקשת חריגה נשלחה'],['exception_approved','חריגה אושרה ונבחרה']] : [])])];
       return `<div class="gt-decision-control">${chosenCodes.length>1?`<span>${code}</span>`:''}<select data-list-decision="${esc(row.id)}" data-decision-code="${code}" aria-label="החלטת הגשה ${esc(item.title)} · ${code}" ${!isAdmin()?'disabled':''}>${options.map(([value,label])=>`<option value="${value}"${value===current?' selected':''}>${label}</option>`).join('')}</select></div>`;
     }).join('') : '';
+    const reuseDecision = item.id==='9516' && row && !archive ? `<div class="gt-decision-control"><select data-registration-decision="${esc(row.id)}" aria-label="החלטת שימוש במזהה 9516" ${!isAdmin()?'disabled':''}>${registrationDecisionOptions.map(([value,label])=>`<option value="${value}"${value===registrationDecision(row)?' selected':''}>${label}</option>`).join('')}</select></div>` : '';
     return `<tr data-preparation-group="${esc(item.group)}" class="gt-decision-row">
       <td><bdi>${esc(number)}</bdi></td><td>${name}</td>
       <td>${approvals.map(a=>`<div>${esc(a)}</div>`).join('') || '—'}</td>
       <td>${esc(treatmentType(item) || '—')}</td>
       <td>${active ? item.codes.map(code=>`<div>${esc(code)} · ${esc(basketName(code))}</div>`).join('') || '—' : '—'}</td>
-      <td>${decisionHtml || '—'}</td>
+      <td>${reuseDecision || decisionHtml || '—'}</td>
       <td>${prep.map(a=>{
         const code = +a.code;
         if (!codes.includes(code)) return `<span>—</span>`;
@@ -925,7 +926,7 @@ export async function mountGefenTender(root) {
     return `<div class="gt-dossier-head">
       <div class="gt-dossier-head__main">
         <button type="button" class="gt-btn--ghost" data-list-back>${icon('chevR')}חזרה לרשימה</button>
-        <div class="gt-dossier-title"><strong>${esc(preparationEntry(row)?.title || row.title)}</strong>${p.number != null && p.number !== '' ? `<span class="gt-dossier-number">מס׳ ${esc(p.number)}</span>` : ''}</div>
+        <div class="gt-dossier-title"><strong>${esc(programWorkTitle(row))}</strong>${p.number != null && p.number !== '' ? `<span class="gt-dossier-number">מס׳ ${esc(p.number)}</span>` : ''}</div>
         <span class="gt-status" data-gt-status role="status" aria-live="polite"></span>
       </div>
       <div class="gt-dossier-head__actions">
@@ -3522,6 +3523,16 @@ export async function mountGefenTender(root) {
     if (rendering) return;
     const t = ev.target;
     if (t.closest('dialog')) return;
+    if (t.matches('[data-registration-decision]')) {
+      const row = rows.find(r=>r.id===t.dataset.registrationDecision);
+      const value = t.value;
+      if (!row || !isAdmin() || busy || !registrationDecisionOptions.some(([key])=>key===value)) { draw(); return; }
+      const previous = registrationDecision(row);
+      t.disabled = true;
+      if (await saveViaRpc(row,setRegistrationDecision(row,value))) draw();
+      else { t.value = previous; t.disabled = false; }
+      return;
+    }
     if (t.matches('[data-list-decision]')) {
       const row = rows.find(r=>r.id===t.dataset.listDecision);
       const code = Number(t.dataset.decisionCode);

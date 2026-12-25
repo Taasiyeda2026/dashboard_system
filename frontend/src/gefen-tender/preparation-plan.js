@@ -2,13 +2,13 @@
 export const preparationGroups = [
   { key: 'renewal', label: 'חידוש', items: [
     ['960', 'יזמות בתעשייה הדור הבא', [112], 'חריגה בעדיפות'],
-    ['46091', 'רוקחים עולם – יזמות בפרמצבטיקה', [112], 'רגיל · מותנה'],
+    ['46091', 'רוקחים עולם – יזמות בתחום הפרמצבטיקה', [112], 'רגיל · מותנה'],
     ['13990', 'התנסות בתעשייה – מהכיתה אל לב התעשייה', [112], 'רגיל · מותנה'],
     ['27342', 'מעבדת המשחקים – GAME LAB', [106], 'חריגה · מותנה'],
-    ['3604', 'צועדות קדימה', [116], 'רגיל · מותנה'],
+    ['3604', 'פורצות דרך – יזמות, העצמה, טכנולוגיה', [116], 'רגיל · מותנה'],
   ] },
   { key: 'refresh', label: 'ריענון ועדכון תוכן', items: [
-    ['9545', 'יסודות הבינה המלאכותית', [], 'שימור'],
+    ['9545', 'יסודות הבינה המלאכותית ויישומי GOOGLE', [], 'שימור'],
     ['53819', 'סוכני AI ויישומי הבינה בתעשיות המחר', [], 'שימור'],
     ['6089', 'ביומימיקרי – טכנולוגיה בהשראת הטבע', [105], 'חריגה · מותנה'],
     ['53828', 'ביומימיקרי מתקדם – הנדסה בהשראת הטבע', [105], 'רגיל · מותנה'],
@@ -30,7 +30,7 @@ export const preparationGroups = [
   { key: 'rights', label: 'מיצוי אישורים ומזהים בלבד', items: [
     ['2639', 'יזמות דיגיטלית IOT', []],
     ['9546', 'Ready Skills Go', []],
-    ['9516', 'עתידולוגיה', []],
+    ['9516', 'עתידולוגיה, מפצחים את אתגרי העתיד', []],
     ['46226', 'קלכלית', []],
     ['14139', 'לצעוד קדימה 4.0', []],
     ['958', 'רוקחים עולם', []],
@@ -39,11 +39,25 @@ export const preparationGroups = [
 export const programIdentity = row => String(row?.payload?.number || row?.id || '');
 const items = preparationGroups.flatMap(group => group.items.map(([id,title,codes,route]) => ({id,title,codes,route:route || '',group:group.key,label:group.label})));
 export const preparationEntry = row => items.find(item => item.id === programIdentity(row));
+// Approved display names never overwrite the original ministry record.
+const archivedWorkTitles = {'67867':'מנהיגות ירוקה'};
+export const programWorkTitle = row => preparationEntry(row)?.title || archivedWorkTitles[programIdentity(row)] || row?.title || '';
+// A decision about reusing a registration is not a submission or an approval.
+export const registrationDecisionOptions = [['','טרם הוחלט'],['convert','הסבה'],['not_use','לא להשתמש']];
+export function registrationDecision(row) {
+  if (programIdentity(row)!=='9516') return '';
+  const value = row?.payload?.registration_decision_2027;
+  return registrationDecisionOptions.some(([key])=>key===value) ? value : '';
+}
+export function setRegistrationDecision(row, value) {
+  if (programIdentity(row)!=='9516' || !registrationDecisionOptions.some(([key])=>key===value)) throw Error('החלטה לא תקינה');
+  return {...row.payload, registration_decision_2027:value};
+}
 export const isPreparationProgram = row => Boolean(preparationEntry(row) && preparationEntry(row).group !== 'rights');
 export function preparationRows(rows, archived = false) {
   const programs = rows.filter(row => row.kind === 'program');
   if (archived) return programs.filter(row => !isPreparationProgram(row) && preparationEntry(row)?.group !== 'rights').map(row => ({
-    id: programIdentity(row), title: row.title, codes: [], group: 'archive', label: 'ללא טיפול וארכיון', row
+    id: programIdentity(row), title: programWorkTitle(row), codes: [], group: 'archive', label: 'ללא טיפול וארכיון', row
   }));
   return items.map(item => {
     const matching = programs.filter(row => programIdentity(row) === item.id);
