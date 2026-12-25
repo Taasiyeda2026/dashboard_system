@@ -69,6 +69,27 @@ export function preparationRows(rows, archived = false) {
     return {...item, row: matching.length === 1 ? matching[0] : null, conflict: matching.length > 1};
   });
 }
+// A presentation-only family: existing BIO dossiers and the two independent new LABs.
+// Keep original names, treatment categories, IDs and proposal decisions intact.
+export const innovationLabTracks = Object.freeze({
+  '6089':'BIO',
+  '53828':'BIO ADVANCED',
+  'p-new-space-innovation-lab':'SPACE',
+  'p-new-ai-innovation-lab':'AI'
+});
+export function innovationLabSections(sortedItems) {
+  const familyIds=Object.keys(innovationLabTracks).sort((a,b)=>['6089','53828','p-new-space-innovation-lab','p-new-ai-innovation-lab'].indexOf(a)-['6089','53828','p-new-space-innovation-lab','p-new-ai-innovation-lab'].indexOf(b));
+  const family=familyIds.map(id=>sortedItems.find(item=>item.id===id && item.group!=='archive')).filter(Boolean);
+  const sections=[];
+  let inserted=false;
+  for (const item of sortedItems) {
+    if (family.includes(item)) {
+      if (!inserted) sections.push({family:'INNOVATION LAB',items:family});
+      inserted=true;
+    } else sections.push({family:'',items:[item]});
+  }
+  return sections;
+}
 // Treatment is a planning category, not an approval or a submission decision.
 export const treatmentTypes = ['הגשה חדשה','חידוש אישור','עדכון תוכן','החזרה לפעילות','עדכון אישור','שיפור אישור'];
 export function treatmentType(item) {
