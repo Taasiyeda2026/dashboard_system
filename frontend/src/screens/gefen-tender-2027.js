@@ -1308,7 +1308,7 @@ export async function mountGefenTender(root) {
               <select data-pexp-id="${esc(r.id)}" data-pexp-field="program_id">
                 <option value="">—</option>
                 ${rows.filter((pr) => pr.kind === 'program' && (!isHiddenTenderProgram(pr) || pr.id === r.program_id)).map((pr) =>
-                  `<option value="${esc(pr.id)}"${pr.id === r.program_id ? ' selected' : ''}>${esc(pr.title)}</option>`).join('')}
+                  `<option value="${esc(pr.id)}"${pr.id === r.program_id ? ' selected' : ''}>${esc(isHiddenTenderProgram(pr) ? 'רישום היסטורי' : pr.title)}</option>`).join('')}
               </select>
             </td>
             <td><select data-pexp-id="${esc(r.id)}" data-pexp-field="role">
