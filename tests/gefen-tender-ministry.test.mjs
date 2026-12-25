@@ -16,7 +16,7 @@ import {
 import { groupAssessment } from '../frontend/src/gefen-tender/ministry-stem.js';
 import { packageFiles, currentExcel } from '../frontend/src/gefen-tender/ministry-export.js';
 
-test('144 source positions, hidden labels, limits and conditional STEM', () => {
+test('144 source positions, limits and conditional STEM', () => {
   assert.deepEqual(
     codes.map((c) => ministryQuestions(c).length),
     [45, 42, 42, 6, 9],
@@ -27,7 +27,7 @@ test('144 source positions, hidden labels, limits and conditional STEM', () => {
         .filter((q) => q.unknown)
         .map((q) => q.id),
     ),
-    ['105.39', '114.33'],
+    [],
   );
   assert.deepEqual(
     entries({}, 709)
@@ -208,4 +208,19 @@ test('105 and 114 portal screenshots: exact chapter counts, document positions, 
     assert.equal(entries(p,code)[stem-1].conditionalRequired,true);
     assert.equal(entries(p,code)[stem-1].gap,'חסר');
   }
+});
+
+
+test('all special-exposure questions retain regular controls and no re-verification flags', () => {
+  for (const code of [105,112,114]) {
+    const qs=ministryQuestions(code).filter(q=>q.chapter==='חשיפות מיוחדות');
+    assert.equal(qs.length,13);
+    assert.ok(qs.every(q=>q.required&&!q.unknown&&q.type!=='unknown'));
+    const html=renderMinistry({id:'p-test',payload:{}},[],code,s=>String(s??''),true);
+    assert.ok(!html.includes('נוסח מוסתר בצילומים'));
+    const section=html.slice(html.indexOf('class="gt-ministry-chapter-heading">חשיפות מיוחדות'));
+    assert.ok(!section.includes('אפשרויות התפריט לא אומתו'));
+  }
+  assert.equal(ministryQuestions(105)[38].key,'inflatable');
+  assert.equal(ministryQuestions(114)[32].key,'combat');
 });
