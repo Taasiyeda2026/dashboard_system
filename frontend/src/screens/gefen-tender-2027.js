@@ -1,4 +1,4 @@
-import { preparationGroups, preparationRows, preparationEntry, preparationAssociations, preparationCodes, isPreparationProgram, explicitlySelected, explicitSelection } from '../gefen-tender/preparation-plan.js';
+import { preparationGroups, preparationRows, preparationEntry, preparationAssociations, preparationCodes, isPreparationProgram, explicitlySelected, explicitSelection, currentApprovals } from '../gefen-tender/preparation-plan.js';
 import { mountLibrary, attachQuestionFiles } from '../gefen-tender/document-library.js';
 import { renderMinistry, legend } from '../gefen-tender/ministry-ui.js';
 import { codes, collectMinistry, entries, revise, selectedCodes, visibleEntries, progress } from '../gefen-tender/ministry-records.js';
@@ -591,10 +591,10 @@ export async function mountGefenTender(root) {
     const live = plan.filter(item => item.row);
     const decisions = live.flatMap(item => (item.row.payload.associations || []).filter(explicitlySelected).map(a=>({row:item.row,association:a})));
     const prep = live.flatMap(item => preparationAssociations(item.row).filter(a=>codes.includes(+a.code)).map(a=>currentAssessment(a,item.row.payload)));
-    const metrics = {programs: plan.length, requiredPrograms: live.length, required: decisions.filter(x=>+x.association.code<700).length, inProgress: prep.filter(a=>a.started&&!a.complete).length, completed: prep.filter(a=>a.complete).length, gaps: plan.length-live.length};
+    const metrics = {programs: plan.length, requiredPrograms: new Set(decisions.map(x=>x.row.id)).size, required: decisions.filter(x=>+x.association.code<700).length, inProgress: prep.filter(a=>a.started&&!a.complete).length, completed: prep.filter(a=>a.complete).length, gaps: plan.length-live.length};
     const latest = Math.max(0, ...rows.map((r) => Date.parse(r.updated_at) || 0));
     const scores = [
-      ['תוכניות להכנה', metrics.programs], ['תיקים קיימים', metrics.requiredPrograms],
+      ['תוכניות לבחינה', metrics.programs], ['תוכניות שנבחרו', metrics.requiredPrograms],
       ['הגשות שנבחרו', metrics.required], ['שאלונים בתהליך', metrics.inProgress],
       ['שאלונים הושלמו', metrics.completed], ['תיקים חסרים', metrics.gaps]
     ];
@@ -695,13 +695,13 @@ export async function mountGefenTender(root) {
   function programList() {
   const all = preparationRows(rows, archive);
   const collator = new Intl.Collator('he', { numeric: true });
-  const scopes = item => item.row && !archive ? preparationAssociations(item.row) : item.codes.map(code => ({code}));
+  const scopes = item => [...new Set([...item.codes, ...currentApprovals(item.row).map(a=>+a.code), ...preparationCodes(item.row)])].map(code=>({code}));
   const baskets = [...new Set(all.flatMap(item => scopes(item).map(a => +a.code)))].sort((a,b)=>a-b);
   const items = all.filter(item => !listBasket || scopes(item).some(a => String(a.code) === listBasket));
   const byTitle = (a,b) => collator.compare(a.title,b.title);
   const comparators = {number:(a,b)=>collator.compare(a.id,b.id), title:byTitle,
     basket:(a,b)=>(scopes(a)[0]?.code || 0)-(scopes(b)[0]?.code || 0),
-    status:(a,b)=>Number(Boolean(a.row))-Number(Boolean(b.row))};
+    status:(a,b)=>collator.compare(a.label,b.label)};
   items.sort((a,b)=>(comparators[listSort] || comparators.number)(a,b)||byTitle(a,b));
   const renderRow = item => {
     const row = item.row;
@@ -709,32 +709,32 @@ export async function mountGefenTender(root) {
     const active = !archive && item.group !== 'rights';
     const number = item.id.startsWith('p-new-') ? '—' : item.id;
     const name = row ? `<button type="button" class="gt-text-action gt-program-name" data-select="${esc(row.id)}" data-submission-code="0">${esc(item.title)}</button>` : esc(item.title);
-    const approvals = actual.filter(a=>a.status==='בתוקף').map(a=>`${a.code} · ${a.validity || 'תוקף לא צוין'}`);
-    const prep = active && row ? scopes(item).filter(a=>!listBasket || String(a.code)===listBasket) : [];
-    const choices = actual.filter(explicitlySelected).map(a=>a.code);
-    return `<tr data-preparation-group="${esc(item.group)}">
+    const approvals = currentApprovals(row).map(a=>`${a.code} · ${a.validity || 'תוקף לא צוין'}`);
+    const prep = active && row ? preparationAssociations(row).filter(a=>!listBasket || String(a.code)===listBasket) : [];
+    const choices = active ? actual.filter(explicitlySelected).map(a=>a.code) : [];
+    return `<tr data-preparation-group="${esc(item.group)}" class="gt-decision-row">
       <td><bdi>${esc(number)}</bdi></td><td>${name}</td>
-      <td>${active ? esc(item.codes.join(' · ') || 'טרם נקבע') : '—'}</td>
-      <td>${esc(approvals.join(' / ') || '—')}</td>
-      <td>${!row ? item.conflict ? 'כפילות רשומות לבדיקה' : 'חסר תיק בממשק' : active ? 'להכנה' : item.group==='rights' ? 'מיצוי בלבד' : 'ללא טיפול'}</td>
+      <td>${approvals.map(a=>`<div>${esc(a)}</div>`).join('') || '—'}</td>
+      <td>${esc(item.id==='960' ? 'החזרה לפעילות' : item.id==='27342' ? 'החזרה לפעילות' : item.id==='3604' ? 'חידוש מותנה' : item.label)}</td>
+      <td>${active ? esc(item.codes.join(' · ') || '—') : '—'}</td>
+      <td>${active ? esc(item.route || '—') : '—'}</td>
+      <td>${active ? esc(choices.length ? 'נבחר: '+choices.join(' · ') : 'טרם הוחלט') : '—'}</td>
       <td>${prep.map(a=>{
         const code = +a.code;
         if (!codes.includes(code)) return `<span>${code} · נדרש אימות תבנית</span>`;
         const result = currentAssessment(a,row.payload);
         return `<div><button type="button" class="gt-text-action gt-association-progress" data-goto-submission="${esc(row.id)}" data-submission-code="${code}">${code} · ${result.filled}/${result.total || 0}</button></div>`;
-      }).join('') || '—'}</td>
-      <td>${active ? esc(choices.join(' · ') || 'טרם הוחלט') : '—'}</td>
-      <td>${active && item.id==='960' ? 'חריגה בעדיפות' : '—'}</td></tr>`;
+      }).join('') || '—'}</td></tr>`;
   };
   const groups = archive ? [{key:'archive',label:'ללא טיפול וארכיון'}] : preparationGroups;
   return `<div class="gt-toolbar gt-list-toolbar">
     <button type="button" data-archive>${archive ? 'חזרה לתוכניות להכנה' : 'תוכניות מחוץ לרשימה הפעילה'}</button>
-    <p class="gt-result-count" role="status">${items.length} רשומות בתצוגה · הכנה אינה בחירה להגשה</p>
+    <p class="gt-result-count" role="status">${items.length} רשומות בתצוגה · המלצה אינה החלטת הגשה</p>
     <label><span class="gt-filter-label">תת סל</span> <select data-list-basket><option value="">כל תתי הסלים</option>${baskets.map(code=>`<option value="${code}"${String(code)===listBasket?' selected':''}>${code} · ${esc(BASKETS[code]||'')}</option>`).join('')}</select></label>
-    <label><span class="gt-filter-label">מיון לפי</span> <select data-list-sort>${[['number','מספר תוכנית'],['title','שם התוכנית'],['basket','תת סל'],['status','מצב תיק']].map(([key,label])=>`<option value="${key}"${key===listSort?' selected':''}>${label}</option>`).join('')}</select></label>
+    <label><span class="gt-filter-label">מיון לפי</span> <select data-list-sort>${[['number','מספר תוכנית'],['title','שם התוכנית'],['basket','תת סל'],['status','סוג טיפול']].map(([key,label])=>`<option value="${key}"${key===listSort?' selected':''}>${label}</option>`).join('')}</select></label>
     <button type="button" data-chat-import>קליטה מ־ChatGPT</button></div>
     <div class="gt-overflow gt-overflow--natural gt-program-list-wrap"><table class="gt-table gt-program-table">
-    <thead><tr><th>מס׳</th><th>שם התוכנית</th><th>תתי סלים מוצעים להכנה</th><th>אישורים בתוקף</th><th>מצב תיק</th><th>התקדמות הכנה</th><th>החלטת הגשה</th><th>הערה</th></tr></thead>
+    <colgroup><col style="width:7%"><col style="width:25%"><col style="width:15%"><col style="width:13%"><col style="width:10%"><col style="width:10%"><col style="width:10%"><col style="width:10%"></colgroup><thead><tr><th>מס׳</th><th>שם התוכנית</th><th>אישורים בתוקף</th><th>סוג טיפול</th><th>תת סל מומלץ</th><th>מסלול מוצע</th><th>החלטת הגשה</th><th>התקדמות הכנה</th></tr></thead>
     ${groups.map(group=>{const list=items.filter(item=>item.group===group.key);return list.length?`<tbody class="gt-submission-group"><tr class="gt-submission-group-heading"><th colspan="8" scope="rowgroup">${esc(group.label)} · ${list.length}</th></tr>${list.map(renderRow).join('')}</tbody>`:'';}).join('')}
     </table></div>`;
 }
@@ -884,7 +884,7 @@ export async function mountGefenTender(root) {
   }
 
   function preparationReadiness(row) {
-    const associations = preparationAssociations(row).filter(a=>codes.includes(+a.code)).map(a=>({...a,submission_selected:true}));
+    const associations = preparationAssociations(row).filter(a=>codes.includes(+a.code));
     return workspaceReadiness({...row,payload:{...row.payload,associations}},rows);
   }
 
@@ -895,6 +895,7 @@ export async function mountGefenTender(root) {
     const sections = [['details','פרטי התוכנית'],['baskets','תתי סלים'],['frames','מסגרות'],['stem','STEM']];
     const preparing = isPreparationProgram(row);
     const selected = preparing ? preparationCodes(row).filter(c=>codes.includes(c)) : [];
+    if (ministryCode === 'stem' ? !selected.some(c=>c===105||c===114) : ministryCode && !selected.includes(+ministryCode)) ministryCode = null;
     const readiness = preparationReadiness(row);
     const stage = educationStage(p) || 'שלב חינוך חסר';
     const area = ['knowledge', 'historical'].includes(programSub) ? 'documents' : programSub;
@@ -2683,8 +2684,8 @@ export async function mountGefenTender(root) {
     if (['questionnaires','ministry','baskets','frames','stem'].includes(programSub)) {
       mainSection = stem || area === 'stem' || Number(code) === 706 ? 'stem'
         : area === 'frames' || Number(code) >= 700 ? 'frames' : 'baskets';
-      const allowed = (isPreparationProgram(row) ? preparationCodes(row).filter(c=>codes.includes(c)) : selectedCodes(row.payload)).filter(c => mainSection === 'frames' ? c >= 700 : c < 700);
-      ministryCode = mainSection === 'stem' ? 'stem' : allowed.includes(Number(code)) ? Number(code) : allowed[0] || null;
+      const allowed = preparationCodes(row).filter(c=>codes.includes(c)).filter(c => mainSection === 'frames' ? c >= 700 : c < 700);
+      ministryCode = mainSection === 'stem' ? (allowed.some(c=>c===105||c===114) ? 'stem' : null) : allowed.includes(Number(code)) ? Number(code) : allowed[0] || null;
       programSub = 'ministry';
     }
     stemMode = false;

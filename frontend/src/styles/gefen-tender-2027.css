@@ -2260,3 +2260,26 @@ dialog.gt-work-dialog::backdrop {
 @container(max-width:680px) {
   .gt .gt-program-table tr[data-submission-row] { height: auto; }
 }
+
+/* Gefen decision list: compact table, no notes column, consistent type. */
+.gt .gt-program-table tr.gt-decision-row > td { padding: 5px 7px; vertical-align: middle; font-weight: 400; }
+.gt .gt-program-table tr.gt-decision-row { height: 34px; }
+.gt .gt-program-table tr.gt-decision-row :is(button,bdi,span) { font-weight: 400; font-size: inherit; line-height: inherit; }
+.gt .gt-program-table tr.gt-decision-row td:nth-child(2) { text-align: start; }
+.gt .gt-program-table tr.gt-decision-row td:nth-child(3) { font-variant-numeric: tabular-nums; }
+.gt .gt-program-table tr.gt-decision-row td:nth-child(8) .gt-association-progress { justify-content: center; }
+.gt .gt-program-table tr.gt-decision-row td:nth-child(1) { white-space: nowrap; }
+@container(max-width:680px) {
+  .gt .gt-program-table tr.gt-decision-row { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 3px; padding: 6px; height: auto; border-bottom: 1px solid var(--gt-border); }
+  .gt .gt-program-table tr.gt-decision-row td { display: block; text-align: start; min-width: 0; border: 0; padding: 3px; }
+  .gt .gt-program-table tr.gt-decision-row td:nth-child(2), .gt .gt-program-table tr.gt-decision-row td:nth-child(3) { grid-column: 1 / -1; }
+  .gt .gt-program-table tr.gt-decision-row td::before { display: block; color: var(--gt-faint); font-size: 10px; margin-bottom: 2px; }
+  .gt .gt-program-table tr.gt-decision-row td:nth-child(1)::before { content: "מס׳"; }
+  .gt .gt-program-table tr.gt-decision-row td:nth-child(2)::before { content: "שם התוכנית"; }
+  .gt .gt-program-table tr.gt-decision-row td:nth-child(3)::before { content: "אישורים בתוקף"; }
+  .gt .gt-program-table tr.gt-decision-row td:nth-child(4)::before { content: "סוג טיפול"; }
+  .gt .gt-program-table tr.gt-decision-row td:nth-child(5)::before { content: "תת סל מומלץ"; }
+  .gt .gt-program-table tr.gt-decision-row td:nth-child(6)::before { content: "מסלול מוצע"; }
+  .gt .gt-program-table tr.gt-decision-row td:nth-child(7)::before { content: "החלטת הגשה"; }
+  .gt .gt-program-table tr.gt-decision-row td:nth-child(8)::before { content: "התקדמות הכנה"; }
+}
