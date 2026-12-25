@@ -102,6 +102,29 @@ const confirmed112 = {
   28: { attachment: 'אפשרי', attachmentDescription: 'פירוט מוסדות וארגונים ופרטי אנשי קשר' },
   29: { attachment: 'חובה', attachmentDescription: 'שלוש המלצות מארגונים שונים מארבע השנים האחרונות, על דף רשמי ובחתימת הממליץ' },
 };
+// Verified from the 25 December 2026 portal screenshots.
+const attachmentDescriptions = {
+  fit: 'מסמך התאמה ורלוונטיות לתת הסל',
+  authors: 'אסמכתאות לגופים שפיתחו את התכנים',
+  supporting: 'מסמכים התומכים בעמידה בדרישות תת הסל',
+  stem: 'מסמך עמידה בקריטריוני STEM ככל שנדרש',
+  syllabus: 'סילבוס בתבנית הרשמית, נפרד לכל שלב גיל רלוונטי',
+  evaluation: 'מסמך מדידה והערכה',
+  developers: 'טופס ניסיון מפתחים וקורות חיים במסך מפעילי תוכנית',
+  operators: 'טופס ניסיון מפעילים וקורות חיים במסך מפעילי תוכנית',
+  editor: 'אסמכתאות לעורך המדעי; יש לוודא עמידה בתנאי הסף',
+  institutes: 'פירוט מוסדות וארגונים ופרטי אנשי קשר',
+  recommendations: 'שלוש המלצות מארגונים שונים מארבע השנים האחרונות, על דף רשמי ובחתימת הממליץ',
+};
+const confirmed105 = {
+  1: { label: fields.domain + ' תחומי מדע' },
+  17: { meetingMenu: true },
+  23: { label: 'מהם מדדי ההערכה הכמותיים והאיכותניים שיבואו לידי ביטוי בתוכנית (במהלך הפעלתה ובסיומה)?' },
+};
+const confirmed114 = {
+  15: { meetingMenu: true },
+  22: { label: 'מהם מדדי ההערכה הכמותיים והאיכותניים שיבואו לידי ביטוי בתוכנית (במהלך הפעלתה ובסיומה)?' },
+};
 const ends = {
   105: [12, 25, 29, 31, 32, 45],
   112: [11, 23, 26, 28, 29, 42],
@@ -156,13 +179,14 @@ export function ministryQuestions(code) {
               ? 'menu'
               : 'text',
       attachment: unknown ? '' : attachment,
-      required: !['supporting', 'private'].includes(key),
+      required: !['supporting', 'private', 'stem'].includes(key),
+      ...([105, 114].includes(+code) && attachmentDescriptions[key] ? { attachmentDescription: attachmentDescriptions[key] } : {}),
       limit: unknown ? null : limit,
       words: key === 'theory' ? 70 : null,
       template: { developers: 159, operators: 160, materials: 16, plan: 32, syllabus: +code === 112 ? 174 : null }[
         key
       ],
-      ...(+code === 112 ? confirmed112[n] : {}),
+      ...(+code === 112 ? confirmed112[n] : +code === 105 ? confirmed105[n] : +code === 114 ? confirmed114[n] : {}),
     };
   });
 }
