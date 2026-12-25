@@ -2,17 +2,18 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { preparationRows, preparationAssociations, explicitSelection, explicitlySelected, exportScopes, currentApprovals, decisionState, setDecision, decisionCounts, decisionError, treatmentTypes, treatmentType, treatmentMetrics, programWorkTitle, registrationDecision, setRegistrationDecision, submissionChoice, submissionChoiceOptions, setSubmissionChoice, unscopedDecision, setUnscopedDecision, recommendedScopeGroups, recommendedScope, recommendedSubmissionCodes, setRecommendedScope, hasHistoricalStem, isDecisionLocked, canLockDecision, setDecisionLock, isHiddenTenderProgram } from './preparation-plan.js';
 const row=(id,number,associations=[],archive_2027=false)=>({id,kind:'program',title:id,payload:{number,associations,archive_2027}});
-test('working plan shows 19 distinct programs and three rights-only entries',()=>{
+test('working plan shows 18 distinct programs and three rights-only entries',()=>{
  const rows=preparationRows([]);
- assert.equal(rows.filter(x=>x.group!=='rights').length,19);
+ assert.equal(rows.filter(x=>x.group!=='rights').length,18);
  assert.equal(rows.filter(x=>x.group==='rights').length,3);
- assert.equal(new Set(rows.map(x=>x.id)).size,22);
+ assert.equal(new Set(rows.map(x=>x.id)).size,21);
 });
 test('renaming and archive flags do not duplicate or substitute identities',()=>{
  const old=row('p-67861',67861), google=row('p-new-google-ai',null), bio=row('p-new-bio-advanced-innovation-lab',null,[],true);
  const active=preparationRows([old,google,bio]);
  assert.equal(active.find(x=>x.id==='3604').row,null);
- assert.equal(active.find(x=>x.id===google.id).row,google);
+ assert.equal(active.some(x=>x.id===google.id),false);
+ assert.equal(isHiddenTenderProgram(google),true);
  assert.equal(active.some(x=>x.id===bio.id),false);
  assert.deepEqual(preparationRows([old,google,bio],true).map(x=>x.id),['67861',bio.id]);
 });
@@ -88,12 +89,12 @@ test('six treatment counters classify each candidate once, without including arc
  const p=row('p-960',960,[{code:112,submission_selected:true}]);
  const plan=preparationRows([archive,p]);
  assert.deepEqual(treatmentMetrics(plan).map(x=>x.label),treatmentTypes);
- assert.deepEqual(treatmentMetrics(plan).map(x=>x.count),[8,3,5,2,3,1]);
+ assert.deepEqual(treatmentMetrics(plan).map(x=>x.count),[7,3,5,2,3,1]);
  assert.equal(treatmentType(plan.find(x=>x.id==='3604')),'חידוש אישור');
  assert.equal(treatmentType(plan.find(x=>x.id==='p-new-ai-innovation-lab')),'הגשה חדשה');
  assert.equal(treatmentType(plan.find(x=>x.id==='2639')),'עדכון אישור');
  assert.equal(treatmentType(preparationRows([archive,p],true)[0]),'');
- assert.equal(treatmentMetrics(plan).reduce((sum,x)=>sum+x.count,0),22);
+ assert.equal(treatmentMetrics(plan).reduce((sum,x)=>sum+x.count,0),21);
  assert.deepEqual(treatmentMetrics(preparationRows([])),treatmentMetrics(plan));
 });
 
@@ -227,4 +228,17 @@ test('hidden registrations are excluded from both list views and 57651 is an app
  assert.deepEqual(preparationAssociations(space),[]);
  assert.deepEqual(currentApprovals(space).map(a=>a.code),[112,706]);
  assert.deepEqual(records,before);
+});
+
+test('removed Google AI record is only a nonselectable technical source, not a proposal',()=>{
+ const source=row('p-new-google-ai',null,[{code:112,submission_decision:'regular',submission_selected:true},{code:706,questions:[{id:'706.1',label:'template'}]}]);
+ const before=structuredClone(source);
+ assert.ok(isHiddenTenderProgram(source));
+ for (const archive of [false,true]) assert.ok(preparationRows([source],archive).every(item=>item.id!==source.id));
+ assert.deepEqual(preparationAssociations(source),[]);
+ assert.deepEqual(exportScopes(source,'selected'),[]);
+ assert.equal(decisionCounts([source]).regular,0);
+ assert.equal(canLockDecision(source),false);
+ assert.throws(()=>setRecommendedScope(source,'112'));
+ assert.deepEqual(source,before);
 });
