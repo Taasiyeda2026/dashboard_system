@@ -1,4 +1,4 @@
-import { preparationRows, preparationEntry, preparationAssociations, preparationCodes, isPreparationProgram, explicitlySelected, explicitSelection, currentApprovals, decisionState, setDecision, decisionCounts, decisionError, treatmentTypes, treatmentType, treatmentMetrics, programWorkTitle, registrationDecisionOptions, registrationDecision, setRegistrationDecision, submissionChoice, submissionChoiceOptions, setSubmissionChoice, exceptionStatusOptions, unscopedDecisionOptions, unscopedDecision, setUnscopedDecision, recommendedScopeGroups, recommendedScope, recommendedSubmissionCodes, setRecommendedScope, hasHistoricalStem, isDecisionLocked, canLockDecision, setDecisionLock } from '../gefen-tender/preparation-plan.js';
+import { preparationRows, preparationEntry, preparationAssociations, preparationCodes, isPreparationProgram, explicitlySelected, explicitSelection, currentApprovals, decisionState, setDecision, decisionCounts, decisionError, treatmentTypes, treatmentType, treatmentMetrics, programWorkTitle, registrationDecisionOptions, registrationDecision, setRegistrationDecision, submissionChoice, submissionChoiceOptions, setSubmissionChoice, exceptionStatusOptions, unscopedDecisionOptions, unscopedDecision, setUnscopedDecision, recommendedScopeGroups, recommendedScope, recommendedSubmissionCodes, setRecommendedScope, hasHistoricalStem, isDecisionLocked, canLockDecision, setDecisionLock, isHiddenTenderProgram } from '../gefen-tender/preparation-plan.js';
 import { mountLibrary, attachQuestionFiles } from '../gefen-tender/document-library.js';
 import { renderMinistry, legend } from '../gefen-tender/ministry-ui.js';
 import { codes, collectMinistry, entries, revise, selectedCodes, visibleEntries, progress } from '../gefen-tender/ministry-records.js';
@@ -754,7 +754,7 @@ export async function mountGefenTender(root) {
     const items = showUnassigned ? unassigned : [...(p.knowledge_items || []), ...histItems];
     const legacy = (p.associations || []).filter(a => (a.questions || []).length || Number(a.code) === 706 || a.status === 'היסטורי' || a.status === 'לא נכלל בהגשה');
     const archive = showUnassigned || !legacy.length ? '' : `<details class="gt-panel" data-historical-associations><summary>שיוכים ושאלונים היסטוריים (${legacy.length})</summary>${legacy.map(a => `<details><summary>${esc(a.code)} · ${esc(BASKETS[a.code] || '')} · ${esc(a.validity || '—')}</summary>${(a.questions || []).map(q => `<p><strong>${esc(q.label || q.id)}</strong></p><div style="white-space:pre-wrap">${esc([answerText(q.answer), answerText(q.answer_extra)].filter(Boolean).join('\n'))}</div>`).join('')}</details>`).join('')}</details>`;
-    const programOptions = rows.filter((r) => r.kind === 'program')
+    const programOptions = rows.filter((r) => r.kind === 'program' && !isHiddenTenderProgram(r))
       .map((r) => `<option value="${esc(r.id)}">${esc(r.title)}</option>`).join('');
 
     const programAnswers = buildSubmissionAnswers(get() || {});
@@ -1307,7 +1307,7 @@ export async function mountGefenTender(root) {
             <td>
               <select data-pexp-id="${esc(r.id)}" data-pexp-field="program_id">
                 <option value="">—</option>
-                ${rows.filter((pr) => pr.kind === 'program').map((pr) =>
+                ${rows.filter((pr) => pr.kind === 'program' && (!isHiddenTenderProgram(pr) || pr.id === r.program_id)).map((pr) =>
                   `<option value="${esc(pr.id)}"${pr.id === r.program_id ? ' selected' : ''}>${esc(pr.title)}</option>`).join('')}
               </select>
             </td>
@@ -1421,7 +1421,7 @@ export async function mountGefenTender(root) {
       </div>` : ''}
       <div class="gt-panel">
         <div class="gt-toolbar"><strong>תבניות וטפסים</strong>
-          <label>תוכנית להפקה <select data-export-program><option value="">בחירה</option>${rows.filter((item) => item.kind === 'program').map((item) =>
+          <label>תוכנית להפקה <select data-export-program><option value="">בחירה</option>${rows.filter((item) => item.kind === 'program' && !isHiddenTenderProgram(item)).map((item) =>
             `<option value="${esc(item.id)}"${item.id === exportProgramId ? ' selected' : ''}>${esc(item.title)}</option>`).join('')}</select></label>
           <button type="button" data-export-dialog${exportProgramId ? '' : ' disabled'}>הפקת מסמכים</button>
         </div>
@@ -1800,7 +1800,7 @@ export async function mountGefenTender(root) {
     });
     const library = root.querySelector('[data-library]');
     if (library) mountLibrary(library, {
-      rows, esc, programId: tab === 'documents' ? '' : selected,
+      rows: rows.filter(r=>!isHiddenTenderProgram(r)), esc, programId: tab === 'documents' ? '' : selected,
       rpc: (name, args) => supabase.rpc(name, args), download: downloadFormBytes
     });
     setStatus(statusMessage || (get()?.kind === 'program' ? 'נשמר' : ''), statusTone);
@@ -2674,7 +2674,7 @@ export async function mountGefenTender(root) {
 
   function showDossier(id, area, code, stem = false) {
     rememberDossier();
-    const row = rows.find((item) => item.id === id && item.kind === 'program');
+    const row = rows.find((item) => item.id === id && item.kind === 'program' && !isHiddenTenderProgram(item));
     if (!row) return;
     const saved = dossierByProgram.get(id);
     if (selected !== id) {
