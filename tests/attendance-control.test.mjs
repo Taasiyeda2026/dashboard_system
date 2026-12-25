@@ -1168,6 +1168,34 @@ test('manager approval finalizes after SharePoint success even when email delive
   assert.equal(row.pdf_pending, false);
 });
 
+test('manager approval treats an email deferred to payroll dispatch as delivered on schedule', async () => {
+  const api = {
+    attendanceControlUpdateRecord: async () => ({ success: true }),
+    attendanceManagerApprovalArtifacts: async () => ({
+      sharepointWebUrl: 'https://think365orgil.sharepoint.com/file',
+      fileName: payrollApprovalPdfFileName('דנה', '2026-12'),
+      managerPdfVersion: 1,
+      mailSent: false,
+      mailSuppressed: true,
+      mailDeferred: true,
+      mailedAt: ''
+    }),
+    managerFinalizeAttendanceMonthReview: async (payload) => ({ ...payload, manager_approved_at: '2027-01-02T10:00:00.000Z' })
+  };
+  const row = await approvePayrollControlEmployee({
+    api,
+    user: { full_name: 'מנהל בדיקה' },
+    result: { month: '2026-12', comparisons: [changedComparison] },
+    employeeId: '10',
+    employeeName: 'דנה',
+    confirmed: true,
+    monthWorkflow: { workflowStatus: 'submitted', attendanceSubmissionStatus: 'submitted', submittedByName: 'דנה', submittedAt: '2026-12-31T08:00:00.000Z' }
+  });
+  assert.equal(row.status, 'manager_approved');
+  assert.equal(row.mail_sent, true);
+  assert.equal(row.pdf_pending, false);
+});
+
 test('manager approval is blocked before employee month submission', async () => {
   const api = {
     attendanceControlUpdateRecord: async () => ({ success: true }),
