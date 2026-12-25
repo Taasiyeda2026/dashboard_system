@@ -880,4 +880,5 @@ config.HOTFIX_VERSION += "-gefen-four-tabs-2027-v2";
 config.HOTFIX_VERSION += "-makers-lab-catalog-20261225-v1";
 config.HOTFIX_VERSION += "-attendance-course-bonuses-20261226-v1";
 config.HOTFIX_VERSION += "-attendance-bonus-missing-rpc-20261226-v1";
-config.HOTFIX_VERSION += "-attendance-payroll-summary-pdf-20261226-v1";
+config.HOTFIX_VERSION += "-attendance-review-status-labels-20261226-v1";
+config.HOTFIX_VERSION += "-attendance-payroll-summary-pdf-20261226-v2";

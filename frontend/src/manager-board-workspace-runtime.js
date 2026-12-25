@@ -26,7 +26,7 @@ import {
   attendanceMonthDateRange,
   bindAttendanceControl,
   resolveManagerAttendanceOverviewState
-} from './screens/attendance-control.js?v=20261226-payroll-summary-pdf-v1';
+} from './screens/attendance-control.js?v=20261226-payroll-summary-pdf-v2';
 import { tableHtml as trackingTableHtml } from './manager-board-employee-file-tracking.js?v=20261004-overdue-date-red-v1';
 import { attendanceBonusErrorMessage } from './attendance-course-bonuses.js';
 
@@ -927,7 +927,7 @@ async function bindEmbeddedAttendance(report, roster, context, onWrite, employee
     }
     [data-manager-attendance-host] .attendance-control__compact-heading { margin: 6px 8px; font-size: .9rem; }
     [data-manager-attendance-host] .attendance-control__compact-row > .attendance-control__review-cell { display:grid; justify-items:center; white-space:normal; }
-    [data-manager-attendance-host] .attendance-control__compact-row .attendance-control__row-status { grid-column: auto; white-space: nowrap; }
+    [data-manager-attendance-host] .attendance-control__compact-row .attendance-control__row-status { grid-column: auto; white-space: normal; text-align: center; }
     [data-manager-attendance-host] .attendance-control__employee-days { gap: 0; padding: 0; margin: 0 8px 8px; border: 1px solid #dbe5ed; border-top: 0; border-radius: 0 0 6px 6px; overflow-x: auto; }
     [data-manager-attendance-host] .attendance-control__compact-columns { margin: 0 8px; border: 1px solid #dbe5ed; border-radius: 6px 6px 0 0; overflow-x: auto; }
     [data-manager-attendance-host] .attendance-control__employee-days > .attendance-control__day { margin: 0; border: 0; border-bottom: 1px solid #dbe5ed; border-radius: 0; min-width: 780px; }

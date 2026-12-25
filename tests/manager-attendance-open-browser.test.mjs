@@ -270,7 +270,7 @@ test('opens the selected manager report from its snapshot and reloads it across 
     await page.goto(origin + '/?stale=1');
     await page.locator('[data-manager-workspace-tab="attendance"]').click();
     const stale = await openReport('102', '2026-12');
-    await stale.getByText('הדיווח השתנה לאחר אישור הרשומה', { exact: true }).waitFor();
+    await stale.getByText('הדיווח עודכן – נדרש אישור מחדש', { exact: true }).waitFor();
     await stale.getByRole('button', { name: 'אישור מחדש', exact: true }).waitFor();
 
     await page.goto(origin + '/?duplicate=1');

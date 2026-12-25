@@ -2363,7 +2363,9 @@ export function attendanceControlStylesHtml() {
 .attendance-control__day[data-attendance-review-state="pending"]>summary,
 .attendance-control__day[data-attendance-review-state="pending"]>summary:hover{background:#fff2df}
 .attendance-control__review-reason{display:block;font-size:.8rem;white-space:normal;color:#78350f}
-.attendance-control__review-cell{display:grid;justify-items:start;gap:5px}
+.attendance-control__review-cell{display:grid;justify-items:start;gap:5px;min-width:0}
+.attendance-control__review-cell>.attendance-control__row-status{white-space:normal}
+@media(max-width:600px){.attendance-control__day>summary:not(.attendance-control__compact-row)>.attendance-control__review-cell{grid-column:1/-1}}
 .attendance-control__day[hidden],.attendance-control__review-empty[hidden]{display:none!important}
 ${attendanceBonusStylesCss()}
 </style>`;
@@ -2991,18 +2993,20 @@ export function resultsHtml(result, month = '', options = {}) {
         const needsReapproval = pendingItem?.attendance?._source?.reviewRequiresReapproval === true;
         const isDuplicate = item.attendance?._source?.duplicateAttendanceRecord === true;
         const reviewReason = isDuplicate ? 'דיווח נוכחות כפול'
-          : !pendingItem ? '' : needsReapproval ? 'הדיווח השתנה לאחר אישור הרשומה'
+          : !pendingItem ? ''
           : pendingItem !== item
           ? 'ביטול הזמן המשויך דורש בדיקה'
           : item.unmatched ? 'לא נמצאה פעילות תואמת בדשבורד'
             : dataIssue ? 'נדרש בירור של פרטי הדיווח'
-              : 'נדרש אישור לגרסה הנוכחית של הדיווח';
+              : '';
         const reviewAction = !pendingItem || !currentEmployeeCanMutate || pendingItem.__recordEditing
           ? '' : pendingItem === item && !isAttendanceTravelTimeCancellation(item) && attendanceEntryRecordId(item)
             ? `<button type="button" class="ds-btn ds-btn--sm ds-btn--primary" data-attendance-approve-reported="${escapeHtml(item.id)}">${needsReapproval ? 'אישור מחדש' : 'אישור רשומה'}</button>`
             : '<button type="button" class="ds-btn ds-btn--sm" data-attendance-open-review>פתיחה לאישור</button>';
         const rowReviewState = needsApproval ? 'pending' : 'approved';
-        const rowStatus = !needsApproval ? '✓ אושר' : (dataIssue ? 'לבדיקה' : 'ממתין לאישור');
+        const rowStatus = !needsApproval ? 'מאושר'
+          : needsReapproval ? 'הדיווח עודכן – נדרש אישור מחדש'
+            : dataIssue ? 'לבדיקה' : 'ממתין לאישור';
         const label = activityTypeDisplayLabel(current.activityType) || 'דיווח';
         const comparison = item.unmatched ? 'ללא התאמה'
           : row.kind !== 'comparison' || item.excludedFromActivityComparison ? '—'

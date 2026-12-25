@@ -76,7 +76,7 @@ test('missing and unknown training modes preserve historical kilometers and expl
     assert.equal(dayStatus(render(result)).textContent, 'לבדיקה');
     assert.equal(result.notCompared[0].final.kilometers, 37);
     result.notCompared[0].managerRecordApproved = true;
-    assert.equal(dayStatus(render(result)).textContent, '✓ אושר');
+    assert.equal(dayStatus(render(result)).textContent, 'מאושר');
     assert.equal(result.notCompared[0].final.kilometers, 37);
   }
 });
@@ -91,10 +91,29 @@ test('only actual record approval turns report and day green; partial approval r
   assert.equal(doc.querySelector('[data-payroll-finish]').disabled, true);
   approveAttendanceEntryCurrent(result.notCompared[1]);
   doc = render(result);
-  assert.equal(dayStatus(doc).textContent, '✓ אושר');
+  assert.equal(dayStatus(doc).textContent, 'מאושר');
   assert.equal(dayStatus(doc).classList.contains('attendance-control__row-status--ok'), true);
   assert.equal(doc.querySelector('[data-payroll-finish]').disabled, false);
   assert.match(attendanceControlStylesHtml(), /row-status\{[^}]*color:#316da8/);
+});
+
+test('record review status shows one label for pending, updated-after-approval and approved reports', () => {
+  const reviewReason = doc => doc.querySelector('.attendance-control__day > summary .attendance-control__review-reason');
+  const pending = render(resultFor());
+  assert.equal(dayStatus(pending).textContent, 'ממתין לאישור');
+  assert.equal(reviewReason(pending), null);
+  assert.doesNotMatch(pending.body.textContent, /גרסה הנוכחית/);
+
+  const updated = render(resultFor({ reviewRequiresReapproval: true }));
+  assert.equal(dayStatus(updated).textContent, 'הדיווח עודכן – נדרש אישור מחדש');
+  assert.equal(reviewReason(updated), null);
+  assert.equal(updated.querySelector('[data-attendance-approve-reported]').textContent, 'אישור מחדש');
+
+  const result = resultFor();
+  approveAttendanceEntryCurrent(result.notCompared[0]);
+  const approved = render(result);
+  assert.equal(dayStatus(approved).textContent, 'מאושר');
+  assert.equal(reviewReason(approved), null);
 });
 
 test('regular dashboard activity keeps comparison while operations and time cancellation use report details', () => {
