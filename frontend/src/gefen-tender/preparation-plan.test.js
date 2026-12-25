@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { preparationRows, preparationAssociations, explicitSelection, explicitlySelected, exportScopes, currentApprovals, decisionState, setDecision, decisionCounts, decisionError, treatmentTypes, treatmentType, treatmentMetrics, programWorkTitle, registrationDecision, setRegistrationDecision } from './preparation-plan.js';
+import { preparationRows, preparationAssociations, explicitSelection, explicitlySelected, exportScopes, currentApprovals, decisionState, setDecision, decisionCounts, decisionError, treatmentTypes, treatmentType, treatmentMetrics, programWorkTitle, registrationDecision, setRegistrationDecision, submissionChoice, submissionChoiceOptions, setSubmissionChoice, unscopedDecision, setUnscopedDecision } from './preparation-plan.js';
 const row=(id,number,associations=[],archive_2027=false)=>({id,kind:'program',title:id,payload:{number,associations,archive_2027}});
 test('approved plan has 19 distinct programs and six rights-only entries',()=>{
  const rows=preparationRows([]);
@@ -123,4 +123,33 @@ test('9516 remains a separate registration with no LAB transfer or submission ap
  }
  assert.throws(()=>setRegistrationDecision(ai,'convert'));
  assert.throws(()=>setRegistrationDecision(p,'regular'));
+});
+
+test('submission choice is separate from execution status and preserves an existing exception approval',()=>{
+ const p=row('p-960',960,[{code:112,questions:[{answer:'keep'}]}]);
+ assert.deepEqual(submissionChoiceOptions([p],p,112).map(x=>x[1]),['טרם הוחלט','הגשה רגילה','הגשה בחריגה','לא להגיש']);
+ p.payload=setSubmissionChoice(p.payload,112,'exception');
+ assert.equal(submissionChoice(p.payload.associations[0]),'exception');
+ assert.equal(decisionState(p.payload.associations[0]),'exception_prepare');
+ assert.equal(preparationAssociations(p).length,0);
+ p.payload=setDecision(p.payload,112,'exception_approved');
+ assert.equal(submissionChoice(p.payload.associations[0]),'exception');
+ assert.deepEqual(setSubmissionChoice(p.payload,112,'exception'),p.payload);
+ assert.equal(preparationAssociations(p).length,1);
+ assert.equal(p.payload.associations[0].questions[0].answer,'keep');
+ assert.equal(decisionCounts([p]).regular,0);
+});
+test('unscoped and registration-only choices do not open submission questionnaires',()=>{
+ const p=row('p-9545',9545);
+ p.payload=setUnscopedDecision(p,'not_submit');
+ assert.equal(unscopedDecision(p),'not_submit');
+ assert.deepEqual(preparationAssociations(p),[]);
+ p.payload=setSubmissionChoice(p.payload,112,'regular');
+ assert.equal(unscopedDecision(p),'');
+ const r=row('p-2639',2639);
+ r.payload=setRegistrationDecision(r,'convert');
+ assert.equal(registrationDecision(r),'convert');
+ assert.deepEqual(preparationAssociations(r),[]);
+ const frame=row('p-57651',57651);
+ assert.deepEqual(submissionChoiceOptions([frame],frame,709).map(x=>x[1]),['טרם הוחלט','הגשה למסגרת','לא להגיש']);
 });
