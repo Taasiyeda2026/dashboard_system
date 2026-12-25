@@ -69,8 +69,14 @@ export function preparationRows(rows, archived = false) {
 }
 // Treatment is a planning category, not an approval or a submission decision.
 export const treatmentTypes = ['הגשה חדשה','חידוש אישור','עדכון תוכן','החזרה לפעילות','עדכון אישור','שיפור אישור'];
+export function treatmentOptions(item) {
+  if (!item || item.group === 'archive' || hiddenProgramIds.has(item.id)) return [];
+  return item.group === 'rights' ? ['עדכון אישור','שיפור אישור'] : treatmentTypes;
+}
 export function treatmentType(item) {
   if (!item || item.group === 'archive') return '';
+  const saved = item.row?.payload?.treatment_type_2027;
+  if (treatmentOptions(item).includes(saved)) return saved;
   if (item.group === 'rights') return 'עדכון אישור';
   if (item.id === '57651') return 'שיפור אישור';
   if (['960','27342'].includes(item.id)) return 'החזרה לפעילות';
@@ -78,6 +84,12 @@ export function treatmentType(item) {
   if (item.group === 'refresh') return 'עדכון תוכן';
   if (['new','lab'].includes(item.group)) return 'הגשה חדשה';
   return '';
+}
+export function setTreatmentType(row,value) {
+  assertDecisionUnlocked(row.payload);
+  const plan = preparationEntry(row);
+  if (!plan || isHiddenTenderProgram(row) || !treatmentOptions(plan).includes(value)) throw Error('סוג טיפול לא תקין');
+  return {...row.payload,treatment_type_2027:value};
 }
 export function treatmentMetrics(items) {
   return treatmentTypes.map(label=>({label,count:items.filter(item=>treatmentType(item)===label).length}));
@@ -101,7 +113,7 @@ export function canLockDecision(row) {
 export function setDecisionLock(row,locked) {
   if (!preparationEntry(row) || isHiddenTenderProgram(row) || typeof locked!=='boolean' || (locked && !canLockDecision(row))) throw Error('נדרשת החלטה לפני נעילה');
   const plan=preparationEntry(row);
-  const snapshot=locked && plan.group!=='rights' ? {recommended_scope_2027:recommendedScope({...plan,row})} : {};
+  const snapshot=locked ? {treatment_type_2027:treatmentType({...plan,row}), ...(plan.group!=='rights' ? {recommended_scope_2027:recommendedScope({...plan,row})} : {})} : {};
   return {...row.payload,...snapshot,decision_locked_2027:locked};
 }
 export const explicitlySelected = a => a?.submission_selected === true;
