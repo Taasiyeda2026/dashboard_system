@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { preparationRows, preparationAssociations, explicitSelection, explicitlySelected, exportScopes, currentApprovals } from './preparation-plan.js';
+import { preparationRows, preparationAssociations, explicitSelection, explicitlySelected, exportScopes, currentApprovals, decisionState, setDecision, decisionCounts, decisionError } from './preparation-plan.js';
 const row=(id,number,associations=[],archive_2027=false)=>({id,kind:'program',title:id,payload:{number,associations,archive_2027}});
 test('approved plan has 19 distinct programs and six rights-only entries',()=>{
  const rows=preparationRows([]);
@@ -50,4 +50,35 @@ test('recommendations do not grant approval or generate draft scopes',()=>{
  assert.equal(entry.route,'חריגה בעדיפות');
  assert.deepEqual(preparationAssociations(p),[]);
  assert.deepEqual(exportScopes(p,'draft'),[]);
+});
+
+test('exception preparation and sent status do not open questionnaires or consume regular quota',()=>{
+ const p=row('p-960',960,[{code:112,status:'היסטורי',questions:[{answer:'keep'}]}]);
+ for(const decision of ['exception_prepare','exception_sent','exception_approved','not_submit','']) {
+   p.payload=setDecision(p.payload,112,decision);
+   assert.equal(decisionState(p.payload.associations[0]),decision);
+   assert.equal(preparationAssociations(p).length,decision==='exception_approved'?1:0);
+   assert.equal(decisionCounts([p]).regular,0);
+   assert.equal(p.payload.associations[0].questions[0].answer,'keep');
+ }
+});
+test('regular quota counts proposals, excludes exceptions and respects changes to existing choices',()=>{
+ const ids=[960,46091,13990,75021,75028];
+ const selected=ids.map(id=>row('p-'+id,id,[{code:112,submission_selected:true}]));
+ const sixth=row('p-75024',75024);
+ assert.equal(decisionCounts(selected).regular,5);
+ assert.ok(decisionError(selected,sixth,105,'regular'));
+ assert.equal(decisionError(selected,selected[0],112,'regular'),'');
+ assert.equal(decisionError(selected,selected[0],112,'exception_prepare'),'');
+ const p=row('p-960',960,[{code:112,submission_decision:'exception_sent',submission_selected:false}]);
+ assert.ok(decisionError([p],p,112,'regular'));
+ assert.ok(decisionError([],sixth,105,'exception_prepare'));
+});
+test('frame decision counts unique frame codes without consuming regular quota',()=>{
+ const a=row('p-57651',57651,[{code:709,submission_decision:'frame',submission_selected:true}]);
+ const b=row('p-53828',53828);
+ assert.equal(decisionCounts([a]).regular,0);
+ assert.equal(decisionCounts([a]).frames,1);
+ assert.equal(decisionError([a],b,709,'frame'),'');
+ assert.ok(decisionError([a],b,708,'frame'));
 });

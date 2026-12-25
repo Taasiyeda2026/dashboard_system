@@ -61,12 +61,47 @@ export function preparationAssociations(row) {
 export function preparationCodes(row) {
   return preparationAssociations(row).map(a => +a.code);
 }
-export function explicitSelection(p, code) {
+// Decision status is distinct from ministry approval and from proposed scope.
+export function decisionState(a) {
+  if (a?.submission_decision) return a.submission_decision;
+  return explicitlySelected(a) ? (+a.code >= 700 ? 'frame' : 'regular') : '';
+}
+export function setDecision(p, code, decision) {
+  code = Number(code);
+  const allowed = code >= 700 ? ['', 'not_submit', 'frame'] : ['', 'not_submit', 'regular', 'exception_prepare', 'exception_sent', 'exception_approved'];
+  if (code === 706 || !Number.isInteger(code) || !allowed.includes(decision)) throw new Error('החלטה לא תקינה');
   const associations = [...(p.associations || [])];
-  const i = associations.findIndex(a => +a.code === +code);
-  if (i < 0) associations.push({code: +code, status: 'טיוטה', validity: '', questions: [], submission_selected: true});
-  else associations[i] = {...associations[i], submission_selected: !explicitlySelected(associations[i])};
+  const i = associations.findIndex(a => +a.code === code);
+  if (i < 0 && !decision) return p;
+  const next = {...(i < 0 ? {code, status:'טיוטה', validity:'', questions:[]} : associations[i]),
+    submission_decision:decision,
+    submission_selected:['regular','frame','exception_approved'].includes(decision)};
+  if (i < 0) associations.push(next);
+  else associations[i] = next;
   return {...p, associations};
+}
+export function explicitSelection(p, code) {
+  const a = (p.associations || []).find(x => +x.code === +code);
+  return setDecision(p, code, explicitlySelected(a) ? '' : +code >= 700 ? 'frame' : 'regular');
+}
+export function decisionCounts(rows, excludeId, excludeCode) {
+  const decisions = rows.filter(isPreparationProgram).flatMap(r=>(r.payload?.associations || [])
+    .filter(a=>+a.code!==706 && !(r.id===excludeId && +a.code===+excludeCode)));
+  const regular = decisions.filter(a=>+a.code<700 && decisionState(a)==='regular' && explicitlySelected(a)).length;
+  const exceptionPrepare = decisions.filter(a=>decisionState(a)==='exception_prepare').length;
+  const exceptionSent = decisions.filter(a=>decisionState(a)==='exception_sent').length;
+  const exceptionApproved = decisions.filter(a=>decisionState(a)==='exception_approved' && explicitlySelected(a)).length;
+  const frames = decisions.filter(a=>+a.code>=700 && decisionState(a)==='frame' && explicitlySelected(a));
+  return {regular,exceptionPrepare,exceptionSent,exceptionApproved,frames:frames.length,frameCodes:[...new Set(frames.map(a=>+a.code))]};
+}
+export function decisionError(rows, row, code, decision) {
+  const counts = decisionCounts(rows,row.id,code);
+  if (decision==='regular' && counts.regular>=5) return 'מכסת חמש ההצעות הרגילות מלאה';
+  if (decision==='frame' && counts.frameCodes.some(c=>c!==+code)) return 'ניתן לבחור מסגרת אחת בלבד מעבר למכסה';
+  const current = decisionState((row.payload?.associations || []).find(a=>+a.code===+code));
+  if (['exception_sent','exception_approved'].includes(current) && decision==='regular') return 'נדרש לברר את מעבר המסלול מול המשרד לפני הגשה רגילה';
+  if (decision.startsWith('exception_') && !['960:112','27342:106','6089:105','13990:112','13990:114','46091:112','3604:116','6089:106'].includes(programIdentity(row)+':'+code)) return 'אין בסיס מאומת לבחינת חריגה בשיוך זה';
+  return '';
 }
 
 export const supportedPreparationCodes = [105,112,114,708,709];

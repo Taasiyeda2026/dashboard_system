@@ -2283,3 +2283,15 @@ dialog.gt-work-dialog::backdrop {
   .gt .gt-program-table tr.gt-decision-row td:nth-child(7)::before { content: "החלטת הגשה"; }
   .gt .gt-program-table tr.gt-decision-row td:nth-child(8)::before { content: "התקדמות הכנה"; }
 }
+
+/* Decision workspace: three list views, inline decisions and compact hierarchy. */
+.gt .gt-decision-tabs { display:flex; flex-wrap:wrap; gap:4px; min-width:0; }
+.gt .gt-decision-tabs button[aria-pressed="true"] { background:var(--gt-accent-soft); color:var(--gt-text); border-color:var(--gt-border); font-weight:600; }
+.gt .gt-program-table thead th { font-weight:600; color:var(--gt-text); background:var(--gt-accent-soft); }
+.gt .gt-program-table tr.gt-decision-row > td { padding-block:4px; }
+.gt .gt-program-table tr.gt-decision-row .gt-program-name { color:var(--gt-text); font-weight:500; }
+.gt .gt-program-table .gt-decision-control { display:flex; align-items:center; gap:3px; min-width:0; }
+.gt .gt-program-table .gt-decision-control select { width:100%; min-width:0; max-width:100%; font:inherit; min-height:28px; padding:2px 4px; color:var(--gt-text); }
+.gt .gt-program-table .gt-decision-control + .gt-decision-control { margin-top:3px; }
+.gt .gt-list-metrics dt { color:var(--gt-text); font-weight:500; }
+.gt .gt-list-metrics dd, .gt .gt-list-metrics > div:last-child dd { color:var(--gt-text); font-weight:600; font-variant-numeric:tabular-nums; white-space:nowrap; }
