@@ -1,31 +1,31 @@
-// Approved preparation scope. A plan entry is not a ministry submission or approval.
+// Candidate recommendations per project knowledge v1.4. Neither recommendation nor route is a selection.
 export const preparationGroups = [
   { key: 'renewal', label: 'חידוש', items: [
-    ['960', 'יזמות בתעשייה הדור הבא', [112,114]],
-    ['46091', 'רוקחים עולם – יזמות בפרמצבטיקה', [112]],
-    ['13990', 'התנסות בתעשייה – מהכיתה אל לב התעשייה', [112,114]],
-    ['27342', 'מעבדת המשחקים – GAME LAB', [112,106]],
-    ['3604', 'פורצות דרך – יזמות, העצמה, טכנולוגיה', [112,114,116]],
+    ['960', 'יזמות בתעשייה הדור הבא', [112], 'חריגה בעדיפות'],
+    ['46091', 'רוקחים עולם – יזמות בפרמצבטיקה', [112], 'רגיל · מותנה'],
+    ['13990', 'התנסות בתעשייה – מהכיתה אל לב התעשייה', [112], 'רגיל · מותנה'],
+    ['27342', 'מעבדת המשחקים – GAME LAB', [106], 'חריגה · מותנה'],
+    ['3604', 'צועדות קדימה', [116], 'רגיל · מותנה'],
   ] },
   { key: 'refresh', label: 'ריענון ועדכון תוכן', items: [
-    ['9545', 'יסודות הבינה המלאכותית', [112,105,116]],
-    ['53819', 'חדשנות טכנולוגית – יישומי Google AI', [112,105,709]],
-    ['6089', 'ביומימיקרי – טכנולוגיה בהשראת הטבע', [112,105,106,709]],
-    ['53828', 'ביומימיקרי מתקדם – הנדסה בהשראת הטבע', [112,105,709]],
-    ['57651', 'ממציאים בחלל – SPIN OFF', [112,709]],
-    ['57646', 'NEW SPACE – מדע וטכנולוגיות חלל', [112,105,709]],
+    ['9545', 'יסודות הבינה המלאכותית', [], 'שימור'],
+    ['53819', 'סוכני AI ויישומי הבינה בתעשיות המחר', [], 'שימור'],
+    ['6089', 'ביומימיקרי – טכנולוגיה בהשראת הטבע', [105], 'חריגה · מותנה'],
+    ['53828', 'ביומימיקרי מתקדם – הנדסה בהשראת הטבע', [105], 'רגיל · מותנה'],
+    ['57651', 'ממציאים בחלל – SPIN OFF', [709], 'מסגרת · מותנה'],
+    ['57646', 'NEW SPACE – מדע וטכנולוגיות חלל', [105], 'רגיל · מותנה'],
   ] },
   { key: 'new', label: 'תוכניות חדשות', items: [
-    ['75021', 'מפתחים עם ארדואינו', [105,112,709]],
-    ['75024', 'סודות האור – מדע וטכנולוגיה', [105,112,709]],
-    ['75028', 'ממציאים עם מיקרוביט', [105,112,709]],
-    ['75030', 'מעבדת האפליקציות – APP LAB', [112,116]],
-    ['75031', 'יוצרים בסקראץ׳', [112,116]],
+    ['75021', 'מפתחים עם ארדואינו', [105], 'רגיל · מותנה'],
+    ['75024', 'סודות האור – מדע וטכנולוגיה', [105], 'רגיל · מותנה'],
+    ['75028', 'ממציאים עם מיקרוביט', [105], 'רגיל · מותנה'],
+    ['75030', 'מעבדת האפליקציות – APP LAB', [112], 'רגיל · מותנה'],
+    ['75031', 'יוצרים בסקראץ׳', [112], 'רגיל · מותנה'],
+    ['p-new-google-ai', 'חדשנות טכנולוגית – יישומי Google AI', [112], 'רגיל · מותנה'],
   ] },
   { key: 'lab', label: 'INNOVATION LAB', items: [
-    ['p-new-ai-innovation-lab', 'AI INNOVATION LAB', [105,112,709]],
-    ['p-new-space-innovation-lab', 'SPACE INNOVATION LAB', [105,112,709]],
-    ['p-new-bio-advanced-innovation-lab', 'BIO ADVANCED INNOVATION LAB', [105,112,709]],
+    ['p-new-ai-innovation-lab', 'AI INNOVATION LAB', [112], 'רגיל · מותנה'],
+    ['p-new-space-innovation-lab', 'SPACE INNOVATION LAB', [105], 'רגיל · מותנה'],
   ] },
   { key: 'rights', label: 'מיצוי אישורים ומזהים בלבד', items: [
     ['2639', 'יזמות דיגיטלית IOT', []],
@@ -37,7 +37,7 @@ export const preparationGroups = [
   ] }
 ];
 export const programIdentity = row => String(row?.payload?.number || row?.id || '');
-const items = preparationGroups.flatMap(group => group.items.map(([id,title,codes]) => ({id,title,codes,group:group.key,label:group.label})));
+const items = preparationGroups.flatMap(group => group.items.map(([id,title,codes,route]) => ({id,title,codes,route:route || '',group:group.key,label:group.label})));
 export const preparationEntry = row => items.find(item => item.id === programIdentity(row));
 export const isPreparationProgram = row => Boolean(preparationEntry(row) && preparationEntry(row).group !== 'rights');
 export function preparationRows(rows, archived = false) {
@@ -56,9 +56,7 @@ export function preparationAssociations(row) {
   const plan = preparationEntry(row);
   if (!plan || plan.group === 'rights') return [];
   const existing = row?.payload?.associations || [];
-  return [...new Set([...plan.codes, ...existing.filter(explicitlySelected).map(a => +a.code)])]
-    .filter(code => code !== 706)
-    .map(code => existing.find(a => +a.code === code) || {code, status: 'טיוטה מוצעת', questions: [], preparation_only: true});
+  return existing.filter(a => explicitlySelected(a) && +a.code !== 706);
 }
 export function preparationCodes(row) {
   return preparationAssociations(row).map(a => +a.code);
@@ -79,4 +77,11 @@ export function exportScopes(row, mode, scope) {
   const available = (mode === 'selected' ? selected : preparationCodes(row)).filter(c=>supportedPreparationCodes.includes(c));
   if (scope === 'stem') return mode === 'draft' ? ['stem'] : [];
   return [...new Set(scope == null ? available : available.filter(c=>c===+scope))];
+}
+
+// Keep verified ministry approvals independent of proposal/draft status.
+export function currentApprovals(row) {
+  const p = row?.payload || {};
+  const verified = p.verified_current_approvals;
+  return Array.isArray(verified?.items) ? verified.items : (p.associations || []).filter(a => a.status === 'בתוקף');
 }
