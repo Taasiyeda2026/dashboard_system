@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { preparationRows, preparationAssociations, explicitSelection, explicitlySelected, exportScopes, currentApprovals, decisionState, setDecision, decisionCounts, decisionError, treatmentTypes, treatmentType, treatmentMetrics, programWorkTitle, registrationDecision, setRegistrationDecision, submissionChoice, submissionChoiceOptions, setSubmissionChoice, unscopedDecision, setUnscopedDecision } from './preparation-plan.js';
+import { preparationRows, preparationAssociations, explicitSelection, explicitlySelected, exportScopes, currentApprovals, decisionState, setDecision, decisionCounts, decisionError, treatmentTypes, treatmentType, treatmentMetrics, programWorkTitle, registrationDecision, setRegistrationDecision, submissionChoice, submissionChoiceOptions, setSubmissionChoice, unscopedDecision, setUnscopedDecision, recommendedScopeGroups, recommendedScope, recommendedSubmissionCodes, setRecommendedScope, hasHistoricalStem } from './preparation-plan.js';
 const row=(id,number,associations=[],archive_2027=false)=>({id,kind:'program',title:id,payload:{number,associations,archive_2027}});
 test('approved plan has 19 distinct programs and six rights-only entries',()=>{
  const rows=preparationRows([]);
@@ -152,4 +152,32 @@ test('unscoped and registration-only choices do not open submission questionnair
  assert.deepEqual(preparationAssociations(r),[]);
  const frame=row('p-57651',57651);
  assert.deepEqual(submissionChoiceOptions([frame],frame,709).map(x=>x[1]),['טרם הוחלט','הגשה למסגרת','לא להגיש']);
+});
+
+test('recommended basket dropdown matches the requested list without authorizing submission',()=>{
+ assert.deepEqual(recommendedScopeGroups.flatMap(g=>g.options.map(x=>x[0])),['112','105','114','106','708','709','stem','706']);
+ const p=row('p-960',960,[{code:112,status:'היסטורי',questions:[{answer:'keep'}]}]);
+ const item=()=>preparationRows([p]).find(x=>x.id==='960');
+ assert.equal(recommendedScope(item()),'112');
+ assert.deepEqual(recommendedSubmissionCodes(item()),[112]);
+ const original=structuredClone(p.payload.associations);
+ for(const value of ['114','stem','']) {
+   p.payload=setRecommendedScope(p,value);
+   assert.equal(recommendedScope(item()),value);
+   assert.deepEqual(recommendedSubmissionCodes(item()),value==='114'?[114]:[]);
+   assert.deepEqual(p.payload.associations,original);
+   assert.deepEqual(preparationAssociations(p),[]);
+ }
+ assert.throws(()=>setRecommendedScope(p,'116'));
+ assert.throws(()=>setRecommendedScope(p,'706'));
+ const existing=row('p-57651',57651,[{code:706,status:'בתוקף'}]);
+ assert.equal(hasHistoricalStem(existing),true);
+ existing.payload=setRecommendedScope(existing,'706');
+ assert.deepEqual(recommendedSubmissionCodes(preparationRows([existing]).find(x=>x.id==='57651')),[]);
+ assert.deepEqual(preparationAssociations(existing),[]);
+ const r=row('p-9516',9516);
+ assert.throws(()=>setRecommendedScope(r,'112'));
+ const old=row('p-3604',3604,[{code:116,submission_selected:true}]);
+ assert.equal(recommendedScope(preparationRows([old]).find(x=>x.id==='3604')),'');
+ assert.deepEqual(preparationAssociations(old).map(a=>a.code),[116]);
 });
