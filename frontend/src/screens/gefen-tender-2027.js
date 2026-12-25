@@ -1165,7 +1165,12 @@ export async function mountGefenTender(root) {
           <td><input type="checkbox" aria-label="שיוך להפעלה · ${esc(person.title)}" data-op-id value="${esc(person.id)}"${ops.has(person.id) ? ' checked' : ''}></td></tr>`).join('')}
         </tbody></table></div></details>` : ''}`;
     } else if (programSub === 'syllabus' && row.id==='p-new-innovation-lab') {
-      body = innovationTracksPanel(p,true);
+      body = `${innovationTracksPanel(p,true)}
+        <div class="gt-panel"><div class="gt-panel__title">טופסי סילבוס לפי שלב גיל</div>
+          ${renderDocumentUploader({
+            docs: p.syllabus_documents, area: 'syllabus', scopeKey: `program:${row.id}:syllabus_documents`
+          })}
+        </div>`;
     } else if (programSub === 'syllabus') {
       const sessions = normalizeSyllabusSessions(p.syllabus_sessions);
       const inferred = inferAgeStageFromGrades(p.grades || p.details?.grades || '') || '';
