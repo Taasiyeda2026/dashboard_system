@@ -2,11 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { preparationRows, preparationAssociations, explicitSelection, explicitlySelected, exportScopes, currentApprovals, decisionState, setDecision, decisionCounts, decisionError, treatmentTypes, treatmentType, treatmentMetrics, programWorkTitle, registrationDecision, setRegistrationDecision, submissionChoice, submissionChoiceOptions, setSubmissionChoice, unscopedDecision, setUnscopedDecision, recommendedScopeGroups, recommendedScope, recommendedSubmissionCodes, setRecommendedScope, hasHistoricalStem, isDecisionLocked, canLockDecision, setDecisionLock, isHiddenTenderProgram } from './preparation-plan.js';
 const row=(id,number,associations=[],archive_2027=false)=>({id,kind:'program',title:id,payload:{number,associations,archive_2027}});
-test('working plan shows 18 distinct programs and three rights-only entries',()=>{
+test('working plan shows 17 distinct programs and three rights-only entries',()=>{
  const rows=preparationRows([]);
- assert.equal(rows.filter(x=>x.group!=='rights').length,18);
+ assert.equal(rows.filter(x=>x.group!=='rights').length,17);
  assert.equal(rows.filter(x=>x.group==='rights').length,3);
- assert.equal(new Set(rows.map(x=>x.id)).size,21);
+ assert.equal(new Set(rows.map(x=>x.id)).size,20);
 });
 test('renaming and archive flags do not duplicate or substitute identities',()=>{
  const old=row('p-67861',67861), google=row('p-new-google-ai',null), bio=row('p-new-bio-advanced-innovation-lab',null,[],true);
@@ -15,7 +15,7 @@ test('renaming and archive flags do not duplicate or substitute identities',()=>
  assert.equal(active.some(x=>x.id===google.id),false);
  assert.equal(isHiddenTenderProgram(google),true);
  assert.equal(active.some(x=>x.id===bio.id),false);
- assert.deepEqual(preparationRows([old,google,bio],true).map(x=>x.id),['67861',bio.id]);
+ assert.deepEqual(preparationRows([old,google,bio],true).map(x=>x.id),['67861']);
 });
 test('preparation does not mark proposed or old statuses selected',()=>{
  const p=row('p-960',960,[{code:112,status:'חידוש / תוכנית חדשה',questions:[{answer:'existing'}]}]);
@@ -89,12 +89,12 @@ test('six treatment counters classify each candidate once, without including arc
  const p=row('p-960',960,[{code:112,submission_selected:true}]);
  const plan=preparationRows([archive,p]);
  assert.deepEqual(treatmentMetrics(plan).map(x=>x.label),treatmentTypes);
- assert.deepEqual(treatmentMetrics(plan).map(x=>x.count),[7,3,5,2,3,1]);
+ assert.deepEqual(treatmentMetrics(plan).map(x=>x.count),[6,3,5,2,3,1]);
  assert.equal(treatmentType(plan.find(x=>x.id==='3604')),'חידוש אישור');
- assert.equal(treatmentType(plan.find(x=>x.id==='p-new-ai-innovation-lab')),'הגשה חדשה');
+ assert.equal(treatmentType(plan.find(x=>x.id==='p-new-innovation-lab')),'הגשה חדשה');
  assert.equal(treatmentType(plan.find(x=>x.id==='2639')),'עדכון אישור');
  assert.equal(treatmentType(preparationRows([archive,p],true)[0]),'');
- assert.equal(treatmentMetrics(plan).reduce((sum,x)=>sum+x.count,0),21);
+ assert.equal(treatmentMetrics(plan).reduce((sum,x)=>sum+x.count,0),20);
  assert.deepEqual(treatmentMetrics(preparationRows([])),treatmentMetrics(plan));
 });
 
@@ -107,12 +107,12 @@ test('approved working names are independent from original titles and identifier
 });
 test('9516 remains a separate registration with no LAB transfer or submission approval',()=>{
  const p=row('p-9516',9516,[{code:112,questions:[{answer:'historical'}]}]);
- const ai=row('p-new-ai-innovation-lab',null), space=row('p-new-space-innovation-lab',null);
- const plan=preparationRows([p,ai,space]);
+ const ai=row('p-new-ai-innovation-lab',null), space=row('p-new-space-innovation-lab',null), lab=row('p-new-innovation-lab',null);
+ const plan=preparationRows([p,ai,space,lab]);
  assert.equal(plan.find(x=>x.id==='9516').title,'עתידולוגיה, מפצחים את אתגרי העתיד');
  assert.equal(plan.find(x=>x.id==='9516').group,'rights');
- assert.equal(plan.find(x=>x.id===ai.id).title,'AI INNOVATION LAB');
- assert.equal(plan.find(x=>x.id===space.id).title,'SPACE INNOVATION LAB');
+ assert.equal(plan.find(x=>x.id===lab.id).title,'INNOVATION LAB');
+ assert.equal(plan.some(x=>x.id===ai.id||x.id===space.id),false);
  assert.equal(registrationDecision(p),'');
  for(const choice of ['convert','not_use','']) {
   const next={...p,payload:setRegistrationDecision(p,choice)};
@@ -241,4 +241,22 @@ test('removed Google AI record is only a nonselectable technical source, not a p
  assert.equal(canLockDecision(source),false);
  assert.throws(()=>setRecommendedScope(source,'112'));
  assert.deepEqual(source,before);
+});
+
+test('one Innovation Lab program contains four tracks, source drafts cannot become independent proposals',()=>{
+ const sources=['ai','space','bio','bio-advanced'].map(key=>row('p-new-'+key+'-innovation-lab',null,[{code:112,submission_selected:true,submission_decision:'regular'}]));
+ const lab=row('p-new-innovation-lab',null);
+ lab.payload.innovation_tracks=['BIO','BIO ADVANCED','SPACE','AI'].map(name=>({name}));
+ const before=structuredClone(sources);
+ const list=preparationRows([...sources,lab]);
+ assert.equal(list.filter(x=>x.group==='lab').length,1);
+ assert.equal(list.find(x=>x.group==='lab').row,lab);
+ assert.deepEqual(preparationRows(sources,true),[]);
+ assert.ok(sources.every(isHiddenTenderProgram));
+ assert.equal(decisionCounts([...sources,lab]).regular,0);
+ assert.equal(recommendedScope(list.find(x=>x.id===lab.id)),'');
+ assert.deepEqual(preparationAssociations(lab),[]);
+ assert.deepEqual(sources,before);
+ assert.ok(list.some(x=>x.id==='6089'));
+ assert.ok(list.some(x=>x.id==='53828'));
 });
