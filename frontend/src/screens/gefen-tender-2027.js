@@ -1,4 +1,4 @@
-import { preparationRows, preparationEntry, preparationAssociations, preparationCodes, isPreparationProgram, explicitlySelected, explicitSelection, currentApprovals, decisionState, setDecision, decisionCounts, decisionError, treatmentTypes, treatmentType, treatmentMetrics, programWorkTitle, registrationDecisionOptions, registrationDecision, setRegistrationDecision, submissionChoice, submissionChoiceOptions, setSubmissionChoice, exceptionStatusOptions, unscopedDecisionOptions, unscopedDecision, setUnscopedDecision, recommendedScopeGroups, recommendedScope, recommendedSubmissionCodes, setRecommendedScope, hasHistoricalStem, isDecisionLocked, canLockDecision, setDecisionLock, isHiddenTenderProgram } from '../gefen-tender/preparation-plan.js';
+import { preparationRows, preparationEntry, preparationAssociations, preparationCodes, isPreparationProgram, explicitlySelected, explicitSelection, currentApprovals, decisionState, setDecision, decisionCounts, decisionError, treatmentTypes, treatmentType, treatmentOptions, setTreatmentType, treatmentMetrics, programWorkTitle, registrationDecisionOptions, registrationDecision, setRegistrationDecision, submissionChoice, submissionChoiceOptions, setSubmissionChoice, exceptionStatusOptions, unscopedDecisionOptions, unscopedDecision, setUnscopedDecision, recommendedScopeGroups, recommendedScope, recommendedSubmissionCodes, setRecommendedScope, hasHistoricalStem, isDecisionLocked, canLockDecision, setDecisionLock, isHiddenTenderProgram } from '../gefen-tender/preparation-plan.js';
 import { mountLibrary, attachQuestionFiles } from '../gefen-tender/document-library.js';
 import { renderMinistry, legend } from '../gefen-tender/ministry-ui.js';
 import { codes, collectMinistry, entries, revise, selectedCodes, visibleEntries, progress } from '../gefen-tender/ministry-records.js';
@@ -724,7 +724,7 @@ export async function mountGefenTender(root) {
     return `<tr data-preparation-group="${esc(item.group)}" class="gt-decision-row">
       <td><bdi>${esc(number)}</bdi></td><td>${name}</td>
       <td>${approvals.map(a=>`<div>${esc(a)}</div>`).join('') || '—'}</td>
-      <td>${esc(treatmentType(item) || '—')}</td>
+      <td>${row && !archive ? `<select class="gt-recommended-scope" data-treatment-type="${esc(row.id)}" aria-label="סוג טיפול ${esc(item.title)}" ${!canEditDecision?'disabled':''}>${treatmentOptions(item).map(value=>`<option value="${esc(value)}"${value===treatmentType(item)?' selected':''}>${esc(value)}</option>`).join('')}</select>` : esc(treatmentType(item) || '—')}</td>
       <td>${recommendedHtml}</td>
       <td><div class="gt-decision-cell"><div class="gt-decision-fields">${reuseDecision || decisionHtml || noScopeDecision || '—'}</div>${lockButton}</div></td>
       <td>${prep.map(a=>{
@@ -3558,6 +3558,18 @@ export async function mountGefenTender(root) {
     if (rendering) return;
     const t = ev.target;
     if (t.closest('dialog')) return;
+    if (t.matches('[data-treatment-type]')) {
+      const row = rows.find(r=>r.id===t.dataset.treatmentType);
+      if (!row || !isAdmin() || isDecisionLocked(row) || isHiddenTenderProgram(row) || busy) { draw(); return; }
+      const previous = treatmentType({...preparationEntry(row),row});
+      let payload;
+      try { payload=setTreatmentType(row,t.value); }
+      catch { t.value=previous; return; }
+      t.disabled=true;
+      if (await saveViaRpc(row,payload)) draw();
+      else { t.value=previous; t.disabled=false; }
+      return;
+    }
     if (t.matches('[data-recommended-scope]')) {
       const row = rows.find(r=>r.id===t.dataset.recommendedScope);
       if (!row || !isAdmin() || isDecisionLocked(row) || !isPreparationProgram(row) || busy) { draw(); return; }
