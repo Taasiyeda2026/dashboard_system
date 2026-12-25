@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { preparationRows, preparationAssociations, explicitSelection, explicitlySelected, exportScopes, currentApprovals, decisionState, setDecision, decisionCounts, decisionError, treatmentTypes, treatmentType, treatmentMetrics, programWorkTitle, registrationDecision, setRegistrationDecision, submissionChoice, submissionChoiceOptions, setSubmissionChoice, unscopedDecision, setUnscopedDecision, recommendedScopeGroups, recommendedScope, recommendedSubmissionCodes, setRecommendedScope, hasHistoricalStem, isDecisionLocked, canLockDecision, setDecisionLock } from './preparation-plan.js';
+import { preparationRows, preparationAssociations, explicitSelection, explicitlySelected, exportScopes, currentApprovals, decisionState, setDecision, decisionCounts, decisionError, treatmentTypes, treatmentType, treatmentMetrics, programWorkTitle, registrationDecision, setRegistrationDecision, submissionChoice, submissionChoiceOptions, setSubmissionChoice, unscopedDecision, setUnscopedDecision, recommendedScopeGroups, recommendedScope, recommendedSubmissionCodes, setRecommendedScope, hasHistoricalStem, isDecisionLocked, canLockDecision, setDecisionLock, isHiddenTenderProgram } from './preparation-plan.js';
 const row=(id,number,associations=[],archive_2027=false)=>({id,kind:'program',title:id,payload:{number,associations,archive_2027}});
-test('approved plan has 19 distinct programs and six rights-only entries',()=>{
+test('working plan shows 19 distinct programs and three rights-only entries',()=>{
  const rows=preparationRows([]);
  assert.equal(rows.filter(x=>x.group!=='rights').length,19);
- assert.equal(rows.filter(x=>x.group==='rights').length,6);
- assert.equal(new Set(rows.map(x=>x.id)).size,25);
+ assert.equal(rows.filter(x=>x.group==='rights').length,3);
+ assert.equal(new Set(rows.map(x=>x.id)).size,22);
 });
 test('renaming and archive flags do not duplicate or substitute identities',()=>{
  const old=row('p-67861',67861), google=row('p-new-google-ai',null), bio=row('p-new-bio-advanced-innovation-lab',null,[],true);
@@ -88,12 +88,12 @@ test('six treatment counters classify each candidate once, without including arc
  const p=row('p-960',960,[{code:112,submission_selected:true}]);
  const plan=preparationRows([archive,p]);
  assert.deepEqual(treatmentMetrics(plan).map(x=>x.label),treatmentTypes);
- assert.deepEqual(treatmentMetrics(plan).map(x=>x.count),[8,3,6,2,6,0]);
+ assert.deepEqual(treatmentMetrics(plan).map(x=>x.count),[8,3,5,2,3,1]);
  assert.equal(treatmentType(plan.find(x=>x.id==='3604')),'חידוש אישור');
  assert.equal(treatmentType(plan.find(x=>x.id==='p-new-ai-innovation-lab')),'הגשה חדשה');
  assert.equal(treatmentType(plan.find(x=>x.id==='2639')),'עדכון אישור');
  assert.equal(treatmentType(preparationRows([archive,p],true)[0]),'');
- assert.equal(treatmentMetrics(plan).reduce((sum,x)=>sum+x.count,0),25);
+ assert.equal(treatmentMetrics(plan).reduce((sum,x)=>sum+x.count,0),22);
  assert.deepEqual(treatmentMetrics(preparationRows([])),treatmentMetrics(plan));
 });
 
@@ -212,4 +212,19 @@ test('registration and unscoped decisions respect lock and do not create submiss
  p.payload=setDecisionLock(p,true);
  assert.throws(()=>setUnscopedDecision(p,''));
  assert.equal(isDecisionLocked(p),true);
+});
+
+test('hidden registrations are excluded from both list views and 57651 is an approval improvement only',()=>{
+ const hidden=[958,14139,46226].map(n=>row('p-'+n,n,[{code:112,questions:[{answer:'preserve'}]}]));
+ const space=row('p-57651',57651,[{code:112,status:'בתוקף'},{code:706,status:'בתוקף'}]);
+ const records=[...hidden,space];
+ const before=structuredClone(records);
+ assert.ok(hidden.every(isHiddenTenderProgram));
+ for(const archive of [false,true]) assert.ok(preparationRows(records,archive).every(item=>!hidden.some(r=>String(r.payload.number)===item.id)));
+ const item=preparationRows(records).find(x=>x.id==='57651');
+ assert.equal(treatmentType(item),'שיפור אישור');
+ assert.deepEqual(item.codes,[709]);
+ assert.deepEqual(preparationAssociations(space),[]);
+ assert.deepEqual(currentApprovals(space).map(a=>a.code),[112,706]);
+ assert.deepEqual(records,before);
 });
