@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { preparationRows, preparationAssociations, explicitSelection, explicitlySelected, exportScopes, currentApprovals, decisionState, setDecision, decisionCounts, decisionError, treatmentTypes, treatmentType, treatmentMetrics, programWorkTitle, registrationDecision, setRegistrationDecision, submissionChoice, submissionChoiceOptions, setSubmissionChoice, unscopedDecision, setUnscopedDecision, recommendedScopeGroups, recommendedScope, recommendedSubmissionCodes, setRecommendedScope, hasHistoricalStem } from './preparation-plan.js';
+import { preparationRows, preparationAssociations, explicitSelection, explicitlySelected, exportScopes, currentApprovals, decisionState, setDecision, decisionCounts, decisionError, treatmentTypes, treatmentType, treatmentMetrics, programWorkTitle, registrationDecision, setRegistrationDecision, submissionChoice, submissionChoiceOptions, setSubmissionChoice, unscopedDecision, setUnscopedDecision, recommendedScopeGroups, recommendedScope, recommendedSubmissionCodes, setRecommendedScope, hasHistoricalStem, isDecisionLocked, canLockDecision, setDecisionLock } from './preparation-plan.js';
 const row=(id,number,associations=[],archive_2027=false)=>({id,kind:'program',title:id,payload:{number,associations,archive_2027}});
 test('approved plan has 19 distinct programs and six rights-only entries',()=>{
  const rows=preparationRows([]);
@@ -180,4 +180,36 @@ test('recommended basket dropdown matches the requested list without authorizing
  const old=row('p-3604',3604,[{code:116,submission_selected:true}]);
  assert.equal(recommendedScope(preparationRows([old]).find(x=>x.id==='3604')),'');
  assert.deepEqual(preparationAssociations(old).map(a=>a.code),[116]);
+});
+
+test('lock snapshots the recommendation and prevents changing any decision until explicit unlock',()=>{
+ const p=row('p-960',960);
+ assert.equal(canLockDecision(p),false);
+ assert.throws(()=>setDecisionLock(p,true));
+ p.payload=setSubmissionChoice(p.payload,112,'exception');
+ assert.equal(canLockDecision(p),true);
+ p.payload=setDecisionLock(p,true);
+ assert.equal(isDecisionLocked(p),true);
+ assert.equal(p.payload.recommended_scope_2027,'112');
+ assert.throws(()=>setRecommendedScope(p,'114'));
+ assert.throws(()=>setSubmissionChoice(p.payload,112,'not_submit'));
+ assert.throws(()=>setDecision(p.payload,112,'exception_sent'));
+ assert.deepEqual(preparationAssociations(p),[]);
+ p.payload=setDecisionLock(p,false);
+ assert.equal(isDecisionLocked(p),false);
+ p.payload=setDecision(p.payload,112,'exception_sent');
+ assert.equal(decisionState(p.payload.associations[0]),'exception_sent');
+});
+test('registration and unscoped decisions respect lock and do not create submission records',()=>{
+ const r=row('p-9516',9516);
+ assert.equal(canLockDecision(r),false);
+ r.payload=setRegistrationDecision(r,'convert');
+ r.payload=setDecisionLock(r,true);
+ assert.throws(()=>setRegistrationDecision(r,'not_use'));
+ assert.deepEqual(preparationAssociations(r),[]);
+ const p=row('p-9545',9545);
+ p.payload=setUnscopedDecision(p,'not_submit');
+ p.payload=setDecisionLock(p,true);
+ assert.throws(()=>setUnscopedDecision(p,''));
+ assert.equal(isDecisionLocked(p),true);
 });
