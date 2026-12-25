@@ -2278,7 +2278,8 @@ dialog.gt-work-dialog::backdrop {
   .gt .gt-program-table tr.gt-decision-row td:nth-child(2)::before { content: "שם התוכנית"; }
   .gt .gt-program-table tr.gt-decision-row td:nth-child(3)::before { content: "אישורים בתוקף"; }
   .gt .gt-program-table tr.gt-decision-row td:nth-child(4)::before { content: "סוג טיפול"; }
-  .gt .gt-program-table tr.gt-decision-row td:nth-child(5)::before { content: "תת סל מומלץ"; }
+  .gt .gt-program-table tr.gt-decision-row td:nth-child(5)::before { content: "תת סל"; }
+  .gt .gt-program-table tr.gt-decision-row td:nth-child(8)::before { content: "נעילה"; }
   .gt .gt-program-table tr.gt-decision-row td:nth-child(6)::before { content: "החלטה"; }
   .gt .gt-program-table tr.gt-decision-row td:nth-child(7)::before { content: "התקדמות"; }
 }
@@ -2330,7 +2331,14 @@ dialog.gt-work-dialog::backdrop {
 
 .gt .gt-program-table .gt-recommended-scope { width:100%; min-width:0; max-width:100%; font:inherit; min-height:28px; padding:2px 4px; color:var(--gt-text); text-overflow:ellipsis; }
 
-.gt .gt-program-table .gt-decision-cell {display:flex;align-items:flex-start;gap:4px;min-width:0;}
+.gt .gt-decision-table :is(th,td).gt-lock-column {text-align:center;padding-inline:2px;vertical-align:middle;}
+.gt .gt-decision-table .gt-lock-column .gt-decision-lock {max-width:100%;margin-inline:auto;}
+.gt .gt-decision-table tr.gt-decision-row > td:nth-child(3) {text-align:center;}
+.gt .gt-decision-table .gt-decision-control select {text-overflow:ellipsis;}
+@media (max-width: 760px) {
+  .gt .gt-decision-table tr.gt-decision-row > td.gt-lock-column {text-align:start;padding-inline:3px;}
+  .gt .gt-decision-table tr.gt-decision-row > td:nth-child(3) {text-align:start;}
+}
 .gt .gt-program-table .gt-decision-fields {flex:1;min-width:0;}
 .gt .gt-program-table .gt-decision-lock {flex:0 0 25px;display:inline-flex;align-items:center;justify-content:center;width:25px;min-height:28px;padding:0;border:1px solid var(--gt-border);border-radius:4px;color:var(--gt-sub);background:var(--gt-surface);}
 .gt .gt-program-table .gt-decision-lock[aria-pressed="true"] {color:var(--gt-accent);background:var(--gt-accent-soft);border-color:var(--gt-accent);}

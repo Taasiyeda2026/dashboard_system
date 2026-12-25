@@ -29,6 +29,7 @@ test('decision guard enforces admin-only changes and separate unlock', {skip:!ur
    insert into public.gefen_tender_2027 values ('p-960','program','{"associations":[{"code":112,"questions":[]}]}');
   `);
   await client.query(await readFile(new URL('../supabase/migrations/20261225193000_gefen_decision_lock.sql',import.meta.url),'utf8'));
+  await client.query(await readFile(new URL('../supabase/migrations/20261225203500_gefen_treatment_decision_guard.sql',import.meta.url),'utf8'));
   const actor=n=>client.query("select set_config('test.gefen_uid',$1,true)",[n?'00000000-0000-0000-0000-00000000000'+n:'']);
   const patch=p=>client.query("update public.gefen_tender_2027 set payload=payload || $1::jsonb where id='p-960' returning payload",[JSON.stringify(p)]);
   const denied=async(p,expected)=>{
@@ -37,6 +38,7 @@ test('decision guard enforces admin-only changes and separate unlock', {skip:!ur
    finally { await client.query('rollback to savepoint denied_change'); await client.query('release savepoint denied_change'); }
   };
   await actor(2);
+  await denied({treatment_type_2027:'חידוש אישור'},'gefen_decision_admin_required');
   await denied({recommended_scope_2027:'112'},'gefen_decision_admin_required');
   await denied({decision_locked_2027:true},'gefen_decision_admin_required');
   await denied({associations:[{code:112,submission_selected:true}]},'gefen_decision_admin_required');
@@ -45,9 +47,13 @@ test('decision guard enforces admin-only changes and separate unlock', {skip:!ur
   await denied({recommended_scope_2027:'112'},'gefen_decision_admin_required');
   await actor(1);
   await denied({decision_locked_2027:true},'gefen_decision_required_before_lock');
+  await denied({treatment_type_2027:'invalid'},'gefen_invalid_treatment_type');
+  await patch({treatment_type_2027:'החזרה לפעילות'});
   const a={code:112,submission_decision:'regular',submission_selected:true,questions:[]};
   await patch({recommended_scope_2027:'112',associations:[a]});
   await patch({decision_locked_2027:true});
+  await denied({treatment_type_2027:'עדכון תוכן'},'gefen_decision_locked_unlock_first');
+  await denied({decision_locked_2027:false,treatment_type_2027:'עדכון תוכן'},'gefen_decision_locked_unlock_first');
   await denied({recommended_scope_2027:'114'},'gefen_decision_locked_unlock_first');
   await denied({decision_locked_2027:false,recommended_scope_2027:'114'},'gefen_decision_locked_unlock_first');
   await denied({associations:[{...a,submission_decision:'not_submit',submission_selected:false}]},'gefen_decision_locked_unlock_first');
@@ -57,7 +63,8 @@ test('decision guard enforces admin-only changes and separate unlock', {skip:!ur
   assert.equal(saved.rows[0].payload.associations[0].questions[0].answer,'preserved');
   await actor(1);
   await patch({decision_locked_2027:false});
-  const changed=await patch({recommended_scope_2027:'114'});
+  const changed=await patch({recommended_scope_2027:'114',treatment_type_2027:'חידוש אישור'});
+  assert.equal(changed.rows[0].payload.treatment_type_2027,'חידוש אישור');
   assert.equal(changed.rows[0].payload.recommended_scope_2027,'114');
   await actor(null);
   await denied({recommended_scope_2027:'105'},'gefen_decision_admin_required');

@@ -1,4 +1,4 @@
-import { preparationRows, preparationEntry, preparationAssociations, preparationCodes, isPreparationProgram, explicitlySelected, explicitSelection, currentApprovals, decisionState, setDecision, decisionCounts, decisionError, treatmentTypes, treatmentType, treatmentMetrics, programWorkTitle, registrationDecisionOptions, registrationDecision, setRegistrationDecision, submissionChoice, submissionChoiceOptions, setSubmissionChoice, exceptionStatusOptions, unscopedDecisionOptions, unscopedDecision, setUnscopedDecision, recommendedScopeGroups, recommendedScope, recommendedSubmissionCodes, setRecommendedScope, hasHistoricalStem, isDecisionLocked, canLockDecision, setDecisionLock, isHiddenTenderProgram } from '../gefen-tender/preparation-plan.js';
+import { preparationRows, preparationEntry, preparationAssociations, preparationCodes, isPreparationProgram, explicitlySelected, explicitSelection, currentApprovals, decisionState, setDecision, decisionCounts, decisionError, treatmentTypes, treatmentType, treatmentOptions, setTreatmentType, treatmentMetrics, programWorkTitle, registrationDecisionOptions, registrationDecision, setRegistrationDecision, submissionChoice, submissionChoiceOptions, setSubmissionChoice, exceptionStatusOptions, unscopedDecisionOptions, unscopedDecision, setUnscopedDecision, recommendedScopeGroups, recommendedScope, recommendedSubmissionCodes, setRecommendedScope, hasHistoricalStem, isDecisionLocked, canLockDecision, setDecisionLock, isHiddenTenderProgram } from '../gefen-tender/preparation-plan.js';
 import { mountLibrary, attachQuestionFiles } from '../gefen-tender/document-library.js';
 import { renderMinistry, legend } from '../gefen-tender/ministry-ui.js';
 import { codes, collectMinistry, entries, revise, selectedCodes, visibleEntries, progress } from '../gefen-tender/ministry-records.js';
@@ -710,7 +710,7 @@ export async function mountGefenTender(root) {
     const locked = isDecisionLocked(row);
     const canEditDecision = isAdmin() && !locked;
     const chosenCodes = active ? [...new Set([...recommendedSubmissionCodes(item), ...actual.filter(a=>decisionState(a) && +a.code!==706).map(a=>+a.code)])] : [];
-    const recommendedHtml = active && row ? `<select class="gt-recommended-scope" data-recommended-scope="${esc(row.id)}" aria-label="תת סל מומלץ ${esc(item.title)}" ${!canEditDecision?'disabled':''}><option value=""${!recommendation?' selected':''}>טרם נבחר</option>${recommendedScopeGroups.map(group=>`<optgroup label="${esc(group.label)}">${group.options.map(([value,label])=>`<option value="${value}"${value===recommendation?' selected':''}${value==='706'&&!hasHistoricalStem(row)?' disabled':''}>${esc(label)}</option>`).join('')}</optgroup>`).join('')}</select>` : '—';
+    const recommendedHtml = active && row ? `<select class="gt-recommended-scope" data-recommended-scope="${esc(row.id)}" aria-label="תת סל ${esc(item.title)}" ${!canEditDecision?'disabled':''}><option value=""${!recommendation?' selected':''}>טרם נבחר</option>${recommendedScopeGroups.map(group=>`<optgroup label="${esc(group.label)}">${group.options.map(([value,label])=>`<option value="${value}"${value===recommendation?' selected':''}${value==='706'&&!hasHistoricalStem(row)?' disabled':''}>${esc(label)}</option>`).join('')}</optgroup>`).join('')}</select>` : '—';
     const decisionHtml = active && row ? chosenCodes.map(code=>{
       const association = actual.find(a=>+a.code===+code);
       const current = submissionChoice(association);
@@ -724,24 +724,24 @@ export async function mountGefenTender(root) {
     return `<tr data-preparation-group="${esc(item.group)}" class="gt-decision-row">
       <td><bdi>${esc(number)}</bdi></td><td>${name}</td>
       <td>${approvals.map(a=>`<div>${esc(a)}</div>`).join('') || '—'}</td>
-      <td>${esc(treatmentType(item) || '—')}</td>
+      <td>${row && !archive ? `<select class="gt-recommended-scope" data-treatment-type="${esc(row.id)}" aria-label="סוג טיפול ${esc(item.title)}" ${!canEditDecision?'disabled':''}>${treatmentOptions(item).map(value=>`<option value="${esc(value)}"${value===treatmentType(item)?' selected':''}>${esc(value)}</option>`).join('')}</select>` : esc(treatmentType(item) || '—')}</td>
       <td>${recommendedHtml}</td>
-      <td><div class="gt-decision-cell"><div class="gt-decision-fields">${reuseDecision || decisionHtml || noScopeDecision || '—'}</div>${lockButton}</div></td>
+      <td><div class="gt-decision-fields">${reuseDecision || decisionHtml || noScopeDecision || '—'}</div></td>
       <td>${prep.map(a=>{
         const code = +a.code;
         if (!codes.includes(code)) return `<span>—</span>`;
         const result = currentAssessment(a,row.payload);
         return `<div><button type="button" class="gt-text-action gt-association-progress" data-goto-submission="${esc(row.id)}" data-submission-code="${code}">${code} · ${result.filled}/${result.total || 0}</button></div>`;
-      }).join('') || '—'}</td></tr>`;
+      }).join('') || '—'}</td><td class="gt-lock-column">${lockButton || '—'}</td></tr>`;
   };
   return `<div class="gt-toolbar gt-list-toolbar">
     <div class="gt-decision-tabs"><button type="button" data-list-view="active" aria-pressed="${!archive&&!rightsOnly}">תוכניות לבחינה (${planned.filter(item=>item.group!=='rights').length})</button><button type="button" data-list-view="rights" aria-pressed="${rightsOnly}">רישומים קיימים (${planned.filter(item=>item.group==='rights').length})</button><button type="button" data-list-view="archive" aria-pressed="${archive}">ארכיון</button></div>
     <label><span class="gt-filter-label">תת סל</span> <select data-list-basket><option value="">כל תתי הסלים</option>${baskets.map(code=>`<option value="${code}"${String(code)===listBasket?' selected':''}>${code==='stem'?'STEM':`${code} · ${esc(basketName(code))}`}</option>`).join('')}</select></label>
     <label><span class="gt-filter-label">מיון לפי</span> <select data-list-sort>${[['number','מספר תוכנית'],['title','שם התוכנית'],['basket','תת סל'],['status','סוג טיפול']].map(([key,label])=>`<option value="${key}"${key===listSort?' selected':''}>${label}</option>`).join('')}</select></label>
     <button type="button" data-chat-import>קליטת נתונים</button></div>
-    <div class="gt-overflow gt-overflow--natural gt-program-list-wrap"><table class="gt-table gt-program-table">
-    <colgroup><col style="width:6%"><col style="width:25%"><col style="width:9%"><col style="width:12%"><col style="width:28%"><col style="width:12%"><col style="width:8%"></colgroup><thead><tr><th>מס׳</th><th>שם התוכנית</th><th>אישורים בתוקף</th><th>סוג טיפול</th><th>תת סל מומלץ</th><th>החלטה</th><th>התקדמות</th></tr></thead>
-    <tbody>${items.length ? items.map(renderRow).join('') : '<tr><td colspan="7" class="gt-empty">אין תוכניות</td></tr>'}</tbody>
+    <div class="gt-overflow gt-overflow--natural gt-program-list-wrap"><table class="gt-table gt-program-table gt-decision-table">
+    <colgroup><col style="width:6%"><col style="width:24%"><col style="width:11%"><col style="width:11%"><col style="width:22%"><col style="width:11%"><col style="width:11%"><col style="width:4%"></colgroup><thead><tr><th>מס׳</th><th>שם התוכנית</th><th>אישורים בתוקף</th><th>סוג טיפול</th><th>תת סל</th><th>החלטה</th><th>התקדמות</th><th class="gt-lock-column" scope="col">נעילה</th></tr></thead>
+    <tbody>${items.length ? items.map(renderRow).join('') : '<tr><td colspan="8" class="gt-empty">אין תוכניות</td></tr>'}</tbody>
     </table></div>`;
 }
 
@@ -979,6 +979,18 @@ export async function mountGefenTender(root) {
       ${evaluation ? `<a data-evaluation-research-document href="${esc(evaluation.url)}" target="_blank" rel="noopener">צפייה במחקר הערכה</a>` : ''}</div>`;
   }
 
+  function innovationTracksPanel(p, expanded = false) {
+    const tracks = Array.isArray(p.innovation_tracks) ? p.innovation_tracks : [];
+    return `<section class="gt-edit-group gt-innovation-tracks" data-innovation-tracks>
+      <div class="gt-edit-heading"><h3>מסלולי INNOVATION LAB</h3></div>
+      <div class="gt-overflow gt-overflow--natural"><table class="gt-table"><thead><tr><th>מסלול</th><th>שכבות גיל</th><th>תחום</th><th>מפגשים</th><th>משך מפגש</th></tr></thead>
+      <tbody>${tracks.map(track=>`<tr><td><strong><bdi>${esc(track.name)}</bdi></strong></td><td>${esc(track.grades)}</td><td>${esc(track.subtitle)}</td><td>${esc(track.sessions.length)}</td><td>90 דקות</td></tr>`).join('')}</tbody></table></div>
+      ${tracks.map(track=>`<details class="gt-details"${expanded?' open':''}><summary><bdi>${esc(track.name)}</bdi> · ${esc(track.grades)}</summary>
+        <div class="gt-details__body"><p>${esc(track.summary)}</p><table class="gt-table"><thead><tr><th>מפגש</th><th>נושא</th><th>תוכן</th></tr></thead><tbody>${track.sessions.map((session,i)=>`<tr><td>${i+1}</td><td><bdi>${esc(session.topic)}</bdi></td><td>${esc(session.content)}</td></tr>`).join('')}</tbody></table></div>
+      </details>`).join('')}
+    </section>`;
+  }
+
   function programPanel(row) {
     const p = row.payload || {};
     let body = '';
@@ -1016,10 +1028,11 @@ export async function mountGefenTender(root) {
           <div class="gt-edit-grid gt-edit-grid--3">
             ${field('number','מספר תוכנית גפ״ן',p.number ?? '')}
             ${['name','domain','topic','secondary','audience'].map(k => fields.get(k)).join('')}
-            ${field('age_stage','שלב חינוך',educationStage(p),0,['יסודי','חטיבת ביניים','חטיבה עליונה','חטיבה וחטיבה עליונה'])}
+            ${field('age_stage','שלב חינוך',educationStage(p),0,['יסודי','חטיבת ביניים','חטיבה עליונה','חטיבה וחטיבה עליונה',...(row.id==='p-new-innovation-lab'?['יסודי וחטיבת ביניים']:[])])}
             ${fields.get('type')}
           </div>
         </section>
+        ${row.id==='p-new-innovation-lab' ? innovationTracksPanel(p) : ''}
         <section class="gt-edit-group"><h3>תוכן פדגוגי</h3>
           ${grid(['summary', 'goal'], 2)}
           ${grid(['ministry', 'research'], 2)}
@@ -1143,6 +1156,8 @@ export async function mountGefenTender(root) {
           <td><input type="checkbox" aria-label="שיוך לפיתוח · ${esc(person.title)}" data-dev-id value="${esc(person.id)}"${dev.has(person.id) ? ' checked' : ''}></td>
           <td><input type="checkbox" aria-label="שיוך להפעלה · ${esc(person.title)}" data-op-id value="${esc(person.id)}"${ops.has(person.id) ? ' checked' : ''}></td></tr>`).join('')}
         </tbody></table></div></details>` : ''}`;
+    } else if (programSub === 'syllabus' && row.id==='p-new-innovation-lab') {
+      body = innovationTracksPanel(p,true);
     } else if (programSub === 'syllabus') {
       const sessions = normalizeSyllabusSessions(p.syllabus_sessions);
       const inferred = inferAgeStageFromGrades(p.grades || p.details?.grades || '') || '';
@@ -3543,6 +3558,18 @@ export async function mountGefenTender(root) {
     if (rendering) return;
     const t = ev.target;
     if (t.closest('dialog')) return;
+    if (t.matches('[data-treatment-type]')) {
+      const row = rows.find(r=>r.id===t.dataset.treatmentType);
+      if (!row || !isAdmin() || isDecisionLocked(row) || isHiddenTenderProgram(row) || busy) { draw(); return; }
+      const previous = treatmentType({...preparationEntry(row),row});
+      let payload;
+      try { payload=setTreatmentType(row,t.value); }
+      catch { t.value=previous; return; }
+      t.disabled=true;
+      if (await saveViaRpc(row,payload)) draw();
+      else { t.value=previous; t.disabled=false; }
+      return;
+    }
     if (t.matches('[data-recommended-scope]')) {
       const row = rows.find(r=>r.id===t.dataset.recommendedScope);
       if (!row || !isAdmin() || isDecisionLocked(row) || !isPreparationProgram(row) || busy) { draw(); return; }
