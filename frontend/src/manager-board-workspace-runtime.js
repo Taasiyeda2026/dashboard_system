@@ -26,8 +26,9 @@ import {
   attendanceMonthDateRange,
   bindAttendanceControl,
   resolveManagerAttendanceOverviewState
-} from './screens/attendance-control.js?v=20261205-attendance-course-duplicate-v1';
+} from './screens/attendance-control.js?v=20261226-attendance-course-bonuses-v1';
 import { tableHtml as trackingTableHtml } from './manager-board-employee-file-tracking.js?v=20261004-overdue-date-red-v1';
+import { attendanceBonusErrorMessage } from './attendance-course-bonuses.js';
 
 const MANAGER_WORKSPACE_TAB_KEY = 'manager_board_workspace_tab';
 const TEAM_ROSTER_TTL_MS = 90 * 1000;
@@ -1434,7 +1435,7 @@ async function renderPayrollAttendanceAdmin(boardRoot, context, roster, renderTo
         lastContextSignature = '';
         await renderWorkspace(true);
       } catch (error) {
-        setStatus(error?.message || 'שמירת אישור סופי נכשלה.', true);
+        setStatus(attendanceBonusErrorMessage(error, error?.message || 'שמירת אישור סופי נכשלה.'), true);
       } finally {
         button.disabled = false;
       }
