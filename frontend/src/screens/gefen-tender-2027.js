@@ -1060,7 +1060,7 @@ export async function mountGefenTender(root) {
         <section class="gt-edit-group"><h3>היקף הפעילות ומחירון</h3><div class="gt-edit-grid gt-edit-grid--activity">
           ${field('meeting_count','מפגשים',p.meeting_count)}${field('duration_minutes','דקות למפגש',p.duration_minutes)}
           <div class="gt-field"><label>שעות שעון (60 דקות)</label><input type="text" data-calculated-hours="clock" readonly value="${esc(formatActivityHours(activityHours(p.meeting_count,p.duration_minutes)?.clock))}"></div>
-          <div class="gt-field"><label>שעות אקדמיות (45 דקות)</label><input type="text" data-calculated-hours="academic" readonly value="${esc(formatActivityHours(activityHours(p.meeting_count,p.duration_minutes)?.academic))}"></div>
+          <div class="gt-field"><label>שעות לימוד (45 דק׳)</label><input type="text" data-calculated-hours="academic" readonly value="${esc(formatActivityHours(activityHours(p.meeting_count,p.duration_minutes)?.academic))}"></div>
           ${field('price_list','מחירון',p.price_list)}
         </div>
         </section></div>`;
