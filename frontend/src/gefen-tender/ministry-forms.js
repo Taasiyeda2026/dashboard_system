@@ -88,6 +88,20 @@ const order = {
   709: 'excellence fit relevance frame culture targets active diversity innovation',
 };
 const chapters = ['שאלות כלליות', 'תוכן', 'מפתחי ומפעילי התוכנית', 'ניסיון', 'המלצות', 'חשיפות מיוחדות'];
+// Visible in the official basket 112 screenshots, 25 December 2026.
+const confirmed112 = {
+  1: { choices: ['חדשנות פדגוגית ארגונית', 'יזמות פדגוגית ארגונית', 'יזמות טכנולוגית'], label: fields.domain + ' (יזמות)' },
+  6: { attachment: 'אפשרי', attachmentDescription: 'מסמך התאמה ורלוונטיות לתת הסל' },
+  8: { attachment: 'חובה', attachmentDescription: 'אסמכתאות לאישור תוכן, כלים או פלטפורמות דיגיטליות בהתאם להנחיות המשרד' },
+  11: { attachment: 'אפשרי', attachmentDescription: 'מסמכים התומכים בעמידה בדרישות תת הסל' },
+  15: { meetingMenu: true },
+  16: { attachment: 'חובה', attachmentDescription: 'סילבוס בטופס 174, נפרד לכל שלב גיל רלוונטי', label: fields.syllabus + ' 112' },
+  21: { attachment: 'אפשרי', attachmentDescription: 'מסמך מדידה והערכה', label: 'מהם מדדי ההערכה הכמותיים והאיכותניים שיבואו לידי ביטוי בתוכנית (במהלך הפעלתה ובסיומה)?' },
+  24: { attachment: 'חובה', attachmentDescription: 'טופס 159; קורות חיים במסך מפעילי תוכנית' },
+  25: { attachment: 'חובה', attachmentDescription: 'טופס 160; קורות חיים במסך מפעילי תוכנית' },
+  28: { attachment: 'אפשרי', attachmentDescription: 'פירוט מוסדות וארגונים ופרטי אנשי קשר' },
+  29: { attachment: 'חובה', attachmentDescription: 'שלוש המלצות מארגונים שונים מארבע השנים האחרונות, על דף רשמי ובחתימת הממליץ' },
+};
 const ends = {
   105: [12, 25, 29, 31, 32, 45],
   112: [11, 23, 26, 28, 29, 42],
@@ -148,6 +162,7 @@ export function ministryQuestions(code) {
       template: { developers: 159, operators: 160, materials: 16, plan: 32, syllabus: +code === 112 ? 174 : null }[
         key
       ],
+      ...(+code === 112 ? confirmed112[n] : {}),
     };
   });
 }
