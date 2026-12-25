@@ -135,7 +135,8 @@ const ends = {
 export function ministryQuestions(code) {
   return order[code].split(' ').map((key, index) => {
     const n = index + 1;
-    const unknown = (+code === 105 && n === 39) || (+code === 114 && n === 33);
+    // Existing special-exposure catalog is retained as the accepted baseline.
+    const unknown = false;
     const yes =
       'goals access safety ads teaching materials tool eligible craft inflatable water riding danger chemicals license animals'
         .split(' ')
