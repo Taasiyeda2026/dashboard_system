@@ -26,7 +26,7 @@ import {
   attendanceMonthDateRange,
   bindAttendanceControl,
   resolveManagerAttendanceOverviewState
-} from './screens/attendance-control.js?v=20261226-attendance-review-status-labels-v1';
+} from './screens/attendance-control.js?v=20261226-payroll-summary-pdf-v2';
 import { tableHtml as trackingTableHtml } from './manager-board-employee-file-tracking.js?v=20261004-overdue-date-red-v1';
 import { attendanceBonusErrorMessage } from './attendance-course-bonuses.js';
 

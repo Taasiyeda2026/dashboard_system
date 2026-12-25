@@ -27,7 +27,7 @@ export function openPayrollControlWindow(state = {}, target = null) {
 
   void Promise.all([
     import('../../api.js'),
-    import('../attendance-control.js?v=20261226-attendance-review-status-labels-launcher-v1')
+    import('../attendance-control.js?v=20261226-payroll-summary-pdf-launcher-v2')
   ]).then(([apiModule, attendanceModule]) => {
     const { api } = apiModule;
     const {

@@ -3473,7 +3473,7 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
   const persistEntryCorrection = async (entry) => {
     assertEmployeeMonthMutableForManager(entry);
     // Literal path required: Vite/Rollup cannot rewrite `import(variable)` into a hashed chunk.
-    const finishMod = await import('./payroll-control-finish.js?v=20261005-manager-pdf-decouple-v1');
+    const finishMod = await import('./payroll-control-finish.js?v=20261226-payroll-summary-pdf-v1');
     const update = finishMod.buildAttendanceUpdatePayload(entry);
     if (!update.recordId) throw new Error('חסר מזהה רשומת נוכחות לעדכון.');
     if (!update.changed) {
@@ -4450,7 +4450,7 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
       try {
         assertEmployeeMonthMutableForManager(draftEntry);
         approveAttendanceEntryCurrent(draftEntry);
-        const finishMod = await import('./payroll-control-finish.js?v=20261005-manager-pdf-decouple-v1');
+        const finishMod = await import('./payroll-control-finish.js?v=20261226-payroll-summary-pdf-v1');
         const update = finishMod.buildAttendanceUpdatePayload(draftEntry);
         if (!update.recordId) throw new Error('חסר מזהה רשומת נוכחות לאישור.');
         if (update.changed) {
@@ -4600,7 +4600,7 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
     if (viewBtn) {
       const approval = approvalFromButton(viewBtn);
       if (!approval) return;
-      const finishMod = await import('./payroll-control-finish.js?v=20261005-manager-pdf-decouple-v1');
+      const finishMod = await import('./payroll-control-finish.js?v=20261226-payroll-summary-pdf-v1');
       if (txt(approval.pdf_path).startsWith('http://') || txt(approval.pdf_path).startsWith('https://')) {
         window.open(approval.pdf_path, '_blank', 'noopener');
         return;
@@ -4660,7 +4660,7 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
     showApprovalFeedback('בודק את אישורי החודש…', false);
     finishBtn.disabled = true;
     try {
-      const finishMod = await import('./payroll-control-finish.js?v=20261005-manager-pdf-decouple-v1');
+      const finishMod = await import('./payroll-control-finish.js?v=20261226-payroll-summary-pdf-v1');
       // Revalidate every required source before signing. A previously loaded
       // submission, review or final-approval state may be stale or unavailable.
       await loadApprovals();
