@@ -151,7 +151,7 @@ function managementTilesHtml() {
     isAdmin && routes.has('impact-feedback') && tileButton({title: 'משובים', description: 'ניהול ובקרת משובים', icon: 'reports', route: 'impact-feedback'}),
     isAdmin && hasActivityIdeasAccess(state.user) && tileButton({title: 'אישור רעיונות', description: 'בדיקה ואישור רעיונות הקבוצות', icon: 'control', route: ACTIVITY_IDEAS_ROUTE}),
     isAdmin && posterNavigationPlacement(state.user) === 'admin-management' && tileButton({title: 'פוסטרים', description: 'ניהול ובקרת פוסטרים', icon: 'posters'}).replace('class="admin-management-tile"', 'class="admin-management-tile" data-poster-manager-nav="true"'),
-    isAdmin && tileButton({title: 'קטלוג סדנאות MAKERS LAB', description: 'בחירת סדנאות והדפסה', icon: 'workshops', capabilityId: 'admin.makers_lab_catalog'}).replace('class="admin-management-tile"', 'class="admin-management-tile" data-makers-lab-open="true"'),
+    isAdmin && tileButton({title: 'קטלוג סדנאות MAKERS', description: 'בחירת סדנאות והדפסה', icon: 'workshops', capabilityId: 'admin.makers_lab_catalog'}).replace('class="admin-management-tile"', 'class="admin-management-tile" data-makers-lab-open="true"'),
     isAdmin && tileButton({title: 'מחולל מצגות', description: 'המרת PowerPoint למצגות HTML', icon: 'presentation'}).replace('class="admin-management-tile"', 'class="admin-management-tile" data-presentation-converter-open="true"'),
     routes.has('israa-management') && tileButton({
       title: 'איסראא',
