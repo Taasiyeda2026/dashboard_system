@@ -30,9 +30,14 @@ export const FINANCE_ATTENDANCE_COLUMNS = [
   'סה״כ ק״מ',
   'תחבורה ציבורית (₪)',
   'הוצאות',
+  'בונוסים (₪)',
   'קובץ',
   'הערות'
 ];
+
+export const FINANCE_BONUS_SHEET = 'בונוסים';
+export const FINANCE_BONUS_COLUMNS = ['שם העובד', 'מספר עובד', 'סוג בונוס', 'סכום (₪)', 'תאריך המפגש', 'בית ספר', 'קורס', 'קבוצה'];
+const FINANCE_BONUS_KIND_LABELS = { mid: 'אמצע קורס', end: 'סיום קורס' };
 
 export const FINANCE_ATTENDANCE_GENERAL_SHEET = 'נוכחות';
 export const FINANCE_ATTENDANCE_EMPLOYMENT_SHEETS = ['תעשיידע', 'מעוף', 'MANPOWER', 'עצמאי'];
@@ -344,8 +349,18 @@ export function unmappedFinanceActivityTypes(approvals = []) {
   return [...found].sort((a, b) => a.localeCompare(b, 'he'));
 }
 
-export function summarizeFinanceAttendance(approvals = [], { employees = [], employeeSearch = '', attendanceRecords = [] } = {}) {
+function bonusTotalsByEmployee(bonuses = []) {
+  const totals = new Map();
+  for (const bonus of bonuses || []) {
+    const id = employeeIdOf(bonus);
+    if (id) totals.set(id, roundHours((totals.get(id) || 0) + num(bonus.amount)));
+  }
+  return totals;
+}
+
+export function summarizeFinanceAttendance(approvals = [], { employees = [], employeeSearch = '', attendanceRecords = [], bonuses = [] } = {}) {
   const teamByEmployee = buildEmployeeTeamMap(employees);
+  const bonusByEmployee = bonusTotalsByEmployee(bonuses);
   const liveRecordById = new Map((attendanceRecords || [])
     .map((row) => [recordIdOf(row), row])
     .filter(([id]) => id));
@@ -453,6 +468,7 @@ export function summarizeFinanceAttendance(approvals = [], { employees = [], emp
       totalHours: roundHours(entry.totalHours),
       publicTransportCost: roundHours(entry.publicTransportCost),
       expenses: roundHours(entry.expenses),
+      bonuses: bonusByEmployee.get(entry.employeeId) || 0,
       totalReimbursements: roundHours(entry.publicTransportCost + entry.expenses),
       expenseItems: entry.expenseItems,
       notes: entry.notes.join(' · '),
@@ -489,6 +505,7 @@ export function financeAttendanceDisplayRow(entry = {}) {
     'סה״כ ק״מ': entry.kilometers || 0,
     'תחבורה ציבורית (₪)': entry.publicTransportCost || 0,
     הוצאות: entry.expenses || 0,
+    'בונוסים (₪)': entry.bonuses || 0,
     קובץ: entry.hasFile ? (entry.fileUrl || entry.fileName || 'קובץ') : '',
     הערות: entry.notes || ''
   };
@@ -601,6 +618,31 @@ function appendMaofDailySheet(workbook, approvals = []) {
   XLSX.utils.book_append_sheet(workbook, sheet, FINANCE_MAOF_SHEET);
 }
 
+export function buildFinanceBonusExcelRows(bonuses = [], employeeIds = null) {
+  return (bonuses || [])
+    .filter((bonus) => !employeeIds || employeeIds.has(employeeIdOf(bonus)))
+    .map((bonus) => ({
+      'שם העובד': txt(bonus.employee_name),
+      'מספר עובד': employeeIdOf(bonus),
+      'סוג בונוס': FINANCE_BONUS_KIND_LABELS[txt(bonus.bonus_kind)] || txt(bonus.bonus_kind),
+      'סכום (₪)': roundHours(num(bonus.amount)),
+      'תאריך המפגש': formatMaofDate(bonus.meeting_date),
+      'בית ספר': txt(bonus.school_name),
+      'קורס': txt(bonus.course_name),
+      'קבוצה': txt(bonus.class_group)
+    }));
+}
+
+function appendBonusSheet(workbook, bonuses = [], employeeIds = null) {
+  const rows = buildFinanceBonusExcelRows(bonuses, employeeIds);
+  if (!rows.length) return;
+  const sheet = XLSX.utils.aoa_to_sheet([
+    FINANCE_BONUS_COLUMNS,
+    ...rows.map((row) => FINANCE_BONUS_COLUMNS.map((header) => row[header] ?? ''))
+  ]);
+  XLSX.utils.book_append_sheet(workbook, sheet, FINANCE_BONUS_SHEET);
+}
+
 /**
  * Immutable-approval reconciliation. Export must not silently discard hours or
  * employee-funded transit. It never updates approved payroll records.
@@ -659,12 +701,25 @@ export function auditFinanceAttendanceReconciliation(entries = [], approvals = [
   return mismatches;
 }
 
-export function buildFinanceAttendanceWorkbook(entries = [], { approvals = [], exportType = FINANCE_ATTENDANCE_EXPORT_FULL } = {}) {
+export function buildFinanceAttendanceWorkbook(entries = [], { approvals = [], exportType = FINANCE_ATTENDANCE_EXPORT_FULL, bonuses = [] } = {}) {
   const type = normalizeFinanceAttendanceExportType(exportType);
   const inconsistencies = auditFinanceAttendanceReconciliation(entries, approvals, type);
+  const entryIds = new Set((entries || []).map(employeeIdOf));
+  const orphanBonusIds = [...bonusTotalsByEmployee(bonuses).keys()].filter((id) => !entryIds.has(id));
+  if (orphanBonusIds.length) inconsistencies.push(...orphanBonusIds.map((id) => id + ': בונוס ללא דיווח מאושר'));
   if (inconsistencies.length) {
     throw new Error('ייצוא שכר נחסם: הנתונים אינם תואמים לרשומות המאושרות. ' + inconsistencies.join(' · '));
   }
+  const workbook = buildFinanceAttendanceSheets(entries, approvals, type);
+  const exportedIds = type === FINANCE_ATTENDANCE_EXPORT_FULL ? null
+    : type === FINANCE_ATTENDANCE_EXPORT_MAOF
+      ? new Set(filterApprovalsForExportType(approvals, type).map((approval) => employeeIdOf(approval)))
+      : new Set(filterEntriesForExportType(entries, type).map(employeeIdOf));
+  appendBonusSheet(workbook, bonuses, exportedIds);
+  return workbook;
+}
+
+function buildFinanceAttendanceSheets(entries, approvals, type) {
   if (type === FINANCE_ATTENDANCE_EXPORT_FULL) {
     const workbook = XLSX.utils.book_new();
     appendFinanceAttendanceSheet(workbook, FINANCE_ATTENDANCE_GENERAL_SHEET, entries);

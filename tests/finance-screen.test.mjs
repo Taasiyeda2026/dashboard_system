@@ -624,6 +624,42 @@ test('Excel export uses the same summarized columns, one row per employee, and a
   assert.ok(hyperlink);
 });
 
+test('approved course bonuses appear as a separate payroll component with course details', () => {
+  const approvals = [
+    approval({ employee_id: '1', employee_name: 'עובדת תעשיידע', rows: [snapshotRow({ employeeId: '1', employeeName: 'עובדת תעשיידע', employmentType: 'תעשיידע', workHours: 2 })] }),
+    approval({ employee_id: '2', employee_name: 'עובד מעוף', rows: [snapshotRow({ employeeId: '2', employeeName: 'עובד מעוף', employmentType: 'מעוף', workHours: 3 })] })
+  ];
+  const bonuses = [
+    { employee_id: '1', employee_name: 'עובדת תעשיידע', bonus_kind: 'mid', amount: 300, meeting_date: '2026-12-08', school_name: 'אורט', course_name: 'רובוטיקה', class_group: 'ז1' },
+    { employee_id: '1', employee_name: 'עובדת תעשיידע', bonus_kind: 'end', amount: 450, meeting_date: '2026-12-22', school_name: 'אורט', course_name: 'רובוטיקה', class_group: 'ז2' },
+    { employee_id: '2', employee_name: 'עובד מעוף', bonus_kind: 'end', amount: 200, meeting_date: '2026-12-15', school_name: 'הדר', course_name: 'מדע', class_group: 'ה' }
+  ];
+  const entries = summarizeFinanceAttendance(approvals, { bonuses }).rows;
+  assert.deepEqual(entries.map((entry) => [entry.employeeId, entry.bonuses]), [['2', 200], ['1', 750]]);
+  assert.deepEqual(entries.map((entry) => entry.totalReimbursements), [0, 0]);
+
+  const full = buildFinanceAttendanceWorkbook(entries, { approvals, bonuses });
+  assert.equal(full.SheetNames.at(-1), 'בונוסים');
+  const general = sheetAoa(full, FINANCE_ATTENDANCE_GENERAL_SHEET);
+  const bonusCol = FINANCE_ATTENDANCE_COLUMNS.indexOf('בונוסים (₪)');
+  assert.deepEqual(general.slice(1).map((row) => row[bonusCol]), [200, 750]);
+  const bonusSheet = sheetAoa(full, 'בונוסים');
+  assert.deepEqual(bonusSheet[0], ['שם העובד', 'מספר עובד', 'סוג בונוס', 'סכום (₪)', 'תאריך המפגש', 'בית ספר', 'קורס', 'קבוצה']);
+  assert.deepEqual(bonusSheet[2], ['עובדת תעשיידע', '1', 'סיום קורס', 450, '22.12.2026', 'אורט', 'רובוטיקה', 'ז2']);
+  assert.equal(bonusSheet.length, 4);
+
+  const taasiyeda = buildFinanceAttendanceWorkbook(entries, { approvals, bonuses, exportType: FINANCE_ATTENDANCE_EXPORT_TAASIYEDA });
+  assert.deepEqual(sheetAoa(taasiyeda, 'בונוסים').slice(1).map((row) => row[1]), ['1', '1']);
+  const maof = buildFinanceAttendanceWorkbook(entries, { approvals, bonuses, exportType: FINANCE_ATTENDANCE_EXPORT_MAOF });
+  assert.deepEqual(sheetAoa(maof, 'בונוסים').slice(1).map((row) => row[3]), [200]);
+
+  assert.deepEqual(buildFinanceAttendanceWorkbook(entries, { approvals }).SheetNames.includes('בונוסים'), false);
+  assert.throws(
+    () => buildFinanceAttendanceWorkbook(entries, { approvals, bonuses: [...bonuses, { employee_id: '9', amount: 100, bonus_kind: 'end' }] }),
+    /9: בונוס ללא דיווח מאושר/
+  );
+});
+
 function sheetAoa(workbook, name) {
   return XLSX.utils.sheet_to_json(workbook.Sheets[name], { header: 1, raw: true });
 }
