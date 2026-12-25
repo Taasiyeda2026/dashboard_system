@@ -70,6 +70,10 @@ export function entries(p, code) {
             : 'רשות'
           : q.type === 'yes' && !['כן', 'לא'].includes(answer)
             ? 'נדרשת בחירה'
+            : Array.isArray(q.choices) && !q.choices.includes(answer)
+              ? 'נדרשת בחירה'
+            : q.meetingMenu && !/^[1-9]\d*$/.test(answer.trim())
+              ? 'נדרש מספר מפגשים תקין'
             : q.type === 'check' && answer !== 'כן'
               ? 'נדרש אישור'
               : ['materials', 'license', 'water'].includes(q.key) && answer === 'כן' && !extra.trim()
@@ -147,8 +151,10 @@ export function collectMinistry(p, root, code) {
     const q = qs.find((item) => item.id === box.dataset.ministryId);
     if (!q) continue;
     const changes = {};
-    for (const el of box.querySelectorAll('[data-ministry-field][data-edited]'))
-      changes[el.dataset.ministryField] = el.value;
+    for (const el of box.querySelectorAll('[data-ministry-field][data-edited]')) {
+      if (el.type === 'radio' && !el.checked) continue;
+      changes[el.dataset.ministryField] = el.type === 'checkbox' ? (el.checked ? el.value : '') : el.value;
+    }
     if (Object.keys(changes).length) p = revise(p, q, changes);
   }
   return p;
