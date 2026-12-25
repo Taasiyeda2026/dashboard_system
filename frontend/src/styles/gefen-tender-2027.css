@@ -2279,7 +2279,7 @@ dialog.gt-work-dialog::backdrop {
   .gt .gt-program-table tr.gt-decision-row td:nth-child(3)::before { content: "אישורים בתוקף"; }
   .gt .gt-program-table tr.gt-decision-row td:nth-child(4)::before { content: "סוג טיפול"; }
   .gt .gt-program-table tr.gt-decision-row td:nth-child(5)::before { content: "תת סל מומלץ"; }
-  .gt .gt-program-table tr.gt-decision-row td:nth-child(6)::before { content: "החלטת הגשה"; }
+  .gt .gt-program-table tr.gt-decision-row td:nth-child(6)::before { content: "החלטה"; }
   .gt .gt-program-table tr.gt-decision-row td:nth-child(7)::before { content: "התקדמות"; }
 }
 
@@ -2327,3 +2327,8 @@ dialog.gt-work-dialog::backdrop {
   .gt .gt-list-toolbar .gt-decision-tabs { flex:0 1 auto; }
   .gt .gt-program-table tr.gt-decision-row :is(td:nth-child(6),td:nth-child(7)) { text-align:start; }
 }
+
+/* Exception execution status is separate from the chosen submission route. */
+.gt .gt-program-table .gt-exception-status { text-align:start; font-size:11px; color:var(--gt-sub); margin-top:3px; }
+.gt .gt-program-table .gt-exception-status summary { cursor:pointer; }
+.gt .gt-program-table .gt-exception-status select { width:100%; min-width:0; margin-block:3px; font:inherit; }
