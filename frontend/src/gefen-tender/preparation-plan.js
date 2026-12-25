@@ -51,6 +51,20 @@ export function preparationRows(rows, archived = false) {
     return {...item, row: matching.length === 1 ? matching[0] : null, conflict: matching.length > 1};
   });
 }
+// Treatment is a planning category, not an approval or a submission decision.
+export const treatmentTypes = ['הגשה חדשה','חידוש אישור','עדכון תוכן','החזרה לפעילות','עדכון אישור','שיפור אישור'];
+export function treatmentType(item) {
+  if (!item || item.group === 'archive') return '';
+  if (item.group === 'rights') return 'עדכון אישור';
+  if (['960','27342'].includes(item.id)) return 'החזרה לפעילות';
+  if (item.group === 'renewal') return 'חידוש אישור';
+  if (item.group === 'refresh') return 'עדכון תוכן';
+  if (['new','lab'].includes(item.group)) return 'הגשה חדשה';
+  return '';
+}
+export function treatmentMetrics(items) {
+  return treatmentTypes.map(label=>({label,count:items.filter(item=>treatmentType(item)===label).length}));
+}
 export const explicitlySelected = a => a?.submission_selected === true;
 export function preparationAssociations(row) {
   const plan = preparationEntry(row);

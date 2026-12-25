@@ -2295,3 +2295,13 @@ dialog.gt-work-dialog::backdrop {
 .gt .gt-program-table .gt-decision-control + .gt-decision-control { margin-top:3px; }
 .gt .gt-list-metrics dt { color:var(--gt-text); font-weight:500; }
 .gt .gt-list-metrics dd, .gt .gt-list-metrics > div:last-child dd { color:var(--gt-text); font-weight:600; font-variant-numeric:tabular-nums; white-space:nowrap; }
+
+/* Six equal-size treatment counters, independent of submission quota. */
+.gt .gt-treatment-metrics { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:6px; margin-block:6px 2px; width:100%; }
+.gt .gt-treatment-card { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; height:58px; min-width:0; width:100%; padding:4px; border:1px solid var(--gt-border); border-radius:6px; font-family:inherit; color:var(--gt-text); background:transparent; }
+.gt .gt-treatment-card span { font-size:12px; line-height:1.25; font-weight:500; text-align:center; white-space:normal; }
+.gt .gt-treatment-card strong { font-size:18px; line-height:1.15; font-weight:600; font-variant-numeric:tabular-nums; }
+.gt .gt-treatment-card[aria-pressed="true"] { background:var(--gt-accent-soft); border-color:var(--gt-accent); }
+.gt .gt-treatment-card:focus-visible { outline:2px solid var(--gt-accent); outline-offset:2px; }
+@media(max-width:800px) { .gt .gt-treatment-metrics { grid-template-columns:repeat(3,minmax(0,1fr)); } }
+@media(max-width:420px) { .gt .gt-treatment-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); } }

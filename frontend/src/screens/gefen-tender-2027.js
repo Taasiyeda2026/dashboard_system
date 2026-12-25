@@ -1,4 +1,4 @@
-import { preparationRows, preparationEntry, preparationAssociations, preparationCodes, isPreparationProgram, explicitlySelected, explicitSelection, currentApprovals, decisionState, setDecision, decisionCounts, decisionError } from '../gefen-tender/preparation-plan.js';
+import { preparationRows, preparationEntry, preparationAssociations, preparationCodes, isPreparationProgram, explicitlySelected, explicitSelection, currentApprovals, decisionState, setDecision, decisionCounts, decisionError, treatmentTypes, treatmentType, treatmentMetrics } from '../gefen-tender/preparation-plan.js';
 import { mountLibrary, attachQuestionFiles } from '../gefen-tender/document-library.js';
 import { renderMinistry, legend } from '../gefen-tender/ministry-ui.js';
 import { codes, collectMinistry, entries, revise, selectedCodes, visibleEntries, progress } from '../gefen-tender/ministry-records.js';
@@ -265,6 +265,7 @@ export async function mountGefenTender(root) {
   let questionView = 'single';
   let rendering = false;
   let listBasket = '';
+  let listTreatment = '';
   let listSort = 'number';
   let submissionId = '';
   let submissionCode = 112;
@@ -588,17 +589,8 @@ export async function mountGefenTender(root) {
   }
 
   function headerHtml() {
-    const plan = preparationRows(rows).filter(item => item.group !== 'rights');
-    const live = plan.filter(item => item.row);
-    const prep = live.flatMap(item => preparationAssociations(item.row).filter(a=>codes.includes(+a.code)).map(a=>currentAssessment(a,item.row.payload)));
-    const counts = decisionCounts(rows);
-    const metrics = {programs: plan.length, inProgress: prep.filter(a=>a.started&&!a.complete).length, completed: prep.filter(a=>a.complete).length, ...counts};
+    const scores = treatmentMetrics(preparationRows(rows));
     const latest = Math.max(0, ...rows.map((r) => Date.parse(r.updated_at) || 0));
-    const scores = [
-      ['תוכניות לבחינה', metrics.programs], ['מכסה רגילה', `${metrics.regular}/5`],
-      ['חריגות להכנה / נשלחו', `${metrics.exceptionPrepare} / ${metrics.exceptionSent}`], ['חריגות שאושרו', metrics.exceptionApproved],
-      ['מסגרות שנבחרו', metrics.frames], ['שאלונים בתהליך / הושלמו', `${metrics.inProgress} / ${metrics.completed}`]
-    ];
     return `<header class="gt-header">
       <div class="gt-topbar">
         <div class="gt-topbar__brand">
@@ -610,7 +602,7 @@ export async function mountGefenTender(root) {
           ${isAdmin() && root.closest('[data-gefen-tender-section]') ? '<button type="button" class="gt-btn--ghost" data-return-to-admin>חזרה לניהול</button>' : ''}
         </div>
       </div>
-      ${!selected ? `<dl class="gt-metrics${tab === 'program' ? ' gt-list-metrics' : ''}">${scores.map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join('')}</dl>` : ''}
+      ${!selected && (tab === 'program' || tab === 'submission') ? `<div class="gt-treatment-metrics" role="group" aria-label="סינון לפי סוג טיפול">${scores.map(({label,count})=>`<button type="button" class="gt-treatment-card" data-list-treatment="${esc(label)}" aria-pressed="${listTreatment===label}"><span>${esc(label)}</span><strong>${count}</strong></button>`).join('')}</div>` : ''}
     </header>`;
   }
 
@@ -695,21 +687,21 @@ export async function mountGefenTender(root) {
 
   function programList() {
   const planned = preparationRows(rows);
-  const all = (archive ? preparationRows(rows,true) : planned.filter(item=>rightsOnly ? item.group==='rights' : item.group!=='rights'));
+  const all = archive ? preparationRows(rows,true) : listTreatment ? planned : planned.filter(item=>rightsOnly ? item.group==='rights' : item.group!=='rights');
   const basketName = code => BASKETS[code] || (+code===116 ? 'למידה משולבת דיגיטל' : String(code));
   const collator = new Intl.Collator('he', { numeric: true });
   const scopes = item => [...new Set([...item.codes, ...currentApprovals(item.row).map(a=>+a.code), ...preparationCodes(item.row)])].map(code=>({code}));
   const baskets = [...new Set(all.flatMap(item => scopes(item).map(a => +a.code)))].sort((a,b)=>a-b);
-  const items = all.filter(item => !listBasket || scopes(item).some(a => String(a.code) === listBasket));
+  const items = all.filter(item => (!listTreatment || treatmentType(item)===listTreatment) && (!listBasket || scopes(item).some(a => String(a.code) === listBasket)));
   const byTitle = (a,b) => collator.compare(a.title,b.title);
   const comparators = {number:(a,b)=>collator.compare(a.id,b.id), title:byTitle,
     basket:(a,b)=>(scopes(a)[0]?.code || 0)-(scopes(b)[0]?.code || 0),
-    status:(a,b)=>collator.compare(a.label,b.label)};
+    status:(a,b)=>treatmentTypes.indexOf(treatmentType(a))-treatmentTypes.indexOf(treatmentType(b))};
   items.sort((a,b)=>(comparators[listSort] || comparators.number)(a,b)||byTitle(a,b));
   const renderRow = item => {
     const row = item.row;
     const actual = row?.payload?.associations || [];
-    const active = !archive && !rightsOnly && item.group !== 'rights';
+    const active = !archive && item.group !== 'rights';
     const number = item.id.startsWith('p-new-') ? '—' : item.id;
     const name = row ? `<button type="button" class="gt-text-action gt-program-name" data-select="${esc(row.id)}" data-submission-code="0">${esc(item.title)}</button>` : esc(item.title);
     const approvals = currentApprovals(row).map(a=>`${a.code} · ${a.validity || 'תוקף לא צוין'}`);
@@ -723,7 +715,7 @@ export async function mountGefenTender(root) {
     return `<tr data-preparation-group="${esc(item.group)}" class="gt-decision-row">
       <td><bdi>${esc(number)}</bdi></td><td>${name}</td>
       <td>${approvals.map(a=>`<div>${esc(a)}</div>`).join('') || '—'}</td>
-      <td>${esc(item.id==='960' ? 'החזרה לפעילות' : item.id==='27342' ? 'החזרה לפעילות' : item.id==='3604' ? 'חידוש מותנה' : item.label)}</td>
+      <td>${esc(treatmentType(item) || '—')}</td>
       <td>${active ? item.codes.map(code=>`<div>${esc(code)} · ${esc(basketName(code))}</div>`).join('') || '—' : '—'}</td>
       <td>${active ? esc((item.route || '—').replace(' · מותנה','')) : '—'}</td>
       <td>${decisionHtml || (active && item.route==='שימור' ? 'ללא הגשה מוצעת' : '—')}</td>
@@ -735,14 +727,14 @@ export async function mountGefenTender(root) {
       }).join('') || '—'}</td></tr>`;
   };
   return `<div class="gt-toolbar gt-list-toolbar">
-    <div class="gt-decision-tabs"><button type="button" data-list-view="active" aria-pressed="${!archive&&!rightsOnly}">תוכניות לבחינה (${planned.filter(item=>item.group!=='rights').length})</button><button type="button" data-list-view="rights" aria-pressed="${rightsOnly}">מיצוי אישורים (${planned.filter(item=>item.group==='rights').length})</button><button type="button" data-list-view="archive" aria-pressed="${archive}">ארכיון</button></div>
+    <div class="gt-decision-tabs"><button type="button" data-list-view="active" aria-pressed="${!archive&&!rightsOnly}">תוכניות לבחינה (${planned.filter(item=>item.group!=='rights').length})</button><button type="button" data-list-view="rights" aria-pressed="${rightsOnly}">רישומים קיימים (${planned.filter(item=>item.group==='rights').length})</button><button type="button" data-list-view="archive" aria-pressed="${archive}">ארכיון</button></div>
     <p class="gt-result-count" role="status">${items.length} רשומות בתצוגה · המלצה אינה החלטת הגשה</p>
     <label><span class="gt-filter-label">תת סל</span> <select data-list-basket><option value="">כל תתי הסלים</option>${baskets.map(code=>`<option value="${code}"${String(code)===listBasket?' selected':''}>${code} · ${esc(basketName(code))}</option>`).join('')}</select></label>
     <label><span class="gt-filter-label">מיון לפי</span> <select data-list-sort>${[['number','מספר תוכנית'],['title','שם התוכנית'],['basket','תת סל'],['status','סוג טיפול']].map(([key,label])=>`<option value="${key}"${key===listSort?' selected':''}>${label}</option>`).join('')}</select></label>
     <button type="button" data-chat-import>קליטה מ־ChatGPT</button></div>
     <div class="gt-overflow gt-overflow--natural gt-program-list-wrap"><table class="gt-table gt-program-table">
     <colgroup><col style="width:6%"><col style="width:23%"><col style="width:12%"><col style="width:12%"><col style="width:17%"><col style="width:9%"><col style="width:14%"><col style="width:7%"></colgroup><thead><tr><th>מס׳</th><th>שם התוכנית</th><th>אישורים בתוקף</th><th>סוג טיפול</th><th>תת סל מומלץ</th><th>מסלול מוצע</th><th>החלטת הגשה</th><th>התקדמות הכנה</th></tr></thead>
-    <tbody>${items.map(renderRow).join('')}</tbody>
+    <tbody>${items.length ? items.map(renderRow).join('') : '<tr><td colspan="8" class="gt-empty">אין תוכניות בסוג הטיפול או בסינון שנבחר</td></tr>'}</tbody>
     </table></div>`;
 }
 
@@ -2704,10 +2696,25 @@ export async function mountGefenTender(root) {
   }
 
   root.onclick = async (ev) => {
+    const treatment = ev.target.closest('[data-list-treatment]');
+    if (treatment) {
+      const value = treatment.dataset.listTreatment;
+      if (!treatmentTypes.includes(value)) return;
+      listTreatment = listTreatment===value ? '' : value;
+      archive = false;
+      rightsOnly = listTreatment==='עדכון אישור';
+      listBasket = '';
+      draw();
+      root.querySelectorAll('[data-list-treatment]').forEach(button=>{
+        if (button.dataset.listTreatment===value) button.focus({preventScroll:true});
+      });
+      return;
+    }
     const listView = ev.target.closest('[data-list-view]');
     if (listView) {
       archive = listView.dataset.listView === 'archive';
       rightsOnly = listView.dataset.listView === 'rights';
+      listTreatment = '';
       listBasket = '';
       draw();
       return;

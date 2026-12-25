@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { preparationRows, preparationAssociations, explicitSelection, explicitlySelected, exportScopes, currentApprovals, decisionState, setDecision, decisionCounts, decisionError } from './preparation-plan.js';
+import { preparationRows, preparationAssociations, explicitSelection, explicitlySelected, exportScopes, currentApprovals, decisionState, setDecision, decisionCounts, decisionError, treatmentTypes, treatmentType, treatmentMetrics } from './preparation-plan.js';
 const row=(id,number,associations=[],archive_2027=false)=>({id,kind:'program',title:id,payload:{number,associations,archive_2027}});
 test('approved plan has 19 distinct programs and six rights-only entries',()=>{
  const rows=preparationRows([]);
@@ -81,4 +81,18 @@ test('frame decision counts unique frame codes without consuming regular quota',
  assert.equal(decisionCounts([a]).frames,1);
  assert.equal(decisionError([a],b,709,'frame'),'');
  assert.ok(decisionError([a],b,708,'frame'));
+});
+
+test('six treatment counters classify each candidate once, without including archives or submission decisions',()=>{
+ const archive=row('p-52279',52279);
+ const p=row('p-960',960,[{code:112,submission_selected:true}]);
+ const plan=preparationRows([archive,p]);
+ assert.deepEqual(treatmentMetrics(plan).map(x=>x.label),treatmentTypes);
+ assert.deepEqual(treatmentMetrics(plan).map(x=>x.count),[8,3,6,2,6,0]);
+ assert.equal(treatmentType(plan.find(x=>x.id==='3604')),'חידוש אישור');
+ assert.equal(treatmentType(plan.find(x=>x.id==='p-new-ai-innovation-lab')),'הגשה חדשה');
+ assert.equal(treatmentType(plan.find(x=>x.id==='2639')),'עדכון אישור');
+ assert.equal(treatmentType(preparationRows([archive,p],true)[0]),'');
+ assert.equal(treatmentMetrics(plan).reduce((sum,x)=>sum+x.count,0),25);
+ assert.deepEqual(treatmentMetrics(preparationRows([])),treatmentMetrics(plan));
 });
