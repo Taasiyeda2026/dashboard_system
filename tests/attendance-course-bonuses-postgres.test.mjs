@@ -259,8 +259,11 @@ test('payroll summary: requested once per December+ dispatch without blocking th
       create table public.payroll_attendance_dispatches(id uuid primary key default gen_random_uuid(),
         approval_id uuid not null unique, employee_id text not null, month_key text not null,
         dispatched_at timestamptz not null default now());
+      create table public.attendance_course_bonuses(emp_id bigint, month_key text, decision text,
+        amount numeric, payroll_approval_id uuid);
     `);
     await client.query(await readFile(new URL('../supabase/migrations/20261226020000_attendance_payroll_summary_mail.sql', import.meta.url), 'utf8'));
+    await client.query(await readFile(new URL('../supabase/migrations/20261226030000_attendance_payroll_summary_context.sql', import.meta.url), 'utf8'));
     const dispatch = async (emp, month) => (await client.query(
       'insert into public.payroll_attendance_dispatches(approval_id, employee_id, month_key) values (gen_random_uuid(), $1, $2) returning id',
       [emp, month])).rows[0].id;
@@ -277,6 +280,17 @@ test('payroll summary: requested once per December+ dispatch without blocking th
     assert.deepEqual(sent[0], { employeeId: '102', monthKey: '2026-12', dispatchId: dec, mode: 'payroll_summary', retry: true });
     const header = (await client.query('select headers from net_calls')).rows[0].headers;
     assert.equal(header['x-av2-trigger-secret'], 's3cret');
+
+    // The summary counts only approved bonuses linked to this payroll transfer.
+    const approval = (await client.query('select approval_id from public.payroll_attendance_dispatches where id=$1', [dec])).rows[0].approval_id;
+    await client.query(`insert into public.attendance_course_bonuses values
+      (102, '2026-12', 'approved', 200, $1), (102, '2026-12', 'approved', 150.5, $1),
+      (102, '2026-12', 'rejected', null, $1), (102, '2026-12', 'approved', 999, gen_random_uuid())`, [approval]);
+    const context = async (id, emp = '102') => (await client.query(
+      "select public.get_payroll_summary_context($1, $2, '2026-12') c", [id, emp])).rows[0].c;
+    assert.equal(Number((await context(dec)).bonus_total), 350.5);
+    assert.equal(await context(dec, '101'), null);
+    assert.equal(Number((await context(noSecret, '101')).bonus_total), 0);
 
     // A failing HTTP call never rolls back the payroll dispatch.
     const failed = await dispatch('boom', '2026-12');
@@ -308,6 +322,9 @@ test('payroll summary: requested once per December+ dispatch without blocking th
     await client.query('rollback to savepoint p');
     await client.query('set local role authenticated');
     await assert.rejects(() => client.query('select public.av2_retry_payroll_summaries()'), /permission denied/);
+    await client.query('rollback to savepoint p');
+    await client.query('set local role authenticated');
+    await assert.rejects(() => context(dec), /permission denied/);
     await client.query('rollback to savepoint p');
   } finally {
     await client.query('rollback').catch(() => {});

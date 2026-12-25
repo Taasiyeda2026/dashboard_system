@@ -873,22 +873,16 @@ Deno.serve(async (req) => {
     if (wantsPayrollSummary) {
       diagnosticStage = "read-payroll-dispatch";
       if (!isLockedApproval) throw new Error("employee_month_not_signed");
-      const dispatchRows = await restReadService(
-        supabaseUrl,
-        supabaseServiceRole,
-        `payroll_attendance_dispatches?select=id,approval_id,summary_mailed_at&id=eq.${encodeURIComponent(payrollDispatchId)}&employee_id=eq.${encodeURIComponent(employeeId)}&month_key=eq.${encodeURIComponent(monthKey)}&limit=1`,
-      );
-      const dispatch = Array.isArray(dispatchRows) ? dispatchRows[0] : null;
-      if (!dispatch) throw new Error("payroll_dispatch_not_found");
-      if (clean(dispatch.summary_mailed_at)) {
+      const summary = await restRpcService(supabaseUrl, supabaseServiceRole, "get_payroll_summary_context", {
+        p_dispatch_id: payrollDispatchId,
+        p_employee_id: employeeId,
+        p_month_key: monthKey,
+      });
+      if (!summary) throw new Error("payroll_dispatch_not_found");
+      if (clean(summary.summary_mailed_at)) {
         return json({ employeeId, monthKey, payrollSummary: true, alreadyMailed: true, mailSent: false });
       }
-      const bonusRows = await restReadService(
-        supabaseUrl,
-        supabaseServiceRole,
-        `attendance_course_bonuses?select=amount&emp_id=eq.${encodeURIComponent(employeeId)}&month_key=eq.${encodeURIComponent(monthKey)}&decision=eq.approved&payroll_approval_id=eq.${encodeURIComponent(clean(dispatch.approval_id))}`,
-      );
-      bonusTotal = (Array.isArray(bonusRows) ? bonusRows : []).reduce((sum, row) => sum + toNumber(row?.amount), 0);
+      bonusTotal = toNumber(summary.bonus_total);
     }
 
     // Idempotent retry: never upload a second PDF once metadata is attached.
