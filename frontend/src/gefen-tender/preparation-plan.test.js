@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { preparationRows, preparationAssociations, explicitSelection, explicitlySelected, exportScopes, currentApprovals, decisionState, setDecision, decisionCounts, decisionError, treatmentTypes, treatmentType, treatmentMetrics, programWorkTitle, registrationDecision, setRegistrationDecision } from './preparation-plan.js';
+import { preparationRows, preparationAssociations, explicitSelection, explicitlySelected, exportScopes, currentApprovals, decisionState, setDecision, decisionCounts, decisionError, treatmentTypes, treatmentType, treatmentMetrics, programWorkTitle, registrationDecision, setRegistrationDecision, submissionChoice, submissionChoiceOptions, setSubmissionChoice, unscopedDecision, setUnscopedDecision, recommendedScopeGroups, recommendedScope, recommendedSubmissionCodes, setRecommendedScope, hasHistoricalStem, isDecisionLocked, canLockDecision, setDecisionLock, isHiddenTenderProgram } from './preparation-plan.js';
 const row=(id,number,associations=[],archive_2027=false)=>({id,kind:'program',title:id,payload:{number,associations,archive_2027}});
-test('approved plan has 19 distinct programs and six rights-only entries',()=>{
+test('working plan shows 19 distinct programs and three rights-only entries',()=>{
  const rows=preparationRows([]);
  assert.equal(rows.filter(x=>x.group!=='rights').length,19);
- assert.equal(rows.filter(x=>x.group==='rights').length,6);
- assert.equal(new Set(rows.map(x=>x.id)).size,25);
+ assert.equal(rows.filter(x=>x.group==='rights').length,3);
+ assert.equal(new Set(rows.map(x=>x.id)).size,22);
 });
 test('renaming and archive flags do not duplicate or substitute identities',()=>{
  const old=row('p-67861',67861), google=row('p-new-google-ai',null), bio=row('p-new-bio-advanced-innovation-lab',null,[],true);
@@ -88,12 +88,12 @@ test('six treatment counters classify each candidate once, without including arc
  const p=row('p-960',960,[{code:112,submission_selected:true}]);
  const plan=preparationRows([archive,p]);
  assert.deepEqual(treatmentMetrics(plan).map(x=>x.label),treatmentTypes);
- assert.deepEqual(treatmentMetrics(plan).map(x=>x.count),[8,3,6,2,6,0]);
+ assert.deepEqual(treatmentMetrics(plan).map(x=>x.count),[8,3,5,2,3,1]);
  assert.equal(treatmentType(plan.find(x=>x.id==='3604')),'חידוש אישור');
  assert.equal(treatmentType(plan.find(x=>x.id==='p-new-ai-innovation-lab')),'הגשה חדשה');
  assert.equal(treatmentType(plan.find(x=>x.id==='2639')),'עדכון אישור');
  assert.equal(treatmentType(preparationRows([archive,p],true)[0]),'');
- assert.equal(treatmentMetrics(plan).reduce((sum,x)=>sum+x.count,0),25);
+ assert.equal(treatmentMetrics(plan).reduce((sum,x)=>sum+x.count,0),22);
  assert.deepEqual(treatmentMetrics(preparationRows([])),treatmentMetrics(plan));
 });
 
@@ -123,4 +123,108 @@ test('9516 remains a separate registration with no LAB transfer or submission ap
  }
  assert.throws(()=>setRegistrationDecision(ai,'convert'));
  assert.throws(()=>setRegistrationDecision(p,'regular'));
+});
+
+test('submission choice is separate from execution status and preserves an existing exception approval',()=>{
+ const p=row('p-960',960,[{code:112,questions:[{answer:'keep'}]}]);
+ assert.deepEqual(submissionChoiceOptions([p],p,112).map(x=>x[1]),['טרם הוחלט','הגשה רגילה','הגשה בחריגה','לא להגיש']);
+ p.payload=setSubmissionChoice(p.payload,112,'exception');
+ assert.equal(submissionChoice(p.payload.associations[0]),'exception');
+ assert.equal(decisionState(p.payload.associations[0]),'exception_prepare');
+ assert.equal(preparationAssociations(p).length,0);
+ p.payload=setDecision(p.payload,112,'exception_approved');
+ assert.equal(submissionChoice(p.payload.associations[0]),'exception');
+ assert.deepEqual(setSubmissionChoice(p.payload,112,'exception'),p.payload);
+ assert.equal(preparationAssociations(p).length,1);
+ assert.equal(p.payload.associations[0].questions[0].answer,'keep');
+ assert.equal(decisionCounts([p]).regular,0);
+});
+test('unscoped and registration-only choices do not open submission questionnaires',()=>{
+ const p=row('p-9545',9545);
+ p.payload=setUnscopedDecision(p,'not_submit');
+ assert.equal(unscopedDecision(p),'not_submit');
+ assert.deepEqual(preparationAssociations(p),[]);
+ p.payload=setSubmissionChoice(p.payload,112,'regular');
+ assert.equal(unscopedDecision(p),'');
+ const r=row('p-2639',2639);
+ r.payload=setRegistrationDecision(r,'convert');
+ assert.equal(registrationDecision(r),'convert');
+ assert.deepEqual(preparationAssociations(r),[]);
+ const frame=row('p-57651',57651);
+ assert.deepEqual(submissionChoiceOptions([frame],frame,709).map(x=>x[1]),['טרם הוחלט','הגשה למסגרת','לא להגיש']);
+});
+
+test('recommended basket dropdown matches the requested list without authorizing submission',()=>{
+ assert.deepEqual(recommendedScopeGroups.flatMap(g=>g.options.map(x=>x[0])),['112','105','114','106','708','709','stem','706']);
+ const p=row('p-960',960,[{code:112,status:'היסטורי',questions:[{answer:'keep'}]}]);
+ const item=()=>preparationRows([p]).find(x=>x.id==='960');
+ assert.equal(recommendedScope(item()),'112');
+ assert.deepEqual(recommendedSubmissionCodes(item()),[112]);
+ const original=structuredClone(p.payload.associations);
+ for(const value of ['114','stem','']) {
+   p.payload=setRecommendedScope(p,value);
+   assert.equal(recommendedScope(item()),value);
+   assert.deepEqual(recommendedSubmissionCodes(item()),value==='114'?[114]:[]);
+   assert.deepEqual(p.payload.associations,original);
+   assert.deepEqual(preparationAssociations(p),[]);
+ }
+ assert.throws(()=>setRecommendedScope(p,'116'));
+ assert.throws(()=>setRecommendedScope(p,'706'));
+ const existing=row('p-57651',57651,[{code:706,status:'בתוקף'}]);
+ assert.equal(hasHistoricalStem(existing),true);
+ existing.payload=setRecommendedScope(existing,'706');
+ assert.deepEqual(recommendedSubmissionCodes(preparationRows([existing]).find(x=>x.id==='57651')),[]);
+ assert.deepEqual(preparationAssociations(existing),[]);
+ const r=row('p-9516',9516);
+ assert.throws(()=>setRecommendedScope(r,'112'));
+ const old=row('p-3604',3604,[{code:116,submission_selected:true}]);
+ assert.equal(recommendedScope(preparationRows([old]).find(x=>x.id==='3604')),'');
+ assert.deepEqual(preparationAssociations(old).map(a=>a.code),[116]);
+});
+
+test('lock snapshots the recommendation and prevents changing any decision until explicit unlock',()=>{
+ const p=row('p-960',960);
+ assert.equal(canLockDecision(p),false);
+ assert.throws(()=>setDecisionLock(p,true));
+ p.payload=setSubmissionChoice(p.payload,112,'exception');
+ assert.equal(canLockDecision(p),true);
+ p.payload=setDecisionLock(p,true);
+ assert.equal(isDecisionLocked(p),true);
+ assert.equal(p.payload.recommended_scope_2027,'112');
+ assert.throws(()=>setRecommendedScope(p,'114'));
+ assert.throws(()=>setSubmissionChoice(p.payload,112,'not_submit'));
+ assert.throws(()=>setDecision(p.payload,112,'exception_sent'));
+ assert.deepEqual(preparationAssociations(p),[]);
+ p.payload=setDecisionLock(p,false);
+ assert.equal(isDecisionLocked(p),false);
+ p.payload=setDecision(p.payload,112,'exception_sent');
+ assert.equal(decisionState(p.payload.associations[0]),'exception_sent');
+});
+test('registration and unscoped decisions respect lock and do not create submission records',()=>{
+ const r=row('p-9516',9516);
+ assert.equal(canLockDecision(r),false);
+ r.payload=setRegistrationDecision(r,'convert');
+ r.payload=setDecisionLock(r,true);
+ assert.throws(()=>setRegistrationDecision(r,'not_use'));
+ assert.deepEqual(preparationAssociations(r),[]);
+ const p=row('p-9545',9545);
+ p.payload=setUnscopedDecision(p,'not_submit');
+ p.payload=setDecisionLock(p,true);
+ assert.throws(()=>setUnscopedDecision(p,''));
+ assert.equal(isDecisionLocked(p),true);
+});
+
+test('hidden registrations are excluded from both list views and 57651 is an approval improvement only',()=>{
+ const hidden=[958,14139,46226].map(n=>row('p-'+n,n,[{code:112,questions:[{answer:'preserve'}]}]));
+ const space=row('p-57651',57651,[{code:112,status:'בתוקף'},{code:706,status:'בתוקף'}]);
+ const records=[...hidden,space];
+ const before=structuredClone(records);
+ assert.ok(hidden.every(isHiddenTenderProgram));
+ for(const archive of [false,true]) assert.ok(preparationRows(records,archive).every(item=>!hidden.some(r=>String(r.payload.number)===item.id)));
+ const item=preparationRows(records).find(x=>x.id==='57651');
+ assert.equal(treatmentType(item),'שיפור אישור');
+ assert.deepEqual(item.codes,[709]);
+ assert.deepEqual(preparationAssociations(space),[]);
+ assert.deepEqual(currentApprovals(space).map(a=>a.code),[112,706]);
+ assert.deepEqual(records,before);
 });

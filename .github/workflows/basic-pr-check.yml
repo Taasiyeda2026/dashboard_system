@@ -101,7 +101,7 @@ jobs:
               npm ci --ignore-scripts --no-audit --no-fund
               touch "$RUNNER_TEMP/basic-pr-npm-ready"
             fi
-            node --test tests/gefen-tender-four-tabs.test.mjs tests/gefen-tender-ministry.test.mjs tests/gefen-tender-workspace-readiness.test.mjs tests/gefen-tender-template-preservation.test.mjs tests/gefen-tender-save-coordinator.test.mjs
+            node --test tests/gefen-tender-four-tabs.test.mjs tests/gefen-tender-ministry.test.mjs tests/gefen-tender-workspace-readiness.test.mjs tests/gefen-tender-template-preservation.test.mjs tests/gefen-tender-save-coordinator.test.mjs frontend/src/gefen-tender/preparation-plan.test.js
           fi
 
       - name: Run proposal program display regression tests
@@ -388,6 +388,11 @@ jobs:
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           node --test tests/course-scheduling-planning-invalidation-postgres.test.mjs
+      - name: Verify Gefen decision lock on disposable PostgreSQL
+        if: steps.db-scope.outputs.cosmetic_only != 'true'
+        env:
+          GEFEN_LOCK_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/dashboard_test
+        run: node --test tests/gefen-tender-decision-lock-postgres.test.mjs
       - name: Verify activity permissions, numbered meetings, proposals and assignment writes
         if: steps.db-scope.outputs.cosmetic_only != 'true'
         env:

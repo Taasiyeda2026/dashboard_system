@@ -25,18 +25,18 @@
   --gt-text: #0f172a;
   --gt-sub: #475569;
   --gt-faint: #64748b;
-  --gt-accent: #0f766e;
-  --gt-accent-hover: #115e59;
-  --gt-accent-soft: #e6f4f1;
-  --gt-accent-active: #ccfbf1;
-  --gt-accent-ring: rgba(15, 118, 110, 0.16);
+  --gt-accent: var(--ds-accent, #1a3358);
+  --gt-accent-hover: var(--ds-accent-hover, #142a49);
+  --gt-accent-soft: var(--ds-accent-soft, #e8eef6);
+  --gt-accent-active: color-mix(in srgb, var(--gt-accent) 22%, var(--gt-surface));
+  --gt-accent-ring: color-mix(in srgb, var(--gt-accent) 24%, transparent);
   --gt-ok: #15803d;
   --gt-ok-soft: #ecfdf3;
   --gt-warn: #b45309;
   --gt-warn-soft: #fffbeb;
   --gt-danger: #b91c1c;
   --gt-danger-soft: #fef2f2;
-  --gt-info: #0f766e;
+  --gt-info: var(--gt-accent);
   --gt-radius: 6px;
   --gt-radius-sm: 4px;
   --gt-control-h: 34px;
@@ -45,7 +45,7 @@
   direction: rtl;
   color: var(--gt-text);
   font-family: var(--gt-font);
-  font-size: 13.5px;
+  font-size: 12px;
   line-height: 1.5;
   width: 100%;
   max-width: none;
@@ -75,18 +75,18 @@ html.dark .gt,
   --gt-text: #e2e8f0;
   --gt-sub: #cbd5e1;
   --gt-faint: #94a3b8;
-  --gt-accent: #14b8a6;
-  --gt-accent-hover: #0d9488;
-  --gt-accent-soft: rgba(20, 184, 166, 0.14);
-  --gt-accent-active: rgba(20, 184, 166, 0.24);
-  --gt-accent-ring: rgba(20, 184, 166, 0.25);
+  --gt-accent: var(--ds-accent, #1a3358);
+  --gt-accent-hover: var(--ds-accent-hover, #142a49);
+  --gt-accent-soft: color-mix(in srgb, var(--gt-accent) 25%, var(--gt-surface));
+  --gt-accent-active: color-mix(in srgb, var(--gt-accent) 22%, var(--gt-surface));
+  --gt-accent-ring: color-mix(in srgb, var(--gt-accent) 24%, transparent);
   --gt-ok: #4ade80;
   --gt-ok-soft: rgba(74, 222, 128, 0.12);
   --gt-warn: #fbbf24;
   --gt-warn-soft: rgba(251, 191, 36, 0.12);
   --gt-danger: #f87171;
   --gt-danger-soft: rgba(248, 113, 113, 0.14);
-  --gt-info: #2dd4bf;
+  --gt-info: var(--gt-accent);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -100,18 +100,18 @@ html.dark .gt,
     --gt-text: #e2e8f0;
     --gt-sub: #cbd5e1;
     --gt-faint: #94a3b8;
-    --gt-accent: #14b8a6;
-    --gt-accent-hover: #0d9488;
-    --gt-accent-soft: rgba(20, 184, 166, 0.14);
-    --gt-accent-active: rgba(20, 184, 166, 0.24);
-    --gt-accent-ring: rgba(20, 184, 166, 0.25);
+    --gt-accent: var(--ds-accent, #1a3358);
+    --gt-accent-hover: var(--ds-accent-hover, #142a49);
+    --gt-accent-soft: color-mix(in srgb, var(--gt-accent) 25%, var(--gt-surface));
+    --gt-accent-active: color-mix(in srgb, var(--gt-accent) 22%, var(--gt-surface));
+    --gt-accent-ring: color-mix(in srgb, var(--gt-accent) 24%, transparent);
     --gt-ok: #4ade80;
     --gt-ok-soft: rgba(74, 222, 128, 0.12);
     --gt-warn: #fbbf24;
     --gt-warn-soft: rgba(251, 191, 36, 0.12);
     --gt-danger: #f87171;
     --gt-danger-soft: rgba(248, 113, 113, 0.14);
-    --gt-info: #2dd4bf;
+    --gt-info: var(--gt-accent);
   }
 }
 
@@ -129,7 +129,7 @@ html.dark .gt,
 .gt .gt-btn--sm,
 .gt a.gt-btn--sm {
   font: inherit;
-  font-size: 13px;
+  font-size: 11.5px;
   font-weight: 500;
   line-height: 1.2;
   color: var(--gt-text);
@@ -200,7 +200,7 @@ html.dark .gt,
 
 .gt button.gt-btn--sm,
 .gt a.gt-btn--sm {
-  font-size: 12.5px;
+  font-size: 11px;
   padding: 0 9px;
 }
 
@@ -235,7 +235,7 @@ html.dark .gt,
 .gt input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="file"]),
 .gt select {
   font: inherit;
-  font-size: 13px;
+  font-size: 11.5px;
   color: var(--gt-text);
   background: var(--gt-surface);
   border: 1px solid var(--gt-border);
@@ -250,7 +250,7 @@ html.dark .gt,
 
 .gt textarea {
   font: inherit;
-  font-size: 13.5px;
+  font-size: 12px;
   line-height: 1.55;
   color: var(--gt-text);
   background: var(--gt-surface);
@@ -290,7 +290,7 @@ html.dark .gt,
   background: transparent;
   border: 0;
   padding: 0;
-  font-size: 12.5px;
+  font-size: 11px;
   font-weight: 600;
   line-height: 1.3;
 }
@@ -303,7 +303,7 @@ html.dark .gt,
 
 .gt .gt-status {
   margin: 0;
-  font-size: 12.5px;
+  font-size: 11px;
   font-weight: 500;
   color: var(--gt-sub);
   min-height: 0;
@@ -319,7 +319,7 @@ html.dark .gt,
 
 .gt .gt-header__sub {
   margin: 0;
-  font-size: 12px;
+  font-size: 10.5px;
   color: var(--gt-faint);
   font-weight: 400;
 }
@@ -330,7 +330,7 @@ html.dark .gt,
   gap: 5px;
   color: var(--gt-accent);
   text-decoration: none;
-  font-size: 12.5px;
+  font-size: 11px;
   font-weight: 500;
 }
 
@@ -364,7 +364,7 @@ html.dark .gt,
 
 .gt-header__title {
   margin: 0;
-  font-size: 15px;
+  font-size: 13.5px;
   font-weight: 700;
   letter-spacing: -0.01em;
   color: var(--gt-text);
@@ -389,7 +389,7 @@ html.dark .gt,
   padding: 0 10px;
   margin-bottom: -1px;
   color: var(--gt-sub);
-  font-size: 13px;
+  font-size: 11.5px;
   font-weight: 500;
 }
 
@@ -441,7 +441,7 @@ html.dark .gt,
 
 .gt-metrics dt {
   margin: 0;
-  font-size: 12px;
+  font-size: 10.5px;
   color: var(--gt-sub);
   font-weight: 500;
   white-space: nowrap;
@@ -451,7 +451,7 @@ html.dark .gt,
 
 .gt-metrics dd {
   margin: 0;
-  font-size: 16px;
+  font-size: 14.5px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   color: var(--gt-text);
@@ -460,7 +460,7 @@ html.dark .gt,
 /* Generic Toolbar & Result Count */
 .gt-result-count {
   margin: 0 0 6px;
-  font-size: 12px;
+  font-size: 10.5px;
   color: var(--gt-faint);
 }
 
@@ -485,7 +485,7 @@ html.dark .gt,
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 12.5px;
+  font-size: 11px;
   color: var(--gt-sub);
   font-weight: 500;
 }
@@ -540,7 +540,7 @@ html.dark .gt,
 .gt-dossier-head button {
   height: 30px;
   min-height: 30px;
-  font-size: 12.5px;
+  font-size: 11px;
 }
 
 .gt-dossier-head__main {
@@ -560,14 +560,14 @@ html.dark .gt,
 }
 
 .gt-dossier-title strong {
-  font-size: 16px;
+  font-size: 14.5px;
   font-weight: 700;
   color: var(--gt-text);
   line-height: 1.25;
 }
 
 .gt-dossier-number {
-  font-size: 12.5px;
+  font-size: 11px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--gt-accent);
@@ -635,7 +635,7 @@ html.dark .gt,
 }
 
 .gt-dossier-nav__label {
-  font-size: 13px;
+  font-size: 11.5px;
   line-height: 1.3;
 }
 
@@ -649,11 +649,11 @@ html.dark .gt,
 }
 
 .gt-dossier-nav__meta .gt-status-text {
-  font-size: 11.5px;
+  font-size: 10px;
 }
 
 .gt-dossier-nav__scope {
-  font-size: 10.5px;
+  font-size: 9px;
   font-weight: 500;
   color: var(--gt-faint);
   font-variant-numeric: tabular-nums;
@@ -735,7 +735,7 @@ html.dark .gt,
 .gt-edit-group > h3,
 .gt-edit-heading h3 {
   margin: 0;
-  font-size: 13.5px;
+  font-size: 12px;
   font-weight: 700;
   color: var(--gt-accent);
   letter-spacing: -0.005em;
@@ -779,7 +779,7 @@ html.dark .gt,
 .gt-field > label,
 .gt-field__head > label,
 .gt-choice-field > legend {
-  font-size: 12.5px;
+  font-size: 11px;
   font-weight: 600;
   color: var(--gt-sub);
   margin: 0;
@@ -792,7 +792,7 @@ html.dark .gt,
 }
 
 .gt-count {
-  font-size: 11.5px;
+  font-size: 10px;
   font-variant-numeric: tabular-nums;
   color: var(--gt-faint);
   white-space: nowrap;
@@ -838,7 +838,7 @@ html.dark .gt,
   min-height: 26px;
   padding: 2px 5px;
   border-radius: var(--gt-radius-sm);
-  font-size: 13px;
+  font-size: 11.5px;
   color: var(--gt-text);
   cursor: pointer;
 }
@@ -854,7 +854,7 @@ html.dark .gt,
 
 .gt-saved-choice-text {
   margin: 2px 0 0;
-  font-size: 12px;
+  font-size: 10.5px;
   color: var(--gt-sub);
 }
 
@@ -885,7 +885,7 @@ html.dark .gt,
 .gt-q-controlbar select {
   height: 28px;
   min-height: 28px;
-  font-size: 11.5px;
+  font-size: 10px;
   padding: 0 6px;
   gap: 4px;
 }
@@ -899,7 +899,7 @@ html.dark .gt,
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 11.5px;
+  font-size: 10px;
   font-weight: 600;
   color: var(--gt-sub);
 }
@@ -911,7 +911,7 @@ html.dark .gt,
 }
 
 .gt-scope-single {
-  font-size: 12.5px;
+  font-size: 11px;
   font-weight: 700;
   color: var(--gt-text);
 }
@@ -920,7 +920,7 @@ html.dark .gt,
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 11.5px;
+  font-size: 10px;
   font-variant-numeric: tabular-nums;
   color: var(--gt-text);
 }
@@ -975,7 +975,7 @@ html.dark .gt,
   background: var(--gt-muted);
   border: 1px solid var(--gt-border-subtle);
   border-radius: var(--gt-radius-sm);
-  font-size: 11.5px;
+  font-size: 10px;
   line-height: 1.3;
 }
 
@@ -998,7 +998,7 @@ html.dark .gt,
 }
 
 .gt-status-strip .gt-status-text {
-  font-size: 11.5px;
+  font-size: 10px;
 }
 
 /* Question Navigation + Editor Split */
@@ -1020,7 +1020,7 @@ html.dark .gt,
 
 .gt-qnav__chapter {
   margin: 8px 0 4px;
-  font-size: 11px;
+  font-size: 9.5px;
   font-weight: 700;
   color: var(--gt-faint);
   line-height: 1.3;
@@ -1041,7 +1041,7 @@ html.dark .gt,
   height: 28px;
   min-height: 28px;
   padding: 0;
-  font-size: 12px;
+  font-size: 10.5px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   border-radius: var(--gt-radius-sm);
@@ -1092,7 +1092,7 @@ html.dark .gt,
   margin-top: 8px;
   padding-top: 6px;
   border-top: 1px solid var(--gt-border-subtle);
-  font-size: 10.5px;
+  font-size: 9px;
   font-weight: 600;
 }
 
@@ -1125,7 +1125,7 @@ html.dark .gt,
 
 .gt-qwork__title {
   margin: 0;
-  font-size: 15.5px;
+  font-size: 14px;
   font-weight: 600;
   line-height: 1.42;
   color: var(--gt-text);
@@ -1147,7 +1147,7 @@ html.dark .gt,
   padding: 6px 10px;
   cursor: pointer;
   list-style: none;
-  font-size: 12.5px;
+  font-size: 11px;
   color: var(--gt-sub);
   user-select: none;
 }
@@ -1158,7 +1158,7 @@ html.dark .gt,
 
 .gt details.gt-question-requirements > summary.gt-question-requirements__summary::before {
   content: "◂";
-  font-size: 11px;
+  font-size: 9.5px;
   color: var(--gt-accent);
   transition: transform 0.14s ease;
   flex-shrink: 0;
@@ -1175,7 +1175,7 @@ html.dark .gt,
 
 .gt-question-requirements__tags {
   margin-inline-start: auto;
-  font-size: 11.5px;
+  font-size: 10px;
   color: var(--gt-faint);
 }
 
@@ -1185,7 +1185,7 @@ html.dark .gt,
   display: flex;
   flex-direction: column;
   gap: 6px;
-  font-size: 12.5px;
+  font-size: 11px;
   line-height: 1.5;
   color: var(--gt-sub);
 }
@@ -1208,7 +1208,7 @@ html.dark .gt,
 
 .gt-answer-area textarea {
   min-height: 132px;
-  font-size: 14px;
+  font-size: 12.5px;
   line-height: 1.6;
   padding: 10px 12px;
 }
@@ -1232,7 +1232,7 @@ html.dark .gt,
   background: var(--gt-surface);
   border: 1px solid var(--gt-border);
   border-radius: var(--gt-radius-sm);
-  font-size: 13px;
+  font-size: 11.5px;
   color: var(--gt-text);
   cursor: pointer;
   transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
@@ -1300,7 +1300,7 @@ html.dark .gt,
   gap: 6px;
   height: 30px;
   padding: 0 10px;
-  font-size: 12.5px;
+  font-size: 11px;
   font-weight: 500;
   color: var(--gt-sub);
   cursor: pointer;
@@ -1325,7 +1325,7 @@ html.dark .gt,
 }
 
 .gt-ref-count {
-  font-size: 11px;
+  font-size: 9.5px;
   font-variant-numeric: tabular-nums;
   color: var(--gt-faint);
 }
@@ -1335,7 +1335,7 @@ html.dark .gt,
   display: flex;
   flex-direction: column;
   gap: 8px;
-  font-size: 12.5px;
+  font-size: 11px;
   color: var(--gt-sub);
 }
 
@@ -1375,7 +1375,7 @@ html.dark .gt,
   padding: 9px 12px;
   cursor: pointer;
   font-weight: 600;
-  font-size: 13.5px;
+  font-size: 12px;
   list-style: none;
 }
 
@@ -1446,7 +1446,7 @@ html.dark .gt,
   gap: 10px;
   padding: 7px 10px;
   cursor: pointer;
-  font-size: 13px;
+  font-size: 11.5px;
   font-weight: 500;
   list-style: none;
 }
@@ -1473,7 +1473,7 @@ html.dark .gt,
 
 .gt-panel__title {
   margin: 0 0 8px;
-  font-size: 13.5px;
+  font-size: 12px;
   font-weight: 700;
   color: var(--gt-accent);
 }
@@ -1488,7 +1488,7 @@ html.dark .gt,
   padding: 18px 14px;
   text-align: center;
   color: var(--gt-faint);
-  font-size: 13px;
+  font-size: 11.5px;
   background: var(--gt-surface);
   border: 1px dashed var(--gt-border);
   border-radius: var(--gt-radius);
@@ -1511,7 +1511,7 @@ html.dark .gt,
 .gt-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: 11.5px;
   background: var(--gt-surface);
 }
 
@@ -1526,7 +1526,7 @@ html.dark .gt,
 .gt-table thead th {
   background: var(--gt-muted);
   color: var(--gt-sub);
-  font-size: 12px;
+  font-size: 10.5px;
   font-weight: 600;
   white-space: nowrap;
   border-bottom: 1px solid var(--gt-border);
@@ -1585,7 +1585,7 @@ html.dark .gt,
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  font-size: 12.5px;
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -1609,7 +1609,7 @@ html.dark .gt,
   align-items: center;
   flex-wrap: wrap;
   gap: 6px 14px;
-  font-size: 12.5px;
+  font-size: 11px;
   color: var(--gt-sub);
 }
 
@@ -1645,7 +1645,7 @@ html.dark .gt,
 
 .gt details.gt-details > summary {
   padding: 7px 10px;
-  font-size: 13px;
+  font-size: 11.5px;
   font-weight: 600;
   color: var(--gt-sub);
   cursor: pointer;
@@ -1710,7 +1710,7 @@ html.dark .gt,
 }
 
 .gt-docs__name {
-  font-size: 13px;
+  font-size: 11.5px;
   font-weight: 500;
   color: var(--gt-text);
   overflow: hidden;
@@ -1720,7 +1720,7 @@ html.dark .gt,
 }
 
 .gt-docs__meta {
-  font-size: 11.5px;
+  font-size: 10px;
   color: var(--gt-faint);
 }
 
@@ -1733,7 +1733,7 @@ html.dark .gt,
 }
 
 .gt-docs__empty {
-  font-size: 12px;
+  font-size: 10.5px;
   color: var(--gt-faint);
   padding: 2px 0;
 }
@@ -1748,7 +1748,7 @@ html.dark .gt,
   background: var(--gt-text);
   color: var(--gt-surface);
   border-radius: var(--gt-radius);
-  font-size: 13px;
+  font-size: 11.5px;
   font-weight: 500;
   box-shadow: 0 4px 14px rgba(15, 23, 42, 0.18);
 }
@@ -1794,14 +1794,14 @@ dialog.gt-work-dialog::backdrop {
 
 .gt-dialog-header h2 {
   margin: 0;
-  font-size: 15px;
+  font-size: 13.5px;
   font-weight: 700;
   color: var(--gt-text);
 }
 
 .gt-dialog-header p {
   margin: 2px 0 0;
-  font-size: 12px;
+  font-size: 10.5px;
   color: var(--gt-faint);
 }
 
@@ -1810,7 +1810,7 @@ dialog.gt-work-dialog::backdrop {
   height: 30px;
   min-height: 30px;
   padding: 0;
-  font-size: 18px;
+  font-size: 16.5px;
   line-height: 1;
   background: transparent;
   border-color: transparent;
@@ -1839,7 +1839,7 @@ dialog.gt-work-dialog::backdrop {
 
 .gt-gap-group h3 {
   margin: 0 0 4px;
-  font-size: 12px;
+  font-size: 10.5px;
   font-weight: 700;
   color: var(--gt-faint);
 }
@@ -1872,12 +1872,12 @@ dialog.gt-work-dialog::backdrop {
 .gt-gap-empty {
   margin: 0;
   color: var(--gt-faint);
-  font-size: 13px;
+  font-size: 11.5px;
 }
 
 .gt-export-help {
   margin-top: 4px;
-  font-size: 12px;
+  font-size: 10.5px;
   color: var(--gt-sub);
 }
 
@@ -1973,7 +1973,7 @@ dialog.gt-work-dialog::backdrop {
   }
 
   .gt-dossier-nav__label {
-    font-size: 11.5px;
+    font-size: 10px;
   }
 
   .gt-dossier-nav__meta {
@@ -2051,7 +2051,7 @@ dialog.gt-work-dialog::backdrop {
 
   .gt button.gt-nav__btn {
     padding: 0 8px;
-    font-size: 12.5px;
+    font-size: 11px;
   }
 }
 
@@ -2062,19 +2062,19 @@ dialog.gt-work-dialog::backdrop {
 }
 
 .gt-ministry { display:grid; grid-template-columns:minmax(0,1fr); gap:.6rem; overflow-wrap:anywhere; }
-.gt-ministry details { background:var(--surface,#fff); border:1px solid #d4e1e5; border-radius:.6rem; padding:.7rem; }
+.gt-ministry details { background:var(--surface,#fff); border:1px solid var(--gt-border); border-radius:.6rem; padding:.7rem; }
 .gt-ministry summary { cursor:pointer; line-height:1.6; }
-.gt-ministry summary small { color:#136263; font-weight:700; margin-inline-end:.5rem; }
+.gt-ministry summary small { color:var(--gt-accent); font-weight:700; margin-inline-end:.5rem; }
 .gt-ministry label { display:block; margin-block:.45rem; }
 .gt-ministry textarea,.gt-ministry input:not([type=checkbox]) { display:block; width:100%; min-width:0; box-sizing:border-box; }
 .gt-ministry .gt-toolbar { display:flex; flex-wrap:wrap; gap:.4rem; }
-.gt-ministry button[aria-pressed=true] { background:#125664; color:white; }
+.gt-ministry button[aria-pressed=true] { background:var(--gt-accent); color:white; }
 
 .gt-library { margin-block: .6rem; min-width: 0; }
 .gt-library [data-lib-list] { max-height: 58vh; overflow: auto; }
-.gt-library article { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; padding:.65rem; border-block-end:1px solid #d4e1e5; }
+.gt-library article { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; padding:.65rem; border-block-end:1px solid var(--gt-border); }
 .gt-library article div { flex:1 1 15rem; overflow-wrap:anywhere; }
-.gt-library small { display:block; margin-top:.2rem; color:#425b64; }
+.gt-library small { display:block; margin-top:.2rem; color:var(--gt-sub); }
 .gt-library .gt-toolbar { flex-wrap:wrap; }
 .gt-library :is(input,select,label) { min-width:0; max-width:100%; }
 
@@ -2085,23 +2085,23 @@ dialog.gt-work-dialog::backdrop {
 }
 .gt .gt-dossier-nav button { justify-content:center; text-align:center; min-width:0; }
 .gt .gt-dossier-nav [aria-current=true], .gt .gt-toolbar [aria-pressed=true] {
-  background:#125664; color:#fff;
+  background:var(--gt-accent); color:#fff;
 }
 .gt-question-grid { display:grid; grid-template-columns: minmax(190px,23%) minmax(0,1fr); gap:12px; align-items:start; }
 .gt [data-legend] { position:sticky; top:64px; max-height:70vh; overflow:auto; display:grid; gap:3px; }
-.gt [data-legend] progress { width:100%; accent-color:#125664; }
-.gt [data-legend] button { display:flex; justify-content:space-between; min-width:0; gap:5px; background:#f3f6f8; color:#243948; padding:5px; }
+.gt [data-legend] progress { width:100%; accent-color:var(--gt-accent); }
+.gt [data-legend] button { display:flex; justify-content:space-between; min-width:0; gap:5px; background:var(--gt-muted); color:var(--gt-text); padding:5px; }
 .gt [data-jump] span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .gt [data-jump] small { color:#954011; white-space:nowrap; }
 .gt [data-state="מאושרת"] small { color:#116540; font-weight:bold; }
-.gt [data-state="מלאה"] small,.gt [data-state="רשות"] small { color:#245778; }
+.gt [data-state="מלאה"] small,.gt [data-state="רשות"] small { color:var(--gt-info); }
 .gt [data-question-files] button,.gt .gt-picker button { height:auto; white-space:normal; }
 .gt [data-research-document] { overflow-wrap:anywhere; }
 .gt [data-research-document] input { max-width:100%; }
 @media(max-width:720px) {
   .gt-question-grid { grid-template-columns:minmax(0,1fr); }
   .gt [data-legend] { position:static; max-height:25vh; }
-  .gt .gt-dossier-nav button { font-size:12px; padding:4px 2px; }
+  .gt .gt-dossier-nav button { font-size:10.5px; padding:4px 2px; }
   .gt .gt-dossier-head__actions { flex-wrap:wrap; }
 }
 
@@ -2114,7 +2114,7 @@ dialog.gt-work-dialog::backdrop {
 .gt .gt-metrics { margin-top: 6px; }
 .gt .gt-metrics > div { padding: 6px 9px; gap: 5px; }
 .gt .gt-metrics dt { white-space: normal; line-height: 1.3; }
-.gt .gt-metrics dd { font-size: 18px; }
+.gt .gt-metrics dd { font-size: 16.5px; }
 .gt .gt-list-toolbar { display: flex; gap: 6px 10px; align-items: center; flex-wrap: wrap; padding-block: 4px; margin-bottom: 5px; }
 .gt .gt-list-toolbar > * { min-width: 0; max-width: 100%; }
 .gt .gt-list-toolbar .gt-result-count { margin: 0; }
@@ -2123,15 +2123,15 @@ dialog.gt-work-dialog::backdrop {
 .gt .gt-list-toolbar select[data-list-basket] { flex: 1 1 auto; width: 100%; min-width: 0; }
 .gt .gt-list-toolbar select[data-list-sort] { width: 120px; min-width: 0; }
 .gt .gt-program-list-wrap { min-width: 0; max-width: 100%; overflow-x: visible; container-type: inline-size; }
-.gt .gt-program-table { width: 100%; table-layout: fixed; font-size: 12px; }
+.gt .gt-program-table { width: 100%; table-layout: fixed; font-size: 10.5px; }
 .gt .gt-program-table :is(th,td) { padding: 6px 8px; border-inline-end: 1px solid var(--gt-border-subtle); overflow-wrap: anywhere; white-space: normal; }
 .gt .gt-program-table :is(th,td):last-child { border-inline-end: 0; }
 .gt .gt-program-table thead th { background: var(--gt-muted); font-weight: 700; }
 .gt .gt-program-table .gt-submission-group-heading th { background: var(--gt-accent-soft); color: var(--gt-text); padding: 7px 9px; }
 .gt .gt-program-table td:first-child, .gt .gt-program-table td:nth-child(4) { font-variant-numeric: tabular-nums; }
-.gt .gt-program-table .gt-list-basket { white-space: nowrap; font-size: 12px; }
-.gt .gt-program-table button { max-width: 100%; min-width: 0; white-space: normal; overflow-wrap: anywhere; font-size: 12px; }
-.gt .gt-program-table .gt-status-text { font-size: 12px; white-space: normal; }
+.gt .gt-program-table .gt-list-basket { white-space: nowrap; font-size: 10.5px; }
+.gt .gt-program-table button { max-width: 100%; min-width: 0; white-space: normal; overflow-wrap: anywhere; font-size: 10.5px; }
+.gt .gt-program-table .gt-status-text { font-size: 10.5px; white-space: normal; }
 .gt .gt-program-table .gt-association-progress { gap: 4px; width: 100%; }
 .gt .gt-program-table .gt-association-progress progress { flex: 1 1 24px; min-width: 0; max-width: 68px; }
 .gt .gt-program-table .gt-association-progress bdi { flex-shrink: 0; }
@@ -2146,7 +2146,7 @@ dialog.gt-work-dialog::backdrop {
 .gt .gt-research-file > span { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
 .gt .gt-research-file > a { display: inline-flex; align-items: center; padding: 4px 8px; border: 1px solid var(--gt-border); border-radius: 4px; color: var(--gt-accent); text-decoration: none; white-space: nowrap; }
 .gt .gt-research-file label { flex-wrap: wrap; min-width: 0; max-width: 100%; }
-.gt .gt-research-file input[type=file] { width: 190px; max-width: 100%; font-size: 12px; }
+.gt .gt-research-file input[type=file] { width: 190px; max-width: 100%; font-size: 10.5px; }
 .gt .gt-research-file input[type=file]::file-selector-button { font: inherit; padding: 4px 7px; border: 1px solid var(--gt-border); border-radius: 4px; background: var(--gt-muted); color: var(--gt-text); cursor: pointer; }
 /* At narrower widths keep full basket text visible instead of clipping it. */
 @container (max-width: 1100px) {
@@ -2159,7 +2159,7 @@ dialog.gt-work-dialog::backdrop {
   .gt .gt-program-table tr[data-submission-row] { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); padding: 6px; border-bottom: 1px solid var(--gt-border); gap: 3px; }
   .gt .gt-program-table tr[data-submission-row] td { display: block; border: 0; min-width: 0; }
   .gt .gt-program-table tr[data-submission-row] td:nth-child(2), .gt .gt-program-table tr[data-submission-row] td:nth-child(3) { grid-column: 1 / -1; }
-  .gt .gt-program-table tr[data-submission-row] td::before { display: block; color: var(--gt-faint); font-size: 10px; margin-bottom: 2px; }
+  .gt .gt-program-table tr[data-submission-row] td::before { display: block; color: var(--gt-faint); font-size: 8.5px; margin-bottom: 2px; }
   .gt .gt-program-table td:nth-child(1)::before { content: "מס׳"; }
   .gt .gt-program-table td:nth-child(2)::before { content: "שם התוכנית"; }
   .gt .gt-program-table td:nth-child(3)::before { content: "תת סל"; }
@@ -2182,8 +2182,8 @@ dialog.gt-work-dialog::backdrop {
   padding: 3px 12px; border: 0; border-inline-end: 1px solid var(--gt-border);
 }
 .gt .gt-metrics > div:last-child { border-inline-end: 0; }
-.gt .gt-metrics dt { white-space: nowrap; font-size: 12px; }
-.gt .gt-metrics dd { font-size: 16px; line-height: 1.3; }
+.gt .gt-metrics dt { white-space: nowrap; font-size: 10.5px; }
+.gt .gt-metrics dd { font-size: 14.5px; line-height: 1.3; }
 .gt .gt-metrics > div:last-child dd { color: var(--gt-warn); }
 .gt .gt-list-toolbar .gt-filter-label { flex-shrink: 0; white-space: nowrap; }
 .gt .gt-list-toolbar label:has([data-list-basket]) { flex: 0 1 365px; max-width: 100%; }
@@ -2219,22 +2219,22 @@ dialog.gt-work-dialog::backdrop {
 }
 .gt .gt-list-metrics > div:last-child { border-inline-end: 1px solid var(--gt-border); }
 .gt .gt-list-metrics dt, .gt .gt-list-metrics dd {
-  font-family: inherit; font-size: 12px; line-height: 1.3; letter-spacing: normal;
+  font-family: inherit; font-size: 10.5px; line-height: 1.3; letter-spacing: normal;
 }
 .gt .gt-list-metrics dt { font-weight: 400; white-space: normal; overflow: visible; }
 .gt .gt-list-metrics dd { font-weight: 600; color: var(--gt-text); }
 .gt .gt-list-metrics > div:last-child dd { color: var(--gt-warn); }
-.gt .gt-list-toolbar { gap: 5px 8px; padding-block: 2px; font-size: 12px; }
+.gt .gt-list-toolbar { gap: 5px 8px; padding-block: 2px; font-size: 10.5px; }
 .gt .gt-list-toolbar :is(button,select,label,.gt-filter-label,.gt-result-count) {
-  font-family: inherit; font-size: 12px; line-height: 1.3; font-weight: 400;
+  font-family: inherit; font-size: 10.5px; line-height: 1.3; font-weight: 400;
 }
 .gt .gt-list-toolbar :is(button,select) { height: 28px; min-height: 28px; padding-inline: 7px; }
-.gt .gt-list-toolbar .gt-result-count { font-size: 11px; color: var(--gt-faint); }
+.gt .gt-list-toolbar .gt-result-count { font-size: 9.5px; color: var(--gt-faint); }
 .gt .gt-list-toolbar label:has([data-list-basket]) { flex: 0 1 325px; }
 .gt .gt-list-toolbar select[data-list-sort] { width: 108px; }
 .gt .gt-program-table,
 .gt .gt-program-table :is(th,td,button,bdi,.gt-status-text,.gt-program-name,.gt-list-basket) {
-  font-family: inherit; font-size: 12px; line-height: 1.35; letter-spacing: normal;
+  font-family: inherit; font-size: 10.5px; line-height: 1.35; letter-spacing: normal;
   font-weight: 400;
 }
 .gt .gt-program-table thead th,
@@ -2242,7 +2242,7 @@ dialog.gt-work-dialog::backdrop {
 .gt .gt-program-table tbody tr[data-submission-row] > td,
 .gt .gt-program-table tbody tr[data-submission-row] > td :is(button,span,bdi,strong,b) {
   font-family: inherit;
-  font-size: 12px;
+  font-size: 10.5px;
   font-weight: 400;
   line-height: 1.35;
   letter-spacing: normal;
@@ -2273,13 +2273,13 @@ dialog.gt-work-dialog::backdrop {
   .gt .gt-program-table tr.gt-decision-row { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 3px; padding: 6px; height: auto; border-bottom: 1px solid var(--gt-border); }
   .gt .gt-program-table tr.gt-decision-row td { display: block; text-align: start; min-width: 0; border: 0; padding: 3px; }
   .gt .gt-program-table tr.gt-decision-row td:nth-child(2), .gt .gt-program-table tr.gt-decision-row td:nth-child(3) { grid-column: 1 / -1; }
-  .gt .gt-program-table tr.gt-decision-row td::before { display: block; color: var(--gt-faint); font-size: 10px; margin-bottom: 2px; }
+  .gt .gt-program-table tr.gt-decision-row td::before { display: block; color: var(--gt-faint); font-size: 8.5px; margin-bottom: 2px; }
   .gt .gt-program-table tr.gt-decision-row td:nth-child(1)::before { content: "מס׳"; }
   .gt .gt-program-table tr.gt-decision-row td:nth-child(2)::before { content: "שם התוכנית"; }
   .gt .gt-program-table tr.gt-decision-row td:nth-child(3)::before { content: "אישורים בתוקף"; }
   .gt .gt-program-table tr.gt-decision-row td:nth-child(4)::before { content: "סוג טיפול"; }
   .gt .gt-program-table tr.gt-decision-row td:nth-child(5)::before { content: "תת סל מומלץ"; }
-  .gt .gt-program-table tr.gt-decision-row td:nth-child(6)::before { content: "החלטת הגשה"; }
+  .gt .gt-program-table tr.gt-decision-row td:nth-child(6)::before { content: "החלטה"; }
   .gt .gt-program-table tr.gt-decision-row td:nth-child(7)::before { content: "התקדמות"; }
 }
 
@@ -2298,13 +2298,8 @@ dialog.gt-work-dialog::backdrop {
 /* Compact treatment cards: constrained width, subtle accent and depth. */
 .gt .gt-treatment-metrics { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:6px; margin-block:6px 4px; width:min(100%, 780px); }
 .gt .gt-treatment-metrics .gt-treatment-card { display:flex; flex-direction:row; align-items:center; justify-content:space-between; gap:5px; height:43px; min-height:43px; min-width:0; width:100%; padding:4px 7px; border:1px solid var(--gt-border); border-inline-start:3px solid var(--gt-accent); border-radius:6px; font-family:inherit; color:var(--gt-text); background:linear-gradient(135deg,var(--gt-surface),var(--gt-accent-soft)); box-shadow:0 1px 3px rgba(15,23,42,.08); }
-.gt .gt-treatment-card span { font-size:12px; line-height:1.25; font-weight:500; text-align:start; white-space:normal; }
-.gt .gt-treatment-card strong { flex-shrink:0; font-size:18px; line-height:1.15; font-weight:600; color:var(--gt-accent); font-variant-numeric:tabular-nums; }
-.gt .gt-treatment-metrics .gt-treatment-card:nth-child(2) { border-inline-start-color:#5578ad; }
-.gt .gt-treatment-metrics .gt-treatment-card:nth-child(3) { border-inline-start-color:#478a80; }
-.gt .gt-treatment-metrics .gt-treatment-card:nth-child(4) { border-inline-start-color:#bd9354; }
-.gt .gt-treatment-metrics .gt-treatment-card:nth-child(5) { border-inline-start-color:#7f72a8; }
-.gt .gt-treatment-metrics .gt-treatment-card:nth-child(6) { border-inline-start-color:#648499; }
+.gt .gt-treatment-card span { font-size:10.5px; line-height:1.25; font-weight:500; text-align:start; white-space:normal; }
+.gt .gt-treatment-card strong { flex-shrink:0; font-size:16.5px; line-height:1.15; font-weight:600; color:var(--gt-accent); font-variant-numeric:tabular-nums; }
 .gt .gt-treatment-metrics .gt-treatment-card[aria-pressed="true"] { background:var(--gt-accent-soft); border-color:var(--gt-accent); box-shadow:inset 0 0 0 1px var(--gt-accent); }
 .gt .gt-treatment-card:focus-visible { outline:2px solid var(--gt-accent); outline-offset:2px; }
 @media(max-width:800px) { .gt .gt-treatment-metrics { grid-template-columns:repeat(3,minmax(0,1fr)); } }
@@ -2320,10 +2315,23 @@ dialog.gt-work-dialog::backdrop {
 .gt .gt-list-toolbar [data-chat-import] { flex:0 0 auto; white-space:nowrap; }
 .gt .gt-list-toolbar :is(button,select) { min-height:28px; height:28px; padding-inline:7px; }
 .gt .gt-program-table thead th { font-weight:600; }
-.gt .gt-program-table tr.gt-decision-row .gt-program-name { font-weight:400; }
+.gt .gt-program-table tr.gt-decision-row .gt-program-name { font-weight:650; color:var(--gt-text); }
 .gt .gt-program-table tr.gt-decision-row > td { padding-block:3px; }
 .gt .gt-program-table tr.gt-decision-row :is(td:nth-child(6),td:nth-child(7)) { text-align:center; }
 @container(max-width:680px) {
   .gt .gt-list-toolbar .gt-decision-tabs { flex:0 1 auto; }
   .gt .gt-program-table tr.gt-decision-row :is(td:nth-child(6),td:nth-child(7)) { text-align:start; }
 }
+
+/* Exception execution status is separate from the chosen submission route. */
+.gt .gt-program-table .gt-exception-status { text-align:start; font-size:9.5px; color:var(--gt-sub); margin-top:3px; }
+.gt .gt-program-table .gt-exception-status summary { cursor:pointer; }
+.gt .gt-program-table .gt-exception-status select { width:100%; min-width:0; margin-block:3px; font:inherit; }
+
+.gt .gt-program-table .gt-recommended-scope { width:100%; min-width:0; max-width:100%; font:inherit; min-height:28px; padding:2px 4px; color:var(--gt-text); text-overflow:ellipsis; }
+
+.gt .gt-program-table .gt-decision-cell {display:flex;align-items:flex-start;gap:4px;min-width:0;}
+.gt .gt-program-table .gt-decision-fields {flex:1;min-width:0;}
+.gt .gt-program-table .gt-decision-lock {flex:0 0 25px;display:inline-flex;align-items:center;justify-content:center;width:25px;min-height:28px;padding:0;border:1px solid var(--gt-border);border-radius:4px;color:var(--gt-sub);background:var(--gt-surface);}
+.gt .gt-program-table .gt-decision-lock[aria-pressed="true"] {color:var(--gt-accent);background:var(--gt-accent-soft);border-color:var(--gt-accent);}
+.gt .gt-program-table .gt-decision-lock[aria-pressed="true"]:disabled {opacity:1;}
