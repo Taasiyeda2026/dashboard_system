@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { preparationRows, preparationAssociations, explicitSelection, explicitlySelected, exportScopes, currentApprovals, decisionState, setDecision, decisionCounts, decisionError, treatmentTypes, treatmentType, treatmentMetrics, programWorkTitle, registrationDecision, setRegistrationDecision, submissionChoice, submissionChoiceOptions, setSubmissionChoice, unscopedDecision, setUnscopedDecision, recommendedScopeGroups, recommendedScope, recommendedSubmissionCodes, setRecommendedScope, hasHistoricalStem, isDecisionLocked, canLockDecision, setDecisionLock, isHiddenTenderProgram } from './preparation-plan.js';
+import { preparationRows, preparationAssociations, explicitSelection, explicitlySelected, exportScopes, currentApprovals, decisionState, setDecision, decisionCounts, decisionError, treatmentTypes, treatmentType, treatmentMetrics, programWorkTitle, registrationDecision, setRegistrationDecision, submissionChoice, submissionChoiceOptions, setSubmissionChoice, unscopedDecision, setUnscopedDecision, recommendedScopeGroups, recommendedScope, recommendedSubmissionCodes, setRecommendedScope, hasHistoricalStem, isDecisionLocked, canLockDecision, setDecisionLock, isHiddenTenderProgram, innovationLabSections, innovationLabTracks } from './preparation-plan.js';
 const row=(id,number,associations=[],archive_2027=false)=>({id,kind:'program',title:id,payload:{number,associations,archive_2027}});
 test('working plan shows 19 distinct programs and three rights-only entries',()=>{
  const rows=preparationRows([]);
@@ -226,5 +226,30 @@ test('hidden registrations are excluded from both list views and 57651 is an app
  assert.deepEqual(item.codes,[709]);
  assert.deepEqual(preparationAssociations(space),[]);
  assert.deepEqual(currentApprovals(space).map(a=>a.code),[112,706]);
+ assert.deepEqual(records,before);
+});
+
+test('Innovation Lab family groups four tracks without creating or changing proposal records',()=>{
+ const bio=row('p-6089',6089,[{code:112,status:'בתוקף'}]);
+ const advanced=row('p-53828',53828,[{code:112,status:'בתוקף'}]);
+ const space=row('p-new-space-innovation-lab',null);
+ const ai=row('p-new-ai-innovation-lab',null);
+ const archive=row('p-new-bio-advanced-innovation-lab',null,[],true);
+ const records=[bio,advanced,space,ai,archive];
+ const before=structuredClone(records);
+ const plan=preparationRows(records).reverse();
+ const sections=innovationLabSections(plan);
+ const family=sections.find(s=>s.family==='INNOVATION LAB');
+ assert.equal(sections.filter(s=>s.family).length,1);
+ assert.deepEqual(family.items.map(i=>innovationLabTracks[i.id]),['BIO','BIO ADVANCED','SPACE','AI']);
+ assert.deepEqual(family.items.map(i=>i.row),[bio,advanced,space,ai]);
+ assert.deepEqual(family.items.map(treatmentType),['עדכון תוכן','עדכון תוכן','הגשה חדשה','הגשה חדשה']);
+ const displayed=sections.flatMap(s=>s.items);
+ assert.equal(displayed.length,plan.length);
+ assert.equal(new Set(displayed.map(i=>i.id)).size,plan.length);
+ assert.deepEqual(treatmentMetrics(displayed),treatmentMetrics(plan));
+ assert.equal(decisionCounts(records).regular,0);
+ assert.deepEqual(innovationLabSections(plan.filter(i=>i.id==='6089'))[0].items.map(i=>i.id),['6089']);
+ assert.ok(innovationLabSections(preparationRows(records,true)).every(s=>!s.family));
  assert.deepEqual(records,before);
 });
