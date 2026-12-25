@@ -182,3 +182,30 @@ test('112 checkbox and radio changes preserve other stored answers', () => {
   const cleared = collectMinistry(next,{querySelectorAll:()=>[box('112.12',[control('checkbox','כן',false)])]},112);
   assert.equal(entries(cleared,112)[11].answer,'');
 });
+
+
+test('105 and 114 portal screenshots: exact chapter counts, document positions, and conditional STEM', () => {
+  for (const [code,total,counts,attachments,stem,meetings,teaching,syllabus,evalNumber] of [
+    [105,45,[11,11,4,2,1,13],[18,26,27,32],15,17,8,18,23],
+    [114,42,[9,11,3,2,1,13],[16,24,25,29],13,15,7,16,22],
+  ]) {
+    const qs = ministryQuestions(code);
+    assert.equal(qs.length,total);
+    assert.deepEqual([...new Set(qs.map(q=>q.chapter))].map(ch=>qs.filter(q=>q.chapter===ch&&q.required).length),counts);
+    assert.deepEqual(qs.filter(q=>q.attachment==='חובה').map(q=>q.number),attachments);
+    assert.equal(qs[stem-1].key,'stem');
+    assert.equal(qs[stem-1].required,false);
+    assert.equal(qs[meetings-1].meetingMenu,true);
+    assert.equal(qs[teaching-1].limit,100);
+    assert.equal(qs[syllabus-1].key,'syllabus');
+    assert.equal(qs[evalNumber-1].attachment,'אפשרי');
+    const html=renderMinistry({id:'p-test',payload:{}},[],code,s=>String(s??''),true);
+    assert.equal((html.match(/class="gt-ministry-chapter-heading"/g)||[]).length,6);
+    assert.equal((html.match(/data-attachment-required="true"/g)||[]).length,4);
+    assert.match(html,/שאלה מותנית/);
+    const selector=qs.find(q=>['domain','tech'].includes(q.key));
+    const p=revise({},entries({},code).find(q=>q.id===selector.id),{answer:'STEM'});
+    assert.equal(entries(p,code)[stem-1].conditionalRequired,true);
+    assert.equal(entries(p,code)[stem-1].gap,'חסר');
+  }
+});
