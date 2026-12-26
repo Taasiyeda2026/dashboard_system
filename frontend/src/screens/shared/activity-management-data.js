@@ -5,7 +5,7 @@ import { canViewImpactFeedback } from '../../impact-feedback/feedback-access.js'
 import { fetchStaffDeliveryStatus } from '../../impact-feedback/feedback-api.js';
 import { campaignUiStatus, GROUP_SLOTS } from '../../impact-feedback/feedback-domain.js';
 import { normalizedExceptionTypes } from './exceptions-metrics.js';
-import { activityManagementMeetingSlots, activityManagementSummary } from './activity-management-summary.js';
+import { activityManagementSummary } from './activity-management-summary.js';
 
 const idOf = (row) => String(row?.RowID || row?.row_id || '').trim();
 const quote = (value) => '"' + String(value).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
@@ -164,12 +164,12 @@ export async function loadActivityManagement(rows, { user, api, state, client = 
   if (['admin', 'operation_manager'].includes(role)) read('cancellations', () => chunked(ids, (chunk) => pages(() => client.from('course_meeting_cancellations').select('activity_id,meeting_date').in('activity_id', chunk).order('id'))));
   if (hasPermission(user, 'send_activity_coordination_approvals') && client === supabase) read('coordination', () => loadActivityCoordinationContext(rows, state?.clientSettings || {}));
   if (['admin', 'operation_manager'].includes(role)) read('history', () => chunked(ids, (chunk) => pages(() => client.from('course_meeting_instructor_history').select('activity_id,meeting_date,instructor_name,recorded_at').in('activity_id', chunk).order('recorded_at').order('id'))));
-  const dates = rows.flatMap((r) => [r.start_date, r.end_date, ...activityManagementMeetingSlots(r).map((slot) => slot.date)])
-    .map((v) => String(v || '').slice(0, 10)).filter((v) => /^\d{4}-\d{2}-\d{2}$/.test(v)).sort();
   const employeeIds = [...new Set(rows.flatMap((r) => [r.emp_id, r.emp_id_2]).map(Number).filter((n) => Number.isSafeInteger(n) && n > 0))];
-  if (hasPermission(user, 'view_attendance_control') && dates.length) read('attendance', async () => {
+  if (hasPermission(user, 'view_attendance_control')) read('attendance', async () => {
     const records = await chunked(ids, (chunk) => pages(() => client.rpc('get_payroll_attendance_records', {
-      p_employee_ids: null, p_from_date: dates[0], p_to_date: dates.at(-1)
+      // Exact activity identity scopes the read. Current planning dates may have
+      // changed since earlier meetings were reported.
+      p_employee_ids: null, p_from_date: null, p_to_date: null
     }).select('record_id,employee_id,attendance_date,activity_type,generation_kind,linked_activity_meetings,linked_activity_row_ids')
       .overlaps('linked_activity_row_ids', chunk).order('record_id')));
     if (records.some((record) => !Array.isArray(record.linked_activity_meetings)
