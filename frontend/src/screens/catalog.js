@@ -1,6 +1,7 @@
 import { hasPermission } from '../permission-policy.js';
 
 const CATALOG_URL = './catalog/summercatalog/';
+const CATALOG_EMBED_URL = `${CATALOG_URL}?embed=dashboard`;
 
 function canViewMakersCatalog(state) {
   const user = state?.user;
@@ -18,7 +19,10 @@ function ensureCatalogEmbedStyles() {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  min-height: calc(100dvh - 132px);
+  height: calc(100dvh - 80px);
+  min-height: 280px;
+  min-width: 0;
+  box-sizing: border-box;
   color: #0f172a;
 }
 .catalog-embed-screen[hidden] { display: none !important; }
@@ -33,7 +37,8 @@ function ensureCatalogEmbedStyles() {
   background: #fff;
   border: 1px solid #e2e8f0;
   border-radius: 16px;
-  padding: 12px 14px;
+  flex: 0 0 auto;
+  padding: 8px 14px;
   box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
 }
 .catalog-embed-title {
@@ -46,66 +51,47 @@ function ensureCatalogEmbedStyles() {
   line-height: 1.25;
   font-weight: 800;
 }
-.catalog-embed-title p {
-  margin: 0;
-  color: #64748b;
-  font-size: 13px;
-  line-height: 1.4;
-}
 .catalog-embed-actions {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
 }
-.catalog-embed-open {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 36px;
-  border: 1px solid #2563eb;
-  border-radius: 999px;
-  padding: 7px 14px;
-  background: #2563eb;
-  color: #fff;
-  font-size: 13px;
-  font-weight: 800;
-  text-decoration: none;
-  white-space: nowrap;
-  transition: background .16s ease, border-color .16s ease, transform .16s ease;
-}
-.catalog-embed-open:hover,
-.catalog-embed-open:focus-visible {
-  background: #1d4ed8;
-  border-color: #1d4ed8;
-  transform: translateY(-1px);
-  outline: none;
-}
+.catalog-embed-open,
 .catalog-makers-action {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 30px;
+  box-sizing: border-box;
+  height: 34px;
+  min-height: 34px;
   border: 1px solid #0891a7;
   border-radius: 8px;
-  padding: 4px 12px;
+  padding: 0 12px;
   background: #fff;
   color: #087e91;
   font-size: 13px;
   font-weight: 700;
+  line-height: 1.2;
   cursor: pointer;
   white-space: nowrap;
+  text-decoration: none;
   font-family: inherit;
 }
+.catalog-embed-open:hover,
+.catalog-embed-open:focus-visible,
 .catalog-makers-action:hover,
 .catalog-makers-action:focus-visible {
   background: #eaf7f9;
+  color: #087e91;
   outline: 2px solid #0891a7;
   outline-offset: 2px;
 }
 .catalog-embed-frame-wrap {
   flex: 1 1 auto;
-  min-height: min(760px, calc(100dvh - 210px));
+  min-height: 0;
+  min-width: 0;
+  height: 0;
   background: #fff;
   border: 1px solid #e2e8f0;
   border-radius: 18px;
@@ -115,13 +101,15 @@ function ensureCatalogEmbedStyles() {
 .catalog-embed-frame {
   display: block;
   width: 100%;
-  height: max(640px, calc(100dvh - 210px));
+  height: 100%;
+  min-height: 0;
   border: 0;
   background: #fff;
 }
 @media (max-width: 720px) {
   .catalog-embed-screen {
-    min-height: calc(100dvh - 106px);
+    height: calc(100dvh - 110px);
+    min-height: 280px;
     gap: 10px;
   }
   .catalog-embed-header {
@@ -141,12 +129,7 @@ function ensureCatalogEmbedStyles() {
     width: 100%;
   }
   .catalog-embed-frame-wrap {
-    min-height: calc(100dvh - 190px);
     border-radius: 14px;
-  }
-  .catalog-embed-frame {
-    height: calc(100dvh - 190px);
-    min-height: 520px;
   }
 }
   `.trim();
@@ -160,7 +143,6 @@ export const catalogScreen = {
       <header class="catalog-embed-header">
         <div class="catalog-embed-title">
           <h2 id="catalog-embed-title">קטלוג</h2>
-          <p>קטלוג הקיץ החדש נטען מתוך המערכת.</p>
         </div>
         <div class="catalog-embed-actions">
           ${canViewMakersCatalog(state) ? '<button type="button" class="catalog-makers-action catalog-makers-open" data-catalog-makers-open>קטלוג סדנאות MAKERS</button>' : ''}
@@ -170,7 +152,7 @@ export const catalogScreen = {
       <div class="catalog-embed-frame-wrap">
         <iframe
           class="catalog-embed-frame"
-          src="${CATALOG_URL}"
+          src="${CATALOG_EMBED_URL}"
           title="קטלוג תעשיידע לקיץ"
           loading="lazy"
         ></iframe>
