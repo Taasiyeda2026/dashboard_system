@@ -1,13 +1,6 @@
 import { hasPermission } from '../permission-policy.js';
 
 const CATALOG_URL = './catalog/summercatalog/';
-const COURSE_PAGE_ADMIN_BASE = './catalog/summercatalog/course-page.html?catalog=admin';
-const ADMIN_TOKEN_KEY = 'tsy_catalog_admin_token';
-const ADMIN_TOKEN_TTL = 30000;
-
-function isCatalogAdmin(state) {
-  return hasPermission(state?.user, 'manage_catalog');
-}
 
 function canViewMakersCatalog(state) {
   const user = state?.user;
@@ -29,9 +22,8 @@ function ensureCatalogEmbedStyles() {
   color: #0f172a;
 }
 .catalog-embed-screen[hidden] { display: none !important; }
-.catalog-makers-panel { direction: rtl; min-width: 0; width: 100%; }
-.catalog-makers-back { margin-bottom: 10px; }
-.catalog-makers-open { cursor: pointer; font-family: inherit; }
+.catalog-makers-panel { direction: rtl; min-width: 0; width: 100%; display: flex; flex-direction: column; gap: 4px; }
+.catalog-makers-back { align-self: flex-start; margin: 0; }
 .catalog-embed-header {
   display: flex;
   align-items: center;
@@ -89,62 +81,27 @@ function ensureCatalogEmbedStyles() {
   transform: translateY(-1px);
   outline: none;
 }
-.catalog-embed-admin-btn {
+.catalog-makers-action {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 36px;
-  border: 1px solid #7c3aed;
-  border-radius: 999px;
-  padding: 7px 14px;
+  min-height: 30px;
+  border: 1px solid #0891a7;
+  border-radius: 8px;
+  padding: 4px 12px;
   background: #fff;
-  color: #7c3aed;
+  color: #087e91;
   font-size: 13px;
-  font-weight: 800;
+  font-weight: 700;
   cursor: pointer;
   white-space: nowrap;
   font-family: inherit;
-  transition: background .16s ease, color .16s ease, transform .16s ease;
 }
-.catalog-embed-admin-btn:hover,
-.catalog-embed-admin-btn:focus-visible {
-  background: #7c3aed;
-  color: #fff;
-  transform: translateY(-1px);
-  outline: none;
-}
-.catalog-embed-admin-group {
-  display: inline-flex;
-  align-items: center;
-  gap: 0;
-  border: 1px solid #7c3aed;
-  border-radius: 999px;
-  background: #fff;
-  overflow: hidden;
-}
-.catalog-embed-marketer-select {
-  border: none;
-  border-left: 1px solid #d8b4fe;
-  border-radius: 0;
-  background: #faf5ff;
-  color: #7c3aed;
-  font-size: 12px;
-  font-weight: 700;
-  font-family: inherit;
-  padding: 0 10px 0 6px;
-  height: 36px;
-  cursor: pointer;
-  outline: none;
-  appearance: auto;
-  min-width: 110px;
-}
-.catalog-embed-marketer-select:focus {
-  background: #ede9fe;
-}
-.catalog-embed-admin-group .catalog-embed-admin-btn {
-  border: none;
-  border-radius: 0;
-  border-right: none;
+.catalog-makers-action:hover,
+.catalog-makers-action:focus-visible {
+  background: #eaf7f9;
+  outline: 2px solid #0891a7;
+  outline-offset: 2px;
 }
 .catalog-embed-frame-wrap {
   flex: 1 1 auto;
@@ -180,7 +137,7 @@ function ensureCatalogEmbedStyles() {
     align-items: stretch;
   }
   .catalog-embed-open,
-  .catalog-embed-admin-btn {
+  .catalog-makers-open {
     width: 100%;
   }
   .catalog-embed-frame-wrap {
@@ -199,17 +156,6 @@ function ensureCatalogEmbedStyles() {
 export const catalogScreen = {
   render: (data, { state } = {}) => {
     ensureCatalogEmbedStyles();
-    const isAdmin = isCatalogAdmin(state);
-    const adminBtn = isAdmin
-      ? `<div class="catalog-embed-admin-group">
-          <select class="catalog-embed-marketer-select" id="catalog-admin-marketer-select" aria-label="שורת שיווק לקטלוג אדמין">
-            <option value="none">ללא שיווק</option>
-            <option value="yael">יעל אביב</option>
-            <option value="israa">איסראא אבו-ראס</option>
-          </select>
-          <button type="button" class="catalog-embed-admin-btn" id="catalog-admin-open-btn">🔒 הפקת קטלוג אדמין</button>
-        </div>`
-      : '';
     return `<section class="catalog-embed-screen" aria-labelledby="catalog-embed-title">
       <header class="catalog-embed-header">
         <div class="catalog-embed-title">
@@ -217,8 +163,7 @@ export const catalogScreen = {
           <p>קטלוג הקיץ החדש נטען מתוך המערכת.</p>
         </div>
         <div class="catalog-embed-actions">
-          ${canViewMakersCatalog(state) ? '<button type="button" class="catalog-embed-admin-btn catalog-makers-open" data-catalog-makers-open>קטלוג סדנאות MAKERS</button>' : ''}
-          ${adminBtn}
+          ${canViewMakersCatalog(state) ? '<button type="button" class="catalog-makers-action catalog-makers-open" data-catalog-makers-open>קטלוג סדנאות MAKERS</button>' : ''}
           <a class="catalog-embed-open" href="${CATALOG_URL}" target="_blank" rel="noopener noreferrer">פתח בחלון חדש</a>
         </div>
       </header>
@@ -244,7 +189,7 @@ export const catalogScreen = {
       panel.setAttribute('aria-label', 'קטלוג סדנאות MAKERS');
       const back = document.createElement('button');
       back.type = 'button';
-      back.className = 'catalog-embed-admin-btn catalog-makers-back';
+      back.className = 'catalog-makers-action catalog-makers-back';
       back.textContent = 'חזרה לקטלוג';
       const host = document.createElement('div');
       let closed = false;
@@ -270,23 +215,6 @@ export const catalogScreen = {
           if (!closed && panel.isConnected) dispose = mountMakersLabCatalog(host, { isAllowed: () => canViewMakersCatalog(state) });
         })
         .catch(() => { if (!closed) host.textContent = 'טעינת הממשק נכשלה'; });
-    });
-
-    if (!isCatalogAdmin(state)) return;
-    const btn = root.querySelector('#catalog-admin-open-btn');
-    if (!btn) return;
-    btn.addEventListener('click', () => {
-      const marketerSelect = root.querySelector('#catalog-admin-marketer-select');
-      const marketer = marketerSelect?.value || 'none';
-      let url = COURSE_PAGE_ADMIN_BASE;
-      if (marketer && marketer !== 'none') url += `&marketer=${encodeURIComponent(marketer)}`;
-      try {
-        localStorage.setItem(
-          ADMIN_TOKEN_KEY,
-          JSON.stringify({ ok: true, exp: Date.now() + ADMIN_TOKEN_TTL })
-        );
-      } catch (_) {}
-      window.open(url, '_blank', 'noopener,noreferrer');
     });
   }
 };
