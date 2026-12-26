@@ -47,3 +47,22 @@ for (const [name, records, expectedHours] of [
     assert.deepEqual(records, before);
   });
 }
+
+test('instructor Excel lists and counts every linked course meeting', () => {
+  const linked = {
+    ...source, id: 'linked', report_date: '2026-12-16', meeting_no: null, total_hours: 4, roundtrip_km: 0, expenses: 0,
+    course_dashboard_sources: [{ id: 1690, meeting_no: 9 }, { id: 1476, meeting_no: 9 }],
+  };
+  const single = { ...source, id: 'single', report_date: '2026-12-17', meeting_no: 4, roundtrip_km: 0, expenses: 0 };
+  const workshop = { ...source, id: 'workshop', report_date: '2026-12-18', activity_type: 'סדנה', meeting_no: null, roundtrip_km: 0, expenses: 0 };
+  let exported;
+  globalThis.window = { XLSX: { ...XLSX, writeFile: value => { exported = value; } } };
+  exportMonthToExcel([linked, single, workshop], { name: 'בדיקה', empId: 1 }, 2026, 12, []);
+  const workbook = XLSX.read(XLSX.write(exported, { type: 'buffer', bookType: 'xlsx' }), { type: 'buffer' });
+  const rows = XLSX.utils.sheet_to_json(workbook.Sheets['רשומות'], { range: 2 });
+  assert.deepEqual(rows.map(row => row['מפגש מס\''] ?? ''), ['9, 9', 4, '']);
+  const summary = XLSX.utils.sheet_to_json(workbook.Sheets['סיכום'], { range: 2 });
+  assert.equal(summary.find(row => row['סוג פעילות'] === 'קורס')['מפגשים'], 3);
+  assert.equal(summary.find(row => row['סוג פעילות'] === 'סדנה')['מפגשים'], 1);
+  assert.equal(summary.find(row => row['סוג פעילות'] === 'סה"כ')['מפגשים'], 4);
+});
