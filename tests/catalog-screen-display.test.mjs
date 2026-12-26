@@ -26,7 +26,9 @@ test('catalog screen embeds the current summer catalog', async () => {
   const html = catalogScreen.render({}, { state: { user: { role: 'authorized_user' } } });
 
   assert.match(html, /<h2 id="catalog-embed-title">קטלוג<\/h2>/);
-  assert.match(html, /src="\.\/catalog\/summercatalog\/"/);
+  assert.match(html, /src="\.\/catalog\/summercatalog\/\?embed=dashboard"/);
+  assert.match(html, /href="\.\/catalog\/summercatalog\/"/);
+  assert.doesNotMatch(html, /קטלוג הקיץ החדש נטען מתוך המערכת/);
   assert.match(html, /פתח בחלון חדש/);
   assert.doesNotMatch(html, /catalog-admin-open-btn/);
 });
@@ -64,4 +66,25 @@ test('catalog embed retains the normal iframe contract for administrators', asyn
   assert.match(html, /class="catalog-embed-frame"/);
   assert.match(html, /title="קטלוג תעשיידע לקיץ"/);
   assert.match(html, /פתח בחלון חדש/);
+});
+
+test('dashboard selector hides duplicate branding only in embedded mode', async () => {
+  const source = await readFile(new URL('../frontend/public/catalog/summercatalog/index.html', import.meta.url), 'utf8');
+  const embedded = new JSDOM(source, { url: 'https://example.test/catalog/?embed=dashboard', runScripts: 'dangerously' });
+  const standalone = new JSDOM(source, { url: 'https://example.test/catalog/', runScripts: 'dangerously' });
+  assert.ok(embedded.window.document.documentElement.classList.contains('catalog-dashboard-embed'));
+  assert.ok(!standalone.window.document.documentElement.classList.contains('catalog-dashboard-embed'));
+  assert.match(source, /html\.catalog-dashboard-embed \.logo,\s*html\.catalog-dashboard-embed \.site-title,\s*html\.catalog-dashboard-embed \.site-sub\s*\{\s*display: none;/);
+  const links = dom => [...dom.window.document.querySelectorAll('.btn-row a')].map(a => a.getAttribute('href'));
+  assert.deepEqual(links(embedded), ['workshops.html?catalog=courses', 'workshops.html?catalog=workshops', 'tour.html']);
+  assert.deepEqual(links(embedded), links(standalone));
+  embedded.window.close();
+  standalone.window.close();
+});
+
+test('catalog actions use the same style and embedded frame fits its flex container', async () => {
+  const src = await readFile(CATALOG_JS, 'utf8');
+  assert.match(src, /\.catalog-embed-open,\s*\.catalog-makers-action\s*\{[^}]*height: 34px;[^}]*border-radius: 8px;/);
+  assert.match(src, /\.catalog-embed-frame-wrap\s*\{[^}]*flex: 1 1 auto;[^}]*min-height: 0;/);
+  assert.match(src, /\.catalog-embed-frame\s*\{[^}]*height: 100%;/);
 });
