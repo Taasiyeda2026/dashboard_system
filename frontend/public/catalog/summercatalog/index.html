@@ -105,7 +105,42 @@ body {
   font-weight: 600;
   opacity: 0.82;
 }
+
+/* The dashboard already supplies the page title and branding. Keep the
+   standalone landing page unchanged and center only its embedded selector. */
+html.catalog-dashboard-embed body {
+  min-height: 100vh;
+  padding: 12px;
+}
+html.catalog-dashboard-embed .card {
+  padding: 24px;
+  margin: 0;
+  max-width: 560px;
+}
+html.catalog-dashboard-embed .logo,
+html.catalog-dashboard-embed .site-title,
+html.catalog-dashboard-embed .site-sub {
+  display: none;
+}
+html.catalog-dashboard-embed .btn-row {
+  flex-wrap: wrap;
+  gap: 12px;
+}
+html.catalog-dashboard-embed .btn-main {
+  flex: 1 1 120px;
+  min-width: 0;
+}
+@media (max-width: 420px) {
+  html.catalog-dashboard-embed .card { padding: 16px; }
+  html.catalog-dashboard-embed .btn-row { gap: 8px; }
+  html.catalog-dashboard-embed .btn-main { flex-basis: 86px; padding: 12px 6px; }
+}
 </style>
+<script>
+  if (new URLSearchParams(window.location.search).get('embed') === 'dashboard') {
+    document.documentElement.classList.add('catalog-dashboard-embed');
+  }
+</script>
 </head>
 <body>
 <div class="card">
