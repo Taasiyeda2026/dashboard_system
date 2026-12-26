@@ -50,6 +50,7 @@ export const CAPABILITY_REGISTRY = Object.freeze([
   { id: 'operations.distributions', parent: 'operations.stock', label: 'הפצות מלאי', type: 'tool', permission: 'view_workshop_stock_distributions' },
   { id: 'operations.orders', parent: 'operations', label: 'הזמנות לאירועים', type: 'page', permission: 'view_orders', routes: ['invitations', 'orders'] },
   { id: 'operations.catalog', parent: 'operations', label: 'קטלוג', type: 'page', permission: 'view_catalog', route: 'catalog' },
+  { id: 'operations.makers_catalog', parent: 'operations.catalog', label: 'קטלוג סדנאות MAKERS – צפייה והדפסה', type: 'tool', permission: 'view_makers_lab_catalog' },
   { id: 'operations.catalog_manage', parent: 'operations.catalog', label: 'ניהול הקטלוג', type: 'action', permission: 'manage_catalog' },
   { id: 'operations.certificates', parent: 'operations', label: 'תעודות', type: 'page', permission: 'view_certificates', route: 'certificates' },
   { id: 'operations.workshop_training', parent: 'operations', label: 'הכשרות סדנאות', type: 'tab', permission: 'manage_workshop_training', tab: 'summer_training_matrix' },
@@ -82,7 +83,6 @@ export const CAPABILITY_REGISTRY = Object.freeze([
   { id: 'manager_board.gantt', parent: 'admin.team_board', label: 'גאנט מנהל צוות', type: 'tab', permission: 'view_manager_gantt' },
   { id: 'admin.messages', parent: 'admin.home', label: 'הודעות לעובדים', type: 'tool', adminOnly: true },
   { id: 'admin.data', parent: 'admin.home', label: 'כלי נתונים', type: 'tool', adminOnly: true },
-  { id: 'admin.makers_lab_catalog', parent: 'admin.home', label: 'קטלוג סדנאות MAKERS LAB', type: 'tool', adminOnly: true },
   { id: 'admin.summer_feedback', parent: 'admin.home', label: 'משוב קיץ', type: 'external_app', adminOnly: true },
   { id: 'admin.impact_feedback', parent: 'admin.home', label: 'משובים', type: 'page', adminOnly: true, route: 'impact-feedback' }
 ]);

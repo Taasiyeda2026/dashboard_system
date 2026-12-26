@@ -9,6 +9,12 @@ function isCatalogAdmin(state) {
   return hasPermission(state?.user, 'manage_catalog');
 }
 
+function canViewMakersCatalog(state) {
+  const user = state?.user;
+  return !!user && user.is_active !== false &&
+    hasPermission(user, 'view_catalog') && hasPermission(user, 'view_makers_lab_catalog');
+}
+
 function ensureCatalogEmbedStyles() {
   if (document.getElementById('catalog-embed-screen-styles')) return;
   const style = document.createElement('style');
@@ -22,6 +28,10 @@ function ensureCatalogEmbedStyles() {
   min-height: calc(100dvh - 132px);
   color: #0f172a;
 }
+.catalog-embed-screen[hidden] { display: none !important; }
+.catalog-makers-panel { direction: rtl; min-width: 0; width: 100%; }
+.catalog-makers-back { margin-bottom: 10px; }
+.catalog-makers-open { cursor: pointer; font-family: inherit; }
 .catalog-embed-header {
   display: flex;
   align-items: center;
@@ -207,6 +217,7 @@ export const catalogScreen = {
           <p>קטלוג הקיץ החדש נטען מתוך המערכת.</p>
         </div>
         <div class="catalog-embed-actions">
+          ${canViewMakersCatalog(state) ? '<button type="button" class="catalog-embed-admin-btn catalog-makers-open" data-catalog-makers-open>קטלוג סדנאות MAKERS</button>' : ''}
           ${adminBtn}
           <a class="catalog-embed-open" href="${CATALOG_URL}" target="_blank" rel="noopener noreferrer">פתח בחלון חדש</a>
         </div>
@@ -223,6 +234,44 @@ export const catalogScreen = {
   },
 
   bind({ root, state }) {
+    const makersButton = root.querySelector('[data-catalog-makers-open]');
+    makersButton?.addEventListener('click', () => {
+      if (!canViewMakersCatalog(state)) return;
+      const screen = makersButton.closest('.catalog-embed-screen');
+      if (!screen || screen.hidden) return;
+      const panel = document.createElement('section');
+      panel.className = 'catalog-makers-panel';
+      panel.setAttribute('aria-label', 'קטלוג סדנאות MAKERS');
+      const back = document.createElement('button');
+      back.type = 'button';
+      back.className = 'catalog-embed-admin-btn catalog-makers-back';
+      back.textContent = 'חזרה לקטלוג';
+      const host = document.createElement('div');
+      let closed = false;
+      let dispose;
+      const observer = new MutationObserver(() => {
+        if (!panel.isConnected) close();
+      });
+      function close() {
+        if (closed) return;
+        closed = true;
+        observer.disconnect();
+        dispose?.();
+        panel.remove();
+        screen.hidden = false;
+      }
+      back.addEventListener('click', close);
+      panel.append(back, host);
+      screen.after(panel);
+      screen.hidden = true;
+      observer.observe(document.documentElement, { childList: true, subtree: true });
+      void import('./makers-lab-catalog.js')
+        .then(({ mountMakersLabCatalog }) => {
+          if (!closed && panel.isConnected) dispose = mountMakersLabCatalog(host, { isAllowed: () => canViewMakersCatalog(state) });
+        })
+        .catch(() => { if (!closed) host.textContent = 'טעינת הממשק נכשלה'; });
+    });
+
     if (!isCatalogAdmin(state)) return;
     const btn = root.querySelector('#catalog-admin-open-btn');
     if (!btn) return;
