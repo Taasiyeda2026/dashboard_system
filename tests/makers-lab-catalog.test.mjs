@@ -33,3 +33,22 @@ test('the catalog source document is not tracked in the public repository', () =
     (error) => error.status === 1
   );
 });
+
+test('staff catalog has an explicit read-only permission and uses the original isolated renderer', async () => {
+  const [sql, screen, registry] = await Promise.all([
+    read('../supabase/migrations/20261226164500_makers_lab_catalog_staff_read.sql'),
+    read('../frontend/src/screens/catalog.js'),
+    read('../frontend/src/capability-registry.js')
+  ]);
+  assert.match(sql, /for select to authenticated/);
+  assert.match(sql, /bucket_id = 'makers-lab-catalog'/);
+  assert.match(sql, /name = 'catalog.html'/);
+  for (const key of ['view_operations_management', 'view_catalog', 'view_makers_lab_catalog']) {
+    assert.ok(sql.includes("app_has_permission('" + key + "')"));
+  }
+  assert.doesNotMatch(sql, /for (insert|update|delete|all)/i);
+  assert.match(registry, /parent: 'operations.catalog'.*permission: 'view_makers_lab_catalog'/);
+  assert.match(screen, /hasPermission\(user, 'view_makers_lab_catalog'\)/);
+  assert.match(screen, /import\('\.\/makers-lab-catalog\.js'\)/);
+  assert.match(screen, /const CATALOG_URL = '\.\/catalog\/summercatalog\/'/);
+});
