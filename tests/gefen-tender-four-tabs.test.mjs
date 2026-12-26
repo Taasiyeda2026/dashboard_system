@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { toggleSubmission, selectedCodes, visibleEntries, questionState, revise } from '../frontend/src/gefen-tender/ministry-records.js';
+import { toggleSubmission, selectedCodes, entries, visibleEntries, questionState, revise, progress } from '../frontend/src/gefen-tender/ministry-records.js';
 import { renderMinistry } from '../frontend/src/gefen-tender/ministry-ui.js';
-import { workspaceReadiness, requiresSubmission } from '../frontend/src/gefen-tender/workspace-readiness.js';
+import { workspaceReadiness, requiresSubmission, currentAssessment } from '../frontend/src/gefen-tender/workspace-readiness.js';
 import { packageFiles } from '../frontend/src/gefen-tender/ministry-export.js';
 
 test('only selected questionnaires appear and switching does not discard data', () => {
@@ -14,7 +14,8 @@ test('only selected questionnaires appear and switching does not discard data', 
     const q = visibleEntries(active, code)[0];
     const draft = revise(active, q, {answer:'תשובה'});
     assert.match(render(draft), /data-legend/);
-    assert.equal((render(draft).match(/data-jump=/g)||[]).length,visibleEntries(draft,code).length);
+    const expected = [105,114].includes(code) ? entries(draft,code) : visibleEntries(draft,code);
+    assert.equal((render(draft).match(/data-jump=/g)||[]).length,expected.length);
     const off = toggleSubmission(draft,code);
     assert.equal(render(off),'');
     assert.equal(off.associations[0].status,'בתוקף');
@@ -68,4 +69,24 @@ test('missing STEM mapping remains an explicit gap and does not block draft expo
 test('explicitly excluded submission is not exported',async()=>{
  const row={kind:'program',id:'p',title:'בדיקה',payload:{associations:[{code:112,status:'להגיש',submission_selected:false}]}};
  await assert.rejects(packageFiles([row],undefined,'p',112),/אין הצעות שנבחרו/);
+});
+
+test('105 and 114 display every official question but only require STEM when selected', () => {
+  for (const [code,total,required] of [[105,45,42],[114,42,39]]) {
+    const p = toggleSubmission({},code);
+    const association = p.associations[0];
+    const qs = entries(p,code);
+    assert.equal(qs.length,total);
+    assert.equal((renderMinistry({payload:p},[],code,String).match(/data-jump=/g)||[]).length,total);
+    assert.equal(progress(qs).total,required);
+    assert.equal(currentAssessment(association,p).total,required);
+    assert.equal(qs.find(q=>q.key==='stem').gap,'רשות');
+    const selector = qs.find(q => ['domain','tech'].includes(q.key));
+    assert.equal(selector.number,code===114 ? 2 : 1);
+    const selected = revise(p,selector,{answer:'STEM'});
+    assert.equal(progress(entries(selected,code)).total,required+1);
+    assert.equal(currentAssessment(association,selected).total,required+1);
+    assert.equal(entries(selected,code).find(q=>q.key==='stem').gap,'חסר');
+    assert.equal(progress(entries(revise(selected,entries(selected,code).find(q=>q.id===selector.id),{answer:''}),code)).total,required);
+  }
 });

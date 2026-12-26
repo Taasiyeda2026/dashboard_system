@@ -2116,6 +2116,13 @@ dialog.gt-work-dialog::backdrop {
 .gt-question-grid { display:grid; grid-template-columns: minmax(190px,23%) minmax(0,1fr); gap:12px; align-items:start; }
 .gt [data-legend] { position:sticky; top:64px; max-height:70vh; overflow:auto; display:grid; gap:3px; }
 .gt [data-legend] progress { width:100%; accent-color:var(--gt-accent); }
+.gt .gt-ministry-chapter-nav { padding-block:7px 3px; font-size:11px; color:var(--gt-accent); border-bottom:1px solid var(--gt-border); }
+.gt .gt-ministry-chapter-heading { margin:12px 0 5px; font-size:14px; color:var(--gt-accent); }
+.gt .gt-ministry-choice { display:flex; flex-wrap:wrap; gap:6px 16px; margin-block:6px; }
+.gt .gt-ministry-inline-choice { display:inline-flex; align-items:center; gap:5px; }
+.gt .gt-ministry-inline-choice input { width:auto; min-width:0; min-height:0; margin:0; }
+.gt .gt-ministry-attachment { font-size:12px; margin-block:8px 4px; color:var(--gt-sub); }
+.gt .gt-ministry-attachment[data-attachment-required="true"] strong { color:var(--gt-danger); }
 .gt [data-legend] button { display:flex; justify-content:space-between; min-width:0; gap:5px; background:var(--gt-muted); color:var(--gt-text); padding:5px; }
 .gt [data-jump] span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .gt [data-jump] small { color:#954011; white-space:nowrap; }

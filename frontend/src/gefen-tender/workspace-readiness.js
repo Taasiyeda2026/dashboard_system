@@ -67,7 +67,7 @@ export function questionnaireAssessment(association = {}, payload = {}) {
 
 export function currentAssessment(association, payload) {
   if (!codes.includes(+association.code)) return questionnaireAssessment(association, payload);
-  const qs = visibleEntries(payload, +association.code).filter(q => q.required);
+  const qs = visibleEntries(payload, +association.code).filter(q => q.required || q.conditionalRequired);
   return {
     total: qs.length, filled: qs.filter(q => !q.gap).length, started: qs.some(q => q.answer),
     over: qs.filter(q => q.over).length, complete: qs.length > 0 && qs.every(q => q.approved),
