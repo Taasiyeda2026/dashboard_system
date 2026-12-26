@@ -6,7 +6,7 @@ export function legend(qs, code, esc) {
     <progress value="${total-missing}" max="${total || 1}" aria-label="שאלות מלאות"></progress>
     ${qs.map((q, i) => {
       const status = questionState(q, code === 'stem');
-      const chapter = [105, 112, 114].includes(+code) && (i === 0 || qs[i-1].chapter !== q.chapter) ? `<strong class="gt-ministry-chapter-nav">${esc(q.chapter)} · ${qs.filter(item => item.chapter === q.chapter && item.required && !item.gap).length}/${qs.filter(item => item.chapter === q.chapter && item.required).length}</strong>` : '';
+      const chapter = [105, 112, 114].includes(+code) && (i === 0 || qs[i-1].chapter !== q.chapter) ? `<strong class="gt-ministry-chapter-nav">${esc(q.chapter)} · ${qs.filter(item => item.chapter === q.chapter && (item.required || item.conditionalRequired) && !item.gap).length}/${qs.filter(item => item.chapter === q.chapter && (item.required || item.conditionalRequired)).length}</strong>` : '';
       return `${chapter}<button type="button" data-jump="${esc(q.id)}" data-state="${status}" title="${esc(q.label)}"><span>${q.number}. ${esc(q.label)}</span><small>${status}</small></button>`;
     }).join('')}`;
 }
@@ -49,7 +49,7 @@ export function renderMinistry(row, rows, code, esc, preparing = false) {
     }),
   );
   const active = code === 'stem' || preparing || selected.includes(+code);
-  const visible = qs.filter((q) => q.required || code === 'stem');
+  const visible = qs.filter((q) => q.required || q.conditionalRequired || code === 'stem');
   return `<div class="gt-ministry" dir="rtl">
  ${
    code === 'stem'
@@ -83,7 +83,7 @@ export function renderMinistry(row, rows, code, esc, preparing = false) {
      const officialMeetings = [105, 112, 114].includes(+code) && q.meetingMenu;
      const choiceOptions = [...new Set(['', ...(q.choices || []), q.answer])];
      return `${chapter}<details data-ministry-id="${q.id}" data-complete="${!q.gap || q.gap === 'רשות'}">
- <summary><small>${q.chapter} · ${q.state}</small> ${q.number}. ${q.required ? '* ' : ''}${esc(q.label)}</summary>
+ <summary><small>${q.chapter} · ${q.state}</small> ${q.number}. ${q.required || q.conditionalRequired ? '* ' : ''}${esc(q.label)}</summary>
  ${q.detail ? `<p>${esc(q.detail)}</p>` : ''}
  ${
    q.unknown
