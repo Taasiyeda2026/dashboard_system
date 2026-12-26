@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 
 const read = (path) => readFile(new URL(path, import.meta.url), 'utf8');
 
-test('catalog storage is private and readable by active admins only', async () => {
+test('original catalog storage policy preserves private admin access', async () => {
   const sql = await read('../supabase/migrations/20261225010000_makers_lab_catalog_storage.sql');
   assert.match(sql, /'makers-lab-catalog', 'makers-lab-catalog', false/);
   assert.equal((sql.match(/create policy/g) || []).length, 1);
@@ -14,15 +14,18 @@ test('catalog storage is private and readable by active admins only', async () =
 });
 
 test('catalog frame is isolated from the dashboard and loaded only on demand', async () => {
-  const [screen, home] = await Promise.all([
+  const [screen, home, catalog] = await Promise.all([
     read('../frontend/src/screens/makers-lab-catalog.js'),
-    read('../frontend/src/screens/admin-home.js')
+    read('../frontend/src/screens/admin-home.js'),
+    read('../frontend/src/screens/catalog.js')
   ]);
   const sandbox = screen.match(/setAttribute\('sandbox', '([^']+)'\)/)?.[1] || '';
   assert.ok(sandbox.includes('allow-modals'), 'printing requires allow-modals');
   assert.ok(!sandbox.includes('allow-same-origin'));
   assert.doesNotMatch(home, /import\s+[^(]*makers-lab-catalog/);
-  assert.match(home, /import\('\.\/makers-lab-catalog\.js'\)/);
+  assert.doesNotMatch(home, /data-makers-lab-open|makers-lab-catalog\.js/);
+  assert.doesNotMatch(catalog, /import\s+[^(]*makers-lab-catalog/);
+  assert.match(catalog, /import\('\.\/makers-lab-catalog\.js'\)/);
 });
 
 test('the catalog source document is not tracked in the public repository', () => {
@@ -47,6 +50,7 @@ test('staff catalog has an explicit read-only permission and uses the original i
     assert.ok(sql.includes("app_has_permission('" + key + "')"));
   }
   assert.doesNotMatch(sql, /for (insert|update|delete|all)/i);
+  assert.doesNotMatch(registry, /admin\.makers_lab_catalog/);
   assert.match(registry, /parent: 'operations.catalog'.*permission: 'view_makers_lab_catalog'/);
   assert.match(screen, /hasPermission\(user, 'view_makers_lab_catalog'\)/);
   assert.match(screen, /import\('\.\/makers-lab-catalog\.js'\)/);
