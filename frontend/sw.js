@@ -4,9 +4,11 @@
  * API-like requests: network only, never cached. Bump CACHE_VERSION after deploy to drop old caches.
  * CACHE_VERSION is the single manual SW/cache version source; /sw.js imports this file without its own version.
  */
-const CACHE_VERSION = 2343;
+const CACHE_VERSION = 2344;
+// The build script injects the actual release SHA; source/unbundled mode uses local.
+const BUILD_SHA = 'local';
 const CACHE_PREFIX = 'dashboard-static-v';
-const CACHE_NAME = `${CACHE_PREFIX}${CACHE_VERSION}`;
+const CACHE_NAME = `${CACHE_PREFIX}${CACHE_VERSION}-${BUILD_SHA}`;
 
 /** Relative paths from sw.js location — works on any origin/proxy (Replit, deploy, etc). */
 const PRECACHE_URLS = [

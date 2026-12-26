@@ -6,6 +6,7 @@ import { createFinanceInvoiceResumeRuntime } from './microsoft/finance-invoice-m
 import './styles/approvals-nav-status.css';
 import './styles/activities-advanced-filters.css';
 import { config } from './config.js';
+import { isStaleDynamicImportError, recoverFromStaleBuild, setRecoveryRouteProvider, takeRecoveryRoute } from './stale-build-recovery.js';
 import { ACTIVE_ACTIVITY_SEASON, globalActivityPeriodLabel, globalActivityPeriodFullLabel, globalActivityPeriodOptions, normalizeGlobalActivityPeriod } from './screens/shared/summer-activity.js';
 import { state, setSession, defaultClientSettings, setGlobalActivityPeriod, setArchiveActivityPeriod } from './state.js';
 import { resetDashboardSessionTimeoutState } from './session-security-runtime.js';
@@ -131,9 +132,13 @@ const SUPABASE_READONLY_ROUTES = ['dashboard', 'activities', 'week', 'month', 'i
 
 if (typeof window !== 'undefined') {
   window.__HOTFIX_VERSION__ = config.HOTFIX_VERSION;
-  window.__FRONTEND_BUILD_MARKER__ = config.HOTFIX_VERSION;
+  window.__FRONTEND_BUILD_MARKER__ = import.meta.env?.VITE_BUILD_SHA || config.HOTFIX_VERSION;
 }
 
+
+// Recovery is tab-local and may restore only a route authorized for the same user.
+setRecoveryRouteProvider(() => state.token && state.user?.auth_user_id
+  ? { owner: state.user.auth_user_id, route: state.route } : null);
 
 function logRuntimePermissionSnapshot(source) {
   if (typeof console === 'undefined') return;
@@ -724,6 +729,7 @@ async function getScreen(route) {
     })
     .catch((error) => {
       loadingScreens.delete(route);
+      if (isStaleDynamicImportError(error)) void recoverFromStaleBuild();
       throw error;
     });
   loadingScreens.set(route, request);
@@ -1962,6 +1968,11 @@ function applyAuthenticatedBootstrap(bootstrap, { restore = false, preserveRoute
   saveRoutesToStorage(state.routes, state.route, state.clientSettings);
   if (!preserveRoute || previousPermissions !== shellPermissions()) restoreScreenCacheFromStorage();
   consumePendingRouteFromUrlOrSession();
+  const recoveryRoute = takeRecoveryRoute(window, state.user?.auth_user_id);
+  if (recoveryRoute && isAllowedRoute(recoveryRoute)) {
+    state.route = recoveryRoute;
+    saveRoutesToStorage(state.routes, recoveryRoute, state.clientSettings);
+  }
   logRuntimePermissionSnapshot('bootstrap');
 }
 
@@ -1987,20 +1998,27 @@ async function restoreSession({ preserveRoute = false } = {}) {
 
 function renderRouteLoadError(screenRoot, err) {
   const isRouteTimeout = String(err?.message || '').includes('route_load_timeout');
-  const msg = isRouteTimeout
-    ? ROUTE_LOAD_ERROR_HE
-    : (translateApiErrorForUser(err?.message) || 'אירעה שגיאה בטעינת הדף');
+  const isModuleError = isStaleDynamicImportError(err);
+  const msg = isModuleError
+    ? 'לא ניתן לטעון את קובצי המסך. נסו לטעון מחדש את הגרסה העדכנית של המערכת.'
+    : isRouteTimeout
+      ? ROUTE_LOAD_ERROR_HE
+      : (translateApiErrorForUser(err?.message) || 'אירעה שגיאה בטעינת הדף');
   const rawErrCode = String(err?.message || '').trim();
-  const debugLine = rawErrCode && rawErrCode !== msg
+  const debugLine = !isModuleError && rawErrCode && rawErrCode !== msg
     ? `<p style="font-size:0.78rem;color:#888;margin-top:4px;direction:ltr;text-align:start;">[${escapeHtml(rawErrCode)}]</p>`
     : '';
   screenRoot.innerHTML = `<div class="ds-loading-card" dir="rtl" role="alert">
     <p style="color:var(--ds-color-danger,#c0392b);font-weight:600;">⚠ שגיאה בטעינת הדף</p>
     <p>${escapeHtml(msg)}</p>
     ${debugLine}
-    <button type="button" class="ds-btn ds-btn--sm" style="margin-top:8px" data-route-load-retry>נסה שוב</button>
+    <button type="button" class="ds-btn ds-btn--sm" style="margin-top:8px" data-route-load-retry>${isModuleError ? 'טען גרסה עדכנית' : 'נסה שוב'}</button>
   </div>`;
-  screenRoot.querySelector('[data-route-load-retry]')?.addEventListener('click', () => { void render(); }, { once: true });
+  screenRoot.querySelector('[data-route-load-retry]')?.addEventListener('click', (event) => {
+    if (!isModuleError) { void render(); return; }
+    event.currentTarget.disabled = true;
+    void recoverFromStaleBuild({ force: true });
+  }, { once: true });
 }
 
 async function mountScreen() {

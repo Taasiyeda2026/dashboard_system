@@ -123,14 +123,17 @@ for (const u of collectAssetRefs(html, viteBaseRaw)) {
   if (shouldPrecachePath(path)) precache.add(path);
 }
 
+const buildSha = String(process.env.VITE_BUILD_SHA || process.env.GITHUB_SHA || 'local').trim() || 'local';
 let sw = readFileSync(join(root, 'frontend', 'sw.js'), 'utf8');
+const buildPlaceholder = "const BUILD_SHA = 'local';";
+if (!sw.includes(buildPlaceholder)) throw new Error('Service worker build marker missing');
+sw = sw.replace(buildPlaceholder, () => `const BUILD_SHA = ${JSON.stringify(buildSha)};`);
 const sorted = [...precache].sort();
 sw = sw.replace(/const PRECACHE_URLS = \[[\s\S]*?\];/, `const PRECACHE_URLS = ${JSON.stringify(sorted, null, 2)};`);
 writeFileSync(join(dist, 'sw.js'), sw);
 writeFileSync(join(dist, 'frontend', 'sw.js'), sw);
 
 const cacheVersion = sw.match(/const CACHE_VERSION = (\d+);/)?.[1];
-const buildSha = String(process.env.VITE_BUILD_SHA || process.env.GITHUB_SHA || 'local').trim();
 writeFileSync(join(dist, 'build-metadata.json'), JSON.stringify({
   commit: buildSha,
   cacheVersion: Number(cacheVersion),
