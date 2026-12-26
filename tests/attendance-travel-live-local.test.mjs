@@ -138,10 +138,12 @@ async function verifyManagerLifecycle(employee, day) {
 test('real local Auth, assigned days, travel preview, save, read and authorization',async()=>{
  try{
    await bootstrap();
-   const day='2026-11-10',employee=await instructor(99002,day);
+   // The write-window RPC uses the actual database date; keep this disposable fixture in its open month.
+   const day=(await db.query('select current_date::text as day')).rows[0].day;
+   const monthKey=day.slice(0,7),employee=await instructor(99002,day);
    const outsider=await instructor(99003,null);
    const days=ok(await employee.client.rpc('av2_list_instructor_travel_days',
-     {p_from:'2026-11-01',p_to:day}),'travel days');
+     {p_from:monthKey+'-01',p_to:day}),'travel days');
    assert.ok(days.some(x=>x.date===day&&x.ready));
    const preview=ok(await employee.client.rpc('av2_preview_daily_travel',{p_date:day}),'preview');
    assert.deepEqual(preview.map(x=>x.kind),['outbound','return']);
@@ -165,7 +167,7 @@ test('real local Auth, assigned days, travel preview, save, read and authorizati
    const forbiddenSave=await outsider.client.rpc('av2_save_daily_travel',
      {p_date:day,p_legs:legs,p_no_travel:false});
    assert.ok(forbiddenSave.error,'Other instructor must not save for day without attendance');
-   await db.query("insert into public.attendance_month_approvals(emp_id,month_key,status)values($1,'2026-11','submitted')",[employee.emp]);
+   await db.query("insert into public.attendance_month_approvals(emp_id,month_key,status)values($1,$2,'submitted')",[employee.emp,monthKey]);
    const locked=await employee.client.rpc('av2_save_daily_travel',
      {p_date:day,p_legs:legs,p_no_travel:false});
    assert.ok(locked.error,'Locked month must reject updates');
