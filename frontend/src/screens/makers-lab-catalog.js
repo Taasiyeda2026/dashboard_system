@@ -38,7 +38,7 @@ function compactCatalogToolbar() {
           width: 100% !important;
           max-width: none !important;
         }
-        .makers-compact-toolbar > * {
+        .makers-compact-toolbar > .makers-compact-item {
           flex: 0 1 auto !important;
           min-width: 0 !important;
           width: auto !important;
@@ -53,10 +53,13 @@ function compactCatalogToolbar() {
     document.head.appendChild(style);
     toolbar.classList.add('makers-compact-toolbar');
     for (const child of toolbar.children) {
+      const computed = getComputedStyle(child);
+      if (computed.display === 'none' || computed.position === 'absolute' || computed.position === 'fixed' || !child.getClientRects().length) continue;
+      child.classList.add('makers-compact-item');
       if (child === printButton || child.contains(printButton)) {
         child.classList.add('makers-compact-print');
       }
-      if (getComputedStyle(child).display.includes('flex')) child.classList.add('makers-compact-group');
+      if (computed.display.includes('flex')) child.classList.add('makers-compact-group');
     }
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', apply, { once: true });
