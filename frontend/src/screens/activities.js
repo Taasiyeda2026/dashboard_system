@@ -1,7 +1,7 @@
 import { activityGrant, activityUserForPeriod, isDelegatedActivityManager } from '../activity-policy.js';
 import { canCreateClientContacts, canUpdateClientContacts } from '../client-contact-owner.js';
 import { bindCourseFormPricing, courseFormPricing } from '../course-hourly-pricing.js';
-import { ensureActivityManagement, cachedManagement, managementFilterMatches } from './shared/activity-management-data.js';
+import { ensureActivityManagement, cachedManagement, managementFilterMatches, canUseMissingReportsFilter } from './shared/activity-management-data.js';
 import { activityManagementPanelHtml, activityManagementIndicatorsHtml, activityPlanningFactsHtml } from './shared/activity-management-summary.js';
 import { activityMobileSummaryHtml } from './shared/activity-management-summary.js';
 import { escapeHtml } from './shared/html.js';
@@ -1961,6 +1961,8 @@ export const activitiesScreen = {
     if (!isAllMode) ensureActivityPeriodMonth(state, allRows);
     const monthRows     = activityRowsForPeriodAndMonth(allRows, state);
     const listFilters   = ensureActivityListFilters(state, ACTIVITIES_SCOPE);
+    const missingReportsAvailable = canUseMissingReportsFilter(state.user);
+    if (!missingReportsAvailable && listFilters.managementFilter === 'missing-reports') listFilters.managementFilter = '';
     // Build dependent options from pre-dropdown rows first so stale selections
     // (e.g. funding from another year) are cleared before the table is filtered.
     const filterOptionRows = prepareActivitiesFilterBaseRows(monthRows, state, state?.clientSettings);
@@ -1971,9 +1973,17 @@ export const activitiesScreen = {
       bare: true,
       dependent: true
     });
-    const filteredRows = applyActivitiesAdvancedFilters(
+    const managementCandidates = applyActivitiesAdvancedFilters(
       applyLocalFilters(filterOptionRows, listFilters, { filterFields: ACTIVITY_FILTER_FIELDS }), listFilters
-    ).filter((row) => managementFilterMatches(row, listFilters.managementFilter, state.activitiesMonthYm)).sort(compareActivityDefaultOrder);
+    );
+    const filteredRows = managementCandidates.filter((row) => managementFilterMatches(row, listFilters.managementFilter, state.activitiesMonthYm)).sort(compareActivityDefaultOrder);
+    // An empty result is not evidence of zero missing reports while reads are
+    // pending or incomplete. Keep the uncertainty visible for this filter.
+    let missingReportsStatus = '';
+    if (listFilters.managementFilter === 'missing-reports') {
+      if (managementCandidates.some((row) => !row.management)) missingReportsStatus = 'טוען נתוני נוכחות וביטולים לבקרת מפגשים…';
+      else if (managementCandidates.some((row) => row.management && (!row.management.attendanceAvailable || !row.management.attendanceComplete || !row.management.cancellationsAvailable))) missingReportsStatus = 'מידע חלקי: לא ניתן לאמת דיווחים חסרים בכל הפעילויות.';
+    }
     const { visible: safeRows, hasMore, total, nextCount } = splitVisibleRows(filteredRows, listFilters);
     const canSeePrivateNotes = String(state?.user?.role || '').trim() === 'operation_manager';
     const hideEmpIds    = !!state?.clientSettings?.hide_emp_id_on_screens;
@@ -2190,7 +2200,7 @@ export const activitiesScreen = {
         ${canAddActivity ? `<button type="button" class="ds-btn ds-btn--sm ds-btn--ghost ${isCreateRequestOnly ? 'ds-activities-toolbar-btn' : 'ds-btn--icon-only'}" data-activities-add-btn aria-label="${isCreateRequestOnly ? 'בקשה להוספת פעילות' : 'הוספת פעילות'}" title="${isCreateRequestOnly ? 'בקשה להוספת פעילות' : 'הוספת פעילות'}">${isCreateRequestOnly ? 'בקשה להוספת פעילות' : '+'}</button>` : ''}
       </div>
     </div>
-    ${activitiesAdvancedFiltersHtml(listFilters, state.activitiesInstructorStatusFilter, !!state.activitiesAdvancedFiltersOpen)}`;
+    ${activitiesAdvancedFiltersHtml(listFilters, state.activitiesInstructorStatusFilter, !!state.activitiesAdvancedFiltersOpen, { missingReportsAvailable })}`;
 
     const usesMonthNavigation = activityPeriodUsesMonthNavigation(state);
     const summerShowAll = isSummerTab && !!state.activitiesSummerShowAll;
@@ -2243,8 +2253,8 @@ export const activitiesScreen = {
       ${periodTabs}
       ${showDiag ? activitiesDiagnosticsHtml(diagnostics) : ''}
       ${mainToolbar}
-      ${activityQuickFiltersHtml()}
-      <div class="activity-management-status" data-management-load-status role="status"></div>
+      ${activityQuickFiltersHtml({ missingReportsAvailable })}
+      <div class="activity-management-status" data-management-load-status role="status">${escapeHtml(missingReportsStatus)}</div>
       ${state.activityPeriodTab === ACTIVITY_SEASON_SCHOOL_2027 ? `<section class="ds-card ds-activities-table-card"><div class="ds-card__body">${tableSection}</div></section>` : dsCard({ body: tableSection, padded: false })}
     </section>`);
     return html;
