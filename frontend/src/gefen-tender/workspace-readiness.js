@@ -9,6 +9,23 @@ import { codes, visibleEntries, stemStatus, isSubmissionSelected, stemReview } f
 
 const requiredDetailFields = PROGRAM_DETAIL_FIELDS.filter(([key]) => key !== 'research');
 const filled = (value) => Boolean(answerText(value).trim());
+
+// Common program fields are independent of any decision to submit a questionnaire.
+// This is field completeness, not professional approval or tender readiness.
+export function programDetailsProgress(payload = {}) {
+  const fields = requiredDetailFields.map(([key, label, limit, choices, multi]) => {
+    const value = payload.details?.[key];
+    const values = multi ? (Array.isArray(value) ? value : typeof value === 'string' && value.trim() ? [value] : []) : [value];
+    const has = values.some(v => typeof v === 'string' && v.trim());
+    const valid = has && values.every(v => typeof v === 'string' && v.trim() && (!choices || choices.includes(v)));
+    const countOK = key !== 'skills' || (values.length === 2 && new Set(values).size === 2);
+    const withinLimit = !limit || (typeof value === 'string' && value.length <= limit);
+    const state = !has ? 'חסר' : !valid || !countOK ? 'בחירה לא תקינה' : !withinLimit ? 'חריגה ממגבלת תווים' : 'מולא';
+    return { key, label, state };
+  });
+  const gaps = fields.filter(f => f.state !== 'מולא');
+  return { total: fields.length, filled: fields.length - gaps.length, gaps };
+}
 export const requiresSubmission = (association) => isSubmissionSelected(association) || (!codes.includes(+association?.code) && Number(association?.code) !== 706 && ['תוכנית חדשה', 'חידוש / תוכנית חדשה', 'להגיש'].includes(association?.status));
 
 export function questionnaireAssessment(association = {}, payload = {}) {
@@ -69,7 +86,7 @@ export function workspaceReadiness(row, allRows = []) {
   const total = questions.reduce((n, q) => n + q.total, 0);
   const answered = questions.reduce((n, q) => n + q.filled, 0);
   const over = questions.reduce((n, q) => n + q.over, 0);
-  const detailCount = requiredDetailFields.filter(([key]) => filled(p.details?.[key])).length;
+  const detailCount = programDetailsProgress(p).filled;
   const people = allRows.filter((item) => item.kind === 'operator');
   const developers = (p.developer_ids || []).filter((id) => people.some((person) => person.id === id));
   const operators = (p.operator_ids || []).filter((id) => people.some((person) => person.id === id));
