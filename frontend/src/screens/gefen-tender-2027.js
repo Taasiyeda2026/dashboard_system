@@ -13,7 +13,7 @@ import { state } from '../state.js';
 import { createSaveCoordinator, mergeEditedRecords, compareDraft } from '../gefen-tender/save-coordinator.js';
 import { historyAreaLabel, historyChanges, historyValue } from '../gefen-tender/history-display.js';
 import { collectStemCriteria, initializeStemPayload, renderStemCriteria } from '../gefen-tender/stem-criteria.js';
-import { currentAssessment, workspaceReadiness, submissionReadiness, questionnaireAssessment, requiresSubmission } from '../gefen-tender/workspace-readiness.js';
+import { currentAssessment, workspaceReadiness, submissionReadiness, questionnaireAssessment, requiresSubmission, programDetailsProgress } from '../gefen-tender/workspace-readiness.js';
 import {
   ADMIN_SECTIONS, ADMIN_STATUSES, BASKETS, EXCEL_FORMS, GOOGLE_DRIVE_PROGRAMS,
   KNOWLEDGE_TYPES, PROGRAM_DETAIL_FIELDS, RECOMMENDATION_FOLDER_BY_PROGRAM,
@@ -405,6 +405,19 @@ export async function mountGefenTender(root) {
         sessionDrafts.delete(row.id);
       }
       savedMessage = 'נשמר';
+      if (get()?.id === row.id && isPreparationProgram(row)) {
+        const detailProgress = programDetailsProgress(saves.baseline(row.id) || row.payload);
+        const label = root.querySelector('[data-detail-progress]');
+        if (label) {
+          label.textContent = detailProgressLabel(detailProgress);
+          label.title = detailProgressTitle(detailProgress);
+        }
+        const gaps = root.querySelector('[data-detail-gaps]');
+        if (gaps) {
+          gaps.textContent = detailProgressTitle(detailProgress);
+          gaps.hidden = !detailProgress.gaps.length;
+        }
+      }
       setStatus(dirty ? 'שינויים נוספים טרם נשמרו' : savedMessage, dirty ? 'warn' : 'ok');
       return version === editVersion;
     } catch (e) {
@@ -697,6 +710,14 @@ export async function mountGefenTender(root) {
     }).join('')}</tbody></table></div>`;
   }
 
+  function detailProgressLabel(progress) {
+    return `פרטים ${progress.filled}/${progress.total}`;
+  }
+
+  function detailProgressTitle(progress) {
+    return progress.gaps.length ? progress.gaps.map(f => `${f.label}: ${f.state}`).join(' · ') : 'כל שדות פרטי התוכנית מולאו. אין בכך אישור הגשה.';
+  }
+
   function programList() {
   const planned = preparationRows(rows);
   const all = archive ? preparationRows(rows,true) : listTreatment ? planned : planned.filter(item=>rightsOnly ? item.group==='rights' : item.group!=='rights');
@@ -718,6 +739,7 @@ export async function mountGefenTender(root) {
     const name = row ? `<button type="button" class="gt-text-action gt-program-name" data-select="${esc(row.id)}" data-submission-code="0">${esc(item.title)}</button>` : esc(item.title);
     const approvals = currentApprovals(row).map(a=>`${a.code} · ${a.validity || 'תוקף לא צוין'}`);
     const prep = active && row ? preparationAssociations(row).filter(a=>!listBasket || String(a.code)===listBasket) : [];
+    const detailProgress = active && row ? programDetailsProgress(row.payload) : null;
     const recommendation = recommendedScope(item);
     const locked = isDecisionLocked(row);
     const canEditDecision = isAdmin() && !locked;
@@ -739,12 +761,12 @@ export async function mountGefenTender(root) {
       <td>${row && !archive ? `<select class="gt-recommended-scope" data-treatment-type="${esc(row.id)}" aria-label="סוג טיפול ${esc(item.title)}" ${!canEditDecision?'disabled':''}>${treatmentOptions(item).map(value=>`<option value="${esc(value)}"${value===treatmentType(item)?' selected':''}>${esc(value)}</option>`).join('')}</select>` : esc(treatmentType(item) || '—')}</td>
       <td>${recommendedHtml}</td>
       <td><div class="gt-decision-fields">${reuseDecision || decisionHtml || noScopeDecision || '—'}</div></td>
-      <td>${prep.map(a=>{
+      <td>${detailProgress ? `<div title="${esc(detailProgressTitle(detailProgress))}">${esc(detailProgressLabel(detailProgress))}</div>` : ''}${prep.map(a=>{
         const code = +a.code;
         if (!codes.includes(code)) return `<span>—</span>`;
         const result = currentAssessment(a,row.payload);
         return `<div><button type="button" class="gt-text-action gt-association-progress" data-goto-submission="${esc(row.id)}" data-submission-code="${code}">${code} · ${result.filled}/${result.total || 0}</button></div>`;
-      }).join('') || '—'}</td><td class="gt-lock-column">${lockButton || '—'}</td></tr>`;
+      }).join('') || (detailProgress ? '' : '—')}</td><td class="gt-lock-column">${lockButton || '—'}</td></tr>`;
   };
   return `<div class="gt-toolbar gt-list-toolbar">
     <div class="gt-decision-tabs"><button type="button" data-list-view="active" aria-pressed="${!archive&&!rightsOnly}">תוכניות לבחינה (${planned.filter(item=>item.group!=='rights').length})</button><button type="button" data-list-view="rights" aria-pressed="${rightsOnly}">רישומים קיימים (${planned.filter(item=>item.group==='rights').length})</button><button type="button" data-list-view="archive" aria-pressed="${archive}">ארכיון</button></div>
@@ -915,6 +937,7 @@ export async function mountGefenTender(root) {
     const selected = preparing ? preparationCodes(row).filter(c=>codes.includes(c)) : [];
     if (ministryCode === 'stem' ? !selected.some(c=>c===105||c===114) : ministryCode && !selected.includes(+ministryCode)) ministryCode = null;
     const readiness = preparationReadiness(row);
+    const detailProgress = preparing ? programDetailsProgress(p) : null;
     const stage = educationStage(p) || 'שלב חינוך חסר';
     const area = ['knowledge', 'historical'].includes(programSub) ? 'documents' : programSub;
     const associations = p.associations || [];
@@ -952,6 +975,7 @@ export async function mountGefenTender(root) {
       <div class="gt-dossier-head__actions">
 
         <span>${esc(stage)} · ${selected.length ? selected.join(' · ') : 'ללא שאלונים להכנה'}</span>
+        ${detailProgress ? `<span data-detail-progress title="${esc(detailProgressTitle(detailProgress))}">${esc(detailProgressLabel(detailProgress))}</span>` : ''}
         <span data-readiness>${selected.length ? `מוכנות ${readiness.readinessPct || 0}% · ${readiness.gaps.length} חוסרים · ${readiness.reviews.length} לבדיקת כשירות` : 'טרם נבחר שאלון'}</span>
         ${selected.length ? `<button type="button" data-program-gaps="${esc(row.id)}">${esc(gapSummary(readiness))}</button>` : ''}
         <span>${esc(preparing ? ((associations.filter(explicitlySelected).length) ? 'נבחרו שיוכים להגשה' : 'הכנה בלבד · טרם הוחלט') : (p.submission_status || 'לא נדרשת הגשה'))}</span>
@@ -1037,6 +1061,7 @@ export async function mountGefenTender(root) {
             <button type="button" class="gt-btn--sm" data-knowledge-fill>${icon('check')}השלמת פרטים ממאגר הידע</button>
           </div>
           ${fillPanel}
+          ${isPreparationProgram(row) ? `<p data-detail-gaps class="gt-header__sub" ${programDetailsProgress(p).gaps.length ? '' : 'hidden'}>${esc(detailProgressTitle(programDetailsProgress(p)))}</p>` : ''}
           <div class="gt-edit-grid gt-edit-grid--3">
             ${field('number','מספר תוכנית גפ״ן',p.number ?? '')}
             ${['name','domain','topic','secondary','audience'].map(k => fields.get(k)).join('')}
