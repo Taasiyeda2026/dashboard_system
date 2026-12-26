@@ -1,6 +1,7 @@
 import { instructorReportedCancellationMinutes } from './cancellation-segments.js';
 import { isCancellationRecord, reportedCancellationHours, instructorReportHours } from '../components/monthly-report-summary.js';
 import { sumReportedDailyTravel } from '../components/reported-daily-travel.js';
+import { formatReportMeetingNumbers } from '../components/report-summary-row.js';
 import { isSameInstitutionLeg } from './daily-travel.js';
 
 /**
@@ -31,6 +32,15 @@ const excelClock = (value) => {
 
 /** Convert decimal hours into an Excel duration value (fraction of a day). */
 const excelDuration = (value) => Math.max(0, Number(value) || 0) / 24;
+
+const excelMeetingNumbers = (record) => {
+  const numbers = formatReportMeetingNumbers(record);
+  if (numbers === '—') return '';
+  return /^\d+$/.test(numbers) ? Number(numbers) : numbers;
+};
+
+/** One report linked to several course groups covers one meeting per group. */
+const reportMeetingCount = (record) => Math.max(1, String(excelMeetingNumbers(record)).split(',').length);
 
 function applyNumberFormat(XLSX, worksheet, columnIndex, startRow, endRow, format) {
   for (let row = startRow; row <= endRow; row += 1) {
@@ -72,7 +82,7 @@ export function exportMonthToExcel(records, instructor, year, month, dailyTravel
       'סוג פעילות':     r.activity_type || '',
       'שם פעילות':      r.activity_name_snapshot || '',
       'תוכנית':         r.program_name_snapshot || r.program_name || '',
-      'מפגש מס\'':      r.meeting_no != null ? r.meeting_no : '',
+      'מפגש מס\'':      excelMeetingNumbers(r),
       'רשות':           r.authority_name_snapshot || '',
       'בית ספר':        r.school_name_snapshot || '',
       'מס\' מוסד':      r.semel_mosad || '',
@@ -148,7 +158,7 @@ export function exportMonthToExcel(records, instructor, year, month, dailyTravel
     const expenses = Number(r.expenses || 0);
     if (!generatedLinked && !(modernTravel && isCancellationRecord(r))) {
       byType[t].hours += hours;
-      byType[t].sessions += 1;
+      byType[t].sessions += reportMeetingCount(r);
     }
     byType[t].km += km;
     byType[t].expenses += expenses;
@@ -179,7 +189,7 @@ export function exportMonthToExcel(records, instructor, year, month, dailyTravel
   summaryRows.push({});
   summaryRows.push({
     'סוג פעילות': 'סה"כ',
-    'מפגשים': records.length,
+    'מפגשים': records.reduce((sum, r) => sum + reportMeetingCount(r), 0),
     'שעות': excelDuration(totalHours),
     'ק"מ': totalKm,
     'הוצאות (₪)': totalExpenses
