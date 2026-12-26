@@ -111,11 +111,11 @@ export function activitiesAdvancedFilterToggleHtml(filters = {}, assignment = 'a
 }
 
 /** Full-width inline disclosure below the activity toolbar, not a floating overlay. */
-export function activitiesAdvancedFiltersHtml(filters = {}, assignment = 'all', open = false) {
+export function activitiesAdvancedFiltersHtml(filters = {}, assignment = 'all', open = false, { missingReportsAvailable = false } = {}) {
   return '<section id="activities-advanced-filters-panel" class="ds-act-advanced__panel" data-activities-advanced-panel dir="rtl" role="group" aria-label="אפשרויות סינון נוספות"'
     + (open ? '' : ' hidden') + '>'
     + '<div class="ds-act-advanced__grid">'
-    + selectField('managementFilter', 'בקרה ניהולית', [['', 'ללא סינון בקרה'], ['exceptions', 'חריגות'], ['feedback', 'משובים לטיפול'], ['ending', 'סיום בחודש המוצג'], ['coordination', 'תיאום שטרם נשלח']], filters.managementFilter)
+    + selectField('managementFilter', 'בקרה ניהולית', [['', 'ללא סינון בקרה'], ['exceptions', 'חריגות'], ...(missingReportsAvailable ? [['missing-reports', 'דיווחים חסרים']] : []), ['feedback', 'משובים לטיפול'], ['ending', 'סיום בחודש המוצג'], ['coordination', 'תיאום שטרם נשלח']], filters.managementFilter)
     + selectField('advStartPresence', 'תאריך התחלה', PRESENCE_OPTIONS, filters.advStartPresence)
     + dateField('advMeetingFrom', 'מפגש מתאריך', filters.advMeetingFrom)
     + dateField('advMeetingTo', 'מפגש עד תאריך', filters.advMeetingTo, filters.advMeetingFrom)
@@ -153,10 +153,10 @@ export function applyActivityQuickFilter(filters, state, key, today = management
   filters.visibleCount = 200;
 }
 
-export function activityQuickFiltersHtml() {
+export function activityQuickFiltersHtml({ missingReportsAvailable = false } = {}) {
   return '<nav class="activity-mobile-quick-filters" aria-label="סינונים ניהוליים מהירים">'
     + [['today', 'היום'], ['week', 'השבוע'], ['unassigned', 'ללא מדריך'], ['missing-start', 'ללא תאריך התחלה'], ['exceptions', 'חריגות'], ['missing-reports', 'דיווחים חסרים'], ['feedback', 'משובים לטיפול'], ['ending', 'סיומים החודש'], ['coordination', 'ממתינות לתיאום']]
-      .map(([key, label]) => `<button type="button" class="ds-btn ds-btn--sm" data-activity-quick-filter="${key}"${key === 'missing-reports' ? ' disabled aria-label="סינון דיווחים חסרים אינו זמין: חסר שיוך מלא של דיווחים מאוגדים"' : ''}>${label}</button>`).join('')
+      .map(([key, label]) => `<button type="button" class="ds-btn ds-btn--sm" data-activity-quick-filter="${key}"${key === 'missing-reports' && !missingReportsAvailable ? ' disabled aria-label="סינון דיווחים חסרים אינו זמין בהרשאה זו"' : ''}>${label}</button>`).join('')
     + '</nav>';
 }
 
@@ -167,6 +167,7 @@ export function bindActivitiesAdvancedFilters(root, state, scope, rerender) {
   if (!button || !panel) return;
   root.querySelectorAll('[data-activity-quick-filter]').forEach((node) => {
     node.addEventListener('click', () => {
+      if (node.disabled) return;
       applyActivityQuickFilter(ensureActivityListFilters(state, scope), state, node.dataset.activityQuickFilter);
       rerender();
     });

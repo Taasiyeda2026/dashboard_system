@@ -4,13 +4,13 @@ These are findings for a separate server-contract review. The mobile implementat
 
 ## Missing attendance reports
 
-The existing `get_payroll_attendance_records` projection provides direct activity identity but omits `course_dashboard_sources` bundle membership. One instructor report may represent several activity rows. Filtering by direct `activity_row_id` alone therefore cannot prove that an unmatched planned meeting lacks a report. Filtering by the currently assigned instructor would additionally hide historical reports.
+Previously the payroll RPC omitted bundle membership, so a successful read could not establish which planned meetings were unreported.
 
-Current behavior: show the count of linked visible reports; mark the picture partial; keep missing-report count unknown and the shortcut disabled. Attendance is never execution approval. Missing-report filtering is an unresolved original requirement.
+The proposed migration `20261226050000_attendance_linked_meetings_projection.sql` extends the existing RPC with a minimal projection of exact activity row ID, numeric ID, meeting number and date, plus a row-ID array for batched filtering. Existing payroll fields and role checks remain unchanged. It neither updates stored reports nor converts attendance to execution approval.
 
-Needed contract: a narrowly scoped authenticated read exposing report-to-activity membership and meeting number/date, a coverage/completeness signal, and existing role/manager/instructor access checks. It should not expose salary, travel, bank, contact, free-text review or unrelated employee data. Reuse the existing authoritative bundle parser/matching logic; do not join by activity title or date alone. Review intentional double meetings and cancellations before accepting any missing predicate.
+The management reader expands memberships without guessing by school/program/date. It deduplicates repeated source links and counts each exact activity/meeting/date once, even if several instructors report it. Historical reports outside the current timetable remain visible; a moved past slot or ambiguous date-only legacy report is not silently labelled missing. Cancellation and missing-report logic share the same schedule slots. Missing-report counts and filtering become available only to admin/operation_manager with the attendance capability and successful full-scope attendance/cancellation reads; other roles continue to show partial visible evidence. No manager/instructor access expansion is proposed.
 
-Required validation before release: direct and bundled reports, two same-date sessions, changed instructor, partial/denied source, cancelled dates, conflicting numeric/text identity; real JWT admin/manager/instructor access and no rows outside permitted scope. A successful empty RLS-filtered response alone cannot establish full coverage.
+Deployment gate: apply the migration only with owner approval; verify the previous RPC fields, grants and scope, both members of the Eldar report, all linked production memberships, cancellation handling, incomplete reads and the browser workflow. If deployment is not complete or reads fail, keep missing-report counts unknown.
 
 ## Restricted cancellations/history/coordination
 

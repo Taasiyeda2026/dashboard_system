@@ -5,6 +5,7 @@ import { canViewImpactFeedback } from '../../impact-feedback/feedback-access.js'
 import { fetchStaffDeliveryStatus } from '../../impact-feedback/feedback-api.js';
 import { campaignUiStatus, GROUP_SLOTS } from '../../impact-feedback/feedback-domain.js';
 import { normalizedExceptionTypes } from './exceptions-metrics.js';
+import { activityManagementSummary } from './activity-management-summary.js';
 
 const idOf = (row) => String(row?.RowID || row?.row_id || '').trim();
 const quote = (value) => '"' + String(value).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
@@ -41,13 +42,62 @@ export function managementFeedback(group, now = Date.now()) {
   return { available: true, applicable: true, slots, needsAttention: slots.some((s) => s.status === 'expired') };
 }
 
+// Only these roles have full attendance (including historical instructors) and
+// cancellation visibility under the existing database authorization contract.
+export function canUseMissingReportsFilter(user = {}) {
+  return user?.is_active !== false
+    && ['admin', 'operation_manager'].includes(String(user?.role || ''))
+    && hasPermission(user, 'view_attendance_control');
+}
+
+/** Expand exact memberships once. Never infer a class from program, school, or date. */
+function indexAttendanceMembership(records = []) {
+  const byActivity = new Map();
+  const seen = new Set();
+  for (const record of records) {
+    const type = String(record.activity_type || '').replace(/\s+/g, '');
+    if (record.generation_kind || ['ביטולזמן', 'הכשרה', 'תפעול', 'הוצאות'].includes(type)) continue;
+    const projected = Array.isArray(record.linked_activity_meetings);
+    // The new read contract already contains legacy direct links. The fallback
+    // is for existing in-memory callers only; the live loader requires the projection.
+    const memberships = projected ? record.linked_activity_meetings : [{
+      activity_row_id: record.activity_row_id, activity_numeric_id: record.activity_numeric_id,
+      meeting_no: record.session_number, meeting_date: record.attendance_date
+    }];
+    for (const membership of memberships) {
+      const id = String(membership?.activity_row_id || '').trim();
+      if (!id) continue;
+      const date = String(membership?.meeting_date || '');
+      const meetingNo = String(membership?.meeting_no ?? '').trim();
+      const numericId = String(membership?.activity_numeric_id ?? '').trim();
+      const valid = /^\d{4}-\d{2}-\d{2}$/.test(date)
+        && date === String(record.attendance_date || '')
+        && (!meetingNo || /^[1-9]\d*$/.test(meetingNo));
+      const recordId = String(record.record_id || '');
+      const key = JSON.stringify([id, numericId, date, meetingNo, recordId, record.employee_id, record.activity_type]);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const list = byActivity.get(id) || [];
+      list.push({ projected, valid, numericId, date, meetingNo, recordId,
+        employeeId: record.employee_id, type: record.activity_type });
+      byActivity.set(id, list);
+    }
+  }
+  return byActivity;
+}
+
 export function buildManagementEvidence(rows, sources = {}) {
   const result = Object.create(null);
+  const attendanceByActivity = indexAttendanceMembership(sources.attendance || []);
   for (const row of rows) {
     const id = idOf(row);
     const approvals = (sources.approvals || []).filter((a) => String(a.activity_row_id || '').split(',').map((s) => s.trim()).includes(id));
     const cancellations = (sources.cancellations || []).filter((c) => String(c.activity_id) === id);
-    const records = (sources.attendance || []).filter((r) => String(r.activity_row_id) === id && !['ביטולזמן', 'הכשרה', 'תפעול'].includes(String(r.activity_type || '').replace(/\s+/g, '')) && (!r.activity_numeric_id || !row.id || String(r.activity_numeric_id) === String(row.id)));
+    const memberships = attendanceByActivity.get(id) || [];
+    const matchesIdentity = (m) => !m.numericId || row.id == null || m.numericId === String(row.id);
+    const records = memberships.filter((m) => m.valid && matchesIdentity(m));
+    // A corrupted projected link is not evidence that a scheduled meeting is missing.
+    const ambiguousMembership = memberships.some((m) => m.projected && (!m.valid || !matchesIdentity(m)));
     const group = (sources.groups || []).find((g) => String(g.row_id) === id);
     const feedback = sources.feedbackAvailable ? managementFeedback(group) : { available: false };
     if (feedback.available && group) {
@@ -72,8 +122,8 @@ export function buildManagementEvidence(rows, sources = {}) {
       historyAvailable: sources.historyAvailable === true,
       history: (sources.history || []).filter((event) => String(event.activity_id) === id).map((event) => ({ date: event.meeting_date, instructor: event.instructor_name, recordedAt: event.recorded_at })),
       attendanceAvailable: sources.attendanceAvailable === true,
-      attendanceComplete: sources.attendanceComplete === true,
-      attendance: records.map((r) => ({ date: r.attendance_date, meetingNo: r.session_number, employeeId: r.employee_id, type: r.activity_type })),
+      attendanceComplete: sources.attendanceComplete === true && !ambiguousMembership,
+      attendance: records.map(({ date, meetingNo, employeeId, type, recordId }) => ({ date, meetingNo, employeeId, type, recordId })),
       feedback,
       exceptionsAvailable: sources.exceptionsAvailable === true,
       exceptions: normalizedExceptionTypes((sources.exceptions || []).find((e) => idOf(e) === id) || {}),
@@ -96,8 +146,8 @@ export async function loadActivityManagement(rows, { user, api, state, client = 
   const { data: authenticatedRole, error: roleError } = await client.rpc('app_current_role');
   if (roleError || !authenticatedRole) throw new Error('management_identity_unavailable');
   if (String(authenticatedRole) !== role) return buildManagementEvidence(rows, { errors: ['identity_changed'] });
-  // Existing records RPC omits course_dashboard_sources for bundled reports.
-  // Even an admin cannot infer that an unmatched planned meeting is unreported.
+  // Completeness is granted only after the exact membership projection loads in full
+  // and the authenticated role has unrestricted historical attendance scope.
   const sources = { errors: [], coordination: state?.activityCoordination, attendanceComplete: false };
   const tasks = [];
   const read = (key, fn) => tasks.push(Promise.resolve().then(fn).then((data) => { sources[key] = data; sources[key + 'Available'] = true; }).catch(() => { sources.errors.push(key); }));
@@ -114,9 +164,19 @@ export async function loadActivityManagement(rows, { user, api, state, client = 
   if (['admin', 'operation_manager'].includes(role)) read('cancellations', () => chunked(ids, (chunk) => pages(() => client.from('course_meeting_cancellations').select('activity_id,meeting_date').in('activity_id', chunk).order('id'))));
   if (hasPermission(user, 'send_activity_coordination_approvals') && client === supabase) read('coordination', () => loadActivityCoordinationContext(rows, state?.clientSettings || {}));
   if (['admin', 'operation_manager'].includes(role)) read('history', () => chunked(ids, (chunk) => pages(() => client.from('course_meeting_instructor_history').select('activity_id,meeting_date,instructor_name,recorded_at').in('activity_id', chunk).order('recorded_at').order('id'))));
-  const dates = rows.flatMap((r) => [r.start_date, r.end_date, ...Array.from({ length: 35 }, (_, i) => r[`date_${i + 1}`])]).filter((v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ''))).sort();
   const employeeIds = [...new Set(rows.flatMap((r) => [r.emp_id, r.emp_id_2]).map(Number).filter((n) => Number.isSafeInteger(n) && n > 0))];
-  if (hasPermission(user, 'view_attendance_control') && dates.length) read('attendance', () => chunked(ids, (chunk) => pages(() => client.rpc('get_payroll_attendance_records', { p_employee_ids: null, p_from_date: dates[0], p_to_date: dates.at(-1) }).select('record_id,employee_id,attendance_date,session_number,activity_row_id,activity_numeric_id,activity_type').in('activity_row_id', chunk).order('record_id'))));
+  if (hasPermission(user, 'view_attendance_control')) read('attendance', async () => {
+    const records = await chunked(ids, (chunk) => pages(() => client.rpc('get_payroll_attendance_records', {
+      // Exact activity identity scopes the read. Current planning dates may have
+      // changed since earlier meetings were reported.
+      p_employee_ids: null, p_from_date: null, p_to_date: null
+    }).select('record_id,employee_id,attendance_date,activity_type,generation_kind,linked_activity_meetings,linked_activity_row_ids')
+      .overlaps('linked_activity_row_ids', chunk).order('record_id')));
+    if (records.some((record) => !Array.isArray(record.linked_activity_meetings)
+      || !Array.isArray(record.linked_activity_row_ids))) throw new Error('attendance_membership_projection_unavailable');
+    sources.attendanceComplete = canUseMissingReportsFilter(user);
+    return records;
+  });
   if (canViewImpactFeedback(user)) read('feedback', async () => {
     const groups = [];
     const assignments = [];
@@ -149,7 +209,7 @@ export function managementScope(user) {
 }
 
 export function managementRevision(row) {
-  return JSON.stringify([row.updated_at, row.status, row.emp_id, row.emp_id_2, row.sessions, row.start_date, row.end_date, row.school_id, row.school_contact_id, row.client_contact_ref, row.activity_name, row.activity_manager, ...Array.from({ length: 35 }, (_, i) => row[`date_${i + 1}`]), row.meeting_dates]);
+  return JSON.stringify([row.updated_at, row.status, row.emp_id, row.emp_id_2, row.sessions, row.start_date, row.end_date, row.school_id, row.school_contact_id, row.client_contact_ref, row.activity_name, row.activity_manager, ...Array.from({ length: 35 }, (_, i) => row[`date_${i + 1}`]), row.meeting_dates, row.meeting_schedule, row.date_cols, row.billing_cancelled_meetings, ...Array.from({ length: 35 }, (_, i) => row[`Date${i + 1}`])]);
 }
 
 export function cachedManagement(row, state) {
@@ -185,12 +245,6 @@ export function managementFilterMatches(row, filter, month) {
   if (filter === 'exceptions') return m.exceptionsAvailable && m.exceptions.length > 0;
   if (filter === 'feedback') return m.feedback?.available && m.feedback.needsAttention;
   if (filter === 'coordination') return m.coordination?.available && m.coordination.status !== 'sent';
-  if (filter === 'missing-reports') {
-    if (!m.attendanceAvailable || !m.attendanceComplete || !m.cancellationsAvailable) return false;
-    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem' }).format(new Date());
-    const numbered = Array.from({ length: 35 }, (_, i) => row[`date_${i + 1}`]);
-    const dates = numbered.some(Boolean) ? numbered : (Array.isArray(row.meeting_dates) ? row.meeting_dates : []);
-    return dates.some((date, index) => date && date < today && !m.cancelledDates.includes(date) && !m.attendance.some((r) => r.date === date && (String(r.meetingNo) === String(index + 1) || (!r.meetingNo && dates.filter((d) => d === date).length === 1))));
-  }
+  if (filter === 'missing-reports') return activityManagementSummary(row).missingReports > 0;
   return true;
 }
