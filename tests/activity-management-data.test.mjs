@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildManagementEvidence, loadActivityManagement, managementFilterMatches, ensureActivityManagement, cachedManagement } from '../frontend/src/screens/shared/activity-management-data.js';
-import { activityManagementSummary } from '../frontend/src/screens/shared/activity-management-summary.js';
+import { buildManagementEvidence, loadActivityManagement, managementFilterMatches, ensureActivityManagement, cachedManagement, canUseMissingReportsFilter } from '../frontend/src/screens/shared/activity-management-data.js';
+import { activityManagementSummary, activityMeetingManagementHtml } from '../frontend/src/screens/shared/activity-management-summary.js';
+import { activityQuickFiltersHtml } from '../frontend/src/screens/shared/activities-advanced-filters.js';
 
 const row = { RowID: 'a', id: 42, emp_id: '7', activity_season: 'school_2027', sessions: 4, start_date: '2026-01-01', end_date: '2026-12-01', meeting_dates: ['2026-01-01', '2026-01-01', '2026-01-08', '2026-12-01'] };
 function mockClient(data = {}, errors = {}, role = 'admin') {
@@ -11,6 +12,7 @@ function mockClient(data = {}, errors = {}, role = 'admin') {
     const query = {
       select(columns) { call.select = columns; return this; },
       in(column, ids) { call.in = { column, ids }; return this; },
+      overlaps(column, ids) { call.overlaps = { column, ids }; return this; },
       eq() { return this; }, or() { return this; }, order() { return this; },
       range(from, to) { return Promise.resolve({ data: (data[name] || []).slice(from, to + 1), error: errors[name] || null }); }
     }; return query;
@@ -138,4 +140,103 @@ test('numbered date columns keep attendance identity when the normalized date ar
   const summary = activityManagementSummary({ sessions: 3, date_1: '2026-01-01', date_3: '2026-01-08', meeting_dates: ['2026-01-01', '2026-01-08'], management }, '2026-11-14');
   assert.equal(summary.missingDates,1);
   assert.equal(summary.missingReports,1);
+});
+
+const linkedRecord = (recordId, sources, date = '2026-01-01', employee = '99') => ({
+  record_id: recordId, employee_id: employee, attendance_date: date, activity_type: 'קורס',
+  generation_kind: null,
+  linked_activity_row_ids: [...new Set(sources.map((source) => source.activity_row_id))],
+  linked_activity_meetings: sources
+});
+const member = (rowId, numericId, meetingNo, date = '2026-01-01') => ({
+  activity_row_id: rowId, activity_numeric_id: String(numericId),
+  meeting_no: String(meetingNo), meeting_date: date
+});
+const testOptions = (client, role = 'admin') => ({
+  client, user: { role, permissions: ['view_attendance_control'] }, state: { routes: [] },
+  waitForSession: async () => {}, groupsLoader: async () => [], assignmentsLoader: async () => [], staffLoader: async () => []
+});
+
+test('one bundled report covers each distinct activity and same-day slot; repeated records do not inflate completed meetings', () => {
+  const a = { RowID: 'a', id: 42, sessions: 2, date_1: '2026-01-01', date_2: '2026-01-01', emp_id: 7 };
+  const b = { RowID: 'b', id: 43, sessions: 1, date_1: '2026-01-01', emp_id: 8 };
+  const bundled = linkedRecord('bundle', [member('a', 42, 1), member('a', 42, 1), member('a', 42, 2), member('b', 43, 1)]);
+  const repeat = linkedRecord('repeat', [member('a', 42, 1)], '2026-01-01', '100');
+  const byId = buildManagementEvidence([a, b], {
+    attendanceAvailable: true, attendanceComplete: true, cancellationsAvailable: true, attendance: [bundled, bundled, repeat]
+  });
+  assert.equal(byId.a.attendance.length, 3, 'two distinct slots and one second instructor report');
+  assert.equal(byId.b.attendance.length, 1);
+  assert.equal(byId.a.attendance[0].employeeId, '99', 'historical instructors retain exact membership');
+  for (const [activity, count] of [[a, 2], [b, 1]]) {
+    const enriched = { ...activity, management: byId[activity.RowID] };
+    const summary = activityManagementSummary(enriched, '2026-11-14');
+    assert.equal(summary.reportedMeetings, count);
+    assert.equal(summary.missingReports, 0);
+    assert.equal(summary.verified, null, 'attendance does not imply execution approval');
+    assert.equal(managementFilterMatches(enriched, 'missing-reports'), false);
+  }
+  assert.match(activityMeetingManagementHtml({ ...a, management: byId.a }), /מפגש 2/);
+});
+
+test('missing reports use the exact same slots as the filter and exclude billing/schedule cancellations', () => {
+  const activity = {
+    RowID: 'a', id: 42, sessions: 4,
+    meeting_schedule: [
+      { slot: 1, date: '2026-01-01' },
+      { slot: 3, date: '2026-01-01' },
+      { slot: 4, date: '2026-01-08', cancelled: true },
+      { slot: 5, date: '2026-01-15' }
+    ],
+    billing_cancelled_meetings: { 5: '2026-01-15' }
+  };
+  const evidence = buildManagementEvidence([activity], {
+    attendanceAvailable: true, attendanceComplete: true, cancellationsAvailable: true,
+    attendance: [linkedRecord('bundle', [member('a', 42, 3)])]
+  }).a;
+  const enriched = { ...activity, management: evidence };
+  const summary = activityManagementSummary(enriched, '2026-11-14');
+  assert.equal(summary.reportedMeetings, 1);
+  assert.equal(summary.missingReports, 1);
+  assert.equal(managementFilterMatches(enriched, 'missing-reports'), true);
+  assert.match(activityMeetingManagementHtml(enriched), /מפגש 3/);
+});
+
+test('invalid linked numeric identity or source date makes missing count unknown rather than fabricating a match', () => {
+  const evidence = buildManagementEvidence([row], {
+    attendanceAvailable: true, attendanceComplete: true, cancellationsAvailable: true,
+    attendance: [linkedRecord('bad-id', [member('a', 99, 1)]), linkedRecord('bad-date', [member('a', 42, 2, '2026-01-02')])]
+  }).a;
+  assert.equal(evidence.attendance.length, 0);
+  assert.equal(evidence.attendanceComplete, false);
+  assert.equal(activityManagementSummary({ ...row, management: evidence }, '2026-11-14').missingReports, null);
+});
+
+test('loader filters exact linked membership in batches and only full-scope roles may claim completeness', async () => {
+  const source = linkedRecord('bundle', [member('a', 42, 1)]);
+  const client = mockClient({ get_payroll_attendance_records: [source] });
+  const result = await loadActivityManagement([row], testOptions(client));
+  const call = client.calls.find((c) => c.name === 'get_payroll_attendance_records');
+  assert.deepEqual(call.overlaps, { column: 'linked_activity_row_ids', ids: ['a'] });
+  assert.equal(call.args.p_employee_ids, null);
+  assert.ok(call.select.includes('linked_activity_meetings'));
+  assert.equal(result.a.attendanceComplete, true);
+  assert.equal(result.a.attendance.length, 1);
+  assert.equal(canUseMissingReportsFilter({ role: 'admin' }), true);
+  assert.equal(canUseMissingReportsFilter({ role: 'activities_manager', permissions: ['view_attendance_control'] }), false);
+  assert.match(activityQuickFiltersHtml(), /data-activity-quick-filter="missing-reports" disabled/);
+  assert.doesNotMatch(activityQuickFiltersHtml({ missingReportsAvailable: true }), /data-activity-quick-filter="missing-reports" disabled/);
+});
+
+test('missing or denied membership projection must not be converted to a complete zero report count', async () => {
+  for (const client of [
+    mockClient({ get_payroll_attendance_records: [{ activity_row_id: 'a', session_number: '1' }] }),
+    mockClient({}, { get_payroll_attendance_records: { message: 'denied' } })
+  ]) {
+    const result = await loadActivityManagement([row], testOptions(client));
+    assert.equal(result.a.attendanceAvailable, false);
+    assert.equal(result.a.attendanceComplete, false);
+    assert.equal(activityManagementSummary({ ...row, management: result.a }, '2026-11-14').missingReports, null);
+    assert.ok(result.a.errors.includes('attendance'));
+  }
 });
