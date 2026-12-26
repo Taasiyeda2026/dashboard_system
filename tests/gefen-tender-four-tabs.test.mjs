@@ -81,10 +81,12 @@ test('105 and 114 display every official question but only require STEM when sel
     assert.equal(progress(qs).total,required);
     assert.equal(currentAssessment(association,p).total,required);
     assert.equal(qs.find(q=>q.key==='stem').gap,'רשות');
-    const selected = revise(p,qs[0],{answer:'STEM'});
+    const selector = qs.find(q => ['domain','tech'].includes(q.key));
+    assert.equal(selector.number,code===114 ? 2 : 1);
+    const selected = revise(p,selector,{answer:'STEM'});
     assert.equal(progress(entries(selected,code)).total,required+1);
     assert.equal(currentAssessment(association,selected).total,required+1);
     assert.equal(entries(selected,code).find(q=>q.key==='stem').gap,'חסר');
-    assert.equal(progress(entries(revise(selected,entries(selected,code)[0],{answer:''}),code)).total,required);
+    assert.equal(progress(entries(revise(selected,entries(selected,code).find(q=>q.id===selector.id),{answer:''}),code)).total,required);
   }
 });
