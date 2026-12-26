@@ -219,6 +219,8 @@ test('loader filters exact linked membership in batches and only full-scope role
   const call = client.calls.find((c) => c.name === 'get_payroll_attendance_records');
   assert.deepEqual(call.overlaps, { column: 'linked_activity_row_ids', ids: ['a'] });
   assert.equal(call.args.p_employee_ids, null);
+  assert.equal(call.args.p_from_date, null, 'historical reports before the current timetable remain visible');
+  assert.equal(call.args.p_to_date, null);
   assert.ok(call.select.includes('linked_activity_meetings'));
   assert.equal(result.a.attendanceComplete, true);
   assert.equal(result.a.attendance.length, 1);
@@ -239,4 +241,19 @@ test('missing or denied membership projection must not be converted to a complet
     assert.equal(activityManagementSummary({ ...row, management: result.a }, '2026-11-14').missingReports, null);
     assert.ok(result.a.errors.includes('attendance'));
   }
+});
+
+test('reports from before a moved timetable still count; an ambiguous moved past slot is not reported as missing', () => {
+  const activity = { RowID: 'a', id: 42, sessions: 2, date_1: '2026-02-01', date_2: '2026-12-31' };
+  const evidence = buildManagementEvidence([activity], {
+    attendanceAvailable: true, attendanceComplete: true, cancellationsAvailable: true,
+    attendance: [linkedRecord('historical', [member('a', 42, 1)])]
+  }).a;
+  const enriched = { ...activity, management: evidence };
+  const summary = activityManagementSummary(enriched, '2026-11-14');
+  assert.equal(summary.reportedMeetings, 1);
+  assert.equal(summary.offScheduleReported, 1);
+  assert.equal(summary.missingReports, null);
+  assert.equal(managementFilterMatches(enriched, 'missing-reports'), false);
+  assert.match(activityMeetingManagementHtml(enriched), /דיווחים מחוץ ללוח \(1\)/);
 });
