@@ -15,43 +15,58 @@ function dateKey(value) {
   return /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : '';
 }
 
-/** Repeated dates remain separate meetings. Only authorized evidence can verify them;
- * the dates API's synthetic performed flag is never an execution source.
- */
-export function activityManagementSummary(row = {}, today = managementToday()) {
-  let dates;
-  const numberedColumns = Array.from({ length: 35 }, (_, i) => dateKey(row[`date_${i + 1}`] || row[`Date${i + 1}`]));
-  if (numberedColumns.some(Boolean)) {
-    dates = numberedColumns;
-  } else if (Array.isArray(row.meeting_schedule) && row.meeting_schedule.length) {
-    dates = row.meeting_schedule.map((item) => dateKey(item?.date));
-  } else if (Array.isArray(row.meeting_dates) && row.meeting_dates.length) {
-    dates = row.meeting_dates.map(dateKey);
-  } else if (Array.isArray(row.date_cols) && row.date_cols.length) {
-    dates = row.date_cols.map(dateKey);
-  } else {
-    dates = Array.from({ length: 35 }, (_, i) => dateKey(row[`date_${i + 1}`] || row[`Date${i + 1}`]));
+/** Preserve numbered slots, including gaps and repeated dates. */
+export function activityManagementMeetingSlots(row = {}) {
+  const numbered = Array.from({ length: 35 }, (_, i) => ({
+    date: dateKey(row['date_' + (i + 1)] || row['Date' + (i + 1)]), meetingNo: i + 1
+  }));
+  if (numbered.some((item) => item.date)) return numbered.filter((item) => item.date);
+  if (Array.isArray(row.meeting_schedule) && row.meeting_schedule.length) {
+    return row.meeting_schedule.map((item, index) => ({
+      date: dateKey(item?.date), meetingNo: Number(item?.slot) || index + 1
+    })).filter((item) => item.date);
   }
-  const numberedDates = dates.map((date, index) => ({ date, meetingNo: index + 1 })).filter((item) => item.date);
-  dates = dates.filter(Boolean).sort();
+  const dates = Array.isArray(row.meeting_dates) && row.meeting_dates.length ? row.meeting_dates
+    : Array.isArray(row.date_cols) ? row.date_cols : [];
+  return dates.map((date, index) => ({ date: dateKey(date), meetingNo: index + 1 })).filter((item) => item.date);
+}
+
+function slotIsCancelled(row, evidence, { date, meetingNo }) {
+  const item = (Array.isArray(row.meeting_schedule) ? row.meeting_schedule : [])
+    .find((entry, index) => Number(entry?.slot || index + 1) === meetingNo);
+  return (evidence.cancelledDates || []).includes(date)
+    || row.billing_cancelled_meetings?.[meetingNo] === date
+    || (item?.cancelled === true && dateKey(item.date) === date);
+}
+
+function reportsForSlot(evidence, slots, { date, meetingNo }) {
+  // A date-only legacy record can cover one unambiguous slot, never two.
+  const uniqueDate = slots.filter((slot) => slot.date === date).length === 1;
+  return (evidence.attendance || []).filter((record) =>
+    record.date === date && (String(record.meetingNo) === String(meetingNo)
+      || (!record.meetingNo && uniqueDate)));
+}
+
+/** Repeated dates remain separate meetings. Attendance is not execution approval. */
+export function activityManagementSummary(row = {}, today = managementToday()) {
+  const numberedDates = activityManagementMeetingSlots(row);
+  const dates = numberedDates.map((slot) => slot.date).sort();
   const recorded = Number(row.sessions || row.meetings_total);
   const total = Number.isInteger(recorded) && recorded > 0 ? recorded : null;
   const evidence = row.management || {};
   const cancelledDates = new Set(evidence.cancelledDates || []);
-  const scheduleBySlot = new Map((Array.isArray(row.meeting_schedule) ? row.meeting_schedule : []).map((item, index) => [Number(item?.slot || index + 1), item]));
-  const hasNumberedColumns = numberedColumns.some(Boolean);
-  const activeDates = numberedDates.filter(({ date, meetingNo }) => {
-    const slot = hasNumberedColumns ? meetingNo : Number(row.meeting_schedule?.[meetingNo - 1]?.slot || meetingNo);
-    const item = scheduleBySlot.get(slot);
-    return !cancelledDates.has(date) && row.billing_cancelled_meetings?.[slot] !== date && !(item?.cancelled === true && dateKey(item.date) === date);
-  }).map(({ date }) => date).sort();
+  const activeSlots = numberedDates.filter((slot) => !slotIsCancelled(row, evidence, slot));
+  const activeDates = activeSlots.map((slot) => slot.date).sort();
   const elapsed = activeDates.filter((date) => date < today).length;
   const approvedDates = new Set(evidence.approvedDates || []);
   const verified = evidence.approvalsAvailable ? dates.filter((date) => approvedDates.has(date) && !cancelledDates.has(date)).length : null;
   const cancelled = evidence.cancellationsAvailable ? dates.filter((date) => cancelledDates.has(date)).length : null;
   const elapsedUnverified = evidence.approvalsAvailable && evidence.cancellationsAvailable ? dates.filter((date) => date < today && !approvedDates.has(date) && !cancelledDates.has(date)).length : null;
-  const missingReports = evidence.attendanceAvailable && evidence.attendanceComplete && evidence.cancellationsAvailable ? numberedDates.filter(({ date, meetingNo }) => date < today && !cancelledDates.has(date) && !(evidence.attendance || []).some((record) => record.date === date && (String(record.meetingNo) === String(meetingNo) || (!record.meetingNo && dates.filter((d) => d === date).length === 1)))).length : null;
-  return { total, elapsed, future: activeDates.filter((date) => date >= today).length, missingDates: total === null ? null : Math.max(0, total - dates.length), next: activeDates.find((date) => date >= today) || '', end: dateKey(row.end_date || row.date_end) || dates.at(-1) || '', verified, cancelled, elapsedUnverified, missingReports };
+  const reportedMeetings = evidence.attendanceAvailable
+    ? activeSlots.filter((slot) => reportsForSlot(evidence, numberedDates, slot).length > 0).length : null;
+  const missingReports = evidence.attendanceAvailable && evidence.attendanceComplete && evidence.cancellationsAvailable
+    ? activeSlots.filter((slot) => slot.date < today && !reportsForSlot(evidence, numberedDates, slot).length).length : null;
+  return { total, elapsed, future: activeDates.filter((date) => date >= today).length, missingDates: total === null ? null : Math.max(0, total - dates.length), next: activeDates.find((date) => date >= today) || '', end: dateKey(row.end_date || row.date_end) || dates.at(-1) || '', verified, cancelled, elapsedUnverified, reportedMeetings, missingReports };
 }
 
 export function activityPlanningFactsHtml(row, today) {
@@ -75,11 +90,11 @@ export function activityManagementIndicatorsHtml(row, { interactive = true, comp
   const action = (key, label, value, enabled = true) => `<${enabled && interactive ? 'button type="button"' : 'span'} class="activity-management-indicator" ${enabled && interactive ? `data-management-action="${key}" data-management-row="${escapeHtml(row.RowID || row.row_id)}"` : ''}><small>${escapeHtml(label)}</small> ${escapeHtml(value)}</${enabled && interactive ? 'button' : 'span'}>`;
   const coordinationLabels = { not_sent: 'טרם נשלח', ready: 'מוכן לשליחה', draft: 'טיוטה', sent: 'נשלח', changed_since_sent: 'נדרש עדכון', missing_details: 'חסרים פרטים' };
   const slots = m.feedback?.available ? (m.feedback.slots || []) : [];
-  const linked = (m.attendance || []).length;
+  const linked = s.reportedMeetings;
   return `<div class="activity-management-indicators">
     ${!compact ? action('activity', 'שיבוץ', status || 'ללא מדריך') : ''}
     ${m.coordination?.available ? action('coordination', 'תיאום', coordinationLabels[m.coordination.status] || m.coordination.status) : ''}
-    ${s.missingReports !== null ? action('attendance', 'נוכחות', `${s.missingReports} דיווחים חסרים`, m.attendanceAvailable) : m.attendanceAvailable && (linked > 0 || s.elapsed > 0) ? action('attendance', 'נוכחות', linked > 0 ? `${linked} דיווחים` : 'צפייה בדיווחים') : ''}
+    ${s.missingReports !== null ? action('attendance', 'נוכחות', `${linked} מפגשים מדווחים · ${s.missingReports} דיווחים חסרים`, m.attendanceAvailable) : m.attendanceAvailable && (linked > 0 || s.elapsed > 0) ? action('attendance', 'נוכחות', linked > 0 ? `${linked} מפגשים מדווחים · מידע חלקי` : 'צפייה בדיווחים · מידע חלקי') : ''}
     ${m.exceptionsAvailable ? action('exceptions', 'חריגות', String(m.exceptions.length)) : ''}
     ${s.cancelled > 0 ? action('activity', 'ביטולים', String(s.cancelled)) : ''}
     ${compact && slots.length ? action('feedback', 'משובים', m.feedback.needsAttention ? 'דורש טיפול' : 'לצפייה') : !compact ? slots.map((slot) => action('feedback', slot.label, `${slot.statusLabel}${slot.responses === null ? '' : ` · ${slot.responses} תשובות`}`)).join('') : ''}
@@ -119,18 +134,17 @@ export function activityMobileSummaryHtml(row, { manager = '', classGroup = '', 
 
 export function activityMeetingManagementHtml(row) {
   const m = row.management || {};
-  const raw = Array.from({ length: 35 }, (_, i) => dateKey(row[`date_${i + 1}`]));
-  const slots = raw.some(Boolean) ? raw : (row.meeting_schedule?.map((item) => dateKey(item.date)) || row.meeting_dates || row.date_cols || []);
+  const slots = activityManagementMeetingSlots(row);
   const today = managementToday();
   const next = activityManagementSummary(row).next;
-  return `<details class="activity-meeting-control"><summary>בקרת מפגשים לפי הלוח (${slots.filter(Boolean).length})</summary><ol>${slots.map((date, index) => {
-    if (!date) return '';
-    const cancelled = m.cancellationsAvailable && m.cancelledDates.includes(date);
+  return `<details class="activity-meeting-control"><summary>בקרת מפגשים לפי הלוח (${slots.length})</summary><ol>${slots.map((slot) => {
+    const { date, meetingNo } = slot;
+    const cancelled = slotIsCancelled(row, m, slot);
     const approved = row.activity_season === 'summer_2026' && m.approvalsAvailable && m.approvedDates.includes(date);
     const status = cancelled ? 'בוטל' : approved ? 'קיים אישור ביצוע מאושר' : date >= today ? 'מתוכנן' : 'מועד שחלף';
-    const reports = (m.attendance || []).filter((record) => record.date === date && (String(record.meetingNo) === String(index + 1) || (!record.meetingNo && slots.filter((d) => d === date).length === 1)));
+    const reports = reportsForSlot(m, slots, slot);
     const history = (m.history || []).filter((event) => event.date === date);
-    return `<li><strong>מפגש ${index + 1} · <bdi>${escapeHtml(formatDateHe(date))}</bdi></strong>${date === next ? '<span>המפגש הבא לפי לוח</span>' : ''}<span>${status}</span>${m.attendanceAvailable && reports.length ? `<span>נוכחות: ${reports.length} דיווחים</span>` : ''}${history.map((event) => `<span>אירוע שיבוץ: ${escapeHtml(event.instructor || 'שם לא צוין')} · <bdi>${escapeHtml(formatDateHe(String(event.recordedAt || '').slice(0, 10)))}</bdi></span>`).join('')}</li>`;
+    return `<li><strong>מפגש ${meetingNo} · <bdi>${escapeHtml(formatDateHe(date))}</bdi></strong>${!cancelled && date === next ? '<span>המפגש הבא לפי לוח</span>' : ''}<span>${status}</span>${m.attendanceAvailable && reports.length ? `<span>נוכחות: ${reports.length} דיווחים</span>` : ''}${history.map((event) => `<span>אירוע שיבוץ: ${escapeHtml(event.instructor || 'שם לא צוין')} · <bdi>${escapeHtml(formatDateHe(String(event.recordedAt || '').slice(0, 10)))}</bdi></span>`).join('')}</li>`;
   }).join('')}</ol></details>`;
 }
 
