@@ -7,6 +7,7 @@ on:
       - 'attendance/src/services/daily-travel.service.js'
       - 'attendance/src/screens/daily-travel-tab.js'
       - 'tests/attendance-travel-live-local.test.mjs'
+      - 'tests/attendance-meeting-numbers-per-activity-postgres.test.mjs'
       - 'tests/fixtures/attendance-acceptance.sql'
       - 'tests/attendance-travel-browser-recovery.test.mjs'
       - 'supabase/migrations/*attendance*.sql'
@@ -39,14 +40,24 @@ jobs:
           printf 'project_id = "attendance-travel-qa-ci"\n' > work/attendance-travel-qa/supabase/config.toml
           supabase start --workdir work/attendance-travel-qa --exclude studio,realtime,storage-api,imgproxy,postgres-meta,mailpit,edge-runtime,logflare,vector,supavisor
           supabase status --workdir work/attendance-travel-qa
+      - name: Verify linked-meeting SQL migrations in a disposable database
+        env:
+          ATTENDANCE_TEST_POSTGRES_CONTAINER: supabase_db_attendance-travel-qa-ci
+        run: |
+          set -o pipefail
+          mkdir -p acceptance-results
+          node --test tests/attendance-meeting-numbers-per-activity-postgres.test.mjs | tee acceptance-results/linked-meetings-postgres.txt
       - name: Verify real Auth, report persistence and manager permissions
         run: |
+          set -o pipefail
           mkdir -p acceptance-results
           node --test tests/attendance-travel-live-local.test.mjs | tee acceptance-results/supabase.txt
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
       - name: Verify report recovery in Chromium
-        run: node --test tests/attendance-travel-browser-recovery.test.mjs | tee acceptance-results/browser.txt
+        run: |
+          set -o pipefail
+          node --test tests/attendance-travel-browser-recovery.test.mjs | tee acceptance-results/browser.txt
       - name: Check PostgreSQL fatal errors
         if: always()
         run: |
