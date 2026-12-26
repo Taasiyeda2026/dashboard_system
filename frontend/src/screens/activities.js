@@ -2,7 +2,7 @@ import { activityGrant, activityUserForPeriod, isDelegatedActivityManager } from
 import { canCreateClientContacts, canUpdateClientContacts } from '../client-contact-owner.js';
 import { bindCourseFormPricing, courseFormPricing } from '../course-hourly-pricing.js';
 import { ensureActivityManagement, cachedManagement, managementFilterMatches, canUseMissingReportsFilter } from './shared/activity-management-data.js';
-import { activityManagementPanelHtml, activityManagementIndicatorsHtml, activityPlanningFactsHtml } from './shared/activity-management-summary.js';
+import { activityManagementPanelHtml, activityManagementIndicatorsHtml, activityPlanningFactsHtml, activityManagementSummary } from './shared/activity-management-summary.js';
 import { activityMobileSummaryHtml } from './shared/activity-management-summary.js';
 import { escapeHtml } from './shared/html.js';
 import { exportActivitiesToExcel } from './shared/excel-export.js';
@@ -1982,7 +1982,7 @@ export const activitiesScreen = {
     let missingReportsStatus = '';
     if (listFilters.managementFilter === 'missing-reports') {
       if (managementCandidates.some((row) => !row.management)) missingReportsStatus = 'טוען נתוני נוכחות וביטולים לבקרת מפגשים…';
-      else if (managementCandidates.some((row) => row.management && (!row.management.attendanceAvailable || !row.management.attendanceComplete || !row.management.cancellationsAvailable))) missingReportsStatus = 'מידע חלקי: לא ניתן לאמת דיווחים חסרים בכל הפעילויות.';
+      else if (managementCandidates.some((row) => row.management && activityManagementSummary(row).missingReports === null)) missingReportsStatus = 'מידע חלקי: לא ניתן לאמת דיווחים חסרים בכל הפעילויות.';
     }
     const { visible: safeRows, hasMore, total, nextCount } = splitVisibleRows(filteredRows, listFilters);
     const canSeePrivateNotes = String(state?.user?.role || '').trim() === 'operation_manager';
