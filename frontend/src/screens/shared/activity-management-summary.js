@@ -92,7 +92,9 @@ export function activityManagementSummary(row = {}, today = managementToday()) {
   // A moved past slot with an earlier exact report needs reconciliation, not a
   // false missing-report alert or a false claim that the new date was delivered.
   const ambiguousMovedSlot = missingSlots.some((slot) => offSchedule.some((record) => record.meetingNo === String(slot.meetingNo)));
-  const missingReports = evidence.attendanceAvailable && evidence.attendanceComplete && evidence.cancellationsAvailable && !ambiguousMovedSlot
+  const ambiguousLegacySlot = missingSlots.some((slot) => numberedDates.filter((item) => item.date === slot.date).length > 1
+    && (evidence.attendance || []).some((record) => record.date === slot.date && !record.meetingNo));
+  const missingReports = evidence.attendanceAvailable && evidence.attendanceComplete && evidence.cancellationsAvailable && !ambiguousMovedSlot && !ambiguousLegacySlot
     ? missingSlots.length : null;
   return { total, elapsed, future: activeDates.filter((date) => date >= today).length, missingDates: total === null ? null : Math.max(0, total - dates.length), next: activeDates.find((date) => date >= today) || '', end: dateKey(row.end_date || row.date_end) || dates.at(-1) || '', verified, cancelled, elapsedUnverified, reportedMeetings, offScheduleReported: evidence.attendanceAvailable ? offSchedule.length : null, missingReports };
 }
