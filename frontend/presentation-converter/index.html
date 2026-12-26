@@ -4133,10 +4133,10 @@ if (typeof window !== 'undefined') {
       '[hidden]{display:none!important} #stage-wrap{inset:0 0 64px;} #hud{bottom:6px;max-width:98vw;} #hud.idle{opacity:1;pointer-events:auto;transform:translateX(-50%);} #notes-drawer{bottom:64px;width:98%;height:var(--notes-height,28vh);max-height:60vh;resize:none;transform:translateX(-50%);} body.notes-open #stage-wrap{bottom:calc(64px + var(--notes-height,28vh));} .ov-thumb-inner{position:absolute;left:0;top:0;direction:ltr;} #counter{direction:ltr;unicode-bidi:isolate;} #step-badge{direction:rtl;} .nd-body{flex:1;min-height:0;} .nd-grip{height:14px;flex:none;cursor:ns-resize;touch-action:none;display:flex;align-items:center;justify-content:center;} .nd-grip:before{content:"";display:block;width:58px;height:4px;background:#7d8ba1;border-radius:4px;} body.audience #stage-wrap{bottom:0;} body.audience #hud,body.audience #notes-drawer{display:none!important;} body.audience #progress-track{display:none;} body.audience #blackout{font-size:0;} body.audience #toast{display:none!important;} ',
       '@media print{',
       '  @page{size:A4 portrait;margin:10mm;}',
-      '  html,body{overflow:visible!important;background:#fff!important;width:auto!important;height:auto!important;}',
+      '  html,body{overflow:visible!important;background:#fff!important;width:100%!important;height:auto!important;direction:ltr!important;}',
       '  #stage-wrap,#hud,#progress-track,#notes-drawer,#overview,#blackout,#toast{display:none!important;}',
-      '  #print-deck{display:block!important;}',
-      '  .print-page{break-after:page;background:#fff;color:#111;direction:rtl;} .print-page:last-child{break-after:auto} .print-unit{margin:0 0 3mm;break-inside:auto} .print-label{font-size:10pt;font-weight:700;margin:0 0 1mm;color:#111} .print-slide{position:relative;overflow:hidden;margin:0 auto 2mm;break-inside:avoid;direction:ltr;} .print-slide>.sc-slide{position:absolute;left:0;top:0;transform-origin:top left;} .print-notes{font-size:10pt;line-height:1.35;overflow:visible;overflow-wrap:anywhere;} .print-notes p{orphans:2;widows:2;} .print-unit+.print-unit{border-top:1px solid #aaa;padding-top:3mm;} .print-page,.print-unit,.print-slide{-webkit-print-color-adjust:exact;print-color-adjust:exact;} #print-options{display:none!important;}',
+      '  #print-deck{display:block!important;width:100%;max-width:190mm;margin:0 auto;direction:rtl;}',
+      '  .print-page{break-after:page;page-break-after:always;background:#fff;color:#111;direction:rtl;} .print-page:last-child{break-after:auto;page-break-after:auto} .print-unit{margin:0 0 3mm;break-inside:auto;min-width:0} .print-label{font-size:10pt;font-weight:700;margin:0 0 1mm;color:#111;break-after:avoid-page;page-break-after:avoid} .print-slide{position:relative;overflow:hidden;margin:0 auto 2mm;contain:layout paint;break-inside:avoid;direction:ltr;} .print-slide>.sc-slide{position:relative;left:0;top:0;transform:none!important;} .print-notes{font-size:10pt;line-height:1.35;overflow:visible;overflow-wrap:anywhere;} .print-notes p{orphans:2;widows:2;} .print-unit+.print-unit{border-top:1px solid #aaa;padding-top:3mm;} .print-page,.print-unit,.print-slide{-webkit-print-color-adjust:exact;print-color-adjust:exact;} #print-options{display:none!important;}',
       '}',
       '#print-deck{display:none;} #print-options{border:1px solid #777;border-radius:10px;background:#252525;color:#fff;padding:20px;width:min(400px,92vw);font:inherit;} #print-options::backdrop{background:#0009;} #print-options label{display:block;margin:12px 0;} #print-options button{margin:8px 4px 0;} ',
       slideCss
@@ -4443,7 +4443,8 @@ if (typeof window !== 'undefined') {
       const label=document.createElement('div');label.className='print-label';label.textContent='שקופית '+(i+1)+' מתוך '+DATA.slides.length;
       const slide=document.createElement('div');slide.className='print-slide';slide.style.width=(DATA.dims.width*scale)+'px';slide.style.height=(DATA.dims.height*scale)+'px';
       const rendered=R.renderSlide(sl,DATA.dims,{mediaMap:DATA.mediaMap,enableAnimations:false,disableLinks:true});
-      rendered.style.transform='scale('+scale+')';slide.appendChild(rendered);unit.append(label,slide);
+      // Use layout-aware zoom for print; transform scaling leaves the native slide width in Chromium pagination.
+      rendered.style.zoom=String(scale);slide.appendChild(rendered);unit.append(label,slide);
       if(DATA.enableNotes){const notes=document.createElement('div');notes.className='print-notes';notes.innerHTML=R.formatNotesHtml(sl.notes,sl.richNotes);unit.appendChild(notes);}
       page.appendChild(unit);
     });
