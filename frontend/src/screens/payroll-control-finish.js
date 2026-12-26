@@ -153,13 +153,18 @@ export function buildAttendanceUpdatePayload(entry) {
   const fields = copyOriginalLogicAppFields(source, attendance);
   if (source.recordUpdatedAt) fields.expectedUpdatedAt = source.recordUpdatedAt;
   let changed = false;
+  const changedFields = new Set();
   for (const [payloadKey, finalKey, numeric] of CORRECTION_FIELDS) {
     const prev = finalFieldValue(attendance, finalKey, numeric);
     const next = finalFieldValue(final, finalKey, numeric);
     if (sameValue(prev, next, numeric)) continue;
     fields[payloadKey] = next;
+    changedFields.add(payloadKey);
     changed = true;
   }
+  // A list such as "9, 9" is read from the linked dashboard meetings; leave the stored meeting number untouched.
+  const linkedMeetingList = !changedFields.has('sessionNumber') && !/^\d*$/.test(txt(fields.sessionNumber));
+  if (linkedMeetingList) delete fields.sessionNumber;
   if (changed) {
     if (isAttendanceTravelTimeCancellation(entry)) {
       // Generated travel_time_cancellation rows must keep null clocks and zero travel/expense fields.
@@ -194,7 +199,8 @@ export function buildAttendanceUpdatePayload(entry) {
         fields.expensesDetails = '';
       }
     }
-    const missingFields = LOGIC_APP_FIELDS.filter((field) => !Object.prototype.hasOwnProperty.call(fields, field));
+    const missingFields = LOGIC_APP_FIELDS.filter((field) => !(linkedMeetingList && field === 'sessionNumber')
+      && !Object.prototype.hasOwnProperty.call(fields, field));
     if (missingFields.length) throw new Error('חסר נתון מקור הנדרש לעדכון בטוח של רשומת הנוכחות');
   }
   return {
