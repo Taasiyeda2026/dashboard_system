@@ -1,7 +1,7 @@
 import { PROGRAM_DETAIL_FIELDS } from '../frontend/src/gefen-tender/constants.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { questionnaireAssessment, workspaceMetrics, workspaceReadiness } from '../frontend/src/gefen-tender/workspace-readiness.js';
+import { questionnaireAssessment, workspaceMetrics, workspaceReadiness, programDetailsProgress } from '../frontend/src/gefen-tender/workspace-readiness.js';
 import { normalizeExperienceRecords, normalizeRecommendationRecords, normalizeSyllabusSessions,
   normalizePersonExperienceRecords, normalizePersonRecommenders } from '../frontend/src/gefen-tender/program-records.js';
 import { ensureAssociationQuestions } from '../frontend/src/gefen-tender/questionnaires.js';
@@ -90,10 +90,28 @@ test('valid baskets add no submission work while shared requirements still apply
 
 test('evaluation research is optional even when no research documents are linked', () => {
   const details = Object.fromEntries(PROGRAM_DETAIL_FIELDS.filter(([key]) => key !== 'research')
-    .map(([key]) => [key, 'מולא']));
+    .map(([key, , , choices, multi]) => [key, multi ? choices.slice(0, key === 'skills' ? 2 : 1) : choices?.[0] || 'מולא']));
   const row = { kind: 'program', payload: { details, associations: [{ code: 112, status: 'להגיש' }] } };
   const readiness = workspaceReadiness(row);
   assert.equal(readiness.areas.find(({ id }) => id === 'details').state, 'מולא');
   assert.ok(!readiness.gaps.some(({ id }) => id === 'details'));
   assert.ok(readiness.gaps.some(({ id }) => id === 'research'));
+});
+
+test('common detail progress is independent of basket selection and excludes optional evaluation research', () => {
+  const details = Object.fromEntries(PROGRAM_DETAIL_FIELDS.filter(([key]) => key !== 'research')
+    .map(([key, , , choices, multi]) => [key, multi ? choices.slice(0, key === 'skills' ? 2 : 1) : choices?.[0] || 'מולא']));
+  const payload = { details, associations: [] };
+  assert.deepEqual(programDetailsProgress(payload), { total: 15, filled: 15, gaps: [] });
+  assert.deepEqual(workspaceReadiness({kind:'program',payload}).gaps, []);
+  details.type = '';
+  details.sector = [];
+  details.goal = 'א'.repeat(751);
+  details.skills = [details.skills[0], details.skills[0]];
+  const progress = programDetailsProgress(payload);
+  assert.equal(progress.filled, 11);
+  assert.deepEqual(progress.gaps.map(g => g.key), ['type','goal','sector','skills']);
+  assert.deepEqual(progress, programDetailsProgress({...payload, associations:[{code:709,submission_selected:true}]}));
+  details.topic = 'invalid topic';
+  assert.equal(programDetailsProgress(payload).filled, 10);
 });
