@@ -1,4 +1,4 @@
-import { activityHours, formatActivityHours } from '../gefen-tender/activity-hours.js';
+import { activityHours, formatActivityHours, formatAcademicHours } from '../gefen-tender/activity-hours.js';
 import { preparationRows, preparationEntry, preparationAssociations, preparationCodes, isPreparationProgram, explicitlySelected, explicitSelection, currentApprovals, decisionState, setDecision, decisionCounts, decisionError, treatmentTypes, treatmentType, treatmentOptions, setTreatmentType, treatmentMetrics, programWorkTitle, registrationDecisionOptions, registrationDecision, setRegistrationDecision, submissionChoice, submissionChoiceOptions, setSubmissionChoice, exceptionStatusOptions, unscopedDecisionOptions, unscopedDecision, setUnscopedDecision, recommendedScopeGroups, recommendedScope, recommendedSubmissionCodes, setRecommendedScope, hasHistoricalStem, isDecisionLocked, canLockDecision, setDecisionLock, isHiddenTenderProgram } from '../gefen-tender/preparation-plan.js';
 import { mountLibrary, attachQuestionFiles } from '../gefen-tender/document-library.js';
 import { renderMinistry, legend } from '../gefen-tender/ministry-ui.js';
@@ -491,9 +491,15 @@ export async function mountGefenTender(root) {
       if (key in v && String(p[key] ?? '') !== v[key]) p[key] = v[key];
     }
     if ('meeting_count' in v && 'duration_minutes' in v) {
-      const totals = activityHours(v.meeting_count, v.duration_minutes);
+      const totals = activityHours(v.meeting_count, v.duration_minutes, p.final_meeting_minutes);
       p.total_hours = totals?.clock ?? null;
-      p.total_academic_hours = totals?.academic ?? null;
+      if (p.final_meeting_minutes != null && String(p.final_meeting_minutes).trim() !== '') {
+        const totalMinutes = totals == null ? null : Math.round(totals.clock * 60);
+        p.total_academic_hours = totalMinutes == null ? null : Math.floor(totalMinutes / 45);
+        p.academic_minutes_remainder = totalMinutes == null ? null : totalMinutes % 45;
+      } else {
+        p.total_academic_hours = totals?.academic ?? null;
+      }
     }
     p.associations = (p.associations || []).map((a, i) => {
       const ensured = { ...a };
@@ -990,9 +996,9 @@ export async function mountGefenTender(root) {
     return `<section class="gt-edit-group gt-innovation-tracks" data-innovation-tracks>
       <div class="gt-edit-heading"><h3>מסלולי INNOVATION LAB</h3></div>
       <div class="gt-overflow gt-overflow--natural"><table class="gt-table"><thead><tr><th>מסלול</th><th>שכבות גיל</th><th>תחום</th><th>מפגשים</th><th>משך מפגש</th></tr></thead>
-      <tbody>${tracks.map(track=>`<tr><td><strong><bdi>${esc(track.name)}</bdi></strong></td><td>${esc(track.grades)}</td><td>${esc(track.subtitle)}</td><td>${esc(track.sessions.length)}</td><td>90 דקות</td></tr>`).join('')}</tbody></table></div>
+      <tbody>${tracks.map(track=>`<tr><td><strong><bdi>${esc(track.name)}</bdi></strong></td><td>${esc(track.grades)}</td><td>${esc(track.subtitle)}</td><td>${esc(track.sessions.length)}</td><td>${esc(track.duration_minutes ?? p.duration_minutes)} דקות${track.final_meeting_minutes ? ` · סיום ${esc(track.final_meeting_minutes)} דקות` : ''}</td></tr>`).join('')}</tbody></table></div>
       ${tracks.map(track=>`<details class="gt-details"${expanded?' open':''}><summary><bdi>${esc(track.name)}</bdi> · ${esc(track.grades)}</summary>
-        <div class="gt-details__body"><p>${esc(track.summary)}</p><table class="gt-table"><thead><tr><th>מפגש</th><th>נושא</th><th>תוכן</th></tr></thead><tbody>${track.sessions.map((session,i)=>`<tr><td>${i+1}</td><td><bdi>${esc(session.topic)}</bdi></td><td>${esc(session.content)}</td></tr>`).join('')}</tbody></table></div>
+        <div class="gt-details__body"><p>${esc(track.summary)}</p><table class="gt-table"><thead><tr><th>מפגש</th><th>דקות</th><th>נושא</th><th>תוכן</th></tr></thead><tbody>${track.sessions.map((session,i)=>`<tr><td>${i+1}</td><td>${esc(session.duration_minutes ?? (i === track.sessions.length - 1 ? track.final_meeting_minutes : null) ?? track.duration_minutes ?? p.duration_minutes)}</td><td><bdi>${esc(session.topic)}</bdi></td><td>${esc(session.content)}</td></tr>`).join('')}</tbody></table></div>
       </details>`).join('')}
     </section>`;
   }
@@ -1057,10 +1063,12 @@ export async function mountGefenTender(root) {
         <section class="gt-edit-group"><h3>איש קשר לתוכנית</h3><div class="gt-edit-grid gt-edit-grid--3">
           ${field('contact_name','שם',p.contact_name)}${field('contact_phone','טלפון',p.contact_phone)}${field('contact_email','דוא״ל',p.contact_email)}
         </div></section>
-        <section class="gt-edit-group"><h3>היקף הפעילות ומחירון</h3><div class="gt-edit-grid gt-edit-grid--activity">
-          ${field('meeting_count','מפגשים',p.meeting_count)}${field('duration_minutes','דקות למפגש',p.duration_minutes)}
-          <div class="gt-field"><label>שעות שעון (60 דקות)</label><input type="text" data-calculated-hours="clock" readonly value="${esc(formatActivityHours(activityHours(p.meeting_count,p.duration_minutes)?.clock))}"></div>
-          <div class="gt-field"><label>שעות לימוד (45 דק׳)</label><input type="text" data-calculated-hours="academic" readonly value="${esc(formatActivityHours(activityHours(p.meeting_count,p.duration_minutes)?.academic))}"></div>
+        <section class="gt-edit-group"><h3>היקף הפעילות ומחירון</h3>
+          ${p.final_meeting_minutes ? `<p class="gt-header__sub">מפגש הסיום: ${esc(p.final_meeting_minutes)} דקות</p>` : ''}
+          <div class="gt-edit-grid gt-edit-grid--activity" data-final-meeting-minutes="${esc(p.final_meeting_minutes ?? '')}">
+          ${field('meeting_count','מפגשים',p.meeting_count)}${field('duration_minutes',p.final_meeting_minutes ? 'דקות למפגש רגיל' : 'דקות למפגש',p.duration_minutes)}
+          <div class="gt-field"><label>שעות שעון (60 דקות)</label><input type="text" data-calculated-hours="clock" readonly value="${esc(formatActivityHours(activityHours(p.meeting_count,p.duration_minutes,p.final_meeting_minutes)?.clock))}"></div>
+          <div class="gt-field"><label>שעות לימוד (45 דק׳)</label><input type="text" data-calculated-hours="academic" readonly value="${esc(formatAcademicHours(activityHours(p.meeting_count,p.duration_minutes,p.final_meeting_minutes)?.academic))}"></div>
           ${field('price_list','מחירון',p.price_list)}
         </div>
         </section></div>`;
@@ -3796,8 +3804,10 @@ export async function mountGefenTender(root) {
       if (t.matches('[data-field]')) {
         const key = t.dataset.field;
         if (key === 'meeting_count' || key === 'duration_minutes') {
-          const totals = activityHours(root.querySelector('[data-field="meeting_count"]')?.value, root.querySelector('[data-field="duration_minutes"]')?.value);
-          root.querySelectorAll('[data-calculated-hours]').forEach(el => { el.value = formatActivityHours(totals?.[el.dataset.calculatedHours]); });
+          const totals = activityHours(root.querySelector('[data-field="meeting_count"]')?.value, root.querySelector('[data-field="duration_minutes"]')?.value, root.querySelector('[data-final-meeting-minutes]')?.dataset.finalMeetingMinutes);
+          root.querySelectorAll('[data-calculated-hours]').forEach(el => {
+            el.value = el.dataset.calculatedHours === 'academic' ? formatAcademicHours(totals?.academic) : formatActivityHours(totals?.clock);
+          });
         }
         const counter = root.querySelector(`[data-count="${CSS.escape(key)}"]`);
         if (counter) {
