@@ -5,8 +5,73 @@ const FILE = 'catalog.html';
 // The catalog page is a fixed-width A4 sheet (210mm) plus a scrollbar.
 const PAGE_WIDTH = 820;
 
+// Apply a screen-only layout enhancement inside the existing isolated iframe.
+// Only touch a compact toolbar identified by its three existing visible controls;
+// if a later catalog revision has a different structure, keep its native layout.
+function compactCatalogToolbar() {
+  function apply() {
+    const buttons = Array.from(document.querySelectorAll('button, [role="button"], a'));
+    const print = buttons.filter(button => button.textContent.replace(/[^\u0590-\u05ff\s]/g, '').trim() === 'הדפסה');
+    if (print.length !== 1) return;
+    const printButton = print[0];
+    let toolbar = printButton.parentElement;
+    while (toolbar && toolbar !== document.body && toolbar !== document.documentElement) {
+      const labels = toolbar.innerText || '';
+      if (labels.includes('איש קשר לשיווק') && labels.includes('בחירת סדנאות')) break;
+      toolbar = toolbar.parentElement;
+    }
+    if (!toolbar || toolbar === document.body || toolbar === document.documentElement ||
+        toolbar.getBoundingClientRect().height > 240 ||
+        toolbar.querySelectorAll('button, [role="button"]').length < 5) return;
+    const style = document.createElement('style');
+    style.textContent = `
+      @media screen and (min-width: 1050px) {
+        .makers-compact-toolbar {
+          display: flex !important;
+          flex-direction: row !important;
+          flex-wrap: wrap !important;
+          align-items: center !important;
+          justify-content: center !important;
+          gap: 4px !important;
+          box-sizing: border-box !important;
+          padding: 4px 8px !important;
+          width: 100% !important;
+          max-width: none !important;
+        }
+        .makers-compact-toolbar > * {
+          flex: 0 1 auto !important;
+          min-width: 0 !important;
+          width: auto !important;
+          max-width: 100% !important;
+          margin-block: 0 !important;
+        }
+        .makers-compact-group { gap: 3px !important; flex-wrap: wrap !important; }
+        .makers-compact-print { flex: 0 0 auto !important; width: auto !important; }
+        .makers-compact-print button, button.makers-compact-print { white-space: nowrap; }
+      }
+    `;
+    document.head.appendChild(style);
+    toolbar.classList.add('makers-compact-toolbar');
+    for (const child of toolbar.children) {
+      if (child === printButton || child.contains(printButton)) {
+        child.classList.add('makers-compact-print');
+      }
+      if (getComputedStyle(child).display.includes('flex')) child.classList.add('makers-compact-group');
+    }
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', apply, { once: true });
+  else apply();
+}
+
+export function withCompactCatalogToolbar(html) {
+  const index = html.toLowerCase().lastIndexOf('</body>');
+  if (index === -1) return html;
+  const enhancement = '<script>(' + compactCatalogToolbar.toString() + ')();</' + 'script>';
+  return html.slice(0, index) + enhancement + html.slice(index);
+}
+
 /**
- * Mounts the original catalog document, unmodified, in an isolated frame.
+ * Mounts the original catalog content in an isolated frame, with screen-only toolbar styling.
  * Storage RLS decides who may read it; isAllowed() only avoids a useless request.
  * Returns a dispose function.
  */
@@ -46,7 +111,7 @@ export function mountMakersLabCatalog(host, { isAllowed, client = supabase, wait
       if (error) throw error;
       const html = await data.text();
       if (disposed || !host.isConnected || !isAllowed()) return;
-      frame.srcdoc = html;
+      frame.srcdoc = withCompactCatalogToolbar(html);
       host.replaceChildren(viewport);
       fit();
       resizeObserver = new ResizeObserver(fit);
