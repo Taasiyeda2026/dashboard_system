@@ -56,6 +56,33 @@ jobs:
 
           echo "Checked ${js_count} changed JavaScript files and ${json_count} changed JSON files."
 
+      - name: Verify dashboard release recovery and built asset identity
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE_SHA="$(git rev-parse "origin/${BASE_REF}")"
+          if git diff --name-only "$BASE_SHA" "$HEAD_SHA" | grep -Eq '^(frontend/(sw[.]js|src/(main|stale-build-recovery)[.]js)|scripts/postbuild-dist[.]mjs|tests/(stale-build-recovery|service-worker-pwa-cache)[.]test[.]mjs|[.]github/workflows/basic-pr-check[.]yml)$'; then
+            node --test tests/stale-build-recovery.test.mjs tests/service-worker-pwa-cache.test.mjs
+            if [[ ! -f "$RUNNER_TEMP/basic-pr-npm-ready" ]]; then
+              npm ci --ignore-scripts --no-audit --no-fund
+              touch "$RUNNER_TEMP/basic-pr-npm-ready"
+            fi
+            VITE_BASE=/dashboard_system/ VITE_BUILD_SHA="$HEAD_SHA" npm run build
+            node --input-type=module -e '
+              import { readFileSync, readdirSync } from "node:fs";
+              import assert from "node:assert/strict";
+              const sha = process.env.HEAD_SHA;
+              assert.equal(JSON.parse(readFileSync("dist/build-metadata.json", "utf8")).commit, sha);
+              for (const file of ["dist/sw.js", "dist/frontend/sw.js"]) {
+                assert.ok(readFileSync(file, "utf8").includes("const BUILD_SHA = " + JSON.stringify(sha) + ";"), file);
+              }
+              assert.ok(readdirSync("dist/assets").filter(f => f.endsWith(".js")).some(f => readFileSync("dist/assets/" + f, "utf8").includes(sha)), "frontend bundle must contain the build SHA");
+            '
+          fi
+
       - name: Install SQL parser once
         run: python3 -m pip install --quiet pglast
 

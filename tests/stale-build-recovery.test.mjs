@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import {
   installStaleBuildRecovery,
   isStaleDynamicImportError,
-  recoverFromStaleBuild
+  recoverFromStaleBuild,
+  setRecoveryRouteProvider,
+  takeRecoveryRoute
 } from '../frontend/src/stale-build-recovery.js';
 
 test('recognizes stale Vite dynamic-import failures without treating generic network errors as stale builds', () => {
@@ -99,4 +101,47 @@ test('preserves Vite dynamic-import rejection instead of returning undefined to 
   const screen = { render() {} };
   assert.equal(await load(() => Promise.resolve({ impactFeedbackScreen: screen })), screen);
   assert.equal(recoveries, 1);
+});
+
+
+test('new release marker re-enables automatic recovery; explicit retry works after the guard', async () => {
+  const store = new Map();
+  let reloads = 0;
+  const win = { __FRONTEND_BUILD_MARKER__: 'sha-a', sessionStorage: {
+    getItem: key => store.get(key), setItem: (key, value) => store.set(key, value)
+  }, location: { reload() { reloads++; } } };
+  const options = { win, cacheStorage: null, serviceWorker: null };
+  assert.equal(await recoverFromStaleBuild(options), true);
+  assert.equal(await recoverFromStaleBuild(options), false);
+  win.__FRONTEND_BUILD_MARKER__ = 'sha-b';
+  assert.equal(await recoverFromStaleBuild(options), true);
+  assert.equal(await recoverFromStaleBuild({ ...options, force: true }), true);
+  assert.equal(reloads, 3);
+});
+
+test('concurrent recovery requests coalesce and unavailable session storage does not loop', async () => {
+  let reloads = 0;
+  const store = new Map();
+  const win = { sessionStorage: { getItem: key => store.get(key), setItem: (key, value) => store.set(key, value) }, location: { reload() { reloads++; } } };
+  const options = { win, cacheStorage: null, serviceWorker: null };
+  const first = recoverFromStaleBuild(options);
+  assert.equal(await recoverFromStaleBuild({ ...options, force: true }), false);
+  assert.equal(await first, true);
+  assert.equal(await recoverFromStaleBuild({ ...options, win: { location: win.location } }), false);
+  assert.equal(reloads, 1);
+});
+
+test('recovery route is consumed once and cannot transfer between users', async () => {
+  const store = new Map();
+  const win = { sessionStorage: { getItem: key => store.get(key), setItem: (key, value) => store.set(key, value), removeItem: key => store.delete(key) }, location: { reload() {} } };
+  const options = { win, cacheStorage: null, serviceWorker: null, force: true };
+  setRecoveryRouteProvider(() => ({ owner: 'user-a', route: 'activity-ideas' }));
+  try {
+    await recoverFromStaleBuild(options);
+    assert.equal(takeRecoveryRoute(win, 'user-a'), 'activity-ideas');
+    assert.equal(takeRecoveryRoute(win, 'user-a'), '');
+    await recoverFromStaleBuild(options);
+    assert.equal(takeRecoveryRoute(win, 'user-b'), '');
+    assert.equal(takeRecoveryRoute(win, 'user-a'), '');
+  } finally { setRecoveryRouteProvider(null); }
 });

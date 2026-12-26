@@ -1,5 +1,34 @@
 const RECOVERY_SESSION_KEY = 'dashboard_stale_dynamic_import_recovery';
 const DASHBOARD_STATIC_CACHE_PREFIX = 'dashboard-static-v';
+const RECOVERY_ROUTE_KEY = 'dashboard_stale_recovery_route';
+const activeRecoveries = new WeakSet();
+let recoveryRouteProvider = () => null;
+
+export function setRecoveryRouteProvider(provider) {
+  recoveryRouteProvider = typeof provider === 'function' ? provider : () => null;
+}
+
+export function takeRecoveryRoute(win, owner) {
+  try {
+    const entry = JSON.parse(win?.sessionStorage?.getItem(RECOVERY_ROUTE_KEY) || 'null');
+    win?.sessionStorage?.removeItem(RECOVERY_ROUTE_KEY);
+    return owner && entry?.owner === owner && typeof entry.route === 'string' ? entry.route : '';
+  } catch { return ''; }
+}
+
+function rememberRecoveryRoute(win) {
+  try {
+    const entry = recoveryRouteProvider();
+    if (entry?.owner && entry?.route) win.sessionStorage?.setItem(RECOVERY_ROUTE_KEY, JSON.stringify(entry));
+  } catch { /* Recovery can proceed without route persistence. */ }
+}
+
+async function boundedCleanup(action, timeoutMs = 2500) {
+  let timer;
+  try {
+    return await Promise.race([Promise.resolve().then(action), new Promise(resolve => { timer = setTimeout(resolve, timeoutMs); })]);
+  } finally { clearTimeout(timer); }
+}
 
 function errorMessage(value) {
   if (value instanceof Error) return value.message || String(value);
@@ -45,30 +74,39 @@ function currentBuildMarker(win) {
 export async function recoverFromStaleBuild({
   win = globalThis.window,
   cacheStorage = globalThis.caches,
-  serviceWorker = globalThis.navigator?.serviceWorker
+  serviceWorker = globalThis.navigator?.serviceWorker,
+  force = false
 } = {}) {
-  if (!win?.location?.reload) return false;
+  if (!win?.location?.reload || activeRecoveries.has(win)) return false;
   const marker = currentBuildMarker(win);
   try {
-    if (win.sessionStorage?.getItem(RECOVERY_SESSION_KEY) === marker) return false;
-    win.sessionStorage?.setItem(RECOVERY_SESSION_KEY, marker);
+    const storage = win.sessionStorage;
+    if (!force && (!storage?.getItem || !storage?.setItem || storage.getItem(RECOVERY_SESSION_KEY) === marker)) return false;
+    storage?.setItem(RECOVERY_SESSION_KEY, marker);
   } catch {
-    // sessionStorage can be blocked; recovery should still be attempted.
+    // Without a persistent guard, only an explicit retry is safe (no reload loop).
+    if (!force) return false;
   }
+  activeRecoveries.add(win);
 
   console.warn('[stale-build] recovering from a missing dynamic module', { marker });
   try {
-    await purgeDashboardStaticCaches(cacheStorage);
+    await boundedCleanup(() => purgeDashboardStaticCaches(cacheStorage));
   } catch (error) {
     console.warn('[stale-build] cache cleanup skipped', error);
   }
   try {
-    await requestFreshServiceWorker(serviceWorker);
+    await boundedCleanup(() => requestFreshServiceWorker(serviceWorker));
   } catch (error) {
     console.warn('[stale-build] service worker refresh skipped', error);
   }
-  win.location.reload();
-  return true;
+  try {
+    rememberRecoveryRoute(win);
+    win.location.reload();
+    return true;
+  } finally {
+    activeRecoveries.delete(win);
+  }
 }
 
 export function installStaleBuildRecovery(win = globalThis.window, recover = recoverFromStaleBuild) {
