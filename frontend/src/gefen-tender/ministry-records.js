@@ -234,7 +234,7 @@ export function questionState(q, stem = false) {
 }
 
 export function progress(qs) {
-  const required = qs.filter(q => q.required || q.id.startsWith('stem.'));
+  const required = qs.filter(q => q.required || q.conditionalRequired || q.id.startsWith('stem.'));
   const approved = required.filter(q => q.approved).length;
   const missing = required.filter(q => q.gap).length;
   return { total: required.length, approved, missing };
