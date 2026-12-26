@@ -31,26 +31,22 @@ test('catalog screen embeds the current summer catalog', async () => {
   assert.doesNotMatch(html, /catalog-admin-open-btn/);
 });
 
-test('catalog admin action is permission-driven', async () => {
+test('MAKERS access remains permission-driven without admin-specific catalog controls', async () => {
   const src = await readFile(CATALOG_JS, 'utf8');
-  assert.match(src, /import \{ hasPermission \} from '\.\.\/permission-policy\.js'/);
-  assert.match(src, /hasPermission\(state\?\.user, 'manage_catalog'\)/);
-
+  assert.match(src, /hasPermission\(user, 'view_makers_lab_catalog'\)/);
   const catalogScreen = await loadCatalogScreen();
-  const html = catalogScreen.render({}, {
-    state: {
-      user: {
-        role: 'authorized_user',
-        permissions: {
-          view_operations_management: 'yes',
-          view_catalog: 'yes',
-          manage_catalog: 'yes'
-        }
-      }
-    }
-  });
-  assert.match(html, /catalog-admin-open-btn/);
-  assert.match(html, /הפקת קטלוג אדמין/);
+  const staff = { role: 'authorized_user', permissions: {
+    view_operations_management: 'yes', view_catalog: 'yes',
+    view_makers_lab_catalog: 'yes', manage_catalog: 'yes'
+  }};
+  const render = user => catalogScreen.render({}, { state: { user } });
+  const admin = render({ role: 'admin' });
+  const authorized = render(staff);
+  assert.equal(admin, authorized);
+  assert.match(admin, /data-catalog-makers-open/);
+  assert.doesNotMatch(admin, /catalog-admin-open-btn|catalog-admin-marketer-select|הפקת קטלוג אדמין|ללא שיווק/);
+  assert.doesNotMatch(render({ role: 'authorized_user' }), /data-catalog-makers-open/);
+  assert.doesNotMatch(render({ ...staff, is_active: false }), /data-catalog-makers-open/);
 });
 
 test('catalog API mapping selects activity_no, audience_level and maps קורס to תוכנית', async () => {
@@ -61,13 +57,11 @@ test('catalog API mapping selects activity_no, audience_level and maps קורס 
   assert.match(src, /itemType === 'קורס'/);
 });
 
-test('catalog embed keeps the admin marketer choices and iframe contract', async () => {
+test('catalog embed retains the normal iframe contract for administrators', async () => {
   const catalogScreen = await loadCatalogScreen();
   const html = catalogScreen.render({}, { state: { user: { role: 'admin' } } });
-
-  assert.match(html, /id="catalog-admin-marketer-select"/);
-  assert.match(html, /value="yael">יעל אביב/);
-  assert.match(html, /value="israa">איסראא אבו-ראס/);
+  assert.doesNotMatch(html, /catalog-admin-marketer-select|ללא שיווק/);
   assert.match(html, /class="catalog-embed-frame"/);
   assert.match(html, /title="קטלוג תעשיידע לקיץ"/);
+  assert.match(html, /פתח בחלון חדש/);
 });
