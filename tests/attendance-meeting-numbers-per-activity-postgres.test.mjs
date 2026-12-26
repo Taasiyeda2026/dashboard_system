@@ -19,6 +19,9 @@ let tmpRoot = '';
 let pgDataDir = '';
 let pgPort = 0;
 let pgAvailable = false;
+let dockerDbCreated = false;
+const dockerContainer = process.env.ATTENDANCE_TEST_POSTGRES_CONTAINER || '';
+if (dockerContainer && dockerContainer !== 'supabase_db_attendance-travel-qa-ci') throw new Error('Only the disposable local CI container is allowed');
 
 function findFreePort() {
   return new Promise((resolve, reject) => {
@@ -32,10 +35,17 @@ function findFreePort() {
   });
 }
 
-const psqlArgs = () => ['-h', '127.0.0.1', '-p', String(pgPort), '-U', 'postgres', '-d', DB, '-X', '-Atq', '-v', 'ON_ERROR_STOP=1'];
+const psqlArgs = () => ['-h', '127.0.0.1', '-p', String(dockerContainer ? 5432 : pgPort), '-U', 'postgres', '-d', DB, '-X', '-Atq', '-v', 'ON_ERROR_STOP=1'];
+
+function psqlCommand(args) {
+  return dockerContainer
+    ? ['docker', ['exec', '-i', '-e', 'PGPASSWORD=postgres', dockerContainer, 'psql', ...args]]
+    : [PG_BIN + '/psql', args];
+}
 
 function psql(sqlText) {
-  return execFileSync(`${PG_BIN}/psql`, psqlArgs(), {
+  const [cmd, args] = psqlCommand(psqlArgs());
+  return execFileSync(cmd, args, {
     input: `SET request.jwt.claim.sub = '${ADMIN_UID}';\n${sqlText}`, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe']
   }).trim();
 }
@@ -51,17 +61,26 @@ const source = (id, meetingNo, startTime, extra = {}) => ({
 });
 
 before(async () => {
-  try {
-    execFileSync(`${PG_BIN}/psql`, ['--version'], { stdio: 'ignore' });
-  } catch {
-    return;
+  if (dockerContainer) {
+    // Use a new database inside the existing disposable local Supabase runner.
+    // Refuse to overwrite any database that already exists.
+    const [cmd, args] = psqlCommand(['-h', '127.0.0.1', '-p', '5432', '-U', 'postgres', '-d', 'postgres', '-X', '-v', 'ON_ERROR_STOP=1', '-c', 'CREATE DATABASE ' + DB]);
+    execFileSync(cmd, args, { stdio: 'pipe' });
+    dockerDbCreated = true;
+  } else {
+    try {
+      execFileSync(`${PG_BIN}/psql`, ['--version'], { stdio: 'ignore' });
+    } catch {
+      return;
+    }
+    tmpRoot = mkdtempSync(path.join(tmpdir(), 'meeting-numbers-pg16-'));
+    pgDataDir = path.join(tmpRoot, 'data');
+    pgPort = await findFreePort();
+    execFileSync(`${PG_BIN}/initdb`, ['-D', pgDataDir, '-U', 'postgres', '-A', 'trust'], { stdio: 'pipe' });
+    execFileSync(`${PG_BIN}/pg_ctl`, ['-D', pgDataDir, '-l', path.join(tmpRoot, 'pg.log'), '-o', `-p ${pgPort} -h 127.0.0.1 -k ${tmpRoot}`, 'start'], { stdio: 'pipe' });
+    execFileSync(`${PG_BIN}/createdb`, ['-h', '127.0.0.1', '-p', String(pgPort), '-U', 'postgres', DB], { stdio: 'pipe' });
+
   }
-  tmpRoot = mkdtempSync(path.join(tmpdir(), 'meeting-numbers-pg16-'));
-  pgDataDir = path.join(tmpRoot, 'data');
-  pgPort = await findFreePort();
-  execFileSync(`${PG_BIN}/initdb`, ['-D', pgDataDir, '-U', 'postgres', '-A', 'trust'], { stdio: 'pipe' });
-  execFileSync(`${PG_BIN}/pg_ctl`, ['-D', pgDataDir, '-l', path.join(tmpRoot, 'pg.log'), '-o', `-p ${pgPort} -h 127.0.0.1 -k ${tmpRoot}`, 'start'], { stdio: 'pipe' });
-  execFileSync(`${PG_BIN}/createdb`, ['-h', '127.0.0.1', '-p', String(pgPort), '-U', 'postgres', DB], { stdio: 'pipe' });
 
   const systemicBToE = readRepoFile('supabase/migrations/20261105013000_attendance_systemic_b_through_e.sql');
   const deleteMig = readRepoFile('supabase/migrations/20261203141746_attendance_delete_no_return_and_duplicate_guard.sql');
@@ -97,6 +116,10 @@ before(async () => {
 });
 
 after(() => {
+  if (dockerDbCreated) {
+    const [cmd, args] = psqlCommand(['-h', '127.0.0.1', '-p', '5432', '-U', 'postgres', '-d', 'postgres', '-X', '-v', 'ON_ERROR_STOP=1', '-c', 'DROP DATABASE ' + DB]);
+    execFileSync(cmd, args, { stdio: 'pipe' });
+  }
   if (pgDataDir) {
     try {
       execFileSync(`${PG_BIN}/pg_ctl`, ['-D', pgDataDir, 'stop', '-m', 'immediate'], { stdio: 'ignore' });
@@ -133,7 +156,8 @@ test('payroll attendance RPC lists linked meetings per activity and meeting numb
 
 test('meeting number migration refuses an unexpected function definition', (t) => {
   if (!pgAvailable) return t.skip('PostgreSQL 16 binaries not available');
-  const res = spawnSync(`${PG_BIN}/psql`, psqlArgs(), { input: readRepoFile(MIGRATION), encoding: 'utf8' });
+  const [cmd, args] = psqlCommand(psqlArgs());
+  const res = spawnSync(cmd, args, { input: readRepoFile(MIGRATION), encoding: 'utf8' });
   assert.notEqual(res.status, 0);
   assert.match(res.stderr, /payroll_attendance_meeting_numbers_definition_changed/);
 });
@@ -177,7 +201,8 @@ test('linked activity projection preserves old RPC fields and ACL, retains exact
   assert.equal(psql("set role authenticated; set request.jwt.claim.sub = '" + other + "'; select count(*) from " + read + ";"), '0');
   assert.throws(() => psql("set role authenticated; set request.jwt.claim.sub = '" + instructor + "'; select count(*) from " + read + ";"));
   assert.throws(() => psql("set role anon; select count(*) from " + read + ";"));
-  const rerun = spawnSync(PG_BIN + '/psql', psqlArgs(), { input: readRepoFile(migration), encoding: 'utf8' });
+  const [cmd, args] = psqlCommand(psqlArgs());
+  const rerun = spawnSync(cmd, args, { input: readRepoFile(migration), encoding: 'utf8' });
   assert.notEqual(rerun.status, 0);
   assert.match(rerun.stderr, /attendance_linked_meetings_definition_changed/);
 });
