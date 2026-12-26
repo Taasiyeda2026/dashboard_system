@@ -39,6 +39,8 @@ export function entries(p, code) {
   const old = p.associations?.find((a) => Number(a.code) === +code)?.questions || [];
   const list = code === 'stem' ? stemQuestions(p) : ministryQuestions(code);
   const suggested = Number(code) === 709 ? excellenceDraft(p) : {};
+  const stemSelector = list.find(q => ['domain','tech'].includes(q.key));
+  const selectedStem = Boolean(stemSelector && /\bSTEM\b/i.test(p.ministry_20261222?.[stemSelector.id]?.answer ?? ''));
   return list.map((q) => {
     const src = previous(q, old);
     const record = p.ministry_20261222?.[q.id];
@@ -58,6 +60,7 @@ export function entries(p, code) {
     const over = Boolean(
       (q.limit && text.length > q.limit) || (q.words && text.trim().split(/\s+/).length > q.words),
     );
+    const conditionalRequired = q.key === 'stem' && selectedStem;
     const needsEvidence = code === 'stem' || q.attachment === 'חובה';
     const evidencePresent = Boolean(evidence.trim() || links.length);
     const gap = q.unknown
@@ -65,11 +68,15 @@ export function entries(p, code) {
       : over
         ? 'חריגה'
         : !answer.trim()
-          ? q.required || code === 'stem'
+          ? q.required || conditionalRequired || code === 'stem'
             ? 'חסר'
             : 'רשות'
           : q.type === 'yes' && !['כן', 'לא'].includes(answer)
             ? 'נדרשת בחירה'
+            : Array.isArray(q.choices) && !q.choices.includes(answer)
+              ? 'נדרשת בחירה'
+            : q.meetingMenu && !/^[1-9]\d*$/.test(answer.trim())
+              ? 'נדרש מספר מפגשים תקין'
             : q.type === 'check' && answer !== 'כן'
               ? 'נדרש אישור'
               : ['materials', 'license', 'water'].includes(q.key) && answer === 'כן' && !extra.trim()
@@ -81,6 +88,7 @@ export function entries(p, code) {
     const proposal = !record && Boolean(suggested[q.key]) && !src;
     return {
       ...q,
+      conditionalRequired,
       proposal,
       origin: record?.origin ?? q.origin ?? src?.id,
       answer,
@@ -147,8 +155,10 @@ export function collectMinistry(p, root, code) {
     const q = qs.find((item) => item.id === box.dataset.ministryId);
     if (!q) continue;
     const changes = {};
-    for (const el of box.querySelectorAll('[data-ministry-field][data-edited]'))
-      changes[el.dataset.ministryField] = el.value;
+    for (const el of box.querySelectorAll('[data-ministry-field][data-edited]')) {
+      if (el.type === 'radio' && !el.checked) continue;
+      changes[el.dataset.ministryField] = el.type === 'checkbox' ? (el.checked ? el.value : '') : el.value;
+    }
     if (Object.keys(changes).length) p = revise(p, q, changes);
   }
   return p;
@@ -219,7 +229,7 @@ export function toggleSubmission(p, code) {
 export function questionState(q, stem = false) {
   if (q.approved) return 'מאושרת';
   if ((stem || q.attachment === 'חובה') && !(q.evidencePresent ?? Boolean(q.evidence.trim()))) return 'מסמך חסר';
-  if (!q.answer.trim()) return q.extra || q.evidence ? 'חלקית' : q.required || stem ? 'חסרה' : 'רשות';
+  if (!q.answer.trim()) return q.extra || q.evidence ? 'חלקית' : q.required || q.conditionalRequired || stem ? 'חסרה' : 'רשות';
   return q.gap ? 'חלקית' : 'מלאה';
 }
 

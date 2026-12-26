@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { unzipSync, strFromU8 } from 'fflate';
 import { ministryQuestions } from '../frontend/src/gefen-tender/ministry-forms.js';
+import { renderMinistry, legend } from '../frontend/src/gefen-tender/ministry-ui.js';
 import {
   entries,
+  collectMinistry,
   visibleEntries,
   revise,
   codes,
@@ -14,7 +16,7 @@ import {
 import { groupAssessment } from '../frontend/src/gefen-tender/ministry-stem.js';
 import { packageFiles, currentExcel } from '../frontend/src/gefen-tender/ministry-export.js';
 
-test('144 source positions, hidden labels, limits and conditional STEM', () => {
+test('144 source positions, limits and conditional STEM', () => {
   assert.deepEqual(
     codes.map((c) => ministryQuestions(c).length),
     [45, 42, 42, 6, 9],
@@ -25,7 +27,7 @@ test('144 source positions, hidden labels, limits and conditional STEM', () => {
         .filter((q) => q.unknown)
         .map((q) => q.id),
     ),
-    ['105.39', '114.33'],
+    [],
   );
   assert.deepEqual(
     entries({}, 709)
@@ -140,4 +142,85 @@ test('709 proposals stay conditional with no claims of past implementation', () 
   assert.ok(qs.every((q) => !q.approved && !q.over));
   assert.deepEqual(selectedCodes(p), []);
   assert.equal(qs[7].answer + qs[8].answer, '');
+});
+
+
+test('112 official screenshots: six chapters, 40 required questions and five mandatory attachments', () => {
+  const qs = ministryQuestions(112);
+  assert.equal(qs.length, 42);
+  assert.deepEqual([...new Set(qs.map(q => q.chapter))], ['שאלות כלליות','תוכן','מפתחי ומפעילי התוכנית','ניסיון','המלצות','חשיפות מיוחדות']);
+  assert.deepEqual([...new Set(qs.map(q => q.chapter))].map(ch => qs.filter(q => q.chapter === ch && q.required).length), [10,11,3,2,1,13]);
+  assert.deepEqual(qs.filter(q => q.attachment === 'חובה').map(q => q.number), [8,16,24,25,29]);
+  assert.deepEqual(qs.filter(q => q.attachment === 'אפשרי').map(q => q.number), [6,11,21,28,40,42]);
+  assert.deepEqual(qs[0].choices, ['חדשנות פדגוגית ארגונית','יזמות פדגוגית ארגונית','יזמות טכנולוגית']);
+  assert.equal(qs[5].limit, 250);
+  assert.equal(qs[8].limit, 100);
+  assert.equal(qs[11].type, 'check');
+  assert.equal(qs[14].meetingMenu, true);
+  assert.equal(qs[15].template, 174);
+  assert.equal(qs[19].words, 70);
+  assert.equal(qs[23].template, 159);
+  assert.equal(qs[24].template, 160);
+  const html = renderMinistry({id:'p-test',payload:{}}, [], 112, s => String(s ?? ''), true);
+  assert.equal((html.match(/class="gt-ministry-chapter-heading"/g)||[]).length, 6);
+  assert.equal((html.match(/data-attachment-required="true"/g)||[]).length, 5);
+  assert.match(html, /<select data-ministry-field="answer">.*יזמות טכנולוגית/);
+  assert.match(html, /type="checkbox" data-ministry-field="answer" value="כן"/);
+  assert.match(html, /type="radio" name="gt-answer-112\.2"/);
+  assert.match(legend(entries({},112),112,String), /שאלות כלליות · 0\/10/);
+});
+
+test('112 checkbox and radio changes preserve other stored answers', () => {
+  const p = revise({},entries({},112)[1],{answer:'כן',extra:'נוסח קיים'});
+  const control = (type,value,checked) => ({type,value,checked,dataset:{ministryField:'answer'}});
+  const box = (id,controls) => ({dataset:{ministryId:id},querySelectorAll:()=>controls});
+  const root = {querySelectorAll:()=>[box('112.2',[control('radio','כן',false),control('radio','לא',true)]),box('112.12',[control('checkbox','כן',true)])]};
+  const next = collectMinistry(p,root,112);
+  assert.equal(entries(next,112)[1].answer,'לא');
+  assert.equal(entries(next,112)[1].extra,'נוסח קיים');
+  assert.equal(entries(next,112)[11].answer,'כן');
+  const cleared = collectMinistry(next,{querySelectorAll:()=>[box('112.12',[control('checkbox','כן',false)])]},112);
+  assert.equal(entries(cleared,112)[11].answer,'');
+});
+
+
+test('105 and 114 portal screenshots: exact chapter counts, document positions, and conditional STEM', () => {
+  for (const [code,total,counts,attachments,stem,meetings,teaching,syllabus,evalNumber] of [
+    [105,45,[11,11,4,2,1,13],[18,26,27,32],15,17,8,18,23],
+    [114,42,[9,11,3,2,1,13],[16,24,25,29],13,15,7,16,22],
+  ]) {
+    const qs = ministryQuestions(code);
+    assert.equal(qs.length,total);
+    assert.deepEqual([...new Set(qs.map(q=>q.chapter))].map(ch=>qs.filter(q=>q.chapter===ch&&q.required).length),counts);
+    assert.deepEqual(qs.filter(q=>q.attachment==='חובה').map(q=>q.number),attachments);
+    assert.equal(qs[stem-1].key,'stem');
+    assert.equal(qs[stem-1].required,false);
+    assert.equal(qs[meetings-1].meetingMenu,true);
+    assert.equal(qs[teaching-1].limit,100);
+    assert.equal(qs[syllabus-1].key,'syllabus');
+    assert.equal(qs[evalNumber-1].attachment,'אפשרי');
+    const html=renderMinistry({id:'p-test',payload:{}},[],code,s=>String(s??''),true);
+    assert.equal((html.match(/class="gt-ministry-chapter-heading"/g)||[]).length,6);
+    assert.equal((html.match(/data-attachment-required="true"/g)||[]).length,4);
+    assert.match(html,/שאלה מותנית/);
+    const selector=qs.find(q=>['domain','tech'].includes(q.key));
+    const p=revise({},entries({},code).find(q=>q.id===selector.id),{answer:'STEM'});
+    assert.equal(entries(p,code)[stem-1].conditionalRequired,true);
+    assert.equal(entries(p,code)[stem-1].gap,'חסר');
+  }
+});
+
+
+test('all special-exposure questions retain regular controls and no re-verification flags', () => {
+  for (const code of [105,112,114]) {
+    const qs=ministryQuestions(code).filter(q=>q.chapter==='חשיפות מיוחדות');
+    assert.equal(qs.length,13);
+    assert.ok(qs.every(q=>q.required&&!q.unknown&&q.type!=='unknown'));
+    const html=renderMinistry({id:'p-test',payload:{}},[],code,s=>String(s??''),true);
+    assert.ok(!html.includes('נוסח מוסתר בצילומים'));
+    const section=html.slice(html.indexOf('class="gt-ministry-chapter-heading">חשיפות מיוחדות'));
+    assert.ok(!section.includes('אפשרויות התפריט לא אומתו'));
+  }
+  assert.equal(ministryQuestions(105)[38].key,'inflatable');
+  assert.equal(ministryQuestions(114)[32].key,'combat');
 });
