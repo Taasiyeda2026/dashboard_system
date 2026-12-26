@@ -883,3 +883,4 @@ config.HOTFIX_VERSION += "-attendance-bonus-missing-rpc-20261226-v1";
 config.HOTFIX_VERSION += "-attendance-review-status-labels-20261226-v1";
 config.HOTFIX_VERSION += "-attendance-payroll-summary-pdf-20261226-v2";
 config.HOTFIX_VERSION += "-attendance-meeting-numbers-per-activity-20261226-v1";
+config.HOTFIX_VERSION += "-activity-linked-attendance-20261226-v1";
