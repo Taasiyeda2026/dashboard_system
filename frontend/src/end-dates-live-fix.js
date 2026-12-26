@@ -27,12 +27,21 @@ function selectedEndDatesMonth() {
   return /^\d{4}-\d{2}$/.test(month) ? month : '';
 }
 
+function israelTodayIso(now = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Jerusalem', year: 'numeric', month: '2-digit', day: '2-digit'
+  }).formatToParts(now);
+  const part = (type) => parts.find((p) => p.type === type).value;
+  return `${part('year')}-${part('month')}-${part('day')}`;
+}
+
 function periodRows(source) {
+  const today = israelTodayIso();
   const period = normalizeGlobalActivityPeriod(state.activityPeriodTab);
   const selectedMonth = selectedEndDatesMonth();
   return (Array.isArray(source) ? source : [])
-    .map((row) => ({ ...row, _endDate: iso(row.end_date || row.date_end) }))
-    .filter((row) => row._endDate && getActivityPeriodKey(row) === period)
+    .map((row) => ({ ...row, _endDate: iso(row.end_date) || iso(row.date_end) }))
+    .filter((row) => row._endDate && row._endDate >= today && getActivityPeriodKey(row) === period)
     .filter((row) => !selectedMonth || row._endDate.slice(0, 7) === selectedMonth)
     .sort((a, b) => a._endDate.localeCompare(b._endDate) || text(a.school).localeCompare(text(b.school), 'he'));
 }
@@ -56,9 +65,9 @@ function render() {
     groups.get(key).push(row);
   });
   const content = visible.length
-    ? [...groups.entries()].map(([key, items]) => `<section style="margin-top:14px"><h3 style="margin:0 0 6px;color:#0f8fb3">${escapeHtml(monthLabel(key))} <small>(${items.length})</small></h3><div class="ds-table-wrap"><table class="ds-table"><thead><tr><th>שם פעילות</th><th>בית ספר</th><th>רשות</th><th>מנהל פעילות</th><th>תאריך סיום</th></tr></thead><tbody>${items.map((row) => `<tr><td>${escapeHtml(row.activity_name || '—')}</td><td>${escapeHtml(row.school || '—')}</td><td>${escapeHtml(row.authority || '—')}</td><td>${escapeHtml(row.activity_manager || '—')}</td><td><bdi dir="ltr">${escapeHtml(formatDateHe(row._endDate))}</bdi></td></tr>`).join('')}</tbody></table></div></section>`).join('')
-    : '<div class="ds-empty" role="status"><p class="ds-empty__msg">אין פעילויות עם תאריך סיום להצגה</p></div>';
-  screen.innerHTML = `<h1 class="ds-end-dates-page-title">תאריכי סיום פעילויות</h1><section class="ds-card"><div class="ds-card__body"><div style="display:flex;justify-content:flex-start;margin-bottom:10px"><label style="display:grid;gap:4px"><span>מנהל פעילויות</span><select class="ds-input ds-input--sm" data-live-end-manager><option value="">כל מנהלי הפעילויות</option>${managers.map((name) => `<option value="${escapeHtml(name)}"${name === manager ? ' selected' : ''}>${escapeHtml(name)}</option>`).join('')}</select></label></div>${content}</div></section>`;
+    ? [...groups.entries()].map(([key, items]) => `<section class="ds-end-dates__month-group"><h3 class="ds-end-dates__month-title">${escapeHtml(monthLabel(key))} <span class="ds-end-dates__month-count">${items.length}</span></h3><div class="ds-table-wrap ds-live-end-table-wrap"><table class="ds-table ds-live-end-table"><colgroup><col style="width:30%"><col style="width:21%"><col style="width:19%"><col style="width:16%"><col style="width:14%"></colgroup><thead><tr><th>שם פעילות</th><th>בית ספר</th><th>רשות</th><th>מנהל פעילות</th><th>תאריך סיום</th></tr></thead><tbody>${items.map((row) => `<tr><td>${escapeHtml(row.activity_name || '—')}</td><td>${escapeHtml(row.school || '—')}</td><td>${escapeHtml(row.authority || '—')}</td><td>${escapeHtml(row.activity_manager || '—')}</td><td><bdi dir="ltr">${escapeHtml(formatDateHe(row._endDate))}</bdi></td></tr>`).join('')}</tbody></table></div></section>`).join('')
+    : '<div class="ds-empty" role="status"><p class="ds-empty__msg">אין פעילויות עם תאריך סיום מהיום והלאה</p></div>';
+  screen.innerHTML = `<h1 class="ds-end-dates-page-title">תאריכי סיום פעילויות</h1><section class="ds-card ds-live-end-card"><div class="ds-card__body ds-card__body--padded"><div class="ds-end-dates__head-tools"><label class="ds-end-dates__manager-filter"><span>מנהל פעילויות</span><select class="ds-input ds-input--sm" data-live-end-manager><option value="">כל מנהלי הפעילויות</option>${managers.map((name) => `<option value="${escapeHtml(name)}"${name === manager ? ' selected' : ''}>${escapeHtml(name)}</option>`).join('')}</select></label></div><div class="ds-end-dates__months">${content}</div></div></section>`;
   screen.querySelector('[data-live-end-manager]')?.addEventListener('change', (event) => {
     state.endDatesManager = event.target.value || '';
     render();
@@ -86,6 +95,23 @@ function schedule() {
 }
 
 if (typeof document !== 'undefined') {
+  const style = document.createElement('style');
+  style.textContent = `
+    #app .ds-end-dates-screen { width:100%; max-width:min(100%,1100px); min-width:0; box-sizing:border-box; }
+    #app .ds-end-dates-screen .ds-live-end-card,
+    #app .ds-end-dates-screen .ds-live-end-card > .ds-card__body { width:100%; min-width:0; box-sizing:border-box; }
+    #app .ds-end-dates-screen .ds-live-end-card > .ds-card__body { padding:12px !important; }
+    #app .ds-end-dates-screen .ds-end-dates__head-tools { flex-wrap:wrap; }
+    #app .ds-end-dates-screen .ds-end-dates__manager-filter { flex-wrap:wrap; }
+    #app .ds-end-dates-screen .ds-end-dates__manager-filter select { max-width:100%; }
+    #app .ds-end-dates-screen .ds-live-end-table-wrap { width:100%; min-width:0; max-width:100%; box-sizing:border-box; }
+    @media (min-width:821px) {
+      #app .ds-end-dates-screen .ds-live-end-table { width:100%; min-width:0; max-width:100%; table-layout:fixed; margin:0; }
+      #app .ds-end-dates-screen .ds-live-end-table :is(th,td) { padding:7px 9px; white-space:normal; overflow-wrap:anywhere; text-overflow:clip; text-align:right; vertical-align:middle; }
+      #app .ds-end-dates-screen .ds-live-end-table :is(th,td):last-child { text-align:center; white-space:nowrap; padding-inline:3px; }
+    }
+  `;
+  document.head.appendChild(style);
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') schedule();
   });
