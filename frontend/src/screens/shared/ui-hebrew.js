@@ -300,6 +300,9 @@ const API_ERROR_HE = {
   double_meeting_hours_required: 'יש להזין שעות נפרדות לשני המפגשים באותו תאריך. לא ניתן לאשר שעות חופפות.',
   meeting_purchase_unverified: 'לא נמצא היקף רכישה מאומת התואם למספר המפגשים. יש לבדוק את ההזמנה.',
   meeting_already_reported: 'לא ניתן לשנות מפגש שיש עבורו דיווח, ביטול או חיוב.',
+  future_substitute_date_change_requires_reconciliation: 'קיים מדריך מחליף למועד זה. יש לטפל בהחלפה במסך השיבוץ לפני הזזת המפגש או הסרתו.',
+  future_substitute_assignment_missing: 'לא נמצא מדריך קבוע או מחליף תקין למפגש. יש להסדיר את השיבוץ.',
+  future_substitute_schedule_requires_review: 'השינוי דורש בדיקת זמינות, נתוני נסיעה או אישור שיבוץ של המדריך. יש לטפל במפגש במסך השיבוץ.',
   meeting_count_mismatch: 'מספר המפגשים אינו תואם למספר התאריכים שהוזנו.',
   invalid_meeting_hours: 'יש להזין שעת סיום מאוחרת משעת ההתחלה.',
   designated_activity_reviewer_required: 'רק בעל הרשאה לאישור תיקוני פעילות יכול לשמור את התיקון.',
@@ -388,6 +391,12 @@ export function translateApiErrorForUser(message) {
   }
   if (/^DASHBOARD_SHEET_MISSING$/i.test(raw) || raw === 'DASHBOARD_SHEET_MISSING') {
     return API_ERROR_HE.DASHBOARD_SHEET_MISSING;
+  }
+  // Mutations preserve the SQLSTATE, business message and optional details
+  // as pipe-separated parts. Translate the business token, not the SQLSTATE.
+  const wrappedBusinessCode = /^(?:p0001|55000|55p03|42501|400|403|409)\s*\|\s*([a-z][a-z0-9_]*)\s*(?:\||$)/i.exec(raw);
+  if (wrappedBusinessCode && Object.hasOwn(API_ERROR_HE, wrappedBusinessCode[1].toLowerCase())) {
+    return API_ERROR_HE[wrappedBusinessCode[1].toLowerCase()];
   }
   if (/[\u0590-\u05FF]/.test(raw)) return raw;
   const key = raw.toLowerCase();

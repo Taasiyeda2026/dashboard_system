@@ -1862,3 +1862,87 @@ test('admin and delegated series changes retain history and enforce physical mee
     await sql('reset role');
   }finally{await db.end();}
 });
+
+test('#3081 future substitutes are not attendance; reconcile date changes and undo stale previous instructor', {skip:!connectionString}, async()=>{
+  assertDisposable(connectionString);
+  const db=new Client({connectionString});
+  await db.connect();
+  const sql=(q,args)=>db.query(q,args);
+  const migration=name=>readFile(new URL('../supabase/migrations/'+name+'.sql',import.meta.url),'utf8');
+  try {
+    await installNumberedReview(db);
+    await installDirectPolicy(db);
+    // Install the deployed clear RPC and the fields it expects in this fixture.
+    await sql(`alter table course_meeting_instructor_history
+      add column id uuid default gen_random_uuid(),
+      add column previous_instructor_name text,
+      add column replaces_history boolean not null default false;
+      create or replace function public.app_is_admin_or_operation_manager() returns boolean
+      language sql stable as $$ select public.app_current_role() in ('admin','operation_manager') $$;`);
+    const base=await migration('20260922073500_course_meeting_substitute_permissions_requests');
+    const clear=base.slice(base.indexOf('create or replace function public.clear_course_meeting_substitute('),
+      base.indexOf('create or replace function public.submit_course_meeting_substitute_request('));
+    assert.ok(clear.includes('v_restore_history :='));
+    await sql(clear);
+    const fix=await migration('20261227163000_future_substitute_integrity');
+    await sql(fix);
+    const day='2099-01-05'; // Monday; deliberately outside historical fixture dates.
+    await sql(`update contacts_instructors set address=case emp_id when 1507 then 'home-a' else 'home-b' end;
+      insert into instructor_scheduling_profiles values
+        (1507,'male',array['he'],'all','{}','{}',true),(1508,'male',array['he'],'all','{}','{}',true)
+        on conflict (emp_id) do update set gender=excluded.gender,instruction_languages=excluded.instruction_languages,
+          course_restriction_mode=excluded.course_restriction_mode,friday_allowed=excluded.friday_allowed;
+      insert into instructor_availability_rules
+        select emp,weekday,true,time '08:00',time '20:00' from unnest(array[1507,1508]) emp,generate_series(0,6) weekday;
+      insert into fixture_routes values('home-a','school-10',5,10),('home-b','school-10',5,10);
+      insert into activities(row_id,activity_season,status,activity_type,emp_id,instructor_name,school_id,
+        start_time,end_time,sessions,date_1,date_2)
+        values('future-sub','school_2027','פתוח','course',1507,'Current primary',10,'10:00','11:30','2','2026-11-11','2099-01-05');
+      insert into course_meeting_instructor_history(activity_id,meeting_date,emp_id,assignment_kind,previous_emp_id,previous_instructor_name,replaces_history)
+        values('future-sub','2099-01-05','1508','single_meeting_substitution','1558','Former primary',false),
+          ('future-sub','2026-11-11','1507','history',null,null,false);`);
+    const clocks={meeting_time_overrides:{[day]:{start_time:'10:15',end_time:'11:45'}}};
+    const check=(patch,preview=true)=>sql("select activity_workflow.check_numbered_review(a,$1,$2) as dates from activities a where row_id='future-sub'",[patch,preview]);
+    const state=async()=> (await sql("select emp_id,assignment_kind from course_meeting_instructor_history where activity_id='future-sub' and meeting_date=$1",[day])).rows;
+    await check(clocks);
+    await check(clocks,false);
+    assert.deepEqual(await state(),[{emp_id:'1508',assignment_kind:'single_meeting_substitution'}]);
+    await assert.rejects(check({date_2:'2099-01-06'}),/future_substitute_date_change_requires_reconciliation/);
+    await assert.rejects(check({date_1:'2026-11-12'}),/meeting_already_reported/);
+    await sql("insert into fixture_closed_months values(1508,'2099-01')");
+    await assert.rejects(check(clocks),/attendance_month_locked/);
+    await sql("delete from fixture_closed_months");
+    await sql("insert into instructor_availability_exceptions values(1508,$1,false,null,null)",[day]);
+    await assert.rejects(check(clocks),/scheduling_instructor_unavailable/);
+    await sql("delete from instructor_availability_exceptions");
+    await sql("insert into attendance_records(activity_row_id,report_date,meeting_no,emp_id) values('future-sub',$1,2,1508)",[day]);
+    await assert.rejects(check(clocks),/meeting_already_reported/);
+    await assert.rejects(sql("select public.clear_course_meeting_substitute('future-sub',$1)",[day]),/meeting_already_reported/);
+    assert.equal((await state())[0].emp_id,'1508');
+    await sql("delete from attendance_records");
+    await sql("insert into finance_transaction_accounts values(1,'issued'); insert into finance_transaction_account_lines values(1,1,'future-sub','performance'); insert into finance_transaction_account_meetings values(1,2)");
+    await assert.rejects(check(clocks),/meeting_already_reported/);
+    await assert.rejects(sql("select public.clear_course_meeting_substitute('future-sub',$1)",[day]),/meeting_already_reported/);
+    await sql("delete from finance_transaction_account_meetings; delete from finance_transaction_account_lines; delete from finance_transaction_accounts");
+    await sql("insert into instructor_availability_exceptions values(1507,$1,false,null,null)",[day]);
+    await assert.rejects(sql("select public.clear_course_meeting_substitute('future-sub',$1)",[day]),/scheduling_instructor_unavailable/);
+    assert.equal((await state())[0].emp_id,'1508'); // Failed release is atomic.
+    await sql("delete from instructor_availability_exceptions");
+    assert.equal((await sql("select public.clear_course_meeting_substitute('future-sub',$1) ok",[day])).rows[0].ok,true);
+    assert.deepEqual(await state(),[]);
+    assert.equal((await sql("select emp_id from activities where row_id='future-sub'")).rows[0].emp_id.toString(),'1507');
+    assert.equal((await sql("select count(*)::int n from course_meeting_instructor_history where activity_id='future-sub' and assignment_kind='history'")).rows[0].n,1);
+    await check(clocks);
+  } finally { await db.end(); }
+});
+
+test('#3081 activity save preserves wrapped business errors in Hebrew',async()=>{
+  const {translateApiErrorForUser}=await import('../frontend/src/screens/shared/ui-hebrew.js');
+  const raw='meeting_already_reported';
+  assert.equal(translateApiErrorForUser('P0001 | '+raw),translateApiErrorForUser(raw));
+  assert.equal(translateApiErrorForUser('P0001 | '+raw+' | פרטי שגיאה'),translateApiErrorForUser(raw));
+  assert.equal(translateApiErrorForUser('55000 | attendance_month_locked'),translateApiErrorForUser('attendance_month_locked'));
+  assert.match(translateApiErrorForUser('P0001 | future_substitute_date_change_requires_reconciliation'),/מדריך מחליף/);
+  assert.match(translateApiErrorForUser('P0001 | future_substitute_schedule_requires_review'),/זמינות/);
+  assert.equal(translateApiErrorForUser('P0001 | unknown_business_error'),translateApiErrorForUser('server_error'));
+});
