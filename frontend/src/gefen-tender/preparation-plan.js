@@ -148,7 +148,7 @@ export function submissionChoiceOptions(rows,row,code) {
     options.push(['regular','הגשה רגילה']);
     if (!decisionError(rows,row,code,'exception_prepare') || submissionChoice(a)==='exception') options.push(['exception','הגשה בחריגה']);
   }
-  return [...options,['not_submit','לא להגיש']];
+  return [...options,['details_only','עדכון פרטים בלבד'],['not_submit','לא להגיש']];
 }
 export function setSubmissionChoice(p,code,choice) {
   const state=decisionState((p.associations || []).find(a=>+a.code===+code));
@@ -192,9 +192,10 @@ export function recommendedSubmissionCodes(item) {
   const scope=recommendedScope(item);
   return submitScopeValues.includes(scope) ? [Number(scope)] : [];
 }
-export const unscopedDecisionOptions = [['','טרם הוחלט'],['not_submit','לא להגיש']];
+export const unscopedDecisionOptions = [['','טרם הוחלט'],['details_only','עדכון פרטים בלבד'],['not_submit','לא להגיש']];
 export function unscopedDecision(row) {
-  return row?.payload?.planning_decision_2027==='not_submit' ? 'not_submit' : '';
+  const value = row?.payload?.planning_decision_2027;
+  return unscopedDecisionOptions.some(([key])=>key===value) ? value : '';
 }
 export function setUnscopedDecision(row,value) {
   assertDecisionUnlocked(row.payload);
@@ -205,7 +206,7 @@ export function setUnscopedDecision(row,value) {
 export function setDecision(p, code, decision) {
   assertDecisionUnlocked(p);
   code = Number(code);
-  const allowed = code >= 700 ? ['', 'not_submit', 'frame'] : ['', 'not_submit', 'regular', 'exception_prepare', 'exception_sent', 'exception_approved'];
+  const allowed = code >= 700 ? ['', 'not_submit', 'details_only', 'frame'] : ['', 'not_submit', 'details_only', 'regular', 'exception_prepare', 'exception_sent', 'exception_approved'];
   if (code === 706 || !Number.isInteger(code) || !allowed.includes(decision)) throw new Error('החלטה לא תקינה');
   const associations = [...(p.associations || [])];
   const i = associations.findIndex(a => +a.code === code);
