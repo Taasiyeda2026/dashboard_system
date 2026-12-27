@@ -68,7 +68,11 @@ test('regular quota counts proposals, excludes exceptions and respects changes t
  const selected=ids.map(id=>row('p-'+id,id,[{code:112,submission_selected:true}]));
  const sixth=row('p-75024',75024);
  assert.equal(decisionCounts(selected).regular,5);
- assert.ok(decisionError(selected,sixth,105,'regular'));
+ assert.equal(decisionError(selected,sixth,105,'regular'),'');
+ const eight=[...selected,...[75024,75030,75031].map(id=>row('p-'+id,id,[{code:105,submission_decision:'regular',submission_selected:true}]))];
+ assert.equal(decisionCounts(eight).regular,8);
+ assert.ok(decisionError(eight,row('p-3604',3604),112,'regular'));
+ assert.equal(decisionError(eight,eight[5],105,'regular'),'');
  assert.equal(decisionError(selected,selected[0],112,'regular'),'');
  assert.equal(decisionError(selected,selected[0],112,'exception_prepare'),'');
  const p=row('p-960',960,[{code:112,submission_decision:'exception_sent',submission_selected:false}]);
