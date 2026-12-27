@@ -187,7 +187,7 @@ test('recommended basket dropdown matches the requested list without authorizing
  const r=row('p-9516',9516);
  assert.throws(()=>setRecommendedScope(r,'112'));
  const old=row('p-3604',3604,[{code:116,submission_selected:true}]);
- assert.equal(recommendedScope(preparationRows([old]).find(x=>x.id==='3604')),'');
+ assert.equal(recommendedScope(preparationRows([old]).find(x=>x.id==='3604')),'112');
  assert.deepEqual(preparationAssociations(old).map(a=>a.code),[116]);
 });
 
@@ -319,4 +319,17 @@ test('details only leaves existing content and does not count as a proposal',()=
  assert.equal(unscopedDecision(u),'details_only');
  assert.deepEqual(u.payload.associations,[]);
  assert.equal(canLockDecision(u),true);
+});
+
+test('3604 historical 112 award allows preparation of an exception request without changing current 116 approval',()=>{
+ const p=row('p-3604',3604,[{code:116,status:'בתוקף',validity:'תשפ״ז',submission_selected:false},{code:112,status:'טיוטה',submission_decision:'regular',submission_selected:true,questions:[{answer:'keep'}]}]);
+ assert.ok(submissionChoiceOptions([p],p,112).some(([value])=>value==='exception'));
+ assert.equal(decisionError([p],p,112,'exception_prepare'),'');
+ p.payload=setSubmissionChoice(p.payload,112,'exception');
+ assert.equal(decisionState(p.payload.associations[1]),'exception_prepare');
+ assert.deepEqual(preparationAssociations(p),[]);
+ assert.deepEqual(p.payload.associations[1].questions,[{answer:'keep'}]);
+ assert.equal(currentApprovals(p)[0].code,116);
+ assert.equal(decisionCounts([p]).regular,0);
+ assert.equal(decisionCounts([p]).exceptionPrepare,1);
 });
