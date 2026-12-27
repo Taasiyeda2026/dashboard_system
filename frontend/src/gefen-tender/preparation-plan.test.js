@@ -136,7 +136,7 @@ test('9516 remains a separate registration with no LAB transfer or submission ap
 
 test('submission choice is separate from execution status and preserves an existing exception approval',()=>{
  const p=row('p-960',960,[{code:112,questions:[{answer:'keep'}]}]);
- assert.deepEqual(submissionChoiceOptions([p],p,112).map(x=>x[1]),['טרם הוחלט','הגשה רגילה','הגשה בחריגה','לא להגיש']);
+ assert.deepEqual(submissionChoiceOptions([p],p,112).map(x=>x[1]),['טרם הוחלט','הגשה רגילה','הגשה בחריגה','עדכון פרטים בלבד','לא להגיש']);
  p.payload=setSubmissionChoice(p.payload,112,'exception');
  assert.equal(submissionChoice(p.payload.associations[0]),'exception');
  assert.equal(decisionState(p.payload.associations[0]),'exception_prepare');
@@ -160,7 +160,7 @@ test('unscoped and registration-only choices do not open submission questionnair
  assert.equal(registrationDecision(r),'convert');
  assert.deepEqual(preparationAssociations(r),[]);
  const frame=row('p-57651',57651);
- assert.deepEqual(submissionChoiceOptions([frame],frame,709).map(x=>x[1]),['טרם הוחלט','הגשה למסגרת','לא להגיש']);
+ assert.deepEqual(submissionChoiceOptions([frame],frame,709).map(x=>x[1]),['טרם הוחלט','הגשה למסגרת','עדכון פרטים בלבד','לא להגיש']);
 });
 
 test('recommended basket dropdown matches the requested list without authorizing submission',()=>{
@@ -303,4 +303,20 @@ test('editable treatment changes the counters but not decisions and is frozen by
  existing.payload=setSubmissionChoice(existing.payload,709,'frame');
  existing.payload=setDecisionLock(existing,true);
  assert.equal(existing.payload.treatment_type_2027,'שיפור אישור');
+});
+
+test('details only leaves existing content and does not count as a proposal',()=>{
+ const p=row('p-53828',53828,[{code:112,status:'בתוקף',questions:[{answer:'existing'}],submission_selected:true}]);
+ p.payload=setSubmissionChoice(p.payload,112,'details_only');
+ assert.equal(submissionChoice(p.payload.associations[0]),'details_only');
+ assert.equal(p.payload.associations[0].status,'בתוקף');
+ assert.deepEqual(p.payload.associations[0].questions,[{answer:'existing'}]);
+ assert.deepEqual(preparationAssociations(p),[]);
+ assert.deepEqual(exportScopes(p,'selected'),[]);
+ assert.equal(decisionCounts([p]).regular,0);
+ const u=row('p-9545',9545);
+ u.payload=setUnscopedDecision(u,'details_only');
+ assert.equal(unscopedDecision(u),'details_only');
+ assert.deepEqual(u.payload.associations,[]);
+ assert.equal(canLockDecision(u),true);
 });
