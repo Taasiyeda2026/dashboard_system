@@ -73,13 +73,13 @@ declare src text:=pg_get_functiondef('activity_workflow.check_numbered_review(pu
           and h.meeting_date in (old_d::date,d::date))$old0$;
   new_0 text:=$new0$or exists(select from public.course_meeting_instructor_history h where h.activity_id=a.row_id
           and h.meeting_date in (old_d::date,d::date)
-          and not (d=old_d and h.meeting_date=old_d::date
+          and not coalesce((d=old_d and h.meeting_date=old_d::date
             and h.meeting_date>(statement_timestamp() at time zone 'Asia/Jerusalem')::date
             and h.assignment_kind='single_meeting_substitution'
             and h.availability_approval_id is null
             and h.emp_id ~ '^[0-9]+$'
             and (select count(*) from generate_series(1,35) s where old_data->>('date_'||s)=old_d)=1
-            and (select count(*) from generate_series(1,35) s where proposed->>('date_'||s)=d)=1))$new0$;
+            and (select count(*) from generate_series(1,35) s where proposed->>('date_'||s)=d)=1),false))$new0$;
   old_1 text:=$old1$if d is not null then touched:=array_append(touched,d::date); end if;$old1$;
   new_1 text:=$new1$-- A replacement is keyed by date, not by numbered slot. Require explicit
       -- reconciliation rather than moving it silently or treating it as a report.
