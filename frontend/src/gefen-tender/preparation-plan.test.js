@@ -2,11 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { preparationRows, preparationAssociations, explicitSelection, explicitlySelected, exportScopes, currentApprovals, decisionState, setDecision, decisionCounts, decisionError, treatmentTypes, treatmentType, treatmentOptions, setTreatmentType, treatmentMetrics, programWorkTitle, registrationDecision, setRegistrationDecision, submissionChoice, submissionChoiceOptions, setSubmissionChoice, unscopedDecision, setUnscopedDecision, recommendedScopeGroups, recommendedScope, recommendedSubmissionCodes, setRecommendedScope, hasHistoricalStem, isDecisionLocked, canLockDecision, setDecisionLock, isHiddenTenderProgram } from './preparation-plan.js';
 const row=(id,number,associations=[],archive_2027=false)=>({id,kind:'program',title:id,payload:{number,associations,archive_2027}});
-test('working plan shows 17 distinct programs and three rights-only entries',()=>{
+test('working plan shows 18 distinct programs and three rights-only entries',()=>{
  const rows=preparationRows([]);
- assert.equal(rows.filter(x=>x.group!=='rights').length,17);
+ assert.equal(rows.filter(x=>x.group!=='rights').length,18);
  assert.equal(rows.filter(x=>x.group==='rights').length,3);
- assert.equal(new Set(rows.map(x=>x.id)).size,20);
+ assert.equal(new Set(rows.map(x=>x.id)).size,21);
 });
 test('renaming and archive flags do not duplicate or substitute identities',()=>{
  const old=row('p-67861',67861), google=row('p-new-google-ai',null), bio=row('p-new-bio-advanced-innovation-lab',null,[],true);
@@ -68,7 +68,11 @@ test('regular quota counts proposals, excludes exceptions and respects changes t
  const selected=ids.map(id=>row('p-'+id,id,[{code:112,submission_selected:true}]));
  const sixth=row('p-75024',75024);
  assert.equal(decisionCounts(selected).regular,5);
- assert.ok(decisionError(selected,sixth,105,'regular'));
+ assert.equal(decisionError(selected,sixth,105,'regular'),'');
+ const eight=[...selected,...[75024,75030,75031].map(id=>row('p-'+id,id,[{code:105,submission_decision:'regular',submission_selected:true}]))];
+ assert.equal(decisionCounts(eight).regular,8);
+ assert.ok(decisionError(eight,row('p-3604',3604),112,'regular'));
+ assert.equal(decisionError(eight,eight[5],105,'regular'),'');
  assert.equal(decisionError(selected,selected[0],112,'regular'),'');
  assert.equal(decisionError(selected,selected[0],112,'exception_prepare'),'');
  const p=row('p-960',960,[{code:112,submission_decision:'exception_sent',submission_selected:false}]);
@@ -89,12 +93,12 @@ test('six treatment counters classify each candidate once, without including arc
  const p=row('p-960',960,[{code:112,submission_selected:true}]);
  const plan=preparationRows([archive,p]);
  assert.deepEqual(treatmentMetrics(plan).map(x=>x.label),treatmentTypes);
- assert.deepEqual(treatmentMetrics(plan).map(x=>x.count),[6,3,5,2,3,1]);
+ assert.deepEqual(treatmentMetrics(plan).map(x=>x.count),[7,3,5,2,3,1]);
  assert.equal(treatmentType(plan.find(x=>x.id==='3604')),'חידוש אישור');
  assert.equal(treatmentType(plan.find(x=>x.id==='p-new-innovation-lab')),'הגשה חדשה');
  assert.equal(treatmentType(plan.find(x=>x.id==='2639')),'עדכון אישור');
  assert.equal(treatmentType(preparationRows([archive,p],true)[0]),'');
- assert.equal(treatmentMetrics(plan).reduce((sum,x)=>sum+x.count,0),20);
+ assert.equal(treatmentMetrics(plan).reduce((sum,x)=>sum+x.count,0),21);
  assert.deepEqual(treatmentMetrics(preparationRows([])),treatmentMetrics(plan));
 });
 
@@ -103,7 +107,11 @@ test('approved working names are independent from original titles and identifier
  for(const [id,name] of Object.entries(names)) {
    const p=row('p-'+id,+id); assert.equal(programWorkTitle(p),name); assert.equal(p.title,'p-'+id);
  }
- assert.equal(preparationRows([row('p-67867',67867)],true)[0].title,'מנהיגות ירוקה');
+ const green=row('p-67867',67867,[{code:112,questions:[{answer:'preserve'}]}],true);
+ assert.equal(preparationRows([green]).find(x=>x.id==='67867').group,'new');
+ assert.equal(preparationRows([green],true).length,0);
+ assert.deepEqual(preparationAssociations(green),[]);
+ assert.deepEqual(green.payload.associations[0].questions,[{answer:'preserve'}]);
 });
 test('9516 remains a separate registration with no LAB transfer or submission approval',()=>{
  const p=row('p-9516',9516,[{code:112,questions:[{answer:'historical'}]}]);

@@ -21,6 +21,7 @@ export const preparationGroups = [
     ['75028', 'ממציאים עם מיקרוביט', [105], 'רגיל · מותנה'],
     ['75030', 'מעבדת האפליקציות – APP LAB', [112], 'רגיל · מותנה'],
     ['75031', 'יוצרים בסקראץ׳', [112], 'רגיל · מותנה'],
+    ['67867', 'מנהיגות ירוקה', [], ''],
   ] },
   { key: 'lab', label: 'INNOVATION LAB', items: [
     ['p-new-innovation-lab', 'INNOVATION LAB', [], ''],
@@ -230,9 +231,11 @@ export function decisionCounts(rows, excludeId, excludeCode) {
   const frames = decisions.filter(a=>+a.code>=700 && decisionState(a)==='frame' && explicitlySelected(a));
   return {regular,exceptionPrepare,exceptionSent,exceptionApproved,frames:frames.length,frameCodes:[...new Set(frames.map(a=>+a.code))]};
 }
+export const PLANNING_REGULAR_LIMIT = 8;
+export const OFFICIAL_REGULAR_LIMIT = 5;
 export function decisionError(rows, row, code, decision) {
   const counts = decisionCounts(rows,row.id,code);
-  if (decision==='regular' && counts.regular>=5) return 'מכסת חמש ההצעות הרגילות מלאה';
+  if (decision==='regular' && counts.regular>=PLANNING_REGULAR_LIMIT) return 'מכסת שמונה ההצעות להכנה מלאה';
   if (decision==='frame' && counts.frameCodes.some(c=>c!==+code)) return 'ניתן לבחור מסגרת אחת בלבד מעבר למכסה';
   const current = decisionState((row.payload?.associations || []).find(a=>+a.code===+code));
   if (['exception_sent','exception_approved'].includes(current) && decision==='regular') return 'נדרש לברר את מעבר המסלול מול המשרד לפני הגשה רגילה';
