@@ -5,7 +5,7 @@ export const preparationGroups = [
     ['46091', 'רוקחים עולם – יזמות בתחום הפרמצבטיקה', [112], 'רגיל · מותנה'],
     ['13990', 'התנסות בתעשייה – מהכיתה אל לב התעשייה', [112], 'רגיל · מותנה'],
     ['27342', 'מעבדת המשחקים – GAME LAB', [106], 'חריגה · מותנה'],
-    ['3604', 'פורצות דרך – יזמות, העצמה, טכנולוגיה', [116], 'רגיל · מותנה'],
+    ['3604', 'פורצות דרך – יזמות, העצמה, טכנולוגיה', [112,116], 'חריגה · מותנה'],
   ] },
   { key: 'refresh', label: 'ריענון ועדכון תוכן', items: [
     ['9545', 'יסודות הבינה המלאכותית ויישומי GOOGLE', [], 'שימור'],
@@ -240,7 +240,7 @@ export function decisionError(rows, row, code, decision) {
   if (decision==='frame' && counts.frameCodes.some(c=>c!==+code)) return 'ניתן לבחור מסגרת אחת בלבד מעבר למכסה';
   const current = decisionState((row.payload?.associations || []).find(a=>+a.code===+code));
   if (['exception_sent','exception_approved'].includes(current) && decision==='regular') return 'נדרש לברר את מעבר המסלול מול המשרד לפני הגשה רגילה';
-  if (decision.startsWith('exception_') && !['960:112','27342:106','6089:105','13990:112','13990:114','46091:112','3604:116','6089:106'].includes(programIdentity(row)+':'+code)) return 'אין בסיס מאומת לבחינת חריגה בשיוך זה';
+  if (decision.startsWith('exception_') && !['960:112','27342:106','6089:105','13990:112','13990:114','46091:112','3604:116','3604:112','6089:106'].includes(programIdentity(row)+':'+code)) return 'אין בסיס מאומת לבחינת חריגה בשיוך זה';
   return '';
 }
 
