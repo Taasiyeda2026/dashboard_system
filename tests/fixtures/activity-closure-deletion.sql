@@ -48,6 +48,7 @@ values (100,'qa-close','school_2027','פתוח',244,271,'original'),
   (103,'qa-role','school_2027','פתוח',244,271,'role check'),
   (104,'qa-old-close','school_2027','סגור',244,271,'old close');
 
+update activities set emp_id=42,instructor_assignment_status='locked' where id=100;
 insert into activity_meetings values ('qa-close','1','original meeting'),('qa-delete','1','kept meeting');
 insert into attendance_records values (100,'qa-close',1,'2026-12-10'),(101,'qa-delete',1,'2026-12-10');
 insert into activity_schools values (100,244),(101,244);
@@ -62,6 +63,44 @@ reset role;
 select set_config('qa.uid','',true);
 
 \ir ../../supabase/migrations/20261218125946_separate_activity_closure_and_deletion.sql
+
+-- Exercise the deployed trigger function against the workflow guard. Record
+-- calls instead of depending on the entire instructor availability schema.
+create temp table qa_revalidations(row_id text);
+create function scheduling_assignment_sensitive_changed(activities, activities)
+returns boolean language sql as $$
+  select ($1).status is distinct from ($2).status or ($1).start_time is distinct from ($2).start_time
+$$;
+create function scheduling_apply_course_assignment_revalidation(text,text)
+returns text language sql as $$
+  insert into qa_revalidations values ($1) returning row_id
+$$;
+\ir ../../supabase/migrations/20261227170000_skip_assignment_revalidation_on_close.sql
+create trigger activities_revalidate_locked_assignment after update on activities
+for each row execute function scheduling_revalidate_assignment_after_activity_change();
+grant select on qa_revalidations to authenticated;
+-- A status-only close must preserve all existing linked records.
+create temp view qa_close_history as
+  select (select jsonb_agg(to_jsonb(m)) from activity_meetings m where source_row_id='qa-close') meetings,
+         (select jsonb_agg(to_jsonb(a)) from attendance_records a where activity_id=100) attendance,
+         (select jsonb_agg(to_jsonb(f)) from activity_funding_sources f where activity_id=100) funding;
+do $$
+declare
+  before_close qa_close_history;
+begin
+  select * into strict before_close from qa_close_history;
+  begin
+    set local role authenticated;
+    perform qa_actor('operation_manager');
+    perform save_and_close_activity('qa-close','{"status":"סגור"}');
+    reset role;
+    assert (select status='סגור' and emp_id=42 and instructor_assignment_status='locked'
+            from activities where id=100);
+    assert not exists(select from qa_revalidations where row_id='qa-close');
+    assert (select h is not distinct from before_close from qa_close_history h);
+    raise exception sqlstate 'ZX001';
+  exception when sqlstate 'ZX001' then null; end;
+end $$;
 
 set local role authenticated;
 do $$
@@ -106,6 +145,8 @@ begin
     '{"1":"updated meeting"}',p_private_note=>'private note');
   assert saved.status='סגור' and saved.date_1='2026-12-10' and saved.notes='updated';
   assert saved.school_id=244 and saved.authority_id=271;
+  assert not exists(select from qa_revalidations where row_id='qa-close');
+  assert saved.emp_id=42 and saved.instructor_assignment_status='locked';
   assert exists(select from activities_directory_view where row_id='qa-close' and status='סגור');
   assert exists(select from activity_meetings where source_row_id='qa-close' and notes='updated meeting');
   assert exists(select from operations_private_notes where source_row_id='qa-close' and note_text='private note');
@@ -125,6 +166,9 @@ begin
   perform qa_actor('admin');
   perform restore_activity('qa-close');
   assert (select status='פתוח' and notes='updated' from activities where row_id='qa-close');
+  assert (select count(*)=1 from qa_revalidations where row_id='qa-close');
+  update activities set start_time='09:30' where row_id='qa-close';
+  assert (select count(*)=2 from qa_revalidations where row_id='qa-close');
   perform qa_actor('activities_manager');
   request_id:=submit_activity_request('delete_activity','qa-delete',p_note=>'test approval')->>'request_id';
   perform qa_actor('operation_manager');
