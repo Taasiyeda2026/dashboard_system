@@ -35,7 +35,8 @@ export const preparationGroups = [
     ['958', 'רוקחים עולם', []],
   ] }
 ];
-export const programIdentity = row => String(row?.payload?.number || row?.id || '');
+// The consolidated LAB dossier keeps its stable planning identity after receiving a ministry number.
+export const programIdentity = row => row?.id === 'p-new-innovation-lab' ? row.id : String(row?.payload?.number || row?.id || '');
 const items = preparationGroups.flatMap(group => group.items.map(([id,title,codes,route]) => ({id,title,codes,route:route || '',group:group.key,label:group.label})));
 export const preparationEntry = row => items.find(item => item.id === programIdentity(row));
 // Hide these registrations from the working interface without deleting their historical data.
