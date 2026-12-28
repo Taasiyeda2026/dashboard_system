@@ -13,6 +13,7 @@ export const SCHEDULING_ROUTE_ERROR_HE = {
   route_provider_authorization_failed: 'שירות המפות דחה את הרשאת השרת. נדרשת בדיקת מפתח והרשאות Google Maps.',
   route_data_invalid: 'שירות המפות החזיר נתוני מסלול לא תקינים. לא נשמר מרחק משוער.',
   route_not_found: 'לא נמצא מסלול עבור אחת הכתובות. בדקו את הכתובת במקור הנתונים.',
+  unverified_zero_route: 'שירות המפות החזיר מרחק אפס בין שני מקומות שונים. המסלול לא נשמר.',
   google_key_not_configured: 'מפתח Google Maps אינו מוגדר בשרת. לא ניתן לבנות את מאגר המרחקים עד להגדרתו.',
   scheduling_permission_denied: 'אין הרשאה לחישוב מסלולי שיבוץ. נדרשת הרשאת שיבוצים.',
   scheduling_school_sector_missing: 'לא ניתן לבצע שיבוץ לפני שיוגדר בית ספר עם מגזר תקין.',
