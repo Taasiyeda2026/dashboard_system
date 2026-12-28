@@ -185,8 +185,53 @@ export function enhanceAddFundingPicker(fieldset) {
   return bindCompactPicker(host, nativeItems, initialRows, { allowAmounts: true, sync });
 }
 
+// Drawers opened outside Activities may have neither the catalog nor the links.
+// Replace only the funding baseline, preserving edits made while the reads were pending.
+export async function loadEditFundingPicker(form, api, signal) {
+  const select = form.querySelector(EDIT_PICKER_SELECTOR);
+  if (!select?.hasAttribute('data-funding-pending') || !api.fundingSources) return;
+  const linked = [...select.selectedOptions].map(option => ({
+    id: option.value, name: option.textContent, amount: option.dataset.fundingAmount
+  }));
+  const available = [...select.options].map(option => ({ id: option.value, name: option.textContent }));
+  const message = select.ownerDocument.createElement('option');
+  message.textContent = 'טוען גורמי מימון…';
+  message.value = '';
+  select.replaceChildren(message);
+  select.size = 1;
+  try {
+    const [catalog, links] = await Promise.all([
+      !linked.length && available.length ? { rows: available } : api.fundingSources({ includeInactive: false }),
+      linked.length ? linked : api.activityFundingLinks(form.dataset.rowId)
+    ]);
+    if (signal?.aborted) return;
+    if (!catalog?.rows?.length) throw new Error('empty_catalog');
+    const selected = new Map(links.map(item => [String(item.id), item]));
+    const options = uniqueRows([...catalog.rows, ...links]).map(item => {
+      const option = select.ownerDocument.createElement('option');
+      option.value = item.id;
+      option.textContent = item.name;
+      const link = selected.get(option.value);
+      option.defaultSelected = Boolean(link);
+      option.dataset.initialFundingAmount = option.dataset.fundingAmount = cleanText(link?.amount);
+      return option;
+    });
+    select.replaceChildren(...options);
+    form._initialValues.funding_sources = [...select.selectedOptions].map(option => option.value);
+    form._originalFunding = links.map(item => ({
+      funding_source_id: String(item.id), amount: cleanText(item.amount) ? Number(item.amount) : null
+    })).sort((a,b) => a.funding_source_id.localeCompare(b.funding_source_id));
+    select.removeAttribute('data-funding-pending');
+    select.disabled = false;
+    enhanceEditFundingPicker(select);
+    select.dispatchEvent(new select.ownerDocument.defaultView.Event('change', { bubbles: true }));
+  } catch {
+    if (!signal?.aborted) message.textContent = 'טעינת המימון נכשלה — יש לפתוח מחדש את הפעילות';
+  }
+}
+
 export function enhanceEditFundingPicker(select) {
-  if (!select || select.dataset.fundingCompactEnhanced === 'yes') return null;
+  if (!select || select.hasAttribute('data-funding-pending') || select.dataset.fundingCompactEnhanced === 'yes') return null;
   const items = Array.from(select.options)
     .map((option) => ({ id: cleanText(option.value), name: cleanText(option.textContent) }))
     .filter((item) => item.id && item.name);

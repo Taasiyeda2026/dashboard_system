@@ -89,14 +89,42 @@ export function manualActivityBalance(data, activityId) {
   const scoped={...data,manualActivityId:activityId};
   const rows=manualFundingRowsForSelection(scoped);
   const amounts=new Map();
-  for(const row of rows)amounts.set(row.fundingSourceId,Math.max(amounts.get(row.fundingSourceId)||0,Number(row.fullFundingAmount ?? row.issuableAmount ?? 0)));
+  for (const row of rows) {
+    const amount = data.manualScope !== 'partial' && fullAllowed(row)
+      ? Number(row.fullFundingAmount) : performanceAllowed(row) ? Number(row.issuableAmount) : 0;
+    amounts.set(row.fundingSourceId, Math.max(amounts.get(row.fundingSourceId) || 0, amount));
+  }
   return [...amounts.values()].reduce((sum,amount)=>sum+amount,0);
 }
 export function manualActivityBillable(data, activityId) {
   return manualFundingRowsForSelection({...data,manualActivityId:activityId}).some(row=>data.manualScope==='partial'?performanceAllowed(row):fullAllowed(row)||performanceAllowed(row));
 }
+// Display-only allocations never enter draft, quote or automated billing paths.
+function manualDisplayRows(data) {
+  return [...(data.transactionContext?.billingRows || []), ...(data.transactionContext?.manualBlockedRows || [])];
+}
+
+export function manualBlockReason(data, activity) {
+  const rows = manualDisplayRows(data).filter(row =>
+    row.activityRowId === activity.row_id && matchesManualSelection(row, activity, data));
+  const reasons = rows.map(row => {
+    const full = text(row.fullFundingBlockedReason);
+    const performance = text(row.blockedReason);
+    if (!row.fundingSourceId) return full || performance || 'חסר שיוך למממן';
+    if (Number(row.fullFundingAmount) === 0 && Number(row.fundingAmount) > 0 && Number(row.billedAmount) >= Number(row.fundingAmount)) return 'חלק המממן חויב במלואו';
+    if (data.manualScope === 'partial' && !performance && fullAllowed(row) && !row.finished && !row.gefenFunding) {
+      return 'חיוב לפי ביצוע זמין בסיום הפעילות';
+    }
+    return (data.manualScope === 'partial' ? performance || full : full || performance)
+      || 'אין יתרה זמינה לחיוב';
+  });
+  return [...new Set(reasons)].join(' · ');
+}
+
 // Funding route is selected before the actual payer. Gefen is a route, never a shared payer.
 function manualFundingRoute(row) {
+  // Unresolved rows are visible for diagnosis only. Never invent a billable ID.
+  if (!row.fundingSourceId) return { key:'source:unassigned', label:'ללא שיוך מימון תקין' };
   const normalized=normalizedFunder(row.funding);
   if (row.gefenFunding || normalized==='גפן') return { key:'gefen', label:'גפ״ן', payerLabel:'בית ספר' };
   if (/^(רשות|רשויות|authority)$/.test(normalized)) return { key:'authority', label:'רשות', payerLabel:'רשות' };
@@ -105,8 +133,8 @@ function manualFundingRoute(row) {
 }
 export function manualFundingRouteOptions(data) {
   const routes=new Map();
-  for (const row of data.transactionContext?.billingRows||[]) {
-    if (!row.fundingSourceId || !(data.collectionActivities||[]).some(a=>a.row_id===row.activityRowId)) continue;
+  for (const row of manualDisplayRows(data)) {
+    if (!(data.collectionActivities||[]).some(a=>a.row_id===row.activityRowId)) continue;
     const route=manualFundingRoute(row);
     routes.set(route.key,route);
   }
@@ -126,7 +154,7 @@ export function manualFundingFilterOptions(data) {
   const funders = new Map();
   const selectedRoute=manualSelectedFundingRoute(data);
   const rowsByActivity=new Map();
-  for (const row of data.transactionContext?.billingRows||[]) {
+  for (const row of manualDisplayRows(data)) {
     if (!row.fundingSourceId) continue;
     if (!rowsByActivity.has(row.activityRowId)) rowsByActivity.set(row.activityRowId,[]);
     rowsByActivity.get(row.activityRowId).push(row);
@@ -159,9 +187,10 @@ function matchesManualSelection(row, activity, data) {
 export function manualFilteredActivities(data) {
   const query = text(data.manualSearch).toLocaleLowerCase();
   if (!data.manualFunderFilter) return [];
+  const rows = manualDisplayRows(data);
   return (data.collectionActivities || [])
-    .filter(activity => (data.transactionContext?.billingRows||[]).some(row=>
-      row.activityRowId===activity.row_id && row.fundingSourceId && matchesManualSelection(row,activity,data)))
+    .filter(activity => rows.some(row=>
+      row.activityRowId===activity.row_id && matchesManualSelection(row,activity,data)))
     .filter(activity => [activity.row_id, activity.school, activity.activity_name, activity.authority].join(' ').toLocaleLowerCase().includes(query))
     .sort((a,b) => [a.school,a.authority,a.activity_name].join(' ').localeCompare([b.school,b.authority,b.activity_name].join(' '),'he'));
 }
@@ -319,7 +348,8 @@ export function setManualBillingScope(data, scope) {
   for(const id of ids){
     const key=data.manualActivityDrafts?.[id]?.fundingKey;
     const row=manualFundingRowsForSelection({...data,manualActivityId:id}).find(r=>`${r.fundingSourceId}|${r.period||r.manualMonth}`===key);
-    prepareManualAccount(data,id,key,data.manualScope==='partial'&&performanceAllowed(row||{})?'performance':undefined);
+    const keepPeriod = data.manualScope === 'partial' ? performanceAllowed(row || {}) : fullAllowed(row || {});
+    prepareManualAccount(data,id,keepPeriod ? key : undefined);
     saveActiveManualDraft(data);
   }
   if(active)focusManualActivity(data,active);
@@ -522,6 +552,16 @@ export function syncManualActivitySelectionUi(root, data) {
   if (currentActivity && updatedActivity) {
     currentActivity.parentElement.replaceWith(updatedActivity.parentElement);
   }
+  const scope = head.querySelector('[data-finance-manual-scope]');
+  if (scope) scope.replaceWith(nextHead.querySelector('[data-finance-manual-scope]'));
+  const currentList = head.querySelector('[data-finance-manual-selection]');
+  const nextList = nextHead.querySelector('[data-finance-manual-selection]');
+  if (currentList && nextList && currentList.dataset.scope !== nextList.dataset.scope) {
+    const scrollTop = currentList.querySelector('.ds-fin-manual__activity-list').scrollTop;
+    currentList.dataset.scope = nextList.dataset.scope;
+    currentList.querySelector('tbody').replaceWith(nextList.querySelector('tbody'));
+    currentList.querySelector('.ds-fin-manual__activity-list').scrollTop = scrollTop;
+  }
   const selected = new Set(selectedManualActivityIds(data));
   head.querySelectorAll('[data-finance-manual-select-activity]').forEach(input => {
     input.checked = selected.has(input.value);
@@ -705,8 +745,12 @@ export function manualAccountViewHtml(data) {
       </select></label>`:''}
       </div>
       ${payer && data.manualFunderFilter?`<label class="ds-fin-manual__search-picker">חיפוש פעילות<input class="ds-input" data-finance-manual-search value="${e(data.manualSearch)}" placeholder="שם פעילות, בית ספר או רשות"></label>
-      <details class="ds-fin-manual__selection ds-fin-payer" data-finance-manual-selection${data.manualSelectionExpanded?' open':''}>
-        <summary data-finance-manual-selection-summary>${e(payer.displayLabel)} · ${selectable.length} פעילויות זמינות · ${ids.length} נבחרו</summary>
+        <label class="ds-fin-manual__control">היקף החיוב<select class="ds-input" data-finance-manual-scope>
+          <option value="full"${partial?'':' selected'}>מלוא היתרה המותרת להפקה</option>
+          <option value="partial"${ids.some(id=>!manualActivityBillable({...data,manualScope:'partial'},id))?' disabled':''}${partial?' selected':''}>חיוב חלקי לפי ביצוע</option>
+        </select></label>
+      <details class="ds-fin-manual__selection ds-fin-payer" data-scope="${partial?'partial':'full'}" data-finance-manual-selection${data.manualSelectionExpanded?' open':''}>
+        <summary data-finance-manual-selection-summary>${e(payer.displayLabel)} · ${selectable.length} פעילויות זמינות · ${ids.length} נבחרו${activities.length > selectable.length ? ` · ${activities.length-selectable.length} חסומות` : ''}</summary>
         <div class="ds-fin-manual__selection-toolbar"><div class="ds-fin-manual__select-all" style="display:flex;gap:8px;align-items:center"><input type="checkbox" aria-label="סמן הכול" data-finance-manual-select-all${allSelected?' checked':''}${selectable.length?'':' disabled'}><button type="button" class="ds-btn ds-btn--sm ds-btn--secondary" data-finance-manual-select-all-button${selectable.length?'':' disabled'}>${allSelected?'בטל סימון הכול':'סמן הכול'}</button></div>
           <span data-finance-manual-selection-count>${ids.length} פעילויות נבחרו</span></div>
         <div class="ds-fin-manual__activity-list" role="region" aria-label="פעילויות לבחירה" tabindex="0">
@@ -716,7 +760,7 @@ export function manualAccountViewHtml(data) {
               <td class="ds-fin-manual__activity-select-col"><input type="checkbox" data-finance-manual-select-activity aria-label="בחירת ${e(activity.activity_name)} · ${e(activity.school)}" value="${e(activity.row_id)}"${ids.includes(activity.row_id)?' checked':''}${manualActivityBillable(data,activity.row_id)?'':' disabled'}></td>
               <td class="ds-fin-manual__activity-school">${e(activity.school || '—')}</td>
               <td class="ds-fin-manual__activity-authority">${e(activity.authority || '—')}</td>
-              <td class="ds-fin-manual__activity-title">${e(activity.activity_name)}${partial?manualFundingRowsForSelection({...data,manualActivityId:activity.row_id}).map(r=>courseInstallmentHtml(r)).join(''):''}${manualActivityBillable(data,activity.row_id)?'':'<small>אינה זמינה להפקה כעת</small>'}</td>
+              <td class="ds-fin-manual__activity-title">${e(activity.activity_name)}${partial?manualFundingRowsForSelection({...data,manualActivityId:activity.row_id}).map(r=>courseInstallmentHtml(r)).join(''):''}${manualActivityBillable(data,activity.row_id)?'':'<small>'+e(manualBlockReason(data,activity))+'</small>'}</td>
               <td class="ds-fin-manual__activity-gefen" dir="ltr">${e(displayManualGefenNumber(activity))}</td>
               <td class="ds-fin-manual__activity-price">${formatManualMoney(manualActivityBalance(data,activity.row_id))} ₪</td>
             </tr>`).join('')}</tbody>
@@ -728,10 +772,7 @@ export function manualAccountViewHtml(data) {
       <h3>בדיקה והפקה</h3>
       <div class="ds-fin-manual__batch-total" data-finance-manual-batch-total><strong>${e(payer?.label||d.customer_name)} · ${summary.count} פעילויות שנבחרו · ${formatManualMoney(summary.amount)} ₪</strong></div>
       <form data-finance-manual-form class="ds-fin-manual__form">
-        <label class="ds-fin-manual__control">היקף החיוב<select class="ds-input" data-finance-manual-scope>
-          <option value="full"${partial?'':' selected'}>מלוא היתרה המותרת להפקה</option>
-          <option value="partial"${partial?' selected':''}>חיוב חלקי לפי ביצוע</option>
-        </select></label>
+
         ${ids.length>1?`<details class="ds-fin-manual__optional-edit"><summary>עריכת פעילות מסוימת (לפי הצורך)</summary>
           <label class="ds-fin-manual__control">בחירת פעילות לעריכה<select class="ds-input" data-finance-manual-activity><option value=""${editingOne?'':' selected'}>בחירת פעילות לעריכה</option>${selectedRows.map(row=>`<option value="${e(row.id)}"${row.id===data.manualBulkEditingActivityId?' selected':''}>${e(row.activity)} · ${e(row.school)}</option>`).join('')}</select></label>
         </details>`:''}
