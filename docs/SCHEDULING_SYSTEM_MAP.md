@@ -336,6 +336,11 @@ key, while preserving quarantined routes and every previously usable selection.
 When a usable route exists only under an entity-specific key, processing that
 pair copies it to the canonical address key used by scheduling, attendance and
 payroll. Replacement preserves approved-key rows and other still-usable routes.
+A stored route is not reused when both endpoints have current approved
+coordinates, the route was not calculated from those coordinates, the approved
+points are under 2 km apart, and the stored distance exceeds that straight-line
+distance by more than 10 km. The update then recalculates only that route from
+the approved coordinates.
 
 For a missing route, the update reads `scheduling_route_approved_points` without
 modifying approvals. It can restore a previously reviewed October 2026 GPS route

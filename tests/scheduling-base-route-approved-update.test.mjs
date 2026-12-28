@@ -255,9 +255,42 @@ test('quarantined and conflicting routes remain blocked', async () => {
   }
 });
 
+test('an address route incompatible with approved coordinates is recalculated once', async () => {
+  const wrong = row(1, 2, 48.355, {
+    duration_minutes: 47,
+    query_origin_address: 'Alpha, Alpha, Town, ישראל',
+    query_destination_address: 'Beta, Beta, Town, ישראל'
+  });
+  const plausible = row(2, 1, 4, {
+    query_origin_address: 'Beta, Town, ישראל',
+    query_destination_address: 'Alpha, Town, ישראל'
+  });
+  const f = fixture({
+    cache: [wrong, plausible],
+    approved: [point(1, 32.6996237254798, 35.0404639134925), point(2, 32.6974, 35.0371)]
+  });
+  const kept = structuredClone(f.find(2, 1));
+  const approved = structuredClone(f.data.scheduling_route_approved_points);
+
+  assert.equal((await f.run('coverage')).missing_count, 1);
+  const result = await f.run();
+  assert.equal(result.inserted_count, 1);
+  assert.equal(result.failed_count, 0);
+  assert.equal(f.google.length, 1);
+  assert.deepEqual(f.google[0].origin, { location: { latLng: { latitude: 32.6996237254798, longitude: 35.0404639134925 } } });
+  assert.deepEqual(f.google[0].destination, { location: { latLng: { latitude: 32.6974, longitude: 35.0371 } } });
+  assert.equal(f.find(1, 2).distance_km, 0.85);
+  assert.equal(f.find(1, 2).provider, 'google_approved_coordinates');
+  assert.deepEqual(f.find(2, 1), kept);
+  assert.deepEqual(f.data.scheduling_route_approved_points, approved);
+  assert.equal((await f.run('coverage')).missing_count, 0);
+  assert.equal((await f.run()).processed_count, 0);
+  assert.equal(f.google.length, 1);
+});
+
 test('approved point read failure and Google quota stop without writing routes', async () => {
   const failed = fixture({ failTable: 'scheduling_route_approved_points' });
-  assert.equal((await failed.run()).error, 'cache_write_failed');
+  assert.equal((await failed.run()).error, 'cache_read_failed');
   assert.equal(failed.google.length, 0);
   assert.equal(failed.writes.length, 0);
 

@@ -1031,7 +1031,9 @@ const SCHEDULING_CACHE_BUILD_COLUMNS = [
   'destination_school_id',
   'expires_at',
   'provider',
-  'location_suspect'
+  'location_suspect',
+  'query_origin_address',
+  'query_destination_address'
 ].join(',');
 
 async function loadPagedCacheRows(
@@ -1569,6 +1571,35 @@ async function inspectPair(db: DbClient, pair: TravelPair) {
   };
 }
 
+function straightLineKm(origin: RouteCoordinate, destination: RouteCoordinate) {
+  const toRad = (value: number) => value * Math.PI / 180;
+  const dLat = toRad(destination.latitude - origin.latitude);
+  const dLng = toRad(destination.longitude - origin.longitude);
+  const lat1 = toRad(origin.latitude);
+  const lat2 = toRad(destination.latitude);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
+  return 6371 * 2 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+// A cached route stays valid unless both endpoints have current approved
+// coordinates, the stored route was not calculated from those coordinates,
+// and its distance cannot describe a journey between them.
+function cachedRouteConflictsWithApprovedPoints(
+  cached: Record<string, unknown> | null | undefined,
+  origin: RouteCoordinate | undefined,
+  destination: RouteCoordinate | undefined
+) {
+  if (!cached || !origin || !destination) return false;
+  if (
+    text(cached.query_origin_address) === coordinateText(origin)
+    && text(cached.query_destination_address) === coordinateText(destination)
+  ) return false;
+  const distance = Number(cached.distance_km);
+  if (!Number.isFinite(distance) || distance <= 0) return false;
+  const straight = straightLineKm(origin, destination);
+  return straight < 2 && distance - straight > 10;
+}
+
 function validRouteCoordinate(latitude: unknown, longitude: unknown): RouteCoordinate | null {
   if (latitude == null || longitude == null || latitude === '' || longitude === '') return null;
   const lat = Number(latitude);
@@ -1768,16 +1799,25 @@ async function processPair(
       text(row.destination_key) === pair.destination_key)) {
     return { dbError: null, failed: true, failure: failureForPair(pair, 'location_review_required') };
   }
-  const wasUsableCurrentRoute = isUsableForPair(matching, pair);
+  const locations = context || createBuildLocationContext(db, [pair]);
+  const approvedResult = await locations.approved();
+  if (approvedResult.error) return { dbError: approvedResult.error as { message?: string } };
+  const points = approvedResult.points;
+  const approvedOrigin = points.get(pair.origin_entity_key);
+  const approvedDestination = points.get(pair.destination_entity_key);
+  const conflictsApprovedPoints = (row: Record<string, unknown> | null | undefined) =>
+    cachedRouteConflictsWithApprovedPoints(row, approvedOrigin, approvedDestination);
+  const wasUsableCurrentRoute = isUsableForPair(matching, pair) && !conflictsApprovedPoints(matching);
 
   const canonical = existing.rows.find((row) => isExactCacheKey(row, pair)) || null;
-  const reusable = isCacheValid(matching, pair)
+  const reusableCandidate = isCacheValid(matching, pair) && !conflictsApprovedPoints(matching)
     ? matching
     : (!wasUsableCurrentRoute
-      ? (reusableAlternative(canonical, pair)
+      ? (reusableAlternative(canonical, pair) && !conflictsApprovedPoints(canonical)
         ? canonical
-        : existing.rows.find((row) => reusableAlternative(row, pair)))
+        : existing.rows.find((row) => reusableAlternative(row, pair) && !conflictsApprovedPoints(row)))
       : null);
+  const reusable = reusableCandidate || null;
   if (reusable) {
     noteCacheHit(metrics);
     // Scheduling, attendance and payroll read the canonical address key.
@@ -1820,13 +1860,6 @@ async function processPair(
       alreadyValid: !write.inserted && !write.renewed
     };
   }
-
-  const locations = context || createBuildLocationContext(db, [pair]);
-  const approvedResult = await locations.approved();
-  if (approvedResult.error) return { dbError: approvedResult.error as { message?: string } };
-  const points = approvedResult.points;
-  const approvedOrigin = points.get(pair.origin_entity_key);
-  const approvedDestination = points.get(pair.destination_entity_key);
 
   if (approvedOrigin && approvedDestination && !wasUsableCurrentRoute) {
     const restored = await restoreReviewedRoute(db, pair, locations, points);
@@ -2079,10 +2112,21 @@ async function runBuildCache(db: DbClient, key: string, payload: Record<string, 
 
   indexCacheEntityRows(cacheByEntityPair, cacheRowsResult.rows);
 
+  const approvedForBuild = await createBuildLocationContext(db, allPairs).approved();
+  if (approvedForBuild.error) return jsonResponse({ error: 'cache_read_failed' }, 500);
+  const routeStillUsable = (pair: TravelPair) => {
+    const cached = cacheRowForPair(pair, cacheByRoute, cacheByEntityPair);
+    if (!isUsableForPair(cached, pair)) return false;
+    return !cachedRouteConflictsWithApprovedPoints(
+      cached,
+      approvedForBuild.points.get(pair.origin_entity_key),
+      approvedForBuild.points.get(pair.destination_entity_key)
+    );
+  };
+
   let existingCount = 0;
   for (const pair of allPairs) {
-    const cached = cacheRowForPair(pair, cacheByRoute, cacheByEntityPair);
-    if (isUsableForPair(cached, pair)) existingCount += 1;
+    if (routeStillUsable(pair)) existingCount += 1;
   }
   stats.existing_count = existingCount;
   stats.missing_count = Math.max(0, stats.required_count - existingCount);
@@ -2106,10 +2150,7 @@ async function runBuildCache(db: DbClient, key: string, payload: Record<string, 
 
   const phasePairs = cursor.phase === 'instructor_school' ? instructorPairs : schoolPairs;
   const { pending: slice, nextOffset, skipped } = selectPendingRouteBatch(
-    phasePairs, cursor.offset, limit, (pair: TravelPair) => isUsableForPair(
-      cacheRowForPair(pair, cacheByRoute, cacheByEntityPair),
-      pair
-    )
+    phasePairs, cursor.offset, limit, (pair: TravelPair) => routeStillUsable(pair)
   );
   stats.already_valid_count += skipped;
   stats.phase = cursor.phase;
