@@ -333,3 +333,21 @@ test('3604 historical 112 award allows preparation of an exception request witho
  assert.equal(decisionCounts([p]).regular,0);
  assert.equal(decisionCounts([p]).exceptionPrepare,1);
 });
+
+test('numbered consolidated Innovation Lab retains the active dossier, lock, answers and quota',()=>{
+ const lab=row('p-new-innovation-lab','75661',[{code:112,submission_decision:'regular',submission_selected:true,questions:[{answer:'keep'}]}]);
+ Object.assign(lab.payload,{recommended_scope_2027:'112',decision_locked_2027:true,innovation_tracks:['SPACE','AI','BIO','BIO ADVANCED'],ministry_20261222:{'112.13':{answer:'keep'}}});
+ const before=structuredClone(lab);
+ const list=preparationRows([lab]);
+ const item=list.find(x=>x.group==='lab');
+ assert.equal(item.row,lab);
+ assert.equal(item.row.payload.number,'75661');
+ assert.equal(recommendedScope(item),'112');
+ assert.equal(isDecisionLocked(lab),true);
+ assert.equal(canLockDecision(lab),true);
+ assert.equal(decisionCounts([lab]).regular,1);
+ assert.deepEqual(preparationAssociations(lab),lab.payload.associations);
+ assert.deepEqual(exportScopes(lab,'selected'),[112]);
+ assert.deepEqual(preparationRows([lab],true),[]);
+ assert.deepEqual(lab,before);
+});
