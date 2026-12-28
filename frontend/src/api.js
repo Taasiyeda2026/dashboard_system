@@ -512,13 +512,14 @@ async function readAllArchiveActivitiesFromSupabase(activityPeriod = currentGlob
   }
 }
 
-async function enrichActivitiesWithFundingSources(rows = []) {
+async function enrichActivitiesWithFundingSources(rows = [], { strict = false } = {}) {
   const activityIds = [...new Set(rows.map((row) => String(row?.id || '').trim()).filter(Boolean))];
   if (!activityIds.length) return rows;
   const { data, error } = await supabase.from('activity_funding_sources')
     .select('activity_id,funding_source_id,amount,funding_sources(id,name,is_active,sort_order)')
     .in('activity_id', activityIds);
   if (error) {
+    if (strict) throw error;
     // Supports a rolling deployment where frontend can precede the migration.
     console.warn('[funding] association read unavailable; using activities.funding fallback', error.message || error);
     return rows;
@@ -526,6 +527,7 @@ async function enrichActivitiesWithFundingSources(rows = []) {
   const byActivity = new Map();
   for (const link of (data || [])) {
     const source = link.funding_sources;
+    if (strict && (!source?.id || !source?.name)) throw new Error('funding_source_unavailable');
     if (!source?.id || !source?.name) continue;
     const list = byActivity.get(String(link.activity_id)) || [];
     list.push({ id: source.id, name: source.name, is_active: source.is_active, sort_order: source.sort_order, amount: link.amount });
@@ -8730,6 +8732,12 @@ export const api = {
     }
     const rows = await readSettingsRowsFromSupabase();
     return { rows, _source: 'supabase' };
+  },
+  activityFundingLinks: async (rowId) => {
+    const { data, error } = await supabase.from('activities').select('id').eq('row_id', rowId).single();
+    if (error) throw error;
+    const [row] = await enrichActivitiesWithFundingSources([data], { strict: true });
+    return row.funding_sources || [];
   },
   fundingSources: async ({ includeInactive = false } = {}) => {
     let query = supabase.from('funding_sources').select('id,name,is_active,sort_order,created_at,updated_at').order('sort_order', { ascending: true, nullsFirst: false }).order('name');

@@ -599,7 +599,9 @@ export async function ensureCollectionLoaded(data, api, { force = false, onAccou
     try {
       const billingRows = await api.financeBillingPreview([...visibleActivityIds]);
       if (data.collectionRequest !== request) return;
-      data.transactionContext.billingRows = (billingRows || []).filter((row) => visibleActivityIds.has(String(row.activityRowId))).map(row => {
+      const visibleRows = (billingRows || []).filter(row => visibleActivityIds.has(String(row.activityRowId)));
+      data.transactionContext.manualBlockedRows = visibleRows.filter(row => row.manualDisplayOnly === true);
+      data.transactionContext.billingRows = visibleRows.filter(row => row.manualDisplayOnly !== true).map(row => {
         const activity = activityById.get(String(row.activityRowId));
         return {
           ...row,
@@ -1454,6 +1456,8 @@ export const financeScreen = {
       const fundingCategory = ev.target.closest('[data-finance-manual-funding-category]');
       if (fundingCategory) {
         // Switching routes resets the payer and any edited draft from another payer.
+        clearTimeout(root._financeManualSearchTimer);
+        visit.manualSearch = '';
         visit.manualFundingCategory = fundingCategory.value || '';
         visit.manualSelectionExpanded = false;
         // For named sponsors the chosen funding source is already the payer.
@@ -1477,6 +1481,8 @@ export const financeScreen = {
       if (funderFilter) {
         visit.manualSelectionExpanded = false;
         // A payer change starts a new selection; never carry invoices for the previous payer.
+        clearTimeout(root._financeManualSearchTimer);
+        visit.manualSearch = '';
         visit.manualFunderFilter = funderFilter.value || '';
         visit.manualSelectedActivityIds = [];
         visit.manualActivityDrafts = {};

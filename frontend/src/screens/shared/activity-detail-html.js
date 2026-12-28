@@ -689,8 +689,9 @@ function blockTeamTimes(row, { settings = {}, schedulingManaged = false, futureO
 }
 
 function blockExtraEditInfo(row, { settings = {} } = {}) {
-  const options = settings?.dropdown_options || {};
-
+  const catalog = settings?.dropdown_options?.funding_source_records || [];
+  const links = row.funding_sources || [];
+  const sources = [...new Map([...catalog, ...links].map(source => [String(source.id), source])).values()];
   return `
     <section class="activity-drawer__section activity-drawer__section--edit-group activity-drawer__section--funding-gefen">
       <h3 class="activity-drawer__section-title">מידע משלים</h3>
@@ -698,8 +699,9 @@ function blockExtraEditInfo(row, { settings = {} } = {}) {
         <div data-mode="edit" hidden>
           ${fieldEditOnly(
             'גורם מימון',
-            `<select class="ds-input" name="funding_sources" multiple size="3" data-scheduling-multi>
-            ${(options.funding_source_records || []).map((source) => {
+            `<select class="ds-input" name="funding_sources" multiple size="3" data-scheduling-multi
+              ${!catalog.length || !links.length ? 'data-funding-pending disabled' : ''}>
+            ${sources.map((source) => {
               const linked = (row.funding_sources || []).find((item) => String(item.id) === String(source.id));
               return `<option value="${escapeHtml(source.id)}"${linked ? ' selected' : ''} data-funding-amount="${escapeHtml(String(linked?.amount ?? ''))}" data-initial-funding-amount="${escapeHtml(String(linked?.amount ?? ''))}">${escapeHtml(source.name)}</option>`;
             }).join('')}
