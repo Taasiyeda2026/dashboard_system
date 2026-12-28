@@ -1863,29 +1863,34 @@ test('admin and delegated series changes retain history and enforce physical mee
   }finally{await db.end();}
 });
 
+async function installSubstituteReview(db) {
+  const sql=q=>db.query(q);
+  const migration=name=>readFile(new URL('../supabase/migrations/'+name+'.sql',import.meta.url),'utf8');
+  await installNumberedReview(db);
+  await installDirectPolicy(db);
+  // Install the deployed clear RPC and the fields it expects in this fixture.
+  await sql(`alter table course_meeting_instructor_history
+    add column id uuid default gen_random_uuid(),
+    add column previous_instructor_name text,
+    add column replaces_history boolean not null default false;
+    create or replace function public.app_is_admin_or_operation_manager() returns boolean
+    language sql stable as $$ select public.app_current_role() in ('admin','operation_manager') $$;`);
+  const base=await migration('20260922073500_course_meeting_substitute_permissions_requests');
+  const clear=base.slice(base.indexOf('create or replace function public.clear_course_meeting_substitute('),
+    base.indexOf('create or replace function public.submit_course_meeting_substitute_request('));
+  assert.ok(clear.includes('v_restore_history :='));
+  await sql(clear);
+  const fix=await migration('20261227163000_future_substitute_integrity');
+  await sql(fix);
+}
+
 test('#3081 future substitutes are not attendance; reconcile date changes and undo stale previous instructor', {skip:!connectionString}, async()=>{
   assertDisposable(connectionString);
   const db=new Client({connectionString});
   await db.connect();
   const sql=(q,args)=>db.query(q,args);
-  const migration=name=>readFile(new URL('../supabase/migrations/'+name+'.sql',import.meta.url),'utf8');
   try {
-    await installNumberedReview(db);
-    await installDirectPolicy(db);
-    // Install the deployed clear RPC and the fields it expects in this fixture.
-    await sql(`alter table course_meeting_instructor_history
-      add column id uuid default gen_random_uuid(),
-      add column previous_instructor_name text,
-      add column replaces_history boolean not null default false;
-      create or replace function public.app_is_admin_or_operation_manager() returns boolean
-      language sql stable as $$ select public.app_current_role() in ('admin','operation_manager') $$;`);
-    const base=await migration('20260922073500_course_meeting_substitute_permissions_requests');
-    const clear=base.slice(base.indexOf('create or replace function public.clear_course_meeting_substitute('),
-      base.indexOf('create or replace function public.submit_course_meeting_substitute_request('));
-    assert.ok(clear.includes('v_restore_history :='));
-    await sql(clear);
-    const fix=await migration('20261227163000_future_substitute_integrity');
-    await sql(fix);
+    await installSubstituteReview(db);
     const day='2099-01-05'; // Monday; deliberately outside historical fixture dates.
     await sql(`update contacts_instructors set address=case emp_id when 1507 then 'home-a' else 'home-b' end;
       insert into instructor_scheduling_profiles values
@@ -1938,6 +1943,8 @@ test('#3081 future substitutes are not attendance; reconcile date changes and un
 
 test('#3081 activity save preserves wrapped business errors in Hebrew',async()=>{
   const {translateApiErrorForUser}=await import('../frontend/src/screens/shared/ui-hebrew.js');
+  assert.match(translateApiErrorForUser('P0001 | meeting_prepaid_scope_mismatch'),/סך השעות/);
+  assert.match(translateApiErrorForUser('P0001 | meeting_individually_billed'),/לפי ביצוע/);
   const raw='meeting_already_reported';
   assert.equal(translateApiErrorForUser('P0001 | '+raw),translateApiErrorForUser(raw));
   assert.equal(translateApiErrorForUser('P0001 | '+raw+' | פרטי שגיאה'),translateApiErrorForUser(raw));
@@ -1945,4 +1952,54 @@ test('#3081 activity save preserves wrapped business errors in Hebrew',async()=>
   assert.match(translateApiErrorForUser('P0001 | future_substitute_date_change_requires_reconciliation'),/מדריך מחליף/);
   assert.match(translateApiErrorForUser('P0001 | future_substitute_schedule_requires_review'),/זמינות/);
   assert.equal(translateApiErrorForUser('P0001 | unknown_business_error'),translateApiErrorForUser('server_error'));
+});
+
+test('prepaid 1455 scope is independent of collection status', {skip:!connectionString}, async()=>{
+  assertDisposable(connectionString);
+  const db=new Client({connectionString});
+  await db.connect();
+  const sql=(q,args)=>db.query(q,args);
+  try {
+    await installSubstituteReview(db);
+    await sql(`alter table finance_transaction_accounts add collection_status text;
+      alter table finance_transaction_account_lines add planned_meeting_count_snapshot int,add billed_hours numeric;
+      insert into activities(row_id,activity_season,status,activity_type,start_time,end_time,sessions)
+        values('school_2027_080','school_2027','פתוח','course','08:00','09:50','8');
+      insert into finance_transaction_accounts values(1,'issued','paid');
+      insert into finance_transaction_account_lines values(1,1,'school_2027_080','full_funding',8,12)`);
+    const dates=Object.fromEntries(Array.from({length:8},(_,i)=>['date_'+(i+1),'2099-01-'+(10+i)]));
+    const patch={...dates,end_time:'09:30'};
+    const check=(delta,preview=true)=>sql(`select cardinality(activity_workflow.check_numbered_review(a,$1,$2)) n
+      from activities a where row_id='school_2027_080'`,[delta,preview]);
+    await assert.rejects(check(patch),/meeting_already_reported/);
+    await sql(await readFile(new URL('../supabase/migrations/20261228140000_prepaid_meeting_scope.sql',import.meta.url),'utf8'));
+    for(const status of ['awaiting_payment','paid']){
+      await sql('update finance_transaction_accounts set collection_status=$1',[status]);
+      for(const preview of [true,false]) assert.equal((await check(patch,preview)).rows[0].n,8);
+      await assert.rejects(check(dates),/meeting_prepaid_scope_mismatch/);
+      await assert.rejects(check({...patch,date_8:null,sessions:'7'}),/meeting_prepaid_scope_mismatch/);
+      assert.equal((await sql('select collection_status from finance_transaction_accounts')).rows[0].collection_status,status);
+    }
+    const migration=name=>readFile(new URL('../supabase/migrations/'+name+'.sql',import.meta.url),'utf8');
+    const workflow=await migration('20261215131500_activity_role_requests');
+    await sql(workflow.match(/create function activity_workflow\.guard_write[\s\S]*?execute function activity_workflow\.guard_write\(\);/)[0]);
+    const closure=await migration('20261218125946_separate_activity_closure_and_deletion');
+    await sql(closure.match(/do \$guard\$[\s\S]*?end \$guard\$;/)[0]);
+    await sql(await migration('20261222170000_activity_series_identity'));
+    await sql('set role authenticated');
+    await sql(`update activities set end_time='09:30',${Object.entries(dates).map(([k,v])=>k+"='"+v+"'").join(',')}
+      where row_id='school_2027_080'`);
+    await assert.rejects(sql("update activities set end_time='10:00' where row_id='school_2027_080'"),/meeting_prepaid_scope_mismatch/);
+    await sql('reset role');
+    assert.equal((await sql("select date_8::text d from activities where row_id='school_2027_080'")).rows[0].d,dates.date_8);
+    await sql("begin; insert into attendance_records(activity_row_id,report_date,meeting_no,emp_id) values('school_2027_080','2099-01-17',8,1507)");
+    await assert.rejects(check({date_8:'2099-01-20'}),/meeting_already_reported/);
+    await sql('rollback');
+    await check({date_8:'2099-01-20',start_time:'10:00',end_time:'11:30'});
+    await check({meeting_time_overrides:{'2099-01-10':{start_time:'08:00',end_time:'09:00'},
+      '2099-01-11':{start_time:'08:00',end_time:'10:00'}}});
+    await sql(`insert into finance_transaction_account_lines values(2,1,'school_2027_080','performance',8,1.5);
+      insert into finance_transaction_account_meetings values(2,8)`);
+    await assert.rejects(check({date_8:'2099-01-20'}),/meeting_individually_billed/);
+  } finally {await db.end();}
 });
