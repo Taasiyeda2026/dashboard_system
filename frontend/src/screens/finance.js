@@ -113,7 +113,7 @@ export {
 const FINANCE_COLLECTION_MEETING_DATE_COLUMNS = Array.from({ length: 35 }, (_, index) => `date_${index + 1}`);
 
 export const FINANCE_COLLECTION_ACTIVITY_COLUMNS = [
-  'id', 'row_id', 'activity_name', 'activity_type', 'authority', 'school',
+  'id', 'row_id', 'activity_name', 'activity_type', 'authority', 'school', 'grade', 'class_group',
   'school_id', 'authority_id', 'funding', 'price', 'status', 'activity_season', 'activity_no', 'sessions',
   'contact_email', 'end_time', 'start_date', 'end_date', 'course_hourly_rate', 'course_meeting_hours', ...FINANCE_COLLECTION_MEETING_DATE_COLUMNS
 ].join(',');
@@ -798,6 +798,13 @@ export const financeScreen = {
         return;
       }
       if(ev.target.closest('[data-finance-complete-cancel]')){visit.billingCompletion=null;refresh();return;}
+      const estimateButton=ev.target.closest('[data-use-estimate]');
+      if(estimateButton){
+        const form=estimateButton.closest('form');
+        const rate=form?.elements.namedItem('rate');
+        if(rate && !rate.disabled){rate.value=estimateButton.dataset.useEstimate;syncCompletionForm(form);}
+        return;
+      }
       if(ev.target.closest('[data-finance-completion-calculate]')){syncCompletionForm(ev.target.closest('form'),true);return;}
       const completionSave=ev.target.closest('[data-finance-complete-save]');
       if(completionSave){

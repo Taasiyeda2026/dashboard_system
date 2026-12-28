@@ -23,6 +23,25 @@ const cancelledActivity=a=>['נמחק','בוטל','מבוטל','deleted','cancel
 const financialAdjustment=r=>Number(r.financialAdjustment||0)!==0 || /חיוב הקיים חורג|הפרש לאחר חיוב מלא/.test(String(r.blockedReason||''));
 const fullyBilled=r=>r.fundingAmount!=null&&r.billedAmount!=null&&Number(r.fundingAmount)>0&&Number(r.billedAmount)>=Number(r.fundingAmount)&&!financialAdjustment(r);
 const financeRelevantRow=(r,mode)=>mode==='editable'||r.gefenFunding===(mode==='automatic')||!r.fundingSourceId;
+// The billing engine can recover a missing plan from the numbered dates.
+// Do not infer a contract from a partial schedule or conflicting payer rows.
+function sessionCount(a,rows) {
+  if(key(a.sessions).trim()) return Number(a.sessions);
+  const counts=new Set(rows.map(r=>Number(r.plannedCount)));
+  const [count]=counts;
+  if(counts.size===1 && Number.isInteger(count) && count>=1 && count<=35 &&
+    rows.every(r=>Number(r.scheduledCount)===count)) return count;
+  return 0;
+}
+
+function calculatedRate(a,rows) {
+  const gefen=rows.filter(r=>r.gefenFunding);
+  const rates=new Set(gefen.map(r=>Number(r.hourlyRate)));
+  const [rate]=rates;
+  return !Number(a.course_hourly_rate) && !approvedGefenRate(gefen) &&
+    rates.size===1 && Number.isFinite(rate) && rate>0 ? rate : null;
+}
+
 export function financeIncompleteBillingActivities(data,mode='editable') {
   const rows=data.transactionContext?.billingRows||[];
   return (data.collectionActivities||[]).filter(a=>financeBillingMissingReasons(a,rows,mode).length>0);
@@ -30,7 +49,7 @@ export function financeIncompleteBillingActivities(data,mode='editable') {
 export function financeBillingMissingReasons(activity, billingRows=[], mode='editable') {
   if(cancelledActivity(activity))return [];
   const all=billingRows.filter(r=>key(r.activityRowId)===key(activity.row_id));
-  const matches=all.filter(r=>financeRelevantRow(r,mode)&&!fullyBilled(r));
+  const matches=all.filter(r=>!r.manualDisplayOnly&&financeRelevantRow(r,mode)&&!fullyBilled(r));
   if(all.length&&!matches.length)return [];
   if(!all.length&&mode!=='editable'&&(mode==='automatic')!==isGefenFundingName(activity.funding))return [];
   // An unpriced tour has no billing rows until its price is agreed.
@@ -39,7 +58,7 @@ export function financeBillingMissingReasons(activity, billingRows=[], mode='edi
   const add=reason=>{if(reason)reasons.add(reason);};
   if(course(activity)){
     if(missingCourseRate(activity,matches,mode))add('מחיר שעתי לגפ״ן');
-    const sessions=Number(activity.sessions);
+    const sessions=sessionCount(activity,all);
     if(mode!=='manual'&&hasGefenFunding(activity,matches)&&(!Number.isInteger(sessions)||sessions<1||sessions>35))add('מספר מפגשים');
   }
   if(!(Number(activity.price)>0))add('מחיר כולל');
@@ -48,11 +67,26 @@ export function financeBillingMissingReasons(activity, billingRows=[], mode='edi
     if(!reason||['waiting_three_meetings','waiting_four_meetings'].includes(row.eligibilityStatus)||['הפקה בתהליך','חלק המממן חויב במלואו','חסרים מועדי מפגשים מתוכננים','ממתין להשלמת שלושה מפגשים'].includes(reason))continue;
     if(/חסר מחיר שעתי/.test(reason)){if(row.gefenFunding&&!Number(row.approvedGefenRate)&&!Number(activity.course_hourly_rate))add('מחיר שעתי לגפ״ן');continue;}
     if(/חסר מספר מפגשים|מספר מפגשים לא תקין|מספר המפגשים אינו תואם לתכנון/.test(reason)){
-      if(row.gefenFunding&&(!Number.isInteger(Number(activity.sessions))||Number(activity.sessions)<1||Number(activity.sessions)>35))add('מספר מפגשים');
+      const planned=sessionCount(activity,all);
+      if(row.gefenFunding&&(!Number.isInteger(planned)||planned<1||planned>35))add('מספר מפגשים');
       continue;
     }
     if(/חסר מחיר כולל/.test(reason)){add('מחיר כולל');continue;}
+    if(reason==='מחיר פעילות אינו תקין' && !(Number(activity.price)>0))continue;
+    if(reason==='לחיוב חלקי נדרשים לפחות ארבעה מפגשים זכאים')continue;
+    if(reason==='חסרה חלוקת מימון תקינה התואמת למחיר הפעילות' && !row.fundingSourceId && !activity.funding){
+      add('יש לבחור מממן ולשייך לו סכום');
+      continue;
+    }
+    if(reason==='נדרשת בדיקת יתרת המימון' && Number(row.fundingAmount)>0 && row.billedAmount!=null){
+      add('בדיקת יתרה מול חיובים קודמים · חויבו '+money(row.billedAmount)+' ₪ מתוך '+money(row.fundingAmount)+' ₪');
+      continue;
+    }
     add(reason);
+  }
+  if(reasons.has('מחיר שעתי לגפ״ן') && calculatedRate(activity,matches)){
+    reasons.delete('מחיר שעתי לגפ״ן');
+    add('יש לאשר תעריף שעתי לגפ״ן');
   }
   return [...reasons];
 }
@@ -76,10 +110,13 @@ export function financeBillingCompletionHtml(data,mode='editable') {
     const orderRate=approvedGefenRate(activityRows);
     const funding=a.funding||[...new Set(rows.filter(r=>key(r.activityRowId)===key(a.row_id)&&r.fundingSourceId).map(r=>r.funding).filter(Boolean))].join(' + ');
     const identity=financeActivitySchoolIdentity(data,activityRows[0],a);
-    const searchText=[identity.name,identity.symbol,identity.authority,a.activity_name,a.activity_no,funding,...reasons].join(' ').toLowerCase();
-    return '<tr data-finance-completion-row data-completion-search-text="'+esc(searchText)+'"'+(active?' data-completion-selected="true"':'')+'><td><strong>'+esc(identity.name)+'</strong></td><td>'+esc(identity.symbol)+'</td><td>'+esc(identity.authority)+'</td><td><strong>'+esc(a.activity_name||'—')+'</strong>'+(a.activity_no?'<small style="display:block;color:var(--ds-text-muted,#64748b)">'+esc(a.activity_no)+'</small>':'')+'</td><td>'+esc(funding||'חסר')+'</td><td>'+ (course(a)?value(a.sessions):'—')+'</td><td>'+(course(a)&&hasGefenFunding(a,activityRows)?price(orderRate??a.course_hourly_rate):'—')+'</td><td>'+price(a.price)+'</td><td style="white-space:normal"><div style="display:grid;gap:3px">'+(reasons.length?reasons:['נדרשת השלמת נתוני חיוב']).map(reason=>'<span>'+esc(reason)+'</span>').join('')+'</div></td><td><button type="button" class="ds-btn ds-btn--sm '+(active?'ds-btn--ghost':'ds-btn--primary')+'" data-finance-complete-open="'+esc(a.row_id)+'">'+(active?'פתוח':'השלמה')+'</button></td></tr>'+(active?'<tr data-finance-completion-inline><td colspan="10" style="white-space:normal;padding:8px 0">'+financeBillingCompletionEditorHtml(editor)+'</td></tr>':'');
+    const group=[a.id && 'פעילות '+a.id,a.grade,a.class_group].filter(Boolean).join(' · ');
+    const estimate=calculatedRate(a,activityRows);
+    const rateCell=estimate?price(estimate)+'<small style="display:block">מחושב · לא מאושר</small>':price(orderRate??a.course_hourly_rate);
+    const searchText=[group,identity.name,identity.symbol,identity.authority,a.activity_name,a.activity_no,funding,...reasons].join(' ').toLowerCase();
+    return '<tr data-finance-completion-row data-completion-search-text="'+esc(searchText)+'"'+(active?' data-completion-selected="true"':'')+'><td><strong>'+esc(identity.name)+'</strong></td><td>'+esc(identity.symbol)+'</td><td>'+esc(identity.authority)+'</td><td><strong>'+esc(a.activity_name||'—')+'</strong><small style="display:block">'+esc(group)+'</small>'+(a.activity_no?'<small style="display:block;color:var(--ds-text-muted,#64748b)">'+esc(a.activity_no)+'</small>':'')+'</td><td>'+esc(funding||'חסר')+'</td><td>'+ (course(a)?value(sessionCount(a,activityRows)):'—')+'</td><td>'+(course(a)&&hasGefenFunding(a,activityRows)?rateCell:'—')+'</td><td>'+price(a.price)+'</td><td style="white-space:normal"><div style="display:grid;gap:3px">'+(reasons.length?reasons:['נדרשת השלמת נתוני חיוב']).map(reason=>'<span>'+esc(reason)+'</span>').join('')+'</div></td><td><button type="button" class="ds-btn ds-btn--sm '+(active?'ds-btn--ghost':'ds-btn--primary')+'" data-finance-complete-open="'+esc(a.row_id)+'">'+(active?'פתוח':'השלמה')+'</button></td></tr>'+(active?'<tr data-finance-completion-inline><td colspan="10" style="white-space:normal;padding:8px 0">'+financeBillingCompletionEditorHtml(editor,data)+'</td></tr>':'');
   }).join('');
-  const outsideEditor=editor&&!visibleIds.has(key(editor.row_id))?financeBillingCompletionEditorHtml(editor):'';
+  const outsideEditor=editor&&!visibleIds.has(key(editor.row_id))?financeBillingCompletionEditorHtml(editor,data):'';
   return '<section data-finance-completion-section dir="rtl"><div class="ds-fin-collect-toolbar" style="align-items:end;justify-content:space-between"><div><h3 style="margin:0">פעילויות להשלמת פרטים</h3><small style="color:var(--ds-text-muted,#64748b)" data-finance-completion-count>'+incomplete.length+' פעילויות</small></div><label>חיפוש<input class="ds-input" type="search" data-finance-completion-search value="'+esc(data.billingCompletionSearch||'')+'" placeholder="מוסד, סמל, רשות, פעילות או חוסר"></label></div>'+outsideEditor+(incomplete.length?'<div class="ds-table-wrap"><table class="ds-table" dir="rtl"><thead><tr><th>מוסד</th><th>סמל מוסד</th><th>רשות</th><th>פעילות</th><th>מימון</th><th>מפגשים</th><th>מחיר לשעה (גפ״ן)</th><th>מחיר כולל</th><th>מה חסר / נדרש בירור</th><th></th></tr></thead><tbody>'+list+'</tbody></table></div><p class="ds-empty-state" data-finance-completion-no-results hidden>לא נמצאו פעילויות מתאימות.</p>':'<p class="ds-empty-state">אין פעילויות עם פרטים חסרים להשלמה.</p>')+'</section>';
 }
 export function syncCompletionSearch(root,query='') {
@@ -101,15 +138,19 @@ export function syncCompletionSearch(root,query='') {
 export function activityBillingLabel(editor, activity = null) {
   return [editor?.name || activity?.activity_name, editor?.grade || activity?.grade, editor?.class_group || activity?.class_group].filter(Boolean).join(' · ') || editor?.row_id || '—';
 }
-export function financeBillingCompletionEditorHtml(editor) {
-  const e=editor;
+export function financeBillingCompletionEditorHtml(editor,data={}) {
+  const rows=(data.transactionContext?.billingRows||[]).filter(r=>key(r.activityRowId)===key(editor.row_id));
+  const e={...editor,sessions:editor.sessions||sessionCount(editor,rows)||''};
+  const estimate=calculatedRate({course_hourly_rate:e.rate},rows);
+  const suggestion=course(e) && estimate && !e.approved_order_rate && !e.rate && !e.proposal_rate
+    ? '<p>תעריף מחושב לפי נתוני החיוב: '+esc(money(estimate))+' ₪ לשעה. יש לוודא התאמה להזמנה. <button type="button" class="ds-btn ds-btn--secondary" data-use-estimate="'+esc(estimate)+'">העתקה לשדה התעריף</button></p>' : '';
   const field=(label,name,value,type='text',attrs='')=>'<label class="ds-fin-collect-search"><span>'+esc(label)+'</span><input class="ds-input" name="'+name+'" type="'+type+'" value="'+esc(value)+'" '+attrs+'></label>';
   const allocations=new Map((e.allocations||[]).map(x=>[key(x.id),x.amount]));
   const hasGefen=(e.allocations||[]).some(a=>isGefenFundingName(a.name))||isGefenFundingName(e.funding);
-  const defaultRate=e.rate??e.proposal_rate??(hasGefen?defaultGefenCourseRate({...e,activity_name:e.name}):null)??'';
+  const defaultRate=e.rate??e.proposal_rate??(hasGefen&&!suggestion?defaultGefenCourseRate({...e,activity_name:e.name}):null)??'';
   const meetingHours=courseMeetingHours(e.meeting_hours ?? e.course_meeting_hours ?? COURSE_MEETING_HOURS);
   const dates=Array.from({length:Math.min(35,Math.max(1,Number(e.sessions)||1))},(_,i)=>'date_'+(i+1));
-  return '<section class="ds-fin-payer" style="padding:16px" data-finance-completion-editor><h3>השלמת נתוני חיוב — '+esc(e.name)+' · '+esc(e.school)+'</h3><p>יש להשלים את הפרטים החסרים ולשמור. אין הפקה או שליחה בעת השמירה.</p><form data-finance-completion-form data-activity-id="'+esc(e.row_id)+'"><div style="display:flex;flex-wrap:wrap;gap:12px">'+(course(e)?field('מספר מפגשים','sessions',e.sessions,'number','min="1" max="35" step="1" required')+field('שעות לחיוב למפגש','meeting_hours',meetingHours,'number','min="0.25" max="8" step="0.25" required')+ '<span data-completion-gefen-rate>'+field('מחיר לשעה בגפ״ן (₪)','rate',defaultRate,'number','min="0.01" max="1000000" step="any"')+'</span>':'')+field('מחיר כולל מוסכם (₪)','price',e.price,'number','min="1" step="1" required')+field('סמל מוסד (אם חסר)','school_symbol',e.school_symbol,'number',e.school_symbol?'readonly':'min="1" step="1"')+field('מספר תוכנית גפ״ן (אם חסר)','program_code',e.activity_no||e.gefen_number,'text',/^\d+$/.test(String(e.activity_no||''))?'readonly':'')+field('שעת התחלה (אם חסרה)','start_time',e.start_time,'time',e.start_time?'readonly':'')+field('שעת סיום (אם חסרה)','end_time',e.end_time,'time',e.end_time?'readonly':'')+field('מייל איש קשר (אם חסר)','contact_email',e.contact_email,'email',e.contact_email?'readonly':'')+'</div>'+(course(e)?'<p data-completion-gefen-calculation>מחיר לפי שעות לחיוב למפגש: <strong data-finance-completion-calculated>—</strong> · <button type="button" class="ds-btn ds-btn--sm" data-finance-completion-calculate>השתמש במחיר המחושב</button></p>'+(e.proposal_rate?'<p>תעריף בהצעה: '+esc(e.proposal_rate)+' ₪ לשעה'+(e.proposal_hours?' · '+esc(e.proposal_hours)+' שעות בהצעה':'')+'</p>':'')+(e.approved_order_rate!=null?'<p>תעריף מקורי בהזמנת גפ״ן: '+esc(e.approved_order_rate)+' ₪ לשעה (לתיעוד בלבד)</p>':(e.order_rate?'<p>תעריף בהזמנת גפ״ן: '+esc(e.order_rate)+' ₪ לשעה</p>':'')):'')+'<h4>חלוקת מימון (סכום כולל לכל מממן)</h4><div style="display:grid;gap:6px;max-height:280px;overflow:auto">'+(e.funding_options||[]).map(f=>'<label style="display:grid;grid-template-columns:auto 1fr minmax(100px,140px);gap:8px;align-items:center"><input type="checkbox" data-completion-funder="'+esc(f.id)+'" data-completion-gefen="'+String(isGefenFundingName(f.name))+'" '+(allocations.has(key(f.id))?'checked':'')+'><span>'+esc(f.name)+'</span><input type="number" min="0.01" step="0.01" class="ds-input" data-completion-amount="'+esc(f.id)+'" value="'+esc(allocations.get(key(f.id))??'')+'" placeholder="₪"></label>').join('')+'</div><p>סכום המימון: <strong data-finance-completion-funding-total>—</strong></p><details><summary>השלמת מועדי מפגשים חסרים</summary><div data-finance-completion-dates style="display:flex;flex-wrap:wrap;gap:8px">'+Array.from({length:35},(_,i)=>{const name='date_'+(i+1);const value=e.dates?.[name]||'';return '<div data-completion-date-index="'+(i+1)+'" '+(i+1>dates.length?'hidden':'')+'>'+field('מפגש '+(i+1),name,value,'date',value?'readonly':'')+'</div>';}).join('')+'</div></details>'+(e.has_prior?'<p>קיימים חשבונות קודמים; שינוי מחיר כולל או חלוקת מימון ייחסם. תעריף שעתי ושעות לחיוב למפגש מעודכנים ישמשו בחשבונות הבאים בלבד.</p>':'')+'<div style="display:flex;gap:8px;margin-top:12px"><button type="button" class="ds-btn ds-btn--primary" data-finance-complete-save>שמור ורענן זכאות</button><button type="button" class="ds-btn" data-finance-complete-cancel>ביטול</button></div></form></section>';
+  return '<section class="ds-fin-payer" style="padding:16px" data-finance-completion-editor><h3>השלמת נתוני חיוב — '+esc(activityBillingLabel(e))+' · '+esc(e.school)+'</h3>'+suggestion+'<p>יש להשלים את הפרטים החסרים ולשמור. אין הפקה או שליחה בעת השמירה.</p><form data-finance-completion-form data-activity-id="'+esc(e.row_id)+'"><div style="display:flex;flex-wrap:wrap;gap:12px">'+(course(e)?field('מספר מפגשים','sessions',e.sessions,'number','min="1" max="35" step="1" required')+field('שעות לחיוב למפגש','meeting_hours',meetingHours,'number','min="0.25" max="8" step="0.25" required')+ '<span data-completion-gefen-rate>'+field('מחיר לשעה בגפ״ן (₪)','rate',defaultRate,'number','min="0.01" max="1000000" step="any"')+'</span>':'')+field('מחיר כולל מוסכם (₪)','price',e.price,'number','min="1" step="1" required')+field('סמל מוסד (אם חסר)','school_symbol',e.school_symbol,'number',e.school_symbol?'readonly':'min="1" step="1"')+field('מספר תוכנית גפ״ן (אם חסר)','program_code',e.activity_no||e.gefen_number,'text',/^\d+$/.test(String(e.activity_no||''))?'readonly':'')+field('שעת התחלה (אם חסרה)','start_time',e.start_time,'time',e.start_time?'readonly':'')+field('שעת סיום (אם חסרה)','end_time',e.end_time,'time',e.end_time?'readonly':'')+field('מייל איש קשר (אם חסר)','contact_email',e.contact_email,'email',e.contact_email?'readonly':'')+'</div>'+(course(e)?'<p data-completion-gefen-calculation>מחיר לפי שעות לחיוב למפגש: <strong data-finance-completion-calculated>—</strong> · <button type="button" class="ds-btn ds-btn--sm" data-finance-completion-calculate>השתמש במחיר המחושב</button></p>'+(e.proposal_rate?'<p>תעריף בהצעה: '+esc(e.proposal_rate)+' ₪ לשעה'+(e.proposal_hours?' · '+esc(e.proposal_hours)+' שעות בהצעה':'')+'</p>':'')+(e.approved_order_rate!=null?'<p>תעריף מקורי בהזמנת גפ״ן: '+esc(e.approved_order_rate)+' ₪ לשעה (לתיעוד בלבד)</p>':(e.order_rate?'<p>תעריף בהזמנת גפ״ן: '+esc(e.order_rate)+' ₪ לשעה</p>':'')):'')+'<h4>חלוקת מימון (סכום כולל לכל מממן)</h4><div style="display:grid;gap:6px;max-height:280px;overflow:auto">'+(e.funding_options||[]).map(f=>'<label style="display:grid;grid-template-columns:auto 1fr minmax(100px,140px);gap:8px;align-items:center"><input type="checkbox" data-completion-funder="'+esc(f.id)+'" data-completion-gefen="'+String(isGefenFundingName(f.name))+'" '+(allocations.has(key(f.id))?'checked':'')+'><span>'+esc(f.name)+'</span><input type="number" min="0.01" step="0.01" class="ds-input" data-completion-amount="'+esc(f.id)+'" value="'+esc(allocations.get(key(f.id))??'')+'" placeholder="₪"></label>').join('')+'</div><p>סכום המימון: <strong data-finance-completion-funding-total>—</strong></p><details><summary>השלמת מועדי מפגשים חסרים</summary><div data-finance-completion-dates style="display:flex;flex-wrap:wrap;gap:8px">'+Array.from({length:35},(_,i)=>{const name='date_'+(i+1);const value=e.dates?.[name]||'';return '<div data-completion-date-index="'+(i+1)+'" '+(i+1>dates.length?'hidden':'')+'>'+field('מפגש '+(i+1),name,value,'date',value?'readonly':'')+'</div>';}).join('')+'</div></details>'+(e.has_prior?'<p data-prior-invoice>קיימים חשבונות קודמים; שינוי מחיר כולל או חלוקת מימון ייחסם. תעריף שעתי ושעות לחיוב למפגש מעודכנים ישמשו בחשבונות הבאים בלבד.</p>':'')+'<div style="display:flex;gap:8px;margin-top:12px"><button type="button" class="ds-btn ds-btn--primary" data-finance-complete-save>שמור ורענן זכאות</button><button type="button" class="ds-btn" data-finance-complete-cancel>ביטול</button></div></form></section>';
 }
 export function financeGefenAccountEditModalHtml(edit, data = {}) {
   if(!edit?.activities?.length)return '';
@@ -197,8 +238,25 @@ export function syncCompletionForm(form,calculate=false) {
     const amount=[...form.querySelectorAll('[data-completion-amount]')].find(x=>x.dataset.completionAmount===id);
     if(amount)amount.value=get('price').value;
   }
+  const single=checked.length===1 && !form.querySelector('[data-prior-invoice]');
+  for(const amount of form.querySelectorAll('[data-completion-amount]')){
+    if(!single && amount.dataset.autoAmount===amount.value){
+      amount.value='';
+      delete amount.dataset.autoAmount;
+    }
+    if(single && amount.dataset.completionAmount===checked[0].dataset.completionFunder &&
+      ((!Number(amount.value) && !amount.hasAttribute('data-auto-amount')) || amount.dataset.autoAmount===amount.value) && Number(get('price').value)>0){
+      amount.value=get('price').value;
+      amount.dataset.autoAmount=amount.value;
+    }
+  }
   const funding=checked.reduce((sum,box)=>sum+Number([...form.querySelectorAll('[data-completion-amount]')].find(x=>x.dataset.completionAmount===box.dataset.completionFunder)?.value||0),0);
   const fundingTotal=form.querySelector('[data-finance-completion-funding-total]');
-  if(fundingTotal)fundingTotal.textContent=money(funding)+' ₪';
+  if(fundingTotal){
+    const difference=Math.round((Number(get('price')?.value)-funding)*100)/100;
+    const detail=!checked.length?' · יש לבחור גורם מימון':difference>0?' · נותר לשייך '+money(difference)+' ₪':
+      difference<0?' · חריגה של '+money(-difference)+' ₪':'';
+    fundingTotal.textContent=money(funding)+' ₪'+detail;
+  }
   for(const field of form.querySelectorAll('[data-completion-date-index]'))field.hidden=Number(field.dataset.completionDateIndex)>Math.min(35,Math.max(1,sessions||1));
 }
