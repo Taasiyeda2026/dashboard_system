@@ -888,3 +888,5 @@ config.HOTFIX_VERSION += "-course-close-revalidation-v1";
 
 config.HOTFIX_VERSION += '-activity-funding-manual-billing-20261228-v1';
 config.HOTFIX_VERSION += '-finance-completion-advance-20261228-v1';
+config.HOTFIX_VERSION += '-base-route-approved-coordinates-20261228-v1';
+config.HOTFIX_VERSION += '-base-route-failure-details-20261228-v1';

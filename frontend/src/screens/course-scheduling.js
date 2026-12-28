@@ -34,6 +34,7 @@ import {
   pickNearestActionableCourse,
   loadDistanceCoverage,
   runDistanceBuildLoop,
+  distanceBuildFailureDetails,
   translateSchedulingRouteError
 } from './course-scheduling-distance-build.js';
 import { instructionLanguageLabel } from './shared/instruction-language.js';
@@ -2148,7 +2149,7 @@ function routeReviewDetailsHtml(state) {
       escapeHtml(state.courseSchedulingRouteReviewMessage) + '</p>' : '') + '</section>';
 }
 
-function maintenanceTabHtml(state) {
+function maintenanceTabHtml(state, data = {}) {
   const distanceBusy = !!state.courseSchedulingDistanceLoading;
   const coverageLoading = !!state.courseSchedulingDistanceCoverageLoading;
   const stats = state.courseSchedulingDistanceStats || {};
@@ -2156,6 +2157,9 @@ function maintenanceTabHtml(state) {
   const doneMessage = text(state.courseSchedulingDistanceDoneMessage);
   const doneError = !!state.courseSchedulingDistanceError;
   const doneDetails = text(state.courseSchedulingDistanceDetails);
+  const routeFailures = doneMessage
+    ? distanceBuildFailureDetails(state.courseSchedulingDistanceStats?.failures || [], data)
+    : [];
   const actionRequiredCount = (Number(stats.missing_count) || 0) + (Number(stats.refresh_required_count) || 0);
   const coverageKnown = state.courseSchedulingDistanceCoverageLoaded === true && !coverageLoading;
   const noDistanceWork = coverageKnown && !doneError && actionRequiredCount === 0;
@@ -2248,6 +2252,7 @@ function maintenanceTabHtml(state) {
         </div>
         ${doneMessage ? `<p class="${doneError ? 'course-scheduling-alert' : 'course-scheduling-success'}">${escapeHtml(doneMessage)}</p>` : ''}
         ${doneDetails ? `<p class="course-scheduling-maintenance-note">${escapeHtml(doneDetails)}</p>` : ''}
+        ${routeFailures.length ? `<ul class="course-scheduling-maintenance-note">${routeFailures.map((failure) => `<li><bdi>${escapeHtml(failure.route)}</bdi>: ${escapeHtml(failure.reason)}</li>`).join('')}</ul>` : ''}
       </div>
       <button type="button" class="course-scheduling-btn course-scheduling-btn--primary course-scheduling-maintenance-base-button" data-update-distances ${updateDisabled ? 'disabled' : ''}>${distanceBusy ? 'מעדכן מסלולי בסיס...' : (noDistanceWork ? 'כל מסלולי הבסיס מעודכנים' : 'עדכון מסלולי בסיס')}</button>
     </article>
@@ -2329,8 +2334,7 @@ function distanceDoneMessage(stats = {}, { done = false, stopped = false, errorM
   const remaining = (Number(stats.missing_count) || 0) + (Number(stats.refresh_required_count) || 0);
   if (stopped) return { message: 'עדכון המרחקים הופסק', details: '', error: false };
   if (done && remaining > 0) {
-    const reasons = [...new Set((stats.failures || []).map((failure) => translateSchedulingRouteError(failure.reason, failure.reason)).filter(Boolean))];
-    return { message: `נותרו ${remaining} מסלולים לעדכון`, details: reasons.join(' · '), error: true };
+    return { message: `נותרו ${remaining} מסלולים לעדכון`, details: '', error: true };
   }
   if (done) return { message: 'כל מסלולי הבסיס מעודכנים', details: '', error: false };
   const processed = (Number(stats.inserted_count) || 0) + (Number(stats.renewed_count) || 0) + (Number(stats.failed_count) || 0);
@@ -2502,7 +2506,7 @@ export const courseSchedulingScreen = {
       })}
 
       ${tab === 'maintenance'
-        ? maintenanceTabHtml(state)
+        ? maintenanceTabHtml(state, data)
         : `${schedulingScopeHtml(allInterfaceCourses, state, data.activities || [])}
       ${data._is_stale ? '<p class="course-scheduling-alert" role="status">מוצג עותק שמור; יש לרענן לפני שמירת שיבוץ.</p>' : ''}
       <p data-course-scheduling-error class="course-scheduling-alert"${state.courseSchedulingError ? '' : ' hidden'}>${escapeHtml(state.courseSchedulingError || '')}</p>
@@ -6456,6 +6460,7 @@ export const courseSchedulingScreen = {
         state.courseSchedulingDistanceError = info.error;
       } catch (error) {
         const info = distanceDoneMessage({}, { errorMessage: translateSchedulingRouteError(error.code || error.message, error.message) });
+        if (error?.stats) state.courseSchedulingDistanceStats = error.stats;
         state.courseSchedulingDistanceError = true;
         state.courseSchedulingDistanceDoneMessage = info.message;
         state.courseSchedulingDistanceDetails = info.details;
@@ -6469,7 +6474,11 @@ export const courseSchedulingScreen = {
           state.courseSchedulingDistanceCoverageLoaded = true;
         } else {
           try {
+            const previousFailures = state.courseSchedulingDistanceStats?.failures || [];
             const finalCoverage = await reloadDistanceCoverage();
+            if (!buildResult && previousFailures.length) {
+              state.courseSchedulingDistanceStats = { ...finalCoverage, failures: previousFailures };
+            }
             if (buildResult) {
               const finalStats = { ...buildResult.stats, ...finalCoverage, failures: buildResult.stats.failures || [] };
               const info = distanceDoneMessage(finalStats, { done: buildResult.done, stopped: buildResult.stopped });
