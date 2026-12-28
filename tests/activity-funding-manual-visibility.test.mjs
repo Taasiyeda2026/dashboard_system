@@ -84,15 +84,14 @@ test('advance, active, ended, split and fully billed courses stay visible with s
   assert.match(manualAccountViewHtml(gefen),/ממתין להשלמת שלושה מפגשים/);
 });
 
-test('scope switching updates checkboxes and reasons even without a selected course',()=>{
+test('a legacy partial scope cannot disable advance selection',()=>{
   const d=fixture(),root=document.createElement('div');
   root.innerHTML=manualAccountViewHtml(d);
   const future=()=>root.querySelector('[value="future"]');
   setManualBillingScope(d,'partial');
   syncManualActivitySelectionUi(root,d);
-  assert.equal(future().disabled,true);
-  assert.match(future().closest('tr').querySelector('.ds-fin-manual__activity-price').textContent,/^0/);
-  assert.match(future().closest('tr').textContent,/טרם בוצעו מפגשים/);
+  assert.equal(future().disabled,false);
+  assert.match(future().closest('tr').textContent,/זמין 1,000/);
   setManualBillingScope(d,'full');
   syncManualActivitySelectionUi(root,d);
   assert.equal(future().disabled,false);

@@ -77,7 +77,8 @@ test('manual search includes school activity authority and stable identifier; no
 test('full funding before performance uses the selected financier budget and retains a separate basis',()=>{
   const d=data();Object.assign(d.transactionContext.billingRows[0],{eligible:false,period:null,manualMonth:'2026-12-01',plannedCount:4,unbilledCount:0,issuableAmount:0,fullFundingAmount:7000,fullFundingBlockedReason:''});
   prepareManualAccount(d,'a');assert.equal(d.manualDraft.billing_basis,'full_funding');assert.equal(d.manualDraft.amount,7000);assert.equal(d.manualDraft.quantity,4);assert.equal(d.manualFundingKey,'r|2026-12-01');
-  assert.match(manualAccountViewHtml(d),/מלוא היתרה המותרת להפקה/);
+  assert.match(manualAccountViewHtml(d),/data-manual-fill="a"/);
+  assert.doesNotMatch(manualAccountViewHtml(d),/data-finance-manual-scope/);
 });
 
 test('manual issuance filters by actual funder, not school; mixed funding selects the right share',()=>{
@@ -397,7 +398,7 @@ test('consolidated invoice shows every school, not only the school of the active
   assert.doesNotMatch(html,/בית ספר בפעילות הנערכת|סכום פעילות זו/);
   assert.equal(document.querySelector('[data-finance-manual-activity]').value,'');
   assert.equal(document.querySelector('[data-finance-manual-field="customer_name"]').value,'');
-  assert.equal(document.querySelector('.ds-fin-manual__selected-schools').open,true);
+  assert.equal(document.querySelector('.ds-fin-manual__selected-schools').open,false);
 });
 
 test('bulk payer fields update every selected activity and preserve per-school financial allocation',()=>{
@@ -592,7 +593,7 @@ test('transaction account editing keeps bounded field groups without changing ex
   const original=JSON.stringify(d.manualDraft);
   const doc=new JSDOM(manualAccountViewHtml(d)).window.document;
   assert.ok(doc.querySelector('.ds-fin-manual__selectors'));
-  assert.ok(doc.querySelector('label.ds-fin-manual__control [data-finance-manual-scope]'));
+  assert.equal(doc.querySelector('[data-finance-manual-scope]'),null);
   assert.ok(doc.querySelector('.ds-fin-manual__billing-row'));
   assert.ok(doc.querySelector('.ds-fin-manual__contact-summary'));
   assert.ok(doc.querySelector('.ds-fin-manual__extra .ds-fin-manual__grid'));
@@ -672,7 +673,7 @@ test('bulk payer with 31 selected activities shows the full selection, not one a
  }
  let doc=new JSDOM(manualAccountViewHtml(d)).window.document;
  assert.match(doc.querySelector('[data-finance-manual-selection-summary]').textContent,/31 פעילויות זמינות · 31 נבחרו/);
- assert.equal(doc.querySelector('.ds-fin-manual__selected-schools').open,true);
+ assert.equal(doc.querySelector('.ds-fin-manual__selected-schools').open,false);
  assert.equal(doc.querySelectorAll('.ds-fin-manual__selected-schools tbody tr').length,31);
  assert.equal(doc.querySelector('.ds-fin-manual__billing-row'),null);
  assert.equal(doc.querySelector('[data-finance-manual-activity]').value,'');

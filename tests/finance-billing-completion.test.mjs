@@ -24,16 +24,17 @@ test('missing billing fields stay visible in the relevant tab, independent of el
 test('completion can be opened directly without granting view-only users write access',()=>{
   const html=financeBillingCompletionHtml(data,'automatic');
   assert.match(html,/data-finance-complete-open="a"/);
-  assert.match(html,/מחיר שעתי/);
+  assert.match(html,/לאישור — 600 ₪ לשעה/);
   assert.equal(financeBillingCompletionHtml({...data,financeCanComplete:false},'automatic'),'');
 });
-test('quoted price is preserved, catalog default applies only to Gefen funding',()=>{
+test('unverified quote and catalog prices never prefill the approved rate',()=>{
   const editor={row_id:'a',activity_type:'course',name:'ביומימיקרי',activity_no:'6089',price:9000,sessions:10,proposal_rate:633.3333,allocations:[{id:'g',name:'גפן',amount:9000}],funding_options:[{id:'g',name:'גפן'}]};
   const quoted=financeBillingCompletionHtml({...data,billingCompletion:editor},'automatic');
-  assert.match(quoted,/name="rate" type="number" value="633\.3333"/);
+  assert.match(quoted,/name="rate" type="number" value=""/);
   assert.match(quoted,/name="price" type="number" value="9000"/);
   const catalog=financeBillingCompletionHtml({...data,billingCompletion:{...editor,proposal_rate:null}},'automatic');
-  assert.match(catalog,/name="rate" type="number" value="600"/);
+  assert.match(catalog,/name="rate" type="number" value=""/);
+  assert.match(catalog,/data-accept-rate="600"/);
   const nonGefen=financeBillingCompletionHtml({...data,billingCompletion:{...editor,proposal_rate:null,allocations:[{id:'r',name:'רשות',amount:9000}]}},'manual');
   assert.match(nonGefen,/name="rate" type="number" value=""/);
 });
@@ -45,8 +46,8 @@ test('completion list uses one row per activity with existing values and separat
   assert.match(html,/data-finance-completion-search/);
   assert.match(html,/9,000/);
   assert.doesNotMatch(html,/data-finance-complete-open="c"/);
-  assert.deepEqual(financeBillingMissingReasons(rows[0],data.transactionContext.billingRows),['מחיר שעתי לגפ״ן']);
-  assert.deepEqual(financeBillingMissingReasons({...rows[0],sessions:null,price:null},data.transactionContext.billingRows),['מחיר שעתי לגפ״ן','מספר מפגשים','מחיר כולל']);
+  assert.deepEqual(financeBillingMissingReasons(rows[0],data.transactionContext.billingRows),['לאישור — 600 ₪ לשעה לפי 9,000 ₪ / 15 שעות']);
+  assert.deepEqual(financeBillingMissingReasons({...rows[0],sessions:null,price:null},data.transactionContext.billingRows),['חסר — מספר מפגשים','חסר — מחיר כולל']);
 });
 test('editor opens in the selected list row without repeating the list',()=>{
   const editor={...rows[0],name:rows[0].activity_name,rate:600,allocations:[],funding_options:[]};
@@ -104,7 +105,7 @@ test('operational dates, deleted records, fully billed payers and internal price
  const base={row_id:'a',activity_type:'course',funding:'גפן + רמי שני',price:10000,sessions:10,course_hourly_rate:null};
  const paid={activityRowId:'a',gefenFunding:false,fundingSourceId:'r',fundingAmount:5000,billedAmount:5000,blockedReason:'חסרים מועדי מפגשים מתוכננים'};
  const gefen={activityRowId:'a',gefenFunding:true,fundingSourceId:'g',fundingAmount:5000,billedAmount:0,blockedReason:'חסר מחיר שעתי'};
- assert.deepEqual(financeBillingMissingReasons(base,[paid,gefen]),['מחיר שעתי לגפ״ן']);
+ assert.deepEqual(financeBillingMissingReasons(base,[paid,gefen]),['לאישור — 333.33 ₪ לשעה לפי 5,000 ₪ בחלק גפ״ן בלבד / 15 שעות']);
  assert.deepEqual(financeBillingMissingReasons(base,[paid,gefen],'manual'),[]);
  assert.deepEqual(financeBillingMissingReasons({...base,status:'נמחק'},[gefen]),[]);
  assert.deepEqual(financeBillingMissingReasons(base,[paid,{...gefen,billedAmount:5000}]),[]);
