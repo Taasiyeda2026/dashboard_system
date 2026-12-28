@@ -7,7 +7,7 @@ import { instructorAttendanceError } from '../attendance/src/services/instructor
 
 const read = (path) => readFile(new URL(`../${path}`, import.meta.url), 'utf8');
 
-test('merge never carries kilometers or minutes on same-institution between legs', () => {
+test('merge keeps the waiting gap and drops kilometers on same-institution between legs', () => {
   const preview = {
     kind: 'between', from: 'א', to: 'א', sameLocation: true, gapMinutes: 40, contextFingerprint: 'fp1',
   };
@@ -17,7 +17,7 @@ test('merge never carries kilometers or minutes on same-institution between legs
   };
   const merged = mergeDailyTravelLegValues(preview, saved);
   assert.equal(merged.kilometers, 0);
-  assert.equal(merged.minutes, 0);
+  assert.equal(merged.minutes, 40);
   assert.equal(mergeDailyTravelLegValues(preview, null).kilometers, 0);
   assert.equal(
     mergeDailyTravelLegValues(
@@ -44,14 +44,14 @@ test('list merge rematches saved legs by route when preview order changes', () =
   assert.equal(merged[1].minutes, 50);
 });
 
-test('summarize ignores stale kilometers and minutes on same-institution legs', () => {
+test('summarize counts same-institution waiting minutes and ignores stale kilometers', () => {
   const legs = [
     { kind: 'outbound', minutes: 60, kilometers: 31, mode: 'car' },
     { kind: 'between', gapMinutes: 40, minutes: 40, kilometers: 8, sameLocation: true, mode: 'car' },
     { kind: 'return', minutes: 70, kilometers: 31, mode: 'car' },
   ];
   assert.deepEqual(summarizeDailyTravel(legs), {
-    complete: true, kilometers: 62, cancellationMinutes: 40,
+    complete: true, kilometers: 62, cancellationMinutes: 80,
   });
 });
 

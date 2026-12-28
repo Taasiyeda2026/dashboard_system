@@ -227,7 +227,7 @@ export function exportMonthToExcel(records, instructor, year, month, dailyTravel
             leg?.kind==='return' ? 'נסיעה אחרונה' : 'ללא נסיעה',
       'מוצא': leg?.from || '',
       'יעד': leg?.to || '',
-      'זמן נסיעה (דקות)': isSameInstitutionLeg(leg) ? 0 : (leg?.minutes ?? ''),
+      'זמן נסיעה (דקות)': isSameInstitutionLeg(leg) ? (leg?.gapMinutes ?? leg?.minutes ?? 0) : (leg?.minutes ?? ''),
       'קילומטרים': isSameInstitutionLeg(leg) ? 0 : (leg?.kilometers ?? ''),
       'אמצעי נסיעה': isSameInstitutionLeg(leg) ? '—' : leg?.mode==='public_transport'?'תחבורה ציבורית':'רכב',
       'עלות תחבורה ציבורית (₪)': leg?.mode==='public_transport' && !isSameInstitutionLeg(leg)?(Number(leg.transportCost)||0):0,

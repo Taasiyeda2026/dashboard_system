@@ -3,8 +3,8 @@
  * The first and last legs have a 45-minute deductible. Every transfer between
  * activities at different institutions is payable from its first minute. No leg is
  * ever duplicated. Consecutive activities at the same institution form one work
- * sequence: the gap between them is not travel, so it carries no time
- * cancellation, kilometers or fare.
+ * sequence for travel only: the gap carries no kilometers or fare. A gap after
+ * paid work hours is waiting time and is payable under the existing rules.
  */
 export const DAILY_TRAVEL_DEDUCTIBLE_MINUTES = 45;
 export const DAILY_TRAVEL_LEG_KINDS = Object.freeze(['outbound', 'between', 'return']);
@@ -18,7 +18,6 @@ export function dailyTravelCancellationMinutes(legs = []) {
   let total = 0;
   for (const leg of legs) {
     if (!DAILY_TRAVEL_LEG_KINDS.includes(leg.kind)) return null;
-    if (isSameInstitutionLeg(leg)) continue;
     const value = leg.kind === 'between' ? leg.gapMinutes : leg.minutes;
     if (value == null || value === '') return null;
     const minutes = Number(value);
