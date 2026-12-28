@@ -2386,3 +2386,8 @@ dialog.gt-work-dialog::backdrop {
 .gt [data-legend] .gt-ministry-number-grid button[data-tone="missing"] { background:#fce7e7; color:#9b2525; border-color:#e2a1a1; }
 .gt [data-legend] .gt-ministry-number-grid button[data-tone="optional"] { background:var(--gt-muted); color:var(--gt-text); }
 .gt [data-legend] .gt-ministry-number-grid button:focus-visible { outline:2px solid var(--gt-accent); outline-offset:2px; }
+
+.gt .gt-row-completion { display:flex; align-items:center; justify-content:center; gap:4px; }
+.gt .gt-row-completion .gt-portal-done { flex:0 0 26px; min-width:0; width:26px; height:28px; padding:0; display:inline-flex; justify-content:center; align-items:center; border:1px solid var(--gt-border); border-radius:5px; background:transparent; color:var(--gt-text); opacity:.55; font-weight:bold; }
+.gt .gt-row-completion .gt-portal-done[aria-pressed="true"] { color:#fff; background:#087c96; border-color:#087c96; opacity:1; }
+.gt .gt-row-completion .gt-portal-done:focus-visible { outline:2px solid var(--gt-accent); outline-offset:2px; }
