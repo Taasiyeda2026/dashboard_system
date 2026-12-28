@@ -62,12 +62,16 @@ type TravelPair = {
   destination_key: string;
   origin_entity_key: string;
   destination_entity_key: string;
+  origin_name?: string;
+  destination_name?: string;
 };
 
 type FailureRow = {
   entity_type: string;
   entity_id: string;
   reason: string;
+  origin_name?: string;
+  destination_name?: string;
 };
 
 type BuildCursor = {
@@ -332,7 +336,8 @@ function buildInstructorSchoolPairs(instructors: InstructorRow[], schools: Schoo
         origin_key: cacheKey(originAddress),
         destination_key: cacheKey(destinationAddress),
         origin_entity_key: originEntityKey,
-        destination_entity_key: school.entity_key || schoolEntityKey(school)
+        destination_entity_key: school.entity_key || schoolEntityKey(school),
+        destination_name: text(school.school_name)
       });
     }
   }
@@ -396,7 +401,9 @@ function buildSchoolSchoolPairs(schools: SchoolRow[]): TravelPair[] {
           origin_key: cacheKey(originAddress),
           destination_key: cacheKey(destinationAddress),
           origin_entity_key: originEntity,
-          destination_entity_key: destinationEntity
+          destination_entity_key: destinationEntity,
+          origin_name: text(origin.school_name),
+          destination_name: text(destination.school_name)
         });
       }
     }
@@ -408,7 +415,9 @@ function failureForPair(pair: TravelPair, reason: string): FailureRow {
   return {
     entity_type: pair.pair_kind,
     entity_id: `${pair.origin_entity_key}->${pair.destination_entity_key}`,
-    reason
+    reason,
+    ...(pair.origin_name ? { origin_name: pair.origin_name } : {}),
+    ...(pair.destination_name ? { destination_name: pair.destination_name } : {})
   };
 }
 
@@ -2119,13 +2128,17 @@ async function runBuildCache(db: DbClient, key: string, payload: Record<string, 
   });
   const dbError = outcomes.find((outcome) => outcome && typeof outcome === 'object' && 'dbError' in outcome && outcome.dbError)?.dbError || null;
 
-  for (const outcome of outcomes) {
+  for (const [index, outcome] of outcomes.entries()) {
     if (!outcome || typeof outcome !== 'object' || !('dbError' in outcome)) {
       stats.failed_count += 1;
       stats.processed_count += 1;
+      if (slice[index]) stats.failures.push(failureForPair(slice[index], 'route_service_unavailable'));
       continue;
     }
-    if (outcome.dbError) continue;
+    if (outcome.dbError) {
+      if (slice[index]) stats.failures.push(failureForPair(slice[index], 'route_database_failed'));
+      continue;
+    }
     stats.processed_count += 1;
     if (outcome.inserted) stats.inserted_count += 1;
     else if (outcome.renewed) stats.renewed_count += 1;

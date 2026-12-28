@@ -265,3 +265,77 @@ test('approved point read failure and Google quota stop without writing routes',
   assert.equal((await quota.run()).error, 'route_provider_rate_limited');
   assert.equal(quota.writes.length, 0);
 });
+
+test('route failures identify each route by name and explain the reason', async () => {
+  const { distanceBuildFailureDetails } = await import('../frontend/src/screens/course-scheduling-distance-build.js');
+  const f = fixture({ approved: [], officialUnavailable: true });
+  const result = await f.run();
+  assert.equal(result.failures[0].origin_name, 'Alpha');
+  assert.equal(result.failures[0].destination_name, 'Beta');
+
+  const data = {
+    instructors: [{ emp_id: 9, full_name: 'Instructor Nine' }],
+    schoolLocations: schools
+  };
+  const failures = [
+    ...result.failures,
+    { entity_type: 'instructor_school', entity_id: 'instructor:9->school_id:2', reason: 'route_not_found' },
+    { entity_type: 'school_school', entity_id: 'school_id:2->school_id:1', reason: 'location_review_required' }
+  ];
+  const details = distanceBuildFailureDetails(failures, data);
+  assert.deepEqual(details, [
+    { route: 'מוצא: Alpha (Town) · יעד: Beta (Town)', reason: 'שירות המפות החזיר מרחק אפס בין שני מקומות שונים. המסלול לא נשמר.' },
+    { route: 'מוצא: Instructor Nine · יעד: Beta (Town)', reason: 'לא נמצא מסלול עבור אחת הכתובות. בדקו את הכתובת במקור הנתונים.' },
+    { route: 'מוצא: Beta (Town) · יעד: Alpha (Town)', reason: 'המסלול חסום עד לבדיקת מיקומי המוצא והיעד.' }
+  ]);
+  assert.equal(distanceBuildFailureDetails(result.failures)[0].route, 'מוצא: Alpha · יעד: Beta');
+
+  const screen = fs.readFileSync(new URL('../frontend/src/screens/course-scheduling.js', import.meta.url), 'utf8');
+  const start = screen.indexOf('  const doneMessage = text(state.courseSchedulingDistanceDoneMessage);');
+  const end = screen.indexOf('  const actionRequiredCount =', start);
+  const renderStart = screen.indexOf('${routeFailures.length ?', end);
+  const renderEnd = screen.indexOf('\n', renderStart);
+  assert.ok(start >= 0 && end > start && renderStart > end);
+  const { escapeHtml } = await import('../frontend/src/screens/shared/html.js');
+  const render = vm.runInNewContext(
+    `(function(state, data) { ${screen.slice(start, end)} return \`${screen.slice(renderStart, renderEnd)}\`; })`,
+    { text: contract.text, distanceBuildFailureDetails, escapeHtml }
+  );
+  const html = render({
+    courseSchedulingDistanceDoneMessage: 'נותרו 3 מסלולים לעדכון',
+    courseSchedulingDistanceStats: { failures }
+  }, data);
+  for (const detail of details) {
+    assert.ok(html.includes(escapeHtml(detail.route)));
+    assert.ok(html.includes(escapeHtml(detail.reason)));
+  }
+  const escaped = render({
+    courseSchedulingDistanceDoneMessage: 'נותרו מסלולים',
+    courseSchedulingDistanceStats: { failures: [{ entity_id: 'school_id:7->school_id:8', origin_name: '<script>', destination_name: 'B', reason: 'route_not_found' }] }
+  }, {});
+  assert.ok(escaped.includes('&lt;script&gt;'));
+  assert.ok(!escaped.includes('<script>'));
+});
+
+test('database and quota failures retain the affected route and translated reason', async () => {
+  const { runDistanceBuildLoop } = await import('../frontend/src/screens/course-scheduling-distance-build.js');
+  const f = fixture({ failTable: 'scheduling_route_approved_points' });
+  const result = await f.run();
+  assert.equal(result.failures.length, 1);
+  assert.equal(result.failures[0].entity_id, 'school_id:1->school_id:2');
+  assert.equal(result.failures[0].reason, 'route_database_failed');
+
+  const quota = fixture({ quota: true });
+  const quotaResult = await quota.run();
+  await assert.rejects(
+    runDistanceBuildLoop({
+      invoke: async () => ({ data: null, error: { message: 'Edge Function returned a non-2xx status code', context: Response.json(quotaResult, { status: 429 }) } })
+    }),
+    (error) => {
+      assert.equal(error.code, 'route_provider_rate_limited');
+      assert.equal(error.stats.failures[0].entity_id, 'school_id:1->school_id:2');
+      assert.equal(error.stats.failures[0].reason, 'route_provider_rate_limited');
+      return true;
+    }
+  );
+});

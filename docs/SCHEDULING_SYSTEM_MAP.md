@@ -348,7 +348,9 @@ high-accuracy Ministry of Education coordinates from data.gov.il, matched by
 `schools.semel_mosad`. These are temporary calculation inputs and are not saved
 as approved points. `scheduling_route_location_hints` remain planning-only.
 If the result is still an unusable zero, the pair is reported as
-`unverified_zero_route` and is not written. Verified shared-campus zero routes
+`unverified_zero_route` and is not written.
+The maintenance screen lists each failed route by its origin and destination
+names together with the Hebrew failure reason. Verified shared-campus zero routes
 retain their existing behavior. Regression coverage:
 `tests/scheduling-base-route-approved-update.test.mjs`.
 
