@@ -2142,7 +2142,7 @@ export function buildCorrectedAttendanceWorkbook(comparisons, dashboardRows = []
       txt(report.emp_id),txt(report.travel_date),
       isSameInstitutionLeg(leg)?'רצף באותו מוסד':leg?.kind==='outbound'?'נסיעה ראשונה':leg?.kind==='return'?'נסיעה אחרונה':leg?.kind==='between'?'בין פעילויות':'ללא נסיעה',
       txt(leg?.from),txt(leg?.to),
-      isSameInstitutionLeg(leg)?0:(leg?.minutes ?? ''),isSameInstitutionLeg(leg)?0:(leg?.kilometers ?? ''),
+      isSameInstitutionLeg(leg)?(leg?.gapMinutes ?? leg?.minutes ?? 0):(leg?.minutes ?? ''),isSameInstitutionLeg(leg)?0:(leg?.kilometers ?? ''),
       isSameInstitutionLeg(leg)?'—':leg?.mode==='public_transport'?'תחבורה ציבורית':'רכב',
       leg?.mode==='public_transport'&&!isSameInstitutionLeg(leg)?(Number(leg.transportCost)||0):0,
       report.cancellation_minutes ?? '',
@@ -2936,7 +2936,7 @@ export function resultsHtml(result, month = '', options = {}) {
         '<button type="button" class="ds-btn ds-btn--sm" data-daily-travel-review="correct" data-daily-travel-employee="'+escapeHtml(employeeId)+'" data-daily-travel-date="'+escapeHtml(date)+'">תיקון ואישור</button>'
       : '';
     const legRows = Array.isArray(record.legs) ? record.legs.map(leg => isSameInstitutionLeg(leg)
-      ? '<tr class="attendance-control__legs-sequence"><td colspan="4"><strong>רצף באותו מוסד</strong> · '+shown(leg.to || leg.from)+'</td></tr>'
+      ? '<tr class="attendance-control__legs-sequence"><td colspan="4"><strong>רצף באותו מוסד</strong> · '+shown(leg.to || leg.from)+(Number(leg.gapMinutes ?? leg.minutes)>0?' · '+shown(leg.gapMinutes ?? leg.minutes)+' דקות':'')+'</td></tr>'
       : '<tr><td>'+shown(leg.from)+' ← '+shown(leg.to)+'</td><td>'+shown(leg.minutes)+' דקות</td><td>'+shown(leg.kilometers)+' ק״מ</td><td>'+(leg.mode==='public_transport'?'תחבורה ציבורית · ₪'+shown(leg.transportCost||0):'רכב')+'</td></tr>').join('') : '';
     const resolved = ['approved','corrected'].includes(record.review_status);
     const summaryKm = resolved ? optionalNumber(record.approved_km) : km;
