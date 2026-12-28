@@ -167,7 +167,20 @@ test('112 official screenshots: six chapters, 40 required questions and five man
   assert.match(html, /<select data-ministry-field="answer">.*יזמות טכנולוגית/);
   assert.match(html, /type="checkbox" data-ministry-field="answer" value="כן"/);
   assert.match(html, /type="radio" name="gt-answer-112\.2"/);
-  assert.match(legend(entries({},112),112,String), /שאלות כלליות · 0\/10/);
+  const nav = legend(entries({},112),112,String);
+  assert.match(nav, /מולאו 0\/40 · אושרו 0/);
+  assert.match(nav, /class="gt-ministry-number-grid"/);
+  assert.deepEqual([...nav.matchAll(/data-jump="112\.(\d+)"[^>]*>(\d+)<\/button>/g)].map(m=>[+m[1],+m[2]]), Array.from({length:42},(_,i)=>[i+1,i+1]));
+  assert.match(nav, /data-jump="112\.8" data-state="מסמך חסר" data-tone="partial"/);
+  assert.match(nav, /data-jump="112\.11" data-state="רשות" data-tone="optional"/);
+  assert.match(nav, /data-jump="112\.42" data-state="חסרה" data-tone="missing"/);
+  const states = [
+    {...entries({},112)[0],answer:'יזמות טכנולוגית',gap:'',approved:false},
+    {...entries({},112)[1],answer:'כן',gap:'',approved:true}
+  ];
+  const completed = legend(states,112,String);
+  assert.match(completed, /data-jump="112\.1" data-state="מלאה" data-tone="complete"/);
+  assert.match(completed, /data-jump="112\.2" data-state="מאושרת" data-tone="approved"/);
 });
 
 test('112 checkbox and radio changes preserve other stored answers', () => {

@@ -4,11 +4,12 @@ export function legend(qs, code, esc) {
   const { total, approved, missing } = progress(qs);
   return `<strong>מולאו ${total-missing}/${total} · אושרו ${approved}</strong>
     <progress value="${total-missing}" max="${total || 1}" aria-label="שאלות מלאות"></progress>
-    ${qs.map((q, i) => {
+    <div class="gt-ministry-number-grid">${qs.map(q => {
       const status = questionState(q, code === 'stem');
-      const chapter = [105, 112, 114].includes(+code) && (i === 0 || qs[i-1].chapter !== q.chapter) ? `<strong class="gt-ministry-chapter-nav">${esc(q.chapter)} · ${qs.filter(item => item.chapter === q.chapter && (item.required || item.conditionalRequired) && !item.gap).length}/${qs.filter(item => item.chapter === q.chapter && (item.required || item.conditionalRequired)).length}</strong>` : '';
-      return `${chapter}<button type="button" data-jump="${esc(q.id)}" data-state="${status}" title="${esc(q.label)}"><span>${q.number}. ${esc(q.label)}</span><small>${status}</small></button>`;
-    }).join('')}`;
+      const tone = status === 'מאושרת' ? 'approved' : status === 'מלאה' ? 'complete' : status === 'מסמך חסר' || status === 'חלקית' ? 'partial' : status === 'חסרה' ? 'missing' : 'optional';
+      return `<button type="button" data-jump="${esc(q.id)}" data-state="${esc(status)}" data-tone="${tone}" title="${esc(q.number + '. ' + q.label + ' · ' + status)}" aria-label="${esc(q.number + '. ' + q.label + ' · ' + status)}">${esc(q.number)}</button>`;
+    }).join('')}</div>`;
+
 }
 const rules = {
   105: 'מפתחים ומפעילים • שנתיים ניסיון לכל תפקיד. עורך תוכן מדעי • תואר שני רלוונטי וחמש שנות ניסיון. מפתח • תואר שני רלוונטי או ראשון רלוונטי ושני בהוראה בתחום. מפעיל ביסודי ובחטיבה • שנה ב׳ לפחות בתחום מתאים. בחטיבה העליונה ולצוותים • תואר ראשון מתאים. שלוש המלצות מארבע השנים האחרונות.',
