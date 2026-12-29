@@ -199,7 +199,7 @@ test('each manager sees only their own pending sent requests and actual reviewer
 });
 test('non-reviewer with legacy flag gets requester-only approval data, not other users',async()=>{
  const source=await readFile(API_FILE,'utf8');
- const scope=source.slice(source.indexOf('  editRequests: async () => {'),source.indexOf('  editRequestsBadgeCounts: async () => {'));
+ const scope=source.slice(source.indexOf('  editRequests: async ({ signal = null } = {}) => {'),source.indexOf('  editRequestsBadgeCounts: async () => {'));
  assert.match(scope,/const canReview = canReviewEditRequestsUser\(\)\s*&& \(role === 'admin' \|\| role === 'operation_manager'\)/);
  assert.match(scope,/requested_by_user_id/);
  const status=await readFile(EDIT_REQUESTS_FILE,'utf8');
@@ -208,7 +208,7 @@ test('non-reviewer with legacy flag gets requester-only approval data, not other
 
 test('approval list batches 298 activity lookups and preserves request context', async () => {
   const source = await readFile(API_FILE, 'utf8');
-  const start = source.indexOf('  editRequests: async () => {');
+  const start = source.indexOf('  editRequests: async ({ signal = null } = {}) => {');
   const end = source.indexOf('  editRequestsBadgeCounts: async () => {', start);
   const code = source.slice(start, end).trim().replace(/,$/, '');
   const rows = Array.from({ length: 298 }, (_, index) => ({
