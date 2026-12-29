@@ -46,7 +46,7 @@ test('batch loader selects minimal report fields, strips feedback secrets and re
   assert.ok(result.a.errors.includes('cancellations'));
   assert.equal(result.a.feedback.needsAttention, true);
   assert.equal(JSON.stringify(result).includes('PRIVATE'), false);
-  assert.equal(client.calls.find((c) => c.name === 'get_payroll_attendance_records').select.includes('expenses'), false);
+  assert.equal(client.calls.find((c) => c.name === 'get_payroll_attendance_records_for_activity_rows').select.includes('expenses'), false);
   assert.equal(client.calls.filter((c) => c.name === 'activity_completion_approval_uploads').length, 1);
 });
 
@@ -125,7 +125,10 @@ test('source requests are bounded batches rather than one request per activity',
   await loadActivityManagement(rows, { client, user: { role: 'admin' }, state: { routes: [] }, waitForSession: async () => {}, groupsLoader: async () => [], assignmentsLoader: async () => [], staffLoader: async () => [] });
   assert.ok(client.calls.length < rows.length / 5);
   assert.ok(client.calls.filter((call) => call.in).every((call) => call.in.ids.length <= 60));
-  assert.equal(client.calls.find((call) => call.name === 'get_payroll_attendance_records').args.p_employee_ids, null, 'historical instructors are not excluded by the current assignment');
+  const attendanceCall = client.calls.find((call) => call.name === 'get_payroll_attendance_records_for_activity_rows');
+  assert.ok(attendanceCall, 'attendance evidence is requested by activity row');
+  assert.equal(attendanceCall.args.p_employee_ids, undefined, 'historical instructors are not excluded by the current assignment');
+  assert.ok(Array.isArray(attendanceCall.args.p_row_ids) && attendanceCall.args.p_row_ids.length > 0);
 });
 
 test('a cancelled future date is never the next meeting or an active future meeting', () => {
@@ -214,13 +217,13 @@ test('invalid linked numeric identity or source date makes missing count unknown
 
 test('loader filters exact linked membership in batches and only full-scope roles may claim completeness', async () => {
   const source = linkedRecord('bundle', [member('a', 42, 1)]);
-  const client = mockClient({ get_payroll_attendance_records: [source] });
+  const client = mockClient({ get_payroll_attendance_records_for_activity_rows: [source] });
   const result = await loadActivityManagement([row], testOptions(client));
-  const call = client.calls.find((c) => c.name === 'get_payroll_attendance_records');
-  assert.deepEqual(call.overlaps, { column: 'linked_activity_row_ids', ids: ['a'] });
-  assert.equal(call.args.p_employee_ids, null);
-  assert.equal(call.args.p_from_date, null, 'historical reports before the current timetable remain visible');
-  assert.equal(call.args.p_to_date, null);
+  const call = client.calls.find((c) => c.name === 'get_payroll_attendance_records_for_activity_rows');
+  assert.deepEqual(call.args.p_row_ids, ['a']);
+  assert.equal(call.args.p_employee_ids, undefined, 'historical instructors are not excluded by the current assignment');
+  assert.equal(call.args.p_from_date, undefined, 'historical reports before the current timetable remain visible');
+  assert.equal(call.args.p_to_date, undefined);
   assert.ok(call.select.includes('linked_activity_meetings'));
   assert.equal(result.a.attendanceComplete, true);
   assert.equal(result.a.attendance.length, 1);
@@ -232,8 +235,8 @@ test('loader filters exact linked membership in batches and only full-scope role
 
 test('missing or denied membership projection must not be converted to a complete zero report count', async () => {
   for (const client of [
-    mockClient({ get_payroll_attendance_records: [{ activity_row_id: 'a', session_number: '1' }] }),
-    mockClient({}, { get_payroll_attendance_records: { message: 'denied' } })
+    mockClient({ get_payroll_attendance_records_for_activity_rows: [{ activity_row_id: 'a', session_number: '1' }] }),
+    mockClient({}, { get_payroll_attendance_records_for_activity_rows: { message: 'denied' } })
   ]) {
     const result = await loadActivityManagement([row], testOptions(client));
     assert.equal(result.a.attendanceAvailable, false);

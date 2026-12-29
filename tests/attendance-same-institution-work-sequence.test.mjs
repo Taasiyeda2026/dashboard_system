@@ -564,11 +564,10 @@ test('15. no later migration redefines the functions this migration owns, except
   assert.ok(owned.length >= 1, 'migration defines the calculation functions');
   assert.match(readRepoFile(WAITING_MIGRATION), /av2_save_daily_travel/);
   assert.match(readRepoFile(WAITING_MIGRATION), /av2_preview_daily_travel/);
-  const knownHistoricalOrdering = new Map([
-    ['20261204000000_fix_activities_manager_attendance_review.sql',
-      new Set(['public.av2_review_daily_travel', 'public.av2_list_daily_travel_for_review'])],
-  ]);
-  assert.match(readRepoFile('docs/attendance-migration-order-hazard.md'), /20261204000000_fix_activities_manager_attendance_review/);
+  const knownHistoricalOrdering = new Map();
+  assert.match(readRepoFile('docs/attendance-migration-order-hazard.md'), /20261203092420_fix_activities_manager_attendance_review/);
+  assert.ok(files.includes('20261203092420_fix_activities_manager_attendance_review.sql'));
+  assert.ok(!files.includes('20261204000000_fix_activities_manager_attendance_review.sql'));
   for (const file of files.filter((name) => name > own)) {
     const text = readFileSync(new URL(file, dir), 'utf8').toLowerCase();
     const allowed = knownHistoricalOrdering.get(file) || new Set();

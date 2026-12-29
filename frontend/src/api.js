@@ -7951,6 +7951,8 @@ export const api = {
     // Coverage remains readable from scheduling_travel_cache; missing routes stay visible
     // until an explicit maintenance/payroll action fills them.
     void skipRouteBuild;
+    const role = typeof state !== 'undefined' ? String(state?.user?.role || '').trim() : '';
+    if (['activities_manager', 'manager', 'instructor_manager'].includes(role)) compactScope = true;
     const activitySelect = `${ACTIVITY_OPERATIONS_COLUMNS},authority_id,activity_no`;
     const [regular, summer, school2027, contactsResult, usersResult, catalog, proposalGroupAliases, trainingScheduleResult] = await Promise.all([
       readAllActivitiesRowsSupabase({ activityPeriod: ACTIVITY_SEASON_REGULAR, select: activitySelect, startDate: fromDate, endDate: toDate, employeeIds: compactScope ? ids : [] }),
@@ -7975,7 +7977,6 @@ export const api = {
       p_from_date: fromDate,
       p_to_date: toDate
     };
-    const role = typeof state !== 'undefined' ? String(state?.user?.role || '').trim() : '';
     const needsScopedReviewExtras = Boolean(
       typeof state !== 'undefined'
       && state?.user

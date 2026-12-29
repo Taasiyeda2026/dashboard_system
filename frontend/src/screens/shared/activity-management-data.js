@@ -166,12 +166,22 @@ export async function loadActivityManagement(rows, { user, api, state, client = 
   if (['admin', 'operation_manager'].includes(role)) read('history', () => chunked(ids, (chunk) => pages(() => client.from('course_meeting_instructor_history').select('activity_id,meeting_date,instructor_name,recorded_at').in('activity_id', chunk).order('recorded_at').order('id'))));
   const employeeIds = [...new Set(rows.flatMap((r) => [r.emp_id, r.emp_id_2]).map(Number).filter((n) => Number.isSafeInteger(n) && n > 0))];
   if (hasPermission(user, 'view_attendance_control')) read('attendance', async () => {
-    const records = await chunked(ids, (chunk) => pages(() => client.rpc('get_payroll_attendance_records', {
-      // Exact activity identity scopes the read. Current planning dates may have
-      // changed since earlier meetings were reported.
-      p_employee_ids: null, p_from_date: null, p_to_date: null
-    }).select('record_id,employee_id,attendance_date,activity_type,generation_kind,linked_activity_meetings,linked_activity_row_ids')
-      .overlaps('linked_activity_row_ids', chunk).order('record_id')));
+    const records = await chunked(ids, async (chunk) => {
+      const scoped = client.rpc('get_payroll_attendance_records_for_activity_rows', { p_row_ids: chunk })
+        .select('record_id,employee_id,attendance_date,activity_type,generation_kind,linked_activity_meetings,linked_activity_row_ids')
+        .order('record_id');
+      try {
+        return await pages(() => scoped);
+      } catch (error) {
+        if (!/get_payroll_attendance_records_for_activity_rows|PGRST202|42883/i.test(String(error?.message || error?.code || ''))) throw error;
+        // Exact activity identity scopes the read. Current planning dates may have
+        // changed since earlier meetings were reported.
+        return pages(() => client.rpc('get_payroll_attendance_records', {
+          p_employee_ids: null, p_from_date: null, p_to_date: null
+        }).select('record_id,employee_id,attendance_date,activity_type,generation_kind,linked_activity_meetings,linked_activity_row_ids')
+          .overlaps('linked_activity_row_ids', chunk).order('record_id'));
+      }
+    });
     if (records.some((record) => !Array.isArray(record.linked_activity_meetings)
       || !Array.isArray(record.linked_activity_row_ids))) throw new Error('attendance_membership_projection_unavailable');
     sources.attendanceComplete = canUseMissingReportsFilter(user);
