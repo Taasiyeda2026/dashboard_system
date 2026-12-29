@@ -897,12 +897,14 @@ async function openEmployeeAttendance(host, empId, roster, context, onWrite, rev
 
 async function bindEmbeddedAttendance(report, roster, context, onWrite, employeeId, reviewFilter) {
   let snapshot = null;
-  try {
-    if (employeeId && typeof api.managerAttendanceReviewSnapshot === 'function') {
+  if (employeeId && typeof api.managerAttendanceReviewSnapshot === 'function') {
+    try {
       snapshot = await api.managerAttendanceReviewSnapshot({ employeeId, monthKey: context.ym });
+    } catch (error) {
+      const failure = new Error(error?.message || 'טעינת דוח הנוכחות נכשלה. יש לנסות שוב.');
+      failure.cause = error;
+      throw failure;
     }
-  } catch (error) {
-    console.warn('[manager-attendance] snapshot load failed; falling back to scoped reads', error);
   }
   if (!report.isConnected) return;
 

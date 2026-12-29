@@ -3703,7 +3703,16 @@ export function bindAttendanceControl(root, { api, state = {}, standalone = fals
       const selectedTeam = teamInput.value;
       const selectedInstructor = txt(instructorInput?.value);
       const { fromDate, toDate } = attendanceMonthDateRange(month);
-      const records = await api.attendanceControlRecords({ fromDate, toDate, force });
+      const selectedInstructorId = txt(instructorInput?.value || initialTarget?.employeeId);
+      const rosterEmployeeIds = (Array.isArray(employees) ? employees : [])
+        .map((row) => txt(row.employeeId || row.EmployeeId || row.ID))
+        .filter(Boolean);
+      const records = await api.attendanceControlRecords({
+        employeeIds: selectedInstructorId ? [selectedInstructorId] : rosterEmployeeIds,
+        fromDate,
+        toDate,
+        force
+      });
       const attendanceRows = filterAttendanceControlScopeRows(
         filterAttendanceRowsByMonth(normalizeAttendanceApiRows(records)
           .filter(attendanceIsReviewRecord), month),

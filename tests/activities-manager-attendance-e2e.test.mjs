@@ -28,7 +28,7 @@ test('activities_manager attendance review regression contracts (RC1-RC7)', asyn
     readFile(path.join(ROOT_DIR, 'frontend/src/payroll-attendance-v2-bridge.js'), 'utf8'),
     readFile(path.join(ROOT_DIR, 'frontend/src/api.js'), 'utf8'),
     readFile(path.join(ROOT_DIR, 'frontend/src/screens/attendance-control.js'), 'utf8'),
-    readFile(path.join(ROOT_DIR, 'supabase/migrations/20261204000000_fix_activities_manager_attendance_review.sql'), 'utf8'),
+    readFile(path.join(ROOT_DIR, 'supabase/migrations/20261203092420_fix_activities_manager_attendance_review.sql'), 'utf8'),
     readFile(path.join(ROOT_DIR, 'frontend/src/manager-board-runtime.js'), 'utf8'),
     readFile(path.join(ROOT_DIR, 'frontend/src/manager-board-workspace-runtime.js'), 'utf8')
   ]);
@@ -643,6 +643,18 @@ test('activities_manager full real-browser E2E under strict RLS constraints', { 
               .filter((e) => ownEmpIds.has(String(e.emp_id)) && reqIds.includes(String(e.emp_id)) && e.expense_date >= fromD && e.expense_date <= toD)
               .map((e) => ({ ...e, total_expenses: e.approved_amount ?? e.amount })),
             attendance_identities: teamEmployees.map((e) => ({ emp_id: e.emp_id, full_name: e.full_name, active: e.active }))
+          }
+        };
+      }
+      case 'get_attendance_review_bundle': {
+        const records = await handleRpc('get_attendance_review_records', args);
+        const travel = await handleRpc('get_payroll_attendance_travel_compensations', args);
+        const locations = await handleRpc('get_payroll_attendance_location_contexts', args);
+        return {
+          data: {
+            records: records.data || [],
+            travel_compensations: travel.data || [],
+            locations: locations.data || []
           }
         };
       }
