@@ -98,14 +98,44 @@
     }
 
     const key = requestKey(namespace, method, url, headers);
-    let requestPromise = inflight.get(key);
-    if (!requestPromise) {
-      requestPromise = nativeFetch(input, init)
-        .finally(() => inflight.delete(key));
-      inflight.set(key, requestPromise);
+    const signal = init?.signal || null;
+    let shared = inflight.get(key);
+    if (!shared) {
+      // The shared request has its own controller, so one caller's abort
+      // cannot fail the others. It stops only when every caller has left.
+      const controller = signal && typeof AbortController === 'function' ? new AbortController() : null;
+      shared = { controller, waiting: 0, pinned: !controller };
+      const entry = shared;
+      entry.promise = nativeFetch(input, controller ? { ...init, signal: controller.signal } : init)
+        .finally(() => { if (inflight.get(key) === entry) inflight.delete(key); });
+      inflight.set(key, entry);
     }
 
-    const response = await requestPromise;
-    return response.clone();
+    if (!signal) {
+      shared.pinned = true;
+      return (await shared.promise).clone();
+    }
+
+    const entry = shared;
+    entry.waiting += 1;
+    let onAbort;
+    const aborted = new Promise((_, reject) => {
+      onAbort = () => {
+        entry.waiting -= 1;
+        if (!entry.waiting && !entry.pinned) {
+          if (inflight.get(key) === entry) inflight.delete(key);
+          entry.controller.abort();
+        }
+        reject(signal.reason || new DOMException('Aborted', 'AbortError'));
+      };
+      signal.addEventListener('abort', onAbort, { once: true });
+    });
+    try {
+      const response = await Promise.race([entry.promise, aborted]);
+      entry.pinned = true;
+      return response.clone();
+    } finally {
+      signal.removeEventListener('abort', onAbort);
+    }
   };
 })();

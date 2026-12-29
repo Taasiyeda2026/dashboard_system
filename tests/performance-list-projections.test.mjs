@@ -40,7 +40,7 @@ test('end-dates projection excludes meeting-date payload', () => {
 });
 
 test('week and month load by date range with calendar projection', () => {
-  assert.match(apiSource, /selectActivitiesByDateRangeFromSupabase\(\{ startDate, endDate, select: ACTIVITY_CALENDAR_COLUMNS \}\)/);
+  assert.match(apiSource, /selectActivitiesByDateRangeFromSupabase\(\{ startDate, endDate, select: ACTIVITY_CALENDAR_COLUMNS(, signal)? \}\)/);
   assert.match(apiSource, /selectActivitiesByDateRangeFromSupabase\(\{[\s\S]*?select: ACTIVITY_CALENDAR_COLUMNS/);
 });
 

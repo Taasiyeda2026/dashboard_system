@@ -79,6 +79,18 @@ import { bindCoordinationActivityModal, bindCoordinationWorkspace, coordinationD
 const taasiyedaLogoSrc = new URL('../../assets/logo1.png', import.meta.url).href;
 
 const inflightActivityDetailRequests = new Map();
+
+// Repeated clicks on the same activity while it is still opening share one open.
+let pendingActivityDetailOpen = null;
+function coalesceActivityDetailOpen(key, open) {
+  if (pendingActivityDetailOpen?.key === key) return pendingActivityDetailOpen.promise;
+  const entry = { key };
+  entry.promise = open().finally(() => {
+    if (pendingActivityDetailOpen === entry) pendingActivityDetailOpen = null;
+  });
+  pendingActivityDetailOpen = entry;
+  return entry.promise;
+}
 let activitiesLoadGeneration = 0;
 const RESOLVED_CONTACT_FIELDS = [
   'resolved_school_2027_contact',
@@ -2993,7 +3005,12 @@ export const activitiesScreen = {
       });
     }
 
-    async function openActivityDetail(summaryRow) {
+    function openActivityDetail(summaryRow) {
+      if (!summaryRow || !ui) return Promise.resolve();
+      return coalesceActivityDetailOpen(activityDetailCacheKey(summaryRow), () => loadAndOpenActivityDetail(summaryRow));
+    }
+
+    async function loadAndOpenActivityDetail(summaryRow) {
       if (!summaryRow || !ui) return;
       // Ensure school/authority catalog is loaded (deduped, cached) before building settings.
       // Resolves instantly after the first load; drawer school/authority lists are always full.
@@ -3152,7 +3169,7 @@ export const activitiesScreen = {
       };
       reconcileNow();
       if (state.activityCoordinationTimer) clearInterval(state.activityCoordinationTimer);
-      state.activityCoordinationTimer = setInterval(reconcileNow, 30000);
+      state.activityCoordinationTimer = setInterval(() => { if (document.visibilityState !== 'hidden') reconcileNow(); }, 30000);
 
       if (state.activityCoordinationFocusHandler) window.removeEventListener('focus', state.activityCoordinationFocusHandler);
       if (state.activityCoordinationVisibilityHandler) document.removeEventListener('visibilitychange', state.activityCoordinationVisibilityHandler);

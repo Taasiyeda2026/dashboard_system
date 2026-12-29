@@ -572,8 +572,10 @@ export function approvalViewBuckets(data) {
   return {incoming,ownOpen:own.filter(isOpen),ownResolved:own.filter(g=>!isOpen(g)).slice(0,30)};
 }
 export const editRequestsScreen = {
-  async load({ api, state }) {
-    const base = await api.editRequests();
+  cancellableLoad: true,
+  async load({ api, state, signal }) {
+    const base = await (signal ? api.editRequests({ signal }) : api.editRequests());
+    if (signal?.aborted) throw new Error('route_load_cancelled');
     const baseGroups = Array.isArray(base?.groups) ? base.groups : [];
     const role = String(state?.user?.role || '').trim();
     const canApproveSubstitute = !isDelegatedActivityManager(state.user)
