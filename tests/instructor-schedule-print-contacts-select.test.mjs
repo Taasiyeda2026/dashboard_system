@@ -176,3 +176,28 @@ test('no id mixing: contacts_schools.school_id and schools-catalog id never reso
   assert.equal(resolved.name, 'מנהל לא קשור');
   assert.notEqual(resolved.name, 'רגיל-איש-קשר');
 });
+
+test('myData reads summer print contacts only when a screen asks for them', async () => {
+  const { runInNewContext } = await import('node:vm');
+  const source = await readFile(API_FILE, 'utf8');
+  const start = source.indexOf('  myData: async (params = {}) => {');
+  const code = source.slice(start, source.indexOf('\n  },', start) + 4);
+  let reads = 0;
+  const contacts = [realisticSummerRow()];
+  const { myData } = runInNewContext(`({${code}})`, {
+    INSTRUCTOR_PORTAL_ACTIVITY_COLUMNS: '',
+    readAllActivitiesRowsSupabase: async () => [],
+    readSchoolContactResponsiblesRows: async () => [],
+    readMyDataSummerPrintContactRows: async () => { reads += 1; return contacts; },
+    getInstructorIdentitySet: () => new Set(),
+    filterRowsByGlobalActivityPeriod: (rows) => rows,
+    readContactsForSchool2027Activities: async () => [],
+    buildInstructorTeamGroups: () => []
+  });
+  const skipped = await myData({ includeClosedForApprovals: true });
+  assert.equal(reads, 0);
+  assert.equal(skipped.summerContacts.length, 0);
+  const loaded = await myData({ includeClosedForApprovals: true, includeSummerContacts: true });
+  assert.equal(reads, 1);
+  assert.equal(loaded.summerContacts, contacts);
+});

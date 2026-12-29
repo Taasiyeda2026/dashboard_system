@@ -8215,7 +8215,8 @@ export const api = {
     const [allRows, contactResponsibles, summerPrintContactRows] = await Promise.all([
       readAllActivitiesRowsSupabase({ select: INSTRUCTOR_PORTAL_ACTIVITY_COLUMNS }),
       readSchoolContactResponsiblesRows(),
-      readMyDataSummerPrintContactRows()
+      // Live instructor screens discard these rows; only the legacy screen shows them.
+      params?.includeSummerContacts ? readMyDataSummerPrintContactRows() : []
     ]);
     const idsSet = getInstructorIdentitySet();
     const includeClosedForApprovals = Boolean(params?.includeClosedForApprovals);
