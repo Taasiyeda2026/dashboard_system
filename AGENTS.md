@@ -34,6 +34,15 @@ Keep the working context small. For every task, inspect and edit only the files 
 - השתמש במנגנונים קיימים והימנע ממורכבות מיותרת. בסס שינויים על ראיות ובדוק את השפעתם על הממשקים הקשורים. שינוי עיצובי אינו משנה לוגיקה עסקית ללא אישור. שמור על ההרשאות הקיימות.
 - לפני סיום, בדוק בפועל שהשינוי ברור, מדויק ופשוט לתפעול, שהממשק נקי ממלל ומשלבים מיותרים ושהתהליכים הקיימים ממשיכים לעבוד. בחר את הבדיקות לפי מדיניות הבדיקות שבהמשך.
 
+## Supabase resource and token budget
+
+- Start with the smallest reproducible scenario. Reuse previous measurements, inspect only the relevant functions and report compact aggregates. Never print tokens, personal records, full traces or large response bodies.
+- Prefer local fixtures and offline tests. For production availability, start with a bounded read-only probe (Auth settings or a zero-row REST projection). No production load tests. Do not use log searches as routine health checks.
+- For an unexplained failure, use one filtered aggregate for the affected service with explicit UTC bounds, starting at five minutes or less. Reuse results. Widen only for a documented unanswered question. A LIMIT alone does not bound log scan cost. Avoid overlapping scans, polling log APIs and repeated full-day searches.
+- Measure calls, elapsed time and transferred bytes before and after each resource fix on the same fixture. Label synthetic measurements, HTTP payloads and real billed usage separately. Retain security, audit and failure evidence.
+- Keep refreshes scoped to the visible feature and current identity. Coalesce concurrent reads, preserve invalidations on writes and permission changes, and bound failure retries. Verify reopening, user switches, stale results and missed updates before reducing polling. Do not cache privileged data across identities.
+- Keep review diffs focused. Document remaining uncertainty and approval requirements in the PR. Follow the validation policy below and avoid repeating passed checks.
+
 ## Agent Testing Policy
 
 **Minimum relevant validation only.** Before every command, ask whether it adds coverage that has not already passed since the last relevant code change. It is valid to run no automated test when none meaningfully covers the change.
