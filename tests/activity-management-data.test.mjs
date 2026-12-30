@@ -260,3 +260,16 @@ test('reports from before a moved timetable still count; an ambiguous moved past
   assert.equal(managementFilterMatches(enriched, 'missing-reports'), false);
   assert.match(activityMeetingManagementHtml(enriched), /דיווחים מחוץ ללוח \(1\)/);
 });
+
+test('staff attention reads only displayed activities with feedback groups', async () => {
+  const calls = [];
+  for (const groups of [[], [{ row_id: 'a', campaigns: [] }, { row_id: 'outside', campaigns: [] }]]) {
+    const result = await loadActivityManagement([row], {
+      client: mockClient(), user: { role: 'admin' }, state: { routes: [] },
+      waitForSession: async () => {}, groupsLoader: async () => groups, assignmentsLoader: async () => [],
+      staffLoader: async ids => { calls.push(ids); return [{activity_row_id:'a',stage:'pre',status:'failed'}]; }
+    });
+    if (groups.length) assert.equal(result.a.feedback.needsAttention, true);
+  }
+  assert.deepEqual(calls, [['a']]);
+});

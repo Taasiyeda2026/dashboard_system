@@ -62,8 +62,7 @@ import {
   fetchInstructorReviewItems,
   fetchCourseSummary,
   fetchGroups,
-  fetchStaffDeliveryStatus,
-  fetchStaffSendPlan,
+  fetchStaffDeliverySnapshot,
   scheduleStaffSend,
   fetchStaffMidIssues,
   updateStaffMidIssue,
@@ -372,9 +371,7 @@ async function ensureStaffDelivery(force = false) {
   ui.staffDeliveryLoading = true;
   const task = (async () => {
     try {
-      const results = await Promise.allSettled([fetchStaffDeliveryStatus(), fetchStaffSendPlan()]);
-      if (results.some((result) => result.status === 'rejected')) return;
-      const [delivery, plan] = results.map((result) => result.value);
+      const { delivery, plan } = await fetchStaffDeliverySnapshot();
       if (generation !== staffDeliveryGeneration) return;
       // Keep the RPC's exact per-activity evidence; plans never imply delivery.
       ui.staffDelivery = staffStatusIndex(delivery);
