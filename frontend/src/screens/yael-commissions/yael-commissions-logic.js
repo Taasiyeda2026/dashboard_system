@@ -304,8 +304,7 @@ export function buildCommissionCollectionFromReceipts({
         ).trim();
         const bucketKey = accountId ? `account:${accountId}` : (payerKey || `receipt:${receiptId}`);
         const domain = normalizeDomain(
-          allocation.activity_domain
-          ?? domainMap.get(activityRowId)
+          domainMap.get(activityRowId)
         );
         classifyAmount(bucketKey, payerKey, payerName, roundMoney(allocation.amount), {
           receiptId,
@@ -324,7 +323,7 @@ export function buildCommissionCollectionFromReceipts({
     const activityRowId = String(receipt.activity_row_id || '').trim();
     if (activityRowId) {
       const domain = normalizeDomain(
-        receipt.activity_domain ?? domainMap.get(activityRowId)
+        domainMap.get(activityRowId)
       );
       classifyAmount(
         receiptPayerKey || `receipt:${receiptId}`,
