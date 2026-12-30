@@ -2,7 +2,7 @@ import { loadActivityCoordinationContext } from '../../activity-coordination/dat
 import { supabase, waitForSupabaseAuthSession } from '../../supabase-client.js';
 import { hasPermission } from '../../permission-policy.js';
 import { canViewImpactFeedback } from '../../impact-feedback/feedback-access.js';
-import { fetchStaffDeliveryStatus } from '../../impact-feedback/feedback-api.js';
+import { fetchStaffAttention } from '../../impact-feedback/feedback-api.js';
 import { campaignUiStatus, GROUP_SLOTS } from '../../impact-feedback/feedback-domain.js';
 import { normalizedExceptionTypes } from './exceptions-metrics.js';
 import { activityManagementSummary } from './activity-management-summary.js';
@@ -137,7 +137,7 @@ export function buildManagementEvidence(rows, sources = {}) {
 /** Uses existing authenticated sources only; caller scopes to visible rows or one drawer.
  * No service credentials, writes, per-activity requests, or financial/response content.
  */
-export async function loadActivityManagement(rows, { user, api, state, client = supabase, groupsLoader = null, assignmentsLoader = null, staffLoader = fetchStaffDeliveryStatus, waitForSession = waitForSupabaseAuthSession } = {}) {
+export async function loadActivityManagement(rows, { user, api, state, client = supabase, groupsLoader = null, assignmentsLoader = null, staffLoader = fetchStaffAttention, waitForSession = waitForSupabaseAuthSession } = {}) {
   const ids = [...new Set(rows.map(idOf).filter(Boolean))];
   if (!ids.length || !user || user.is_active === false) return Object.create(null);
   const role = String(user?.role || '');
@@ -198,7 +198,11 @@ export async function loadActivityManagement(rows, { user, api, state, client = 
       groups.push(...g); assignments.push(...a.map((assignment) => ({ ...assignment, season })));
     }
     let staff = [];
-    try { staff = await staffLoader(); } catch { sources.errors.push('staff-feedback'); }
+    const groupIds = new Set(groups.map(group => String(group.row_id)));
+    const visibleIds = ids.filter(id => groupIds.has(id));
+    if (visibleIds.length) {
+      try { staff = await staffLoader(visibleIds); } catch { sources.errors.push('staff-feedback'); }
+    }
     // Do not retain recipient tokens/contact fields returned by the existing RPC.
     sources.staff = staff.filter((item) => ids.includes(String(item.activity_row_id))).map((item) => ({ activity_row_id: item.activity_row_id, stage: item.stage, status: item.status }));
     sources.assignments = assignments.map((a) => ({ season: a.season, program_key: a.program_key, instructor_emp_id: a.instructor_emp_id, last_end_b: a.last_end_b, ...Object.fromEntries(['pre', 'final', 'final_b'].map((stage) => { const c = a[stage + '_campaign']; return [stage + '_campaign', c ? { status: c.status, opens_at: c.opens_at, expires_at: c.expires_at, audience: 'instructor', responses: c.responses, recipient: { status: c.recipient?.status } } : null]; })) }));
