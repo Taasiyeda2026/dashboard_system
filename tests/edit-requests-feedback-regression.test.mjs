@@ -101,9 +101,11 @@ test('badge count deduplicates specialized requests and includes own pending sub
  const query={select(){return this},in(){return Promise.resolve({data:rows,error:null})}};
  const supabase={
    from:()=>query,
-   rpc:async name=>({error:null,data:name==='course_assignment_manager_approval_requests'
+   rpc:name=>({select:async columns=>{
+     assert.equal(columns,'request_id,requested_by_user_id,request_type,status');
+     return {error:null,data:name==='course_assignment_manager_approval_requests'
      ? [rows[2],{request_id:'schedule-2',requested_by_user_id:'u1',status:'pending',request_type:'course_assignment_exception'}]
-     : [{request_id:'sub-1',requested_by_user_id:'other',status:'pending',request_type:'course_meeting_substitution'}]})
+     : [{request_id:'sub-1',requested_by_user_id:'other',status:'pending',request_type:'course_meeting_substitution'}]}; }})
  };
  const object=runInNewContext('({'+code+'})',{supabase,state:{user:{user_id:'u1',role:'admin'}},
    canReviewEditRequestsUser:()=>true, activityGrant});
@@ -173,7 +175,7 @@ test('each manager sees only their own pending sent requests and actual reviewer
  const make=({id,role,canReview,expected})=>{
    const supabase={
      from:()=>({select(){return this;},in(){return Promise.resolve({data,error:null});}}),
-     rpc:async()=>({data:[],error:null})
+     rpc:()=>({select:async()=>({data:[],error:null})})
    };
    const context={state:{user:{user_id:id,role}},supabase,canReviewEditRequestsUser:()=>canReview,activityGrant};
    const impl=runInNewContext('({'+code+'})',context);

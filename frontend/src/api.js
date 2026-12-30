@@ -8620,8 +8620,9 @@ export const api = {
     const reviewScheduling = role === 'admin';
     const reviewSubstitute = activityGrant(state.user, 'can_review_requests') !== false && (role === 'admin' || role === 'operation_manager');
     const openStatuses = ['pending','open','awaiting approval','awaiting_approval','conflict'];
+    const badgeColumns = 'request_id,requested_by_user_id,request_type,status';
     const { data, error } = await supabase.from('edit_requests')
-      .select('request_id,requested_by_user_id,request_type,status')
+      .select(badgeColumns)
       .in('status',openStatuses);
     if (error) throw new Error(error.message || 'edit_requests_open_count_failed');
 
@@ -8638,7 +8639,7 @@ export const api = {
       ...(reviewSubstitute ? ['course_meeting_substitute_requests'] : [])
     ];
     await Promise.all(roles.map(async (rpc) => {
-      const { data: requests, error: rpcError } = await supabase.rpc(rpc);
+      const { data: requests, error: rpcError } = await supabase.rpc(rpc).select(badgeColumns);
       if (rpcError) {
         if (String(rpcError.code || '') === '42501') return;
         throw new Error(rpcError.message || 'approval_count_failed');

@@ -94,3 +94,22 @@ test('a pending next-stage task is not styled as a completed event',()=>{
  const html=notificationRowsHtml([{id,domain:'attendance',entity_key:'10|2026-10',stage:'final_review',event_type:'manager_approved',created_at:'2026-10-29T12:00:00Z'}],{tasks:true});
  assert.match(html,/data-task="true" data-completed="false"/);
 });
+
+test('inbox reads one pair and falls back only when the RPC is missing', async () => {
+  const { createNotificationService } = await import('../frontend/src/notifications/service.js');
+  let calls = 0, heads = 0, error = null;
+  const client = {
+    rpc(name) { calls++; assert.equal(name, 'dashboard_inbox_counts'); return { data: { tasks: 1, unread: 2 }, error }; },
+    from(table) { heads++; return { select(){return this;}, is(){return { count: table.endsWith('tasks') ? 1 : 2 };} }; }
+  };
+  const service = createNotificationService(client);
+  assert.deepEqual(await service.counts(), { tasks: 1, unread: 2 });
+  error = { code: '42501' };
+  await assert.rejects(service.counts(), error);
+  assert.equal(heads, 0);
+  error = { code: 'PGRST202' };
+  assert.deepEqual(await service.counts(), { tasks: 1, unread: 2 });
+  await service.counts();
+  assert.equal(calls, 3);
+  assert.equal(heads, 4);
+});
