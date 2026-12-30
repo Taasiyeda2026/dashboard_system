@@ -100,11 +100,13 @@
     const key = requestKey(namespace, method, url, headers);
     const signal = init?.signal || null;
     let shared = inflight.get(key);
-    if (!shared) {
+    // A fresh route must not rejoin an expired transport. Existing readers
+    // still own their responses, and their cleanup cannot remove a newer GET.
+    if (!shared || Date.now() - shared.startedAt >= 25000) {
       // The shared request has its own controller, so one caller's abort
       // cannot fail the others. It stops only when every caller has left.
       const controller = signal && typeof AbortController === 'function' ? new AbortController() : null;
-      shared = { controller, waiting: 0, pinned: !controller };
+      shared = { startedAt: Date.now(), controller, waiting: 0, pinned: !controller };
       const entry = shared;
       entry.promise = nativeFetch(input, controller ? { ...init, signal: controller.signal } : init)
         .finally(() => { if (inflight.get(key) === entry) inflight.delete(key); });

@@ -1,3 +1,4 @@
+import { bootstrapRead } from './bootstrap-read.js';
 import { noteRouteLoadInvalidation } from './route-load-control.js';
 import { assertDirectorySchool } from './activity-school-directory.js';
 import { ensureSchoolAuthorityCatalogInState } from './school-catalog-bootstrap-hotfix.js';
@@ -370,7 +371,7 @@ async function readInstructorContactsRowsForBootstrap() {
   if (instructorContactsCache) return instructorContactsCache;
   if (instructorContactsPromise) return instructorContactsPromise;
   instructorContactsPromise = (async () => {
-    const { data, error } = await supabase.from('contacts_instructors').select('emp_id,full_name,active');
+    const { data, error } = await bootstrapRead(() => supabase.from('contacts_instructors').select('emp_id,full_name,active'));
     if (error) {
       console.error('[contacts][contacts_instructors] read failed', { columns: 'emp_id,full_name,active', code: error?.code, message: error?.message, error });
       return [];
@@ -1881,14 +1882,14 @@ async function readBootstrapListsFromSupabase() {
   if (bootstrapListsPromise) return bootstrapListsPromise;
   bootstrapListsPromise = (async () => {
     try {
-      const result = await supabase
+      const result = await bootstrapRead(() => supabase
         .from('lists')
         .select(LISTS_BOOTSTRAP_COLUMNS)
         .in('category', BOOTSTRAP_LIST_CATEGORIES)
         .order('category_order', { ascending: true, nullsFirst: false })
         .order('sort_order', { ascending: true, nullsFirst: false })
         .order('category', { ascending: true })
-        .order('value', { ascending: true });
+        .order('value', { ascending: true }));
       if (result.error) {
         // eslint-disable-next-line no-console
         console.error('[supabase] Failed to load bootstrap lists:', result.error);
@@ -1994,10 +1995,10 @@ async function readCourseMeetingsRowsForBootstrap() {
   if (courseMeetingsRowsPromise) return courseMeetingsRowsPromise;
   courseMeetingsRowsPromise = (async () => {
     try {
-      const { data, error } = await supabase
+      const { data, error } = await bootstrapRead(() => supabase
         .from('proposal_gefen_courses')
         .select(COURSE_MEETINGS_BOOTSTRAP_COLUMNS)
-        .eq('is_active', true);
+        .eq('is_active', true));
       if (error) {
         console.error('[supabase] proposal_gefen_courses meetings fetch failed:', error);
         return [];
@@ -5066,8 +5067,8 @@ async function loginWithSupabaseAuth(username, password) {
   if (!submittedUsername || !submittedPassword) throwLoginError('missing_user_id_or_entry_code');
 
   const loginUsername = submittedUsername.toLowerCase();
-  const { data: loginLookupRows, error: userLookupError } = await supabase
-    .rpc('lookup_login_user_by_username', { p_username: loginUsername });
+  const { data: loginLookupRows, error: userLookupError } = await bootstrapRead(() => supabase
+    .rpc('lookup_login_user_by_username', { p_username: loginUsername }));
 
   if (userLookupError) {
     throwLoginError('users_query_failed', {
@@ -6601,10 +6602,10 @@ async function readSettingsRowsFromSupabase() {
   if (settingsRowsCache) return settingsRowsCache;
   if (settingsRowsPromise) return settingsRowsPromise;
   settingsRowsPromise = (async () => {
-  const { data, error } = await supabase
+  const { data, error } = await bootstrapRead(() => supabase
     .from('settings')
     .select(SETTINGS_BOOTSTRAP_COLUMNS)
-    .order('key', { ascending: true });
+    .order('key', { ascending: true }));
   if (error) throw new Error(error.message || 'settings_read_failed');
   const rows = Array.isArray(data) ? data : [];
   settingsRowsCache = rows.map((r) => ({
