@@ -111,24 +111,53 @@ test('a timeout aborts a cancellable load and the retry starts one fresh load', 
   assert.deepEqual(await retry, { ok: true });
 });
 
-test('a retry joins the timed-out load; a second timeout or an invalidation starts fresh', async () => {
+test('the first retry replaces an expired shared load and ignores late data', async () => {
   const ctx = router();
   const screen = slowScreen();
   await assert.rejects(ctx.mount(screen), /route_load_timeout/);
+  assert.equal(ctx.inflightRequests.size, 0);
   const retry = ctx.mount(screen);
-  assert.equal(screen.loads.length, 1);
-  screen.loads[0].resolve({ ok: 1 });
-  assert.deepEqual(await retry, { ok: 1 });
-
-  ctx.state.route = 'b';
-  await assert.rejects(ctx.mount(screen), /route_load_timeout/);
-  await assert.rejects(ctx.mount(screen), /route_load_timeout/);
   assert.equal(screen.loads.length, 2);
-  await assert.rejects(ctx.mount(screen), /route_load_timeout/);
-  assert.equal(screen.loads.length, 3);
-  ctx.invalidate();
-  await assert.rejects(ctx.mount(screen), /route_load_timeout/);
-  assert.equal(screen.loads.length, 4);
+  screen.loads[0].resolve({ stale: true });
+  await flush();
+  assert.equal(ctx.state.screenDataCache.a, undefined);
+  assert.equal(ctx.inflightRequests.size, 1);
+  screen.loads[1].resolve({ ok: true });
+  assert.deepEqual(await retry, { ok: true });
+});
+
+test('leaving a shared load frees navigation and a return joins only valid work', async () => {
+  for (const invalidate of [false, true]) {
+    const ctx = router();
+    const screen = slowScreen();
+    const first = ctx.mount(screen);
+    ctx.state.route = 'b';
+    assert.equal(ctx.routeLoads.leave('b'), true);
+    assert.equal(await first, undefined);
+    if (invalidate) ctx.invalidate();
+    ctx.state.route = 'a';
+    const next = ctx.mount(screen);
+    assert.equal(screen.loads.length, invalidate ? 2 : 1);
+    screen.loads.at(-1).resolve({ ok: true });
+    assert.deepEqual(await next, { ok: true });
+  }
+});
+
+test('a GET past the route deadline cannot pin a fresh retry', async (t) => {
+  const url = 'https://example.supabase.co/rest/v1/activities?select=stalled';
+  let now = 0;
+  t.mock.method(Date, 'now', () => now);
+  resetNet(() => true);
+  const old = fetch(url);
+  now = 25001;
+  const fresh = fetch(url);
+  assert.equal(net.calls.length, 2);
+  net.calls[0].release();
+  await old;
+  const joined = fetch(url);
+  assert.equal(net.calls.length, 2);
+  net.calls[1].release();
+  await Promise.all([fresh, joined]);
 });
 
 test('aborting one caller keeps a shared GET alive for the others', async () => {

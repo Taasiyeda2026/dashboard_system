@@ -67,7 +67,7 @@ test('main.js adds a route-level load timeout guard with Hebrew fallback error',
   const src = await read(MAIN_FILE);
   assert.match(src, /ROUTE_LOAD_GUARD_MS\s*=\s*25000/,
     'should define a 25s route-level load guard');
-  assert.match(src, /Promise\.race\(\[loadScreenDataWithCache\(screen\), routeLoadGuard\]\)/,
+  assert.match(src, /withDeadline\(routeLoads\.wait\(cacheKey, requestedRoute, screenLoad, pending\), ROUTE_LOAD_GUARD_MS, 'route_load_timeout'\)/,
     'should race route data loading against a timeout guard');
   assert.match(src, /טעינת המסך נמשכת זמן רב מדי\. נסו לרענן או להיכנס שוב\./,
     'should show a clear Hebrew timeout message instead of infinite loading');
@@ -75,7 +75,7 @@ test('main.js adds a route-level load timeout guard with Hebrew fallback error',
 
 test('main.js route load failures clean inflight requests and log lifecycle', async () => {
   const src = await read(MAIN_FILE);
-  assert.match(src, /inflightRequests\.delete\(cacheKey\)/,
+  assert.match(src, /routeLoads\.fail\(cacheKey, pending\)/,
     'should cleanup inflight request on failure/timeout');
   assert.match(src, /console\.info\('\[route-load:start\]'/,
     'should log route load start');

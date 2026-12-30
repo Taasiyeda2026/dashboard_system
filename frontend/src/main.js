@@ -1621,6 +1621,7 @@ async function loadScreenDataWithCache(screen) {
   const routeLoad = routeLoads.start(screen, { api, state });
   const p = routeLoad.promise
     .then((data) => {
+      routeLoads.discardInvalidated(key, state.screenDataCache);
       if (inflightRequests.get(key) !== p || state.screenDataCache !== cache) return data;
       if (routePerfEnabled) {
         const dur = Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - routePerfStart);
@@ -2004,7 +2005,7 @@ async function restoreSession({ preserveRoute = false } = {}) {
   if (!preserveRoute) purgeProposalsRelatedCaches();
 }
 
-function renderRouteLoadError(screenRoot, err) {
+function renderRouteLoadError(screenRoot, err, retry = render) {
   const isRouteTimeout = String(err?.message || '').includes('route_load_timeout');
   const isModuleError = isStaleDynamicImportError(err);
   const msg = isModuleError
@@ -2023,8 +2024,12 @@ function renderRouteLoadError(screenRoot, err) {
     <button type="button" class="ds-btn ds-btn--sm" style="margin-top:8px" data-route-load-retry>${isModuleError ? 'טען גרסה עדכנית' : 'נסה שוב'}</button>
   </div>`;
   screenRoot.querySelector('[data-route-load-retry]')?.addEventListener('click', (event) => {
-    if (!isModuleError) { void render(); return; }
     event.currentTarget.disabled = true;
+    if (!isModuleError) {
+      if (screenRoot === app) app.innerHTML = screenLoadingMarkup();
+      void retry();
+      return;
+    }
     void recoverFromStaleBuild({ force: true });
   }, { once: true });
 }
@@ -2032,6 +2037,8 @@ function renderRouteLoadError(screenRoot, err) {
 async function mountScreen() {
   if (!state.permissionsReady && !SUPABASE_READONLY_CUTOVER) {
     await restoreSession();
+    financeInvoiceResume.sync();
+    notificationRuntime.switchUser(state.user.auth_user_id);
   }
   if (await resumeInspirationBridge({ client: supabase, location: window.location, storage: window.sessionStorage })) return;
   if (await resumeSpinOffBridge({ client: supabase, location: window.location, storage: window.sessionStorage })) return;
@@ -2189,7 +2196,7 @@ async function mountScreen() {
       data = await withDeadline(routeLoads.wait(cacheKey, requestedRoute, screenLoad, pending), ROUTE_LOAD_GUARD_MS, 'route_load_timeout');
     } catch (error) {
       if (error?.message === 'route_load_cancelled' && _pendingRender) return;
-      routeLoads.fail(cacheKey, pending, error);
+      routeLoads.fail(cacheKey, pending);
       throw error;
     }
     endPerfTimer('route:loadData');
@@ -2426,8 +2433,8 @@ function clearScreenDataCacheForFinance() {
   window.dispatchEvent(new Event('finance-invoice-drafts-changed'));
 }
 async function render() {
-  financeInvoiceResume.sync();
-  notificationRuntime.switchUser(state.token ? state.user?.auth_user_id : '');
+  if (!state.token || state.permissionsReady) financeInvoiceResume.sync();
+  notificationRuntime.switchUser(state.token && state.permissionsReady ? state.user?.auth_user_id : '');
   if (_isRendering) {
     _pendingRender = true;
     routeLoads.leave(state.route);
@@ -2637,11 +2644,20 @@ if (!globalThis.__DASHBOARD_SKIP_AUTO_RENDER__) {
     });
   }
 
-  render().catch((error) => {
-    loginInlineError = error?.message === 'route_load_timeout'
-      ? ROUTE_LOAD_ERROR_HE
-      : translateApiErrorForUser(error?.message);
-    setSession(null);
-    render().catch(() => {});
-  });
+  async function startDashboard() {
+    try {
+      await render();
+    } catch (error) {
+      if (state.token && !state.permissionsReady && error?.message === 'route_load_timeout') {
+        // A stalled read does not invalidate the session. Keep the shell
+        // closed until restoreSession revalidates the identity and permissions.
+        renderRouteLoadError(app, error, startDashboard);
+        return;
+      }
+      loginInlineError = translateApiErrorForUser(error?.message);
+      setSession(null);
+      render().catch(() => {});
+    }
+  }
+  void startDashboard();
 }

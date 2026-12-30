@@ -894,3 +894,4 @@ config.HOTFIX_VERSION += '-attendance-same-institution-waiting-gap-20261228-v1';
 config.HOTFIX_VERSION += '-attendance-month-end-travel-review-load-20261229-v1';
 config.HOTFIX_VERSION += '-reduce-dashboard-load-20261229-v1';
 config.HOTFIX_VERSION += '-skip-unused-summer-contacts-20261229-v1';
+config.HOTFIX_VERSION += '-recover-stalled-dashboard-reads-20261230-v1';
