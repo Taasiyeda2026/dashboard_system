@@ -113,3 +113,45 @@ test('inbox reads one pair and falls back only when the RPC is missing', async (
   assert.equal(calls, 3);
   assert.equal(heads, 4);
 });
+
+test('Realtime recovery cancels a redundant reconnect and keeps the next outage recoverable', async () => {
+  const callbacks = [], removed = [], pending = new Map();
+  let countReads = 0, sequence = 0;
+  const client = {
+    channel() {
+      return { on() { return this; }, subscribe(fn) { callbacks.push(fn); return this; } };
+    },
+    removeChannel(channel) { removed.push(channel); }
+  };
+  const timers = {
+    setInterval() {}, clearInterval() {},
+    setTimeout(fn, ms) { assert.equal(ms, 5000); pending.set(++sequence, fn); return sequence; },
+    clearTimeout(id) { pending.delete(id); }
+  };
+  const runtime = createNotificationRuntime({ client, timers, onCounts() {},
+    service: { counts: async () => { countReads++; return { tasks: 0, unread: 1 }; } } });
+  runtime.switchUser('a');
+  await tick();
+  callbacks[0]('CHANNEL_ERROR');
+  callbacks[0]('TIMED_OUT');
+  assert.equal(sequence, 1);
+  const old = pending.get(1);
+  callbacks[0]('SUBSCRIBED');
+  await tick();
+  assert.equal(countReads, 2);
+  assert.equal(pending.size, 0);
+  old();
+  assert.equal(removed.length, 0);
+  callbacks[0]('CLOSED');
+  const stale = pending.get(2);
+  runtime.switchUser('b');
+  callbacks[1]('CHANNEL_ERROR');
+  stale();
+  callbacks[0]('SUBSCRIBED');
+  assert.equal(pending.size, 1);
+  assert.equal(callbacks.length, 2);
+  pending.get(3)();
+  assert.equal(callbacks.length, 3);
+  assert.equal(removed.length, 2);
+  runtime.dispose();
+});
