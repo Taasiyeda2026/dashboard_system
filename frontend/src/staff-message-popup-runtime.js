@@ -16,6 +16,7 @@ const IMPORTANCE_RANK = {
 
 let checkPromise = null;
 let lastSuccessfulCheckAt = 0;
+let checkedOwner = '';
 let activePopup = false;
 
 function normalize(value) {
@@ -296,25 +297,27 @@ function showMessagePopup(item, authUserId) {
   });
 }
 
+// Read only schedules and this user's receipt dates until a popup is due.
+// Recheck eligibility, timing and receipts in the same snapshot as the body.
 async function loadPendingMessages(authUserId) {
-  const { data: rows, error: messagesError } = await supabase
-    .from(MESSAGE_TABLE)
-    .select('id,title,body,schedule_type,scheduled_date,monthly_day,scheduled_time,importance,audience,recipient_user_ids,active_from,is_active,created_at')
-    .eq('is_active', true);
-  if (messagesError) throw messagesError;
-
-  const messages = (rows || []).filter((message) => messageTargetsUser(message, authUserId));
-  if (!messages.length) return [];
-
-  const messageIds = messages.map((message) => message.id).filter(Boolean);
-  const { data: acknowledgements, error: ackError } = await supabase
-    .from(ACK_TABLE)
-    .select('message_id,occurrence_date')
-    .eq('user_id', authUserId)
-    .in('message_id', messageIds);
-  if (ackError) throw ackError;
-
-  return pendingItemsFromMessages(messages, acknowledgements || [], jerusalemNowParts());
+  const columns = 'id,schedule_type,scheduled_date,monthly_day,scheduled_time,importance,audience,recipient_user_ids,active_from,created_at,receipts:staff_message_acknowledgements(occurrence_date)';
+  const read = async (ids) => {
+    let query = supabase.from(MESSAGE_TABLE)
+      .select(ids ? 'title,body,' + columns : columns)
+      .eq('is_active', true)
+      .eq('receipts.user_id', authUserId);
+    if (ids) query = query.in('id', ids);
+    const { data: rows, error } = await query;
+    if (error) throw error;
+    const messages = (rows || []).filter((message) => messageTargetsUser(message, authUserId));
+    const receipts = messages.flatMap(message => message.receipts.map(receipt => ({
+      message_id: message.id, occurrence_date: receipt.occurrence_date
+    })));
+    return pendingItemsFromMessages(messages, receipts, jerusalemNowParts());
+  };
+  const due = await read();
+  if (!due.length) return [];
+  return read([...new Set(due.map(item => item.message.id))]);
 }
 
 async function checkStaffMessages() {
@@ -322,20 +325,23 @@ async function checkStaffMessages() {
   // on focus/visibilitychange rather than polling Supabase while hidden.
   if (document.visibilityState === 'hidden') return null;
   if (checkPromise || activePopup || !authenticatedShellIsReady()) return checkPromise;
-  if ((Date.now() - lastSuccessfulCheckAt) < CHECK_THROTTLE_MS) return null;
+  const owner = state.user?.auth_user_id;
+  if (owner && owner === checkedOwner && Date.now() - lastSuccessfulCheckAt < CHECK_THROTTLE_MS) return null;
 
   checkPromise = (async () => {
     const session = await waitForSupabaseAuthSession({ timeoutMs: 8000 });
     const authUserId = normalize(session?.user?.id);
-    if (!authUserId || !authenticatedShellIsReady()) return;
+    if (!authUserId || authUserId !== owner || !authenticatedShellIsReady()) return;
 
     const pending = await loadPendingMessages(authUserId);
+    if (state.user?.auth_user_id !== authUserId) return;
+    checkedOwner = authUserId;
     lastSuccessfulCheckAt = Date.now();
 
     for (const item of pending) {
-      if (!authenticatedShellIsReady()) break;
+      if (state.user?.auth_user_id !== authUserId || !authenticatedShellIsReady()) break;
       await waitForOtherPopups();
-      if (!authenticatedShellIsReady()) break;
+      if (state.user?.auth_user_id !== authUserId || !authenticatedShellIsReady()) break;
       await showMessagePopup(item, authUserId);
     }
   })()
