@@ -901,3 +901,5 @@ config.HOTFIX_VERSION += '-due-staff-messages-20261230-v1';
 config.HOTFIX_VERSION += '-paired-counters-20261230-v1';
 
 config.HOTFIX_VERSION += '-feedback-snapshot-20261230-v1';
+
+config.HOTFIX_VERSION += '-notification-rejoin-20261230-v1';
