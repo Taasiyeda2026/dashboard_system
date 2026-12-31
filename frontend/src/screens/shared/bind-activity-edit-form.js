@@ -11,7 +11,7 @@ import { guardInitialValueRefreshWhileEditing } from '../../activity-drawer-edit
 import { applyApprovedDrawerFixes } from '../../activity-drawer-approved-fixes.js';
 import { activityTypeMatches, getValidInstructorUsers, humanDisplayText, INSTRUCTOR_CONTACTS_MISSING_ERROR_MESSAGE, INSTRUCTOR_IDENTITY_ERROR_MESSAGE, isCanonicalActivityTypeKey, normalizeActivityTypeKey, normalizeOneDayActivityType, resolveInstructorSelectionByEmpId } from './activity-options.js';
 import { catalogActivityChangesFromSelection, selectedActivityCatalogIdentity, syncActivityCatalogIdentityFromName } from '../../activity-catalog-identity.js';
-import { validateCourseFundingSplit } from '../../activity-funding-picker-compact.js';
+import { loadEditFundingPicker, validateCourseFundingSplit } from '../../activity-funding-picker-compact.js';
 import { generateSessionDatesFromFirstMeeting } from './school-calendar-form-guard.js';
 import { loadSchoolCalendarRows } from './school-calendar-data.js';
 import { isSummerActivitySeason } from './school-calendar-logic.js';
@@ -622,9 +622,9 @@ function verifyMeetingDateChangesApplied(changes, row = {}) {
   }
 }
 
-function collectMeetingDateChanges(form, initialValues = {}, changes = {}, { onlyWhenDatesChange = false } = {}) {
+function collectMeetingDateChanges(form, initialValues = {}, changes = {}) {
   const pickerValues = readMeetingDatePickerValues(form);
-  if (onlyWhenDatesChange && !pickerValues.some((date, index) => date !== initialMeetingDateValue(initialValues, index))) return;
+  if (!pickerValues.some((date, index) => date !== initialMeetingDateValue(initialValues, index))) return;
   const isOnce = form.dataset.isOnce === 'yes';
   let prevEndDate = '';
   for (let j = 34; j >= 0; j--) {
@@ -644,8 +644,8 @@ function collectMeetingDateChanges(form, initialValues = {}, changes = {}, { onl
   }
 
   const snapshot = buildMeetingDatesSnapshot(form);
-  const previousStartDate = String(initialValues.start_date || initialMeetingDateValue(initialValues, 0) || '').slice(0, 10);
-  if (snapshot.startDate !== previousStartDate) {
+  // The API mirrors start_date into date_1. A later edit must never move slot 1.
+  if (Object.hasOwn(changes, 'meeting_date_0')) {
     changes.start_date = snapshot.startDate || null;
   }
   const computedEndDate = isOnce ? snapshot.startDate : snapshot.endDate;
@@ -718,6 +718,7 @@ export function bindActivityEditForm(contentRoot, {
         return;
       }
       if (el.matches('select[multiple][data-scheduling-multi]')) {
+        if (el.hasAttribute('data-funding-pending')) return;
         const nextValues = [...el.selectedOptions].map((option) => ({
           funding_source_id: String(option.value).trim(),
           amount: String(option.dataset.fundingAmount || '').trim()
@@ -773,9 +774,7 @@ export function bindActivityEditForm(contentRoot, {
         changes.billing_cancelled_meetings = cancellations;
       }
     }
-    collectMeetingDateChanges(form, initialValues, changes, {
-      onlyWhenDatesChange: Object.hasOwn(changes, 'billing_cancelled_meetings')
-    });
+    collectMeetingDateChanges(form, initialValues, changes);
 
     if (catalogSelectionChanged) {
       Object.assign(changes, catalogActivityChangesFromSelection(catalogSelection, {
@@ -837,7 +836,11 @@ export function bindActivityEditForm(contentRoot, {
     }
     if (saveType === 'course' && Object.prototype.hasOwnProperty.call(changes, 'price') && !Object.prototype.hasOwnProperty.call(changes, 'funding_sources')) {
       const fundingSelect = form.querySelector('select[name="funding_sources"][multiple]');
-      changes.funding_sources = [...(fundingSelect?.selectedOptions || [])].map((option) => ({
+      if (fundingSelect?.hasAttribute('data-funding-pending')) {
+        setStatus(statusEl, 'is-error', 'יש לטעון את גורמי המימון לפני שינוי המחיר');
+        return;
+      }
+      if (fundingSelect?.selectedOptions.length) changes.funding_sources = [...fundingSelect.selectedOptions].map((option) => ({
         funding_source_id: String(option.value).trim(),
         amount: String(option.dataset.fundingAmount || '').trim()
       })).filter((item) => item.funding_source_id);
@@ -1266,6 +1269,9 @@ export function bindActivityEditForm(contentRoot, {
       return captureFormInitialValues(form);
     };
     guardInitialValueRefreshWhileEditing(form);
+    if (form.dataset.canDirectEdit === 'yes' || form.dataset.canRequestEdit === 'yes') {
+      void loadEditFundingPicker(form, api, signal);
+    }
 
     form.addEventListener(
       'change',

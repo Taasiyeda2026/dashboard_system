@@ -26,7 +26,7 @@ import {
   attendanceMonthDateRange,
   bindAttendanceControl,
   resolveManagerAttendanceOverviewState
-} from './screens/attendance-control.js?v=20261226-meeting-numbers-per-activity-v1';
+} from './screens/attendance-control.js?v=20261228-same-institution-waiting-gap-v1';
 import { tableHtml as trackingTableHtml } from './manager-board-employee-file-tracking.js?v=20261004-overdue-date-red-v1';
 import { attendanceBonusErrorMessage } from './attendance-course-bonuses.js';
 
@@ -897,12 +897,14 @@ async function openEmployeeAttendance(host, empId, roster, context, onWrite, rev
 
 async function bindEmbeddedAttendance(report, roster, context, onWrite, employeeId, reviewFilter) {
   let snapshot = null;
-  try {
-    if (employeeId && typeof api.managerAttendanceReviewSnapshot === 'function') {
+  if (employeeId && typeof api.managerAttendanceReviewSnapshot === 'function') {
+    try {
       snapshot = await api.managerAttendanceReviewSnapshot({ employeeId, monthKey: context.ym });
+    } catch (error) {
+      const failure = new Error(error?.message || 'טעינת דוח הנוכחות נכשלה. יש לנסות שוב.');
+      failure.cause = error;
+      throw failure;
     }
-  } catch (error) {
-    console.warn('[manager-attendance] snapshot load failed; falling back to scoped reads', error);
   }
   if (!report.isConnected) return;
 

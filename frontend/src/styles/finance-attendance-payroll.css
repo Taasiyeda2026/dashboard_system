@@ -885,7 +885,7 @@
   font-variant-numeric: tabular-nums;
 }
 @media (max-width: 850px) {
-  .ds-fin-manual__activity-table { min-width: 760px; }
+  .ds-fin-manual__activity-table { min-width: 0; }
 }
 
 /* Existing financial values remain the default; editing another selected activity is opt-in. */
@@ -1123,4 +1123,39 @@
   .ds-fin-account-edit__funding .ds-input,
   .ds-fin-account-edit-table .ds-input { width: 100%; }
   .ds-fin-account-edit__actions .ds-btn { flex: 1; }
+}
+
+/* Keep each allocation, its balance and its editable amount together. */
+.ds-fin-manual__activity-table th:nth-child(2) { width: 17%; }
+.ds-fin-manual__activity-table th:nth-child(3) { width: 13%; }
+.ds-fin-manual__activity-table th:nth-child(5) { width: 10%; }
+.ds-fin-manual__activity-table th:nth-child(6) { width: 32%; }
+.ds-fin-manual__activity-table .ds-fin-manual__activity-price {
+  white-space: normal; direction: rtl; text-align: start; font-weight: 400;
+}
+.ds-fin-manual__balances, .ds-fin-manual__line {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px;
+}
+.ds-fin-manual__balances { font-size: .8rem; }
+.ds-fin-manual__line { margin-top: 5px; }
+.ds-fin-manual__line .ds-input { min-width: 0; width: 8rem; max-width: 100%; box-sizing: border-box; }
+.ds-fin-manual__line input:invalid { border-color: var(--ds-danger, #ad2828); }
+.ds-fin-manual__selection-toolbar { flex-wrap: wrap; }
+.ds-fin-manual__selected-schools .ds-table { width: 100%; min-width: 0; table-layout: fixed; }
+.ds-fin-manual__selected-schools .ds-table :is(th,td) { white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 850px) {
+  .ds-fin-manual__activity-table, .ds-fin-manual__activity-table tbody { display: block; }
+  .ds-fin-manual__activity-table thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .ds-fin-manual__activity-table .ds-fin-manual__activity-row {
+    display: grid; grid-template-columns: 28px minmax(0,1fr) auto; padding: 8px; gap: 5px;
+    border-bottom: 1px solid var(--ds-border);
+  }
+  .ds-fin-manual__activity-table .ds-fin-manual__activity-row td { padding: 0; border: 0; min-width: 0; }
+  .ds-fin-manual__activity-school { grid-column: 2; }
+  .ds-fin-manual__activity-authority { grid-column: 2; grid-row: 2; }
+  .ds-fin-manual__activity-title { grid-column: 2 / 4; grid-row: 3; }
+  .ds-fin-manual__activity-gefen { grid-column: 3; grid-row: 1; }
+  .ds-fin-manual__activity-price { grid-column: 1 / 4; }
+  .ds-fin-manual__selection-toolbar, .ds-fin-manual__select-all { flex-wrap: wrap; }
+  .ds-fin-manual__section, .ds-fin-manual__selection, .ds-fin-manual__billing { min-width: 0; overflow-wrap: anywhere; }
 }

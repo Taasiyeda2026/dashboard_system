@@ -40,7 +40,7 @@ test('coordination draft status is explicit and cannot be selected again as read
 });
 
 test('returning from Outlook triggers immediate reconciliation and periodic checks are shorter', () => {
-  assert.match(activities, /setInterval\(reconcileNow, 30000\)/);
+  assert.match(activities, /setInterval\(\(\) => \{ if \(document\.visibilityState !== 'hidden'\) reconcileNow\(\); \}, 30000\)/);
   assert.match(activities, /window\.addEventListener\('focus', state\.activityCoordinationFocusHandler\)/);
   assert.match(activities, /document\.addEventListener\('visibilitychange', state\.activityCoordinationVisibilityHandler\)/);
 });

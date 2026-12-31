@@ -94,3 +94,64 @@ test('a pending next-stage task is not styled as a completed event',()=>{
  const html=notificationRowsHtml([{id,domain:'attendance',entity_key:'10|2026-10',stage:'final_review',event_type:'manager_approved',created_at:'2026-10-29T12:00:00Z'}],{tasks:true});
  assert.match(html,/data-task="true" data-completed="false"/);
 });
+
+test('inbox reads one pair and falls back only when the RPC is missing', async () => {
+  const { createNotificationService } = await import('../frontend/src/notifications/service.js');
+  let calls = 0, heads = 0, error = null;
+  const client = {
+    rpc(name) { calls++; assert.equal(name, 'dashboard_inbox_counts'); return { data: { tasks: 1, unread: 2 }, error }; },
+    from(table) { heads++; return { select(){return this;}, is(){return { count: table.endsWith('tasks') ? 1 : 2 };} }; }
+  };
+  const service = createNotificationService(client);
+  assert.deepEqual(await service.counts(), { tasks: 1, unread: 2 });
+  error = { code: '42501' };
+  await assert.rejects(service.counts(), error);
+  assert.equal(heads, 0);
+  error = { code: 'PGRST202' };
+  assert.deepEqual(await service.counts(), { tasks: 1, unread: 2 });
+  await service.counts();
+  assert.equal(calls, 3);
+  assert.equal(heads, 4);
+});
+
+test('Realtime recovery cancels a redundant reconnect and keeps the next outage recoverable', async () => {
+  const callbacks = [], removed = [], pending = new Map();
+  let countReads = 0, sequence = 0;
+  const client = {
+    channel() {
+      return { on() { return this; }, subscribe(fn) { callbacks.push(fn); return this; } };
+    },
+    removeChannel(channel) { removed.push(channel); }
+  };
+  const timers = {
+    setInterval() {}, clearInterval() {},
+    setTimeout(fn, ms) { assert.equal(ms, 5000); pending.set(++sequence, fn); return sequence; },
+    clearTimeout(id) { pending.delete(id); }
+  };
+  const runtime = createNotificationRuntime({ client, timers, onCounts() {},
+    service: { counts: async () => { countReads++; return { tasks: 0, unread: 1 }; } } });
+  runtime.switchUser('a');
+  await tick();
+  callbacks[0]('CHANNEL_ERROR');
+  callbacks[0]('TIMED_OUT');
+  assert.equal(sequence, 1);
+  const old = pending.get(1);
+  callbacks[0]('SUBSCRIBED');
+  await tick();
+  assert.equal(countReads, 2);
+  assert.equal(pending.size, 0);
+  old();
+  assert.equal(removed.length, 0);
+  callbacks[0]('CLOSED');
+  const stale = pending.get(2);
+  runtime.switchUser('b');
+  callbacks[1]('CHANNEL_ERROR');
+  stale();
+  callbacks[0]('SUBSCRIBED');
+  assert.equal(pending.size, 1);
+  assert.equal(callbacks.length, 2);
+  pending.get(3)();
+  assert.equal(callbacks.length, 3);
+  assert.equal(removed.length, 2);
+  runtime.dispose();
+});

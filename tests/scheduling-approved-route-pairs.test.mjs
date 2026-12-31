@@ -24,5 +24,6 @@ test('routes mode writes ID-keyed values only for user-approved coordinates',asy
   assert.match(segment,/destination_entity_key:to.entity/);
   assert.match(segment,/travelMode:'DRIVE'/);
   assert.match(maintenance,/approvedMode/);
-  assert.match(route,/if \(typed\?\.provider === 'google_approved_coordinates'\) return typed/);
+  assert.match(route,/typed\?\.provider === 'google_approved_coordinates'\s*\? typed/);
+  assert.match(route,/if \(isUsableForPair\(selected, pair\)\) return selected;/);
 });

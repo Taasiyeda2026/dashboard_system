@@ -1,8 +1,8 @@
 /**
  * Merge a previewed travel leg with a previously saved leg.
  * Preserves instructor-entered km/mode/cost when the route segment still matches.
- * A transition between activities at the same institution is part of the work
- * sequence and always carries 0 minutes, 0 km and no fare.
+ * A transition between activities at the same institution carries the waiting
+ * gap, and always carries 0 km and no fare.
  */
 
 export function legsShareRoute(previewLeg = {}, savedLeg = null) {
@@ -18,7 +18,7 @@ export function mergeDailyTravelLegValues(previewLeg = {}, savedLeg = null) {
   const same = legsShareRoute(previewLeg, savedLeg);
   const sameLocation = previewLeg.kind === 'between' && previewLeg.sameLocation === true;
   if (sameLocation) {
-    return { ...previewLeg, minutes: 0, kilometers: 0, mode: 'car', transportCost: 0 };
+    return { ...previewLeg, minutes: previewLeg.gapMinutes, kilometers: 0, mode: 'car', transportCost: 0 };
   }
   return {
     ...previewLeg,

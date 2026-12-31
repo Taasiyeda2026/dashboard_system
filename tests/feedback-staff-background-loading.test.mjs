@@ -9,6 +9,10 @@ function setup() {
   const ui={year:'school_2027', staffDeliveryLoaded:false, staffDeliveryLoading:false, staffDelivery:new Map(), staffPlans:new Map()};
   const calls={status:0,plan:0};
   const context=vm.createContext({ui,inflight:{},fetchStaffDeliveryStatus:()=>{calls.status++;return status.promise;},fetchStaffSendPlan:()=>{calls.plan++;return plan.promise;},staffStatusIndex:rows=>new Map(rows.map(r=>[`${r.activity_row_id}|${r.stage}`,r])),Map});
+  const api = readFileSync('frontend/src/impact-feedback/feedback-api.js', 'utf8');
+  context.client = () => ({ rpc: async () => ({ error: { code: 'PGRST202' } }) });
+  vm.runInContext(api.slice(api.indexOf('let legacySnapshot'), api.indexOf('export async function fetchStaffAttention')).replace('export async', 'async'), context);
+  vm.runInContext('legacySnapshot = true', context);
   const start=source.indexOf('let staffDeliveryGeneration =');
   const end=source.indexOf('function refreshStaffDeliveryInBackground',start);
   vm.runInContext(source.slice(start,end)+';globalThis.ensure=ensureStaffDelivery;globalThis.reset=()=>{staffDeliveryGeneration++;ui.staffDeliveryLoading=false;inflight.staffDelivery=null;};',context);
@@ -171,4 +175,23 @@ test('obsolete sync cannot refresh staff or overwrite rows after a campaign chan
   await Promise.all([sync, load]);
   assert.equal(x.calls.refresh, 0);
   assert.equal(x.ui.groups[0].row_id, 'new');
+});
+
+test('one snapshot populates the status and the plan without legacy reads', async () => {
+  const x = setup();
+  vm.runInContext('legacySnapshot = false', x.context);
+  let calls = 0;
+  x.context.client = () => ({ rpc: async name => {
+    calls++;
+    assert.equal(name, 'feedback_staff_delivery_snapshot');
+    return { data: {
+      delivery: [{ activity_row_id: 'a', stage: 'pre', status: 'sent' }],
+      plan: [{ activity_row_ids: ['a'], stage: 'pre', send_on: '2026-12-31' }]
+    } };
+  } });
+  await Promise.all([x.context.ensure(), x.context.ensure(true)]);
+  assert.equal(calls, 1);
+  assert.deepEqual(x.calls, { status: 0, plan: 0 });
+  assert.equal(x.ui.staffDelivery.get('a|pre').status, 'sent');
+  assert.equal(x.ui.staffPlans.get('a|pre').send_on, '2026-12-31');
 });

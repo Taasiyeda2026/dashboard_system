@@ -1,3 +1,4 @@
+import { bootstrapRead } from './bootstrap-read.js';
 export const AUTH_USER_PUBLIC_COLUMNS = 'user_id,username,email,name,full_name,role,display_role,display_role2,emp_id,is_active,permissions';
 export const AUTH_USER_PUBLIC_COLUMNS_EXTENDED = `${AUTH_USER_PUBLIC_COLUMNS},auth_user_id,auth_email,can_review_requests,view_proposals_agreements,manage_proposals_agreements,approve_proposals_agreements`;
 
@@ -109,15 +110,12 @@ function buildLookupAttempts(options = {}, columns = '') {
   }
   if (username) {
     attempts.push({ matchedBy: 'username', filters: [['username', username]] });
-    attempts.push({ matchedBy: 'user_id', filters: [['user_id', username]] });
+    if (username !== sessionUserId) attempts.push({ matchedBy: 'user_id', filters: [['user_id', username]] });
     attempts.push({ matchedBy: 'emp_id', filters: [['emp_id', username]] });
   }
   if (authEmail) {
     attempts.push({ matchedBy: 'auth_email', filters: [['auth_email', authEmail]] });
     attempts.push({ matchedBy: 'email', filters: [['email', authEmail]] });
-  }
-  if (sessionUserId) {
-    attempts.unshift({ matchedBy: 'session_user_id', filters: [['user_id', sessionUserId]] });
   }
   return attempts;
 }
@@ -193,7 +191,9 @@ async function resolveActiveUserRowWithColumns(options, columns) {
 
   const _supabase = options.supabase ?? (await import('./supabase-client.js')).supabase;
   if (authUserId && typeof _supabase?.rpc === 'function') {
-    const { data: ownRows, error: ownError } = await _supabase.rpc('get_current_app_user');
+    const { data: ownRows, error: ownError, status } = await bootstrapRead(() => _supabase.rpc('get_current_app_user'));
+    // Trying each identity column cannot repair a gateway outage.
+    if (ownError && [0, 502, 503, 504, 522, 524].includes(status)) throw new Error('route_load_timeout');
     const ownRow = Array.isArray(ownRows) ? ownRows[0] : ownRows;
     if (!ownError && ownRow?.is_active !== false && authUserIdMatchesRow(authUserId, ownRow)) {
       return {

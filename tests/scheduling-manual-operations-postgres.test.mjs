@@ -1972,7 +1972,13 @@ test('prepaid 1455 scope is independent of collection status', {skip:!connection
     const check=(delta,preview=true)=>sql(`select cardinality(activity_workflow.check_numbered_review(a,$1,$2)) n
       from activities a where row_id='school_2027_080'`,[delta,preview]);
     await assert.rejects(check(patch),/meeting_already_reported/);
-    await sql(await readFile(new URL('../supabase/migrations/20261228140000_prepaid_meeting_scope.sql',import.meta.url),'utf8'));
+    const migration=name=>readFile(new URL('../supabase/migrations/'+name+'.sql',import.meta.url),'utf8');
+    const workflow=await migration('20261215131500_activity_role_requests');
+    await sql(workflow.match(/create function activity_workflow\.guard_write[\s\S]*?execute function activity_workflow\.guard_write\(\);/)[0]);
+    const closure=await migration('20261218125946_separate_activity_closure_and_deletion');
+    await sql(closure.match(/do \$guard\$[\s\S]*?end \$guard\$;/)[0]);
+    await sql(await migration('20261222170000_activity_series_identity'));
+    await sql(await readFile(new URL('../supabase/migrations/20261231183000_prepaid_meeting_scope.sql',import.meta.url),'utf8'));
     for(const status of ['awaiting_payment','paid']){
       await sql('update finance_transaction_accounts set collection_status=$1',[status]);
       for(const preview of [true,false]) assert.equal((await check(patch,preview)).rows[0].n,8);
@@ -1980,16 +1986,11 @@ test('prepaid 1455 scope is independent of collection status', {skip:!connection
       await assert.rejects(check({...patch,date_8:null,sessions:'7'}),/meeting_prepaid_scope_mismatch/);
       assert.equal((await sql('select collection_status from finance_transaction_accounts')).rows[0].collection_status,status);
     }
-    const migration=name=>readFile(new URL('../supabase/migrations/'+name+'.sql',import.meta.url),'utf8');
-    const workflow=await migration('20261215131500_activity_role_requests');
-    await sql(workflow.match(/create function activity_workflow\.guard_write[\s\S]*?execute function activity_workflow\.guard_write\(\);/)[0]);
-    const closure=await migration('20261218125946_separate_activity_closure_and_deletion');
-    await sql(closure.match(/do \$guard\$[\s\S]*?end \$guard\$;/)[0]);
-    await sql(await migration('20261222170000_activity_series_identity'));
     await sql('set role authenticated');
     await sql(`update activities set end_time='09:30',${Object.entries(dates).map(([k,v])=>k+"='"+v+"'").join(',')}
       where row_id='school_2027_080'`);
     await assert.rejects(sql("update activities set end_time='10:00' where row_id='school_2027_080'"),/meeting_prepaid_scope_mismatch/);
+    await assert.rejects(sql("update activities set sessions='9' where row_id='school_2027_080'"),/meeting_prepaid_scope_mismatch/);
     await sql('reset role');
     assert.equal((await sql("select date_8::text d from activities where row_id='school_2027_080'")).rows[0].d,dates.date_8);
     await sql("begin; insert into attendance_records(activity_row_id,report_date,meeting_no,emp_id) values('school_2027_080','2099-01-17',8,1507)");
@@ -1998,8 +1999,22 @@ test('prepaid 1455 scope is independent of collection status', {skip:!connection
     await check({date_8:'2099-01-20',start_time:'10:00',end_time:'11:30'});
     await check({meeting_time_overrides:{'2099-01-10':{start_time:'08:00',end_time:'09:00'},
       '2099-01-11':{start_time:'08:00',end_time:'10:00'}}});
-    await sql(`insert into finance_transaction_account_lines values(2,1,'school_2027_080','performance',8,1.5);
+    await sql(`update activities set date_8='2099-01-20' where row_id='school_2027_080';
+      insert into finance_transaction_account_lines values(2,1,'school_2027_080','performance',8,1.5);
       insert into finance_transaction_account_meetings values(2,8)`);
-    await assert.rejects(check({date_8:'2099-01-20'}),/meeting_individually_billed/);
+    await assert.rejects(check({date_8:'2099-01-21'}),/meeting_individually_billed/);
+    await sql(`insert into attendance_records(activity_row_id,report_date,meeting_no,emp_id)
+        values('school_2027_080','2099-01-10',1,1507);
+      insert into course_meeting_cancellations(activity_id,meeting_date) values('school_2027_080','2099-01-11');
+      set role authenticated`);
+    const edit=changes=>sql('update activities set '+changes+" where row_id='school_2027_080' returning notes,date_1::text,date_2::text,date_7::text,date_8::text");
+    assert.equal((await edit("notes='general'")).rows[0].notes,'general');
+    // Move the future meeting to a free day without disturbing protected slots.
+    assert.deepEqual((await edit("date_1='2099-01-10',date_7='2099-01-18'")).rows[0],{
+      notes:'general',date_1:dates.date_1,date_2:dates.date_2,date_7:'2099-01-18',date_8:'2099-01-20'
+    });
+    await assert.rejects(edit("date_1='2099-01-09'"),/meeting_already_reported/);
+    await assert.rejects(edit("date_2='2099-01-12'"),/meeting_already_reported/);
+    await assert.rejects(edit("date_8='2099-01-21'"),/meeting_individually_billed/);
   } finally {await db.end();}
 });

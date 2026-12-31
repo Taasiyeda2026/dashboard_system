@@ -114,7 +114,7 @@ async function open(page, viewport) {
         const savedLegs = (legs || []).map((leg) => ({
           ...leg,
           kilometers: leg.kind === 'between' && leg.sameLocation === true ? 0 : leg.kilometers,
-          minutes: leg.kind === 'between' && leg.sameLocation === true ? 0 : leg.minutes,
+          minutes: leg.kind === 'between' && leg.sameLocation === true ? leg.gapMinutes : leg.minutes,
         }));
         const row = {
           travel_date: date,
@@ -150,6 +150,7 @@ test('Chromium same-institution gap renders as a work sequence with no travel in
       assert.equal(await page.locator('.av2-daily-travel button.av2-btn--primary').innerText(), 'שמור');
       assert.equal(await page.locator('.av2-daily-travel__sequence').count(), 1);
       assert.match(await page.locator('.av2-daily-travel__sequence').innerText(), /רצף באותו מוסד/);
+      assert.match(await page.locator('.av2-daily-travel__sequence').innerText(), /45 דקות/);
       assert.equal(await page.locator('[data-daily-travel-leg="1"]').count(), 0);
       assert.doesNotMatch(await page.locator('.av2-daily-travel').innerText(), /מעבר בין פעילויות|פער שעות|מחושב משעות|ברירת מחדל/);
       assert.equal(await page.locator('.av2-daily-travel__mode:not([hidden]) select').count(), 2);
@@ -170,7 +171,7 @@ test('Chromium same-institution gap renders as a work sequence with no travel in
 
       const saved = await page.evaluate(() => window.__store.report('2026-11-12'));
       assert.equal(Number(saved.legs[1].kilometers), 0);
-      assert.equal(Number(saved.legs[1].minutes), 0);
+      assert.equal(Number(saved.legs[1].minutes), Number(saved.legs[1].gapMinutes));
       assert.equal(Number(saved.total_km), 24);
       await shot(page, `${viewport.name}-saved`);
       await page.close();

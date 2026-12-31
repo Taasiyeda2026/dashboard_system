@@ -2,6 +2,7 @@ import { approvalNavigationBadges } from './notifications/badges.js';
 import { createNotificationService } from './notifications/service.js';
 import { createNotificationRuntime } from './notifications/runtime.js';
 import { api } from './api.js';
+import { createRouteLoadControl, noteRouteLoadInvalidation } from './route-load-control.js';
 import { createFinanceInvoiceResumeRuntime } from './microsoft/finance-invoice-mail.js';
 import './styles/approvals-nav-status.css';
 import './styles/activities-advanced-filters.css';
@@ -84,6 +85,7 @@ let loginBootstrapDurationMs = 0;
 
 /** In-flight API request dedup: prevents duplicate calls when navigating quickly. */
 const inflightRequests = new Map();
+const routeLoads = createRouteLoadControl(inflightRequests);
 const PERF_MAX_RENDERS = 150;
 
 export { applyGlobalAccent };
@@ -1451,6 +1453,7 @@ const MEMORY_ONLY_CACHE_PREFIXES = [
 const PROPOSALS_RELATED_CACHE_PREFIXES = ['proposals-agreements', 'contacts'];
 
 function purgeProposalsRelatedCaches() {
+  noteRouteLoadInvalidation();
   const deletedKeys = [];
   Object.keys(state.screenDataCache || {}).forEach((key) => {
     if (PROPOSALS_RELATED_CACHE_PREFIXES.some((prefix) => key === prefix || key.startsWith(`${prefix}:`))) {
@@ -1469,6 +1472,7 @@ function purgeProposalsRelatedCaches() {
 
 function purgeScreenCacheEntry(cacheKey) {
   if (!cacheKey) return;
+  noteRouteLoadInvalidation();
   delete state.screenDataCache[cacheKey];
   persistCacheDelete(cacheKey);
 }
@@ -1602,6 +1606,7 @@ async function loadScreenDataWithCache(screen) {
     return hit.data;
   }
 
+  routeLoads.discardInvalidated(key, state.screenDataCache);
   if (inflightRequests.has(key)) {
     pushDuplicateRequestPerf(key, state.route);
     const inflight = inflightRequests.get(key);
@@ -1613,8 +1618,10 @@ async function loadScreenDataWithCache(screen) {
   }
 
   const cache = state.screenDataCache;
-  const p = screen.load({ api, state })
+  const routeLoad = routeLoads.start(screen, { api, state });
+  const p = routeLoad.promise
     .then((data) => {
+      routeLoads.discardInvalidated(key, state.screenDataCache);
       if (inflightRequests.get(key) !== p || state.screenDataCache !== cache) return data;
       if (routePerfEnabled) {
         const dur = Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - routePerfStart);
@@ -1641,7 +1648,7 @@ async function loadScreenDataWithCache(screen) {
       if (inflightRequests.get(key) === p) inflightRequests.delete(key);
       throw err;
     });
-  inflightRequests.set(key, p);
+  inflightRequests.set(key, routeLoad.track(p));
   return p;
 }
 
@@ -1840,6 +1847,7 @@ function renderScreenIntoRoot({ route, screen, data, screenRoot, phase, cacheKey
  * bind arg so existing screens do not require simultaneous updates.
  */
 function invalidateActivityDataCaches() {
+  noteRouteLoadInvalidation();
   const deletedKeys = [];
   // Always purge week, month and activities caches — any activity mutation can affect
   // these views regardless of which screen initiated the save.
@@ -1960,6 +1968,7 @@ function applyAuthenticatedBootstrap(bootstrap, { restore = false, preserveRoute
   if (!state.route) throw new Error('unauthorized');
   if (previousPermissions !== shellPermissions()) {
     state.screenDataCache = {};
+    routeLoads.clear();
     inflightRequests.clear();
   }
   state.authSessionReady = true;
@@ -1996,7 +2005,7 @@ async function restoreSession({ preserveRoute = false } = {}) {
   if (!preserveRoute) purgeProposalsRelatedCaches();
 }
 
-function renderRouteLoadError(screenRoot, err) {
+function renderRouteLoadError(screenRoot, err, retry = render) {
   const isRouteTimeout = String(err?.message || '').includes('route_load_timeout');
   const isModuleError = isStaleDynamicImportError(err);
   const msg = isModuleError
@@ -2015,8 +2024,12 @@ function renderRouteLoadError(screenRoot, err) {
     <button type="button" class="ds-btn ds-btn--sm" style="margin-top:8px" data-route-load-retry>${isModuleError ? 'טען גרסה עדכנית' : 'נסה שוב'}</button>
   </div>`;
   screenRoot.querySelector('[data-route-load-retry]')?.addEventListener('click', (event) => {
-    if (!isModuleError) { void render(); return; }
     event.currentTarget.disabled = true;
+    if (!isModuleError) {
+      if (screenRoot === app) app.innerHTML = screenLoadingMarkup();
+      void retry();
+      return;
+    }
     void recoverFromStaleBuild({ force: true });
   }, { once: true });
 }
@@ -2024,6 +2037,8 @@ function renderRouteLoadError(screenRoot, err) {
 async function mountScreen() {
   if (!state.permissionsReady && !SUPABASE_READONLY_CUTOVER) {
     await restoreSession();
+    financeInvoiceResume.sync();
+    notificationRuntime.switchUser(state.user.auth_user_id);
   }
   if (await resumeInspirationBridge({ client: supabase, location: window.location, storage: window.sessionStorage })) return;
   if (await resumeSpinOffBridge({ client: supabase, location: window.location, storage: window.sessionStorage })) return;
@@ -2178,9 +2193,10 @@ async function mountScreen() {
     const pending = inflightRequests.get(cacheKey);
     let data;
     try {
-      data = await withDeadline(screenLoad, ROUTE_LOAD_GUARD_MS, 'route_load_timeout');
+      data = await withDeadline(routeLoads.wait(cacheKey, requestedRoute, screenLoad, pending), ROUTE_LOAD_GUARD_MS, 'route_load_timeout');
     } catch (error) {
-      if (inflightRequests.get(cacheKey) === pending) inflightRequests.delete(cacheKey);
+      if (error?.message === 'route_load_cancelled' && _pendingRender) return;
+      routeLoads.fail(cacheKey, pending);
       throw error;
     }
     endPerfTimer('route:loadData');
@@ -2417,10 +2433,11 @@ function clearScreenDataCacheForFinance() {
   window.dispatchEvent(new Event('finance-invoice-drafts-changed'));
 }
 async function render() {
-  financeInvoiceResume.sync();
-  notificationRuntime.switchUser(state.token ? state.user?.auth_user_id : '');
+  if (!state.token || state.permissionsReady) financeInvoiceResume.sync();
+  notificationRuntime.switchUser(state.token && state.permissionsReady ? state.user?.auth_user_id : '');
   if (_isRendering) {
     _pendingRender = true;
+    routeLoads.leave(state.route);
     return;
   }
   _isRendering = true;
@@ -2433,6 +2450,7 @@ async function render() {
       lastRenderedRoute = null;
       isMobileNavOpen = false;
       mountedShellPermissions = '';
+      routeLoads.clear();
       inflightRequests.clear();
       document.body.classList.remove('is-shell-nav-open');
       ui.closeAll();
@@ -2626,11 +2644,20 @@ if (!globalThis.__DASHBOARD_SKIP_AUTO_RENDER__) {
     });
   }
 
-  render().catch((error) => {
-    loginInlineError = error?.message === 'route_load_timeout'
-      ? ROUTE_LOAD_ERROR_HE
-      : translateApiErrorForUser(error?.message);
-    setSession(null);
-    render().catch(() => {});
-  });
+  async function startDashboard() {
+    try {
+      await render();
+    } catch (error) {
+      if (state.token && !state.permissionsReady && error?.message === 'route_load_timeout') {
+        // A stalled read does not invalidate the session. Keep the shell
+        // closed until restoreSession revalidates the identity and permissions.
+        renderRouteLoadError(app, error, startDashboard);
+        return;
+      }
+      loginInlineError = translateApiErrorForUser(error?.message);
+      setSession(null);
+      render().catch(() => {});
+    }
+  }
+  void startDashboard();
 }

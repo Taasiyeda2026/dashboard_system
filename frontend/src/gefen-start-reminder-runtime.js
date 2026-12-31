@@ -566,7 +566,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     scheduleReminderCheck();
   }
 
-  window.setInterval(scheduleReminderCheck, POLL_INTERVAL_MS);
+  window.setInterval(() => {
+    if (document.visibilityState !== 'hidden') scheduleReminderCheck();
+  }, POLL_INTERVAL_MS);
   window.addEventListener('focus', scheduleReminderCheck);
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {

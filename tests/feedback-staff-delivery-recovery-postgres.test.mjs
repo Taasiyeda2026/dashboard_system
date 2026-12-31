@@ -62,7 +62,20 @@ test('staff delivery recovery and current-data status on PostgreSQL, fake Graph 
   const outbox = async () => q('select stage,status,last_error,attempts,graph_started_at from feedback_staff_auto_outbox order by stage');
   const status = async () => {
     await q("select set_config('test.uid',$1,false)", [ADMIN]);
-    return q('select * from feedback_staff_auto_status() order by activity_row_id,stage');
+    // Compare in the same statement so both paths see one Thursday cutoff.
+    const [{ snapshot, original, plans }] = await q(`
+      select feedback_staff_delivery_snapshot() snapshot,
+        (select json_agg(s order by s.activity_row_id,s.stage) from feedback_staff_auto_status() s) original,
+        (select json_agg(p) from feedback_staff_send_plan() p) plans`);
+    const ordered = rows => rows.map(row => JSON.stringify(row)).sort();
+    assert.deepEqual(ordered(snapshot.delivery), ordered(original || []));
+    assert.deepEqual(ordered(snapshot.plan), ordered(plans || []));
+    const selected = (original || []).slice(0, 2).map(row => row.activity_row_id);
+    const actual = await q('select * from feedback_staff_attention($1::text[])', [selected]);
+    assert.deepEqual(ordered(actual), ordered((original || []).filter(row =>
+      selected.includes(row.activity_row_id) && ['failed','needs_attention'].includes(row.status))
+      .map(({activity_row_id, stage, status}) => ({activity_row_id, stage, status}))));
+    return original || [];
   };
 
   try {
@@ -110,6 +123,15 @@ test('staff delivery recovery and current-data status on PostgreSQL, fake Graph 
       assert.ok(before.some(row => row.status === 'eligible'));
       await q(await file('../supabase/migrations/20261217102117_feedback_read_efficiency.sql'));
       assert.deepEqual(await batches(), before);
+      await q(await file('../supabase/migrations/20261230122000_feedback_delivery_snapshot.sql'));
+      await q("select set_config('test.uid','',false)");
+      await q('set role authenticated');
+      await assert.rejects(q('select feedback_staff_delivery_snapshot()'), /feedback_forbidden/);
+      await q('set role anon');
+      await assert.rejects(q('select feedback_staff_delivery_snapshot()'), /permission denied/);
+      await assert.rejects(q("select * from feedback_staff_attention(array['A'])"), /permission denied/);
+      await q('reset role');
+      await status();
     });
 
     await t.test('opening and midpoint are prepared and sent exactly once on Thursday 08:00', async () => {

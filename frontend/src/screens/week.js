@@ -182,9 +182,10 @@ function patchCachedActivityDetail({ sourceSheet, sourceRowId, changes, row }, s
 }
 
 export const weekScreen = {
-  load: ({ api, state }) => {
+  cancellableLoad: true,
+  load: ({ api, state, signal }) => {
     const offset = state.weekOffset || 0;
-    return api.week({ week_offset: offset });
+    return api.week({ week_offset: offset, ...(signal ? { signal } : {}) });
   },
   render(data, { state }) {
     const { days: safeDays, itemsById } = normalizeWeekResponseForRender(data);

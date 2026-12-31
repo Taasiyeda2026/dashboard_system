@@ -124,6 +124,34 @@ function queueSync() {
   else Promise.resolve().then(run);
 }
 
+let legacyCounts = false;
+async function readProposalCounts() {
+  if (!legacyCounts) {
+    const { data, error } = await supabase.rpc('dashboard_proposal_tab_counts');
+    if (!error) return data;
+    // Permit frontend-first deployments without retrying missing RPCs every refresh.
+    if (error.code !== 'PGRST202') throw error;
+    legacyCounts = true;
+  }
+  const [activeResult, sentResult] = await Promise.all([
+    supabase
+      .from('proposals_agreements_directory_view')
+      .select('id', { count: 'exact', head: true })
+      .is('archived_at', null),
+    supabase
+      .from('proposals_agreements_directory_view')
+      .select('id', { count: 'exact', head: true })
+      .is('archived_at', null)
+      .eq('status', 'sent')
+  ]);
+  if (activeResult.error) throw activeResult.error;
+  if (sentResult.error) throw sentResult.error;
+
+  const total = Number.isFinite(activeResult.count) ? Number(activeResult.count) : 0;
+  const sent = Number.isFinite(sentResult.count) ? Number(sentResult.count) : 0;
+  return { total, sent };
+}
+
 export async function loadExactProposalTabCounts({ force = false } = {}) {
   const now = Date.now();
   if (!force && exactTabCounts && exactCountsLoadedAt && now - exactCountsLoadedAt < EXACT_COUNT_REFRESH_AFTER_MS) {
@@ -135,22 +163,7 @@ export async function loadExactProposalTabCounts({ force = false } = {}) {
   exactCountsLoadPromise = (async () => {
     try {
       await waitForSupabaseAuthSession({ timeoutMs: 5000 });
-      const [activeResult, sentResult] = await Promise.all([
-        supabase
-          .from('proposals_agreements_directory_view')
-          .select('id', { count: 'exact', head: true })
-          .is('archived_at', null),
-        supabase
-          .from('proposals_agreements_directory_view')
-          .select('id', { count: 'exact', head: true })
-          .is('archived_at', null)
-          .eq('status', 'sent')
-      ]);
-      if (activeResult.error) throw activeResult.error;
-      if (sentResult.error) throw sentResult.error;
-
-      const total = Number.isFinite(activeResult.count) ? Number(activeResult.count) : 0;
-      const sent = Number.isFinite(sentResult.count) ? Number(sentResult.count) : 0;
+      const { total, sent } = await readProposalCounts();
       exactTabCounts = {
         total,
         sent,
@@ -174,7 +187,7 @@ function scheduleExactCountRefresh() {
   exactCountRefreshTimer = setTimeout(() => {
     exactCountRefreshTimer = null;
     const panel = document.querySelector(LIST_PANEL_SELECTOR);
-    if (!panel || hasActiveProposalListFilters(panel)) return;
+    if (!panel || document.visibilityState === 'hidden' || hasActiveProposalListFilters(panel)) return;
     loadExactProposalTabCounts({ force: true }).catch(() => {});
   }, EXACT_COUNT_REFRESH_DEBOUNCE_MS);
 }
@@ -229,6 +242,14 @@ function bindRuntime() {
   if (window.__proposalFilteredTabCountRuntimeBound) return;
   window.__proposalFilteredTabCountRuntimeBound = true;
 
+  const refreshList = (force = false) => {
+    const panel = document.querySelector(LIST_PANEL_SELECTOR);
+    if (!panel || document.visibilityState === 'hidden') return;
+    loadArchivedProposalIds().catch(() => {});
+    if (!hasActiveProposalListFilters(panel)) loadExactProposalTabCounts({ force }).catch(() => {});
+    queueSync();
+  };
+  let mountedPanel = document.querySelector(LIST_PANEL_SELECTOR);
   const observer = new MutationObserver((mutations) => {
     const relevant = mutations.some((mutation) => {
       const target = mutation.target;
@@ -244,7 +265,14 @@ function bindRuntime() {
         ))
       );
     });
-    if (!relevant) return;
+    if (!relevant && mountedPanel?.isConnected !== false) return;
+    const panel = document.querySelector(LIST_PANEL_SELECTOR);
+    if (panel !== mountedPanel) {
+      mountedPanel = panel;
+      if (panel) refreshList(true);
+      return;
+    }
+    if (!panel) return;
     queueSync();
     if (mutations.some(mutationTouchesProposalRows)) scheduleExactCountRefresh();
   });
@@ -269,14 +297,10 @@ function bindRuntime() {
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') return;
-    loadArchivedProposalIds().catch(() => {});
-    loadExactProposalTabCounts({ force: true }).catch(() => {});
-    queueSync();
+    refreshList(true);
   });
 
-  loadArchivedProposalIds().catch(() => {});
-  loadExactProposalTabCounts().catch(() => {});
-  queueSync();
+  refreshList();
 }
 
 bindRuntime();

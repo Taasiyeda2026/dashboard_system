@@ -461,9 +461,9 @@ export function createDailyTravelTab({empId, initialDate, onEditHistorical}) {
     }
     for(const [index,leg] of legs.entries()){
       if(leg.kind==='between'){
-        // Gap minutes stay on the leg for different institutions; same-institution gaps are not travel.
+        // Same-institution gaps are waiting time, not travel.
         if(isSameInstitutionLeg(leg)){
-          leg.minutes=0;leg.kilometers=0;leg.mode='car';leg.transportCost=0;
+          leg.minutes=leg.gapMinutes==null?0:Number(leg.gapMinutes);leg.kilometers=0;leg.mode='car';leg.transportCost=0;
         }else if(leg.gapMinutes!=null)leg.minutes=Number(leg.gapMinutes);
         continue;
       }
@@ -499,7 +499,7 @@ export function createDailyTravelTab({empId, initialDate, onEditHistorical}) {
     let syncReturnMode=null;
     for(const [index,leg] of legs.entries()){
       if(isSameInstitutionLeg(leg)){
-        leg.minutes=0;leg.kilometers=0;leg.mode='car';leg.transportCost=0;
+        leg.minutes=leg.gapMinutes==null?0:Number(leg.gapMinutes);leg.kilometers=0;leg.mode='car';leg.transportCost=0;
         const sequence=document.createElement('div');
         sequence.className='av2-daily-travel__leg av2-daily-travel__sequence';
         const sequenceLabel=document.createElement('strong');
@@ -509,6 +509,11 @@ export function createDailyTravelTab({empId, initialDate, onEditHistorical}) {
           const place=document.createElement('span');
           place.textContent=leg.to;
           sequence.append(place);
+        }
+        if(Number(leg.minutes)>0){
+          const wait=document.createElement('span');
+          wait.textContent=leg.minutes+' דקות';
+          sequence.append(wait);
         }
         legsArea.append(sequence);
         continue;

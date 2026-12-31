@@ -39,7 +39,7 @@ export async function getDailyTravelActivityLegs(empId, date, {signal=null}={}) 
     const sameInstitution=leg.kind==='between' && leg.sameLocation===true;
     return {
       ...leg,
-      minutes:sameInstitution?0:(leg.kind==='between' && leg.gapMinutes!=null?Number(leg.gapMinutes):null),
+      minutes:leg.kind==='between' && leg.gapMinutes!=null?Number(leg.gapMinutes):null,
       kilometers:sameInstitution?0:(leg.kilometers==null || leg.kilometers==='' ? null : Number(leg.kilometers)),
       cachedMinutes:leg.cachedMinutes==null?null:Number(leg.cachedMinutes),
     };

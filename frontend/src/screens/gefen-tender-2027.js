@@ -766,7 +766,7 @@ export async function mountGefenTender(root) {
         if (!codes.includes(code)) return `<span>—</span>`;
         const result = currentAssessment(a,row.payload);
         return `<div><button type="button" class="gt-text-action gt-association-progress" data-goto-submission="${esc(row.id)}" data-submission-code="${code}">${code} · ${result.filled}/${result.total || 0}</button></div>`;
-      }).join('') || (detailProgress ? '' : '—')}</td><td class="gt-lock-column">${lockButton || '—'}</td></tr>`;
+      }).join('') || (detailProgress ? '' : '—')}</td><td class="gt-lock-column"><div class="gt-row-completion">${lockButton}${row && !archive ? `<button type="button" class="gt-portal-done" data-portal-done="${esc(row.id)}" aria-pressed="${row.payload.portal_completed_2027 === true}" aria-label="${esc(item.title)} – טיפול בגפ״ן ${row.payload.portal_completed_2027 === true ? 'הושלם' : 'טרם הושלם'}" title="${row.payload.portal_completed_2027 === true ? 'ביטול סימון ביצוע' : 'סימון שהטיפול בגפ״ן הושלם'}" ${!isAdmin()?'disabled':''}>✓</button>` : '—'}</div></td></tr>`;
   };
   return `<div class="gt-toolbar gt-list-toolbar">
     <div class="gt-decision-tabs"><button type="button" data-list-view="active" aria-pressed="${!archive&&!rightsOnly}">תוכניות לבחינה (${planned.filter(item=>item.group!=='rights').length})</button><button type="button" data-list-view="rights" aria-pressed="${rightsOnly}">רישומים קיימים (${planned.filter(item=>item.group==='rights').length})</button><button type="button" data-list-view="archive" aria-pressed="${archive}">ארכיון</button></div>
@@ -774,7 +774,7 @@ export async function mountGefenTender(root) {
     <label><span class="gt-filter-label">מיון לפי</span> <select data-list-sort>${[['number','מספר תוכנית'],['title','שם התוכנית'],['basket','תת סל'],['status','סוג טיפול']].map(([key,label])=>`<option value="${key}"${key===listSort?' selected':''}>${label}</option>`).join('')}</select></label>
     <button type="button" data-chat-import>קליטת נתונים</button></div>
     <div class="gt-overflow gt-overflow--natural gt-program-list-wrap"><table class="gt-table gt-program-table gt-decision-table">
-    <colgroup><col style="width:6%"><col style="width:24%"><col style="width:11%"><col style="width:11%"><col style="width:22%"><col style="width:11%"><col style="width:11%"><col style="width:4%"></colgroup><thead><tr><th>מס׳</th><th>שם התוכנית</th><th>אישורים בתוקף</th><th>סוג טיפול</th><th>תת סל</th><th>החלטה</th><th>התקדמות</th><th class="gt-lock-column" scope="col">נעילה</th></tr></thead>
+    <colgroup><col style="width:6%"><col style="width:22%"><col style="width:11%"><col style="width:11%"><col style="width:20%"><col style="width:11%"><col style="width:11%"><col style="width:8%"></colgroup><thead><tr><th>מס׳</th><th>שם התוכנית</th><th>אישורים בתוקף</th><th>סוג טיפול</th><th>תת סל</th><th>החלטה</th><th>התקדמות</th><th class="gt-lock-column" scope="col">נעילה / ביצוע</th></tr></thead>
     <tbody>${items.length ? items.map(renderRow).join('') : '<tr><td colspan="8" class="gt-empty">אין תוכניות</td></tr>'}</tbody>
     </table></div>`;
 }
@@ -2776,6 +2776,16 @@ export async function mountGefenTender(root) {
       root.querySelectorAll('[data-list-treatment]').forEach(button=>{
         if (button.dataset.listTreatment===value) button.focus({preventScroll:true});
       });
+      return;
+    }
+    const portalDone = ev.target.closest('[data-portal-done]');
+    if (portalDone) {
+      const row = rows.find(r=>r.id===portalDone.dataset.portalDone);
+      if (!row || !isAdmin() || busy) return;
+      const done = row.payload.portal_completed_2027 !== true;
+      portalDone.disabled = true;
+      if (await saveViaRpc(row,{...row.payload,portal_completed_2027:done,portal_completed_at_2027:done?new Date().toISOString():null})) draw();
+      else portalDone.disabled = false;
       return;
     }
     const lockToggle = ev.target.closest('[data-decision-lock]');

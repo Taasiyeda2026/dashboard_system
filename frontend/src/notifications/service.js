@@ -1,5 +1,6 @@
 const LIMIT = 30;
 export function createNotificationService(client) {
+  let legacyCounts = false;
   const historyArgs = ({ before, filters = {} } = {}) => ({ p_before_time: before?.created_at || null, p_before_id: before?.id || null,
     p_domain: filters.domain || null, p_from_date: filters.from || null, p_to_date: filters.to || null });
   const page = async (rpc, options) => {
@@ -9,6 +10,12 @@ export function createNotificationService(client) {
   };
   return {
     async counts() {
+      if (!legacyCounts) {
+        const { data, error } = await client.rpc('dashboard_inbox_counts');
+        if (!error) return data;
+        if (error.code !== 'PGRST202') throw error;
+        legacyCounts = true;
+      }
       const [tasks, unread] = await Promise.all([
         client.from('dashboard_notification_tasks').select('id', { count: 'exact', head: true }).is('closed_at', null),
         client.from('dashboard_notifications').select('id', { count: 'exact', head: true }).is('read_at', null)

@@ -62,7 +62,7 @@ test('overdue messages queue in priority then scheduled-time order', () => {
   assert.match(popupRuntime, /a\.dueAt\.localeCompare\(b\.dueAt\)/);
   assert.match(popupRuntime, /for \(const item of pending\)/);
   assert.match(popupRuntime, /messageOccurrenceDates/);
-  assert.match(popupRuntime, /scheduleType === 'monthly'/);
+  assert.match(popupRuntime, /scheduleType !== 'monthly'/);
 });
 
 test('acknowledgements are per user, message and occurrence', () => {
@@ -111,6 +111,43 @@ test('staff message runtimes are loaded and cache is bumped', () => {
   assert.match(indexHtml, /admin-messages-card-runtime\.js\?v=/);
   assert.match(cardRuntime, /admin-messages-runtime\.js\?v=20260823-v2/);
   assert.match(indexHtml, /popup-priority-runtime\.js\?v=/);
-  assert.match(indexHtml, /staff-message-popup-runtime\.js\?v=20261025-hidden-tab-quiet-v1/);
-  assert.match(sw, /const CACHE_VERSION = 2037/);
+  assert.match(indexHtml, /staff-message-popup-runtime\.js\?v=20261230-due-bodies-v1/);
+  assert.ok(Number(sw.match(/const CACHE_VERSION = (\d+)/)?.[1]) >= 2355);
+});
+
+test('popup reads bodies only for due messages and rechecks receipts before display', async () => {
+  const { runInNewContext } = await import('node:vm');
+  const calls = [];
+  const owner = 'staff-a';
+  const message = { id: 'm1', schedule_type: 'once', scheduled_date: '2020-01-01', receipts: [] };
+  const ack = { occurrence_date: '2020-01-01' };
+  let rows = [];
+  const supabase = { from(table) {
+    assert.equal(table, 'staff_messages');
+    const read = { data: rows.shift(), select(fields) { calls.push(fields); return this; },
+      eq(field, value) { if (field === 'receipts.user_id') assert.equal(value, owner); return this; },
+      in(field, ids) { assert.equal(field, 'id'); assert.deepEqual([...ids], ['m1']); return this; } };
+    return read;
+  } };
+  const load = runInNewContext(popupRuntime.slice(popupRuntime.indexOf('const MESSAGE_TABLE'), popupRuntime.indexOf('async function checkStaffMessages')) + '\nloadPendingMessages', { supabase });
+  const received = { ...message, receipts: [ack] };
+  rows = [[received, { ...message, id: 'other', audience: 'selected_users', recipient_user_ids: ['staff-b'] }]];
+  assert.equal((await load(owner)).length, 0);
+  assert.equal(calls.length, 1);
+  assert.doesNotMatch(calls[0], /body|title/);
+  rows = [[message], [received]];
+  assert.equal((await load(owner)).length, 0);
+  assert.match(calls.at(-1), /title,body/);
+  rows = [[message], [{ ...message, body: 'current' }]];
+  assert.equal((await load(owner))[0].message.body, 'current');
+});
+
+test('archived summer 2026 navigation installs no polling or subscriptions', async () => {
+  const { runInNewContext } = await import('node:vm');
+  const src = await readFile(new URL('../frontend/src/summer-feedback-instructor-card.js', import.meta.url), 'utf8');
+  const deny = () => assert.fail('archived cycle must stay idle');
+  runInNewContext(src.replace(/^import .*$/gm, '').replaceAll('export function', 'function'), {
+    document: { getElementById: () => true, addEventListener: deny }, window: { setInterval: deny },
+    MutationObserver: class { observe() { deny(); } }, supabase: { from: deny, auth: { onAuthStateChange: deny } }
+  });
 });

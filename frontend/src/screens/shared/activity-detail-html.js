@@ -1,5 +1,5 @@
 import { activityGrant, isDelegatedActivityManager } from '../../activity-policy.js';
-import { meetingCancellationCheckboxHtml } from './activity-meeting-cancellation.js';
+import { meetingCancellationCheckboxHtml, meetingCancellationsFromForm } from './activity-meeting-cancellation.js';
 import { activityManagementPanelHtml, activityPlanningFactsHtml } from './activity-management-summary.js';
 import { escapeHtml } from './html.js';
 import { formatDateHe, formatDateHeWithWeekday, formatTimeShort, formatTimeRangeShort, formatActivityDateColumnsHe } from './format-date.js';
@@ -689,8 +689,9 @@ function blockTeamTimes(row, { settings = {}, schedulingManaged = false, futureO
 }
 
 function blockExtraEditInfo(row, { settings = {} } = {}) {
-  const options = settings?.dropdown_options || {};
-
+  const catalog = settings?.dropdown_options?.funding_source_records || [];
+  const links = row.funding_sources || [];
+  const sources = [...new Map([...catalog, ...links].map(source => [String(source.id), source])).values()];
   return `
     <section class="activity-drawer__section activity-drawer__section--edit-group activity-drawer__section--funding-gefen">
       <h3 class="activity-drawer__section-title">מידע משלים</h3>
@@ -698,8 +699,9 @@ function blockExtraEditInfo(row, { settings = {} } = {}) {
         <div data-mode="edit" hidden>
           ${fieldEditOnly(
             'גורם מימון',
-            `<select class="ds-input" name="funding_sources" multiple size="3" data-scheduling-multi>
-            ${(options.funding_source_records || []).map((source) => {
+            `<select class="ds-input" name="funding_sources" multiple size="3" data-scheduling-multi
+              ${!catalog.length || !links.length ? 'data-funding-pending disabled' : ''}>
+            ${sources.map((source) => {
               const linked = (row.funding_sources || []).find((item) => String(item.id) === String(source.id));
               return `<option value="${escapeHtml(source.id)}"${linked ? ' selected' : ''} data-funding-amount="${escapeHtml(String(linked?.amount ?? ''))}" data-initial-funding-amount="${escapeHtml(String(linked?.amount ?? ''))}">${escapeHtml(source.name)}</option>`;
             }).join('')}
@@ -1187,6 +1189,29 @@ function blockEditActions({ canEdit = false, canDirectEdit = false, canRequestAl
   `;
 }
 
+// During editing the full refresh is intentionally frozen. Use the server
+// schedule as the comparison baseline before the draft guard restores edits.
+// Never capture other form controls here (they may already contain changes).
+function refreshLoadedMeetingValues(section) {
+  const form = section.closest('[data-drawer-form]');
+  if (!form) return;
+  if (form.dataset.editing !== 'yes' || !form._initialValues) {
+    form._refreshInitialValues?.();
+    return;
+  }
+  const initial = form._initialValues;
+  section.querySelectorAll('input[data-meeting-idx]').forEach(input => {
+    const index = Number(input.dataset.meetingIdx);
+    initial[`meeting_date_${index}`] = initial[`date_${index + 1}`] = input.value;
+  });
+  section.querySelectorAll('textarea[data-meeting-note-idx]').forEach(input => {
+    initial[input.name] = input.value.trim();
+  });
+  if (initial.billing_cancelled_meetings) {
+    initial.billing_cancelled_meetings = meetingCancellationsFromForm(form);
+  }
+}
+
 /**
  * Surgically patches the view-mode date elements inside an already-open drawer's
  * dates section. Called after activityDates resolves so we avoid re-rendering the
@@ -1218,10 +1243,7 @@ export function patchDrawerDatesSection(sectionEl, datesData) {
     }
     const oneDayNoteEl = sectionEl.querySelector('[data-meeting-dates-edit] textarea[data-meeting-note-idx="0"]');
     if (oneDayNoteEl) oneDayNoteEl.value = String(firstMeeting?.note || '').trim();
-    const form = sectionEl.closest('[data-drawer-form]');
-    if (form && typeof form._refreshInitialValues === 'function') {
-      form._refreshInitialValues();
-    }
+    refreshLoadedMeetingValues(sectionEl);
     sectionEl.removeAttribute('data-dates-loading');
     return;
   }
@@ -1289,10 +1311,7 @@ export function patchDrawerDatesSection(sectionEl, datesData) {
       const noteEl = editGrid.querySelector(`textarea[data-meeting-note-idx="${index}"]`);
       if (noteEl) noteEl.value = String(item?.note || '').trim();
     });
-    const form = sectionEl.closest('[data-drawer-form]');
-    if (form && typeof form._refreshInitialValues === 'function') {
-      form._refreshInitialValues();
-    }
+    refreshLoadedMeetingValues(sectionEl);
   }
 
   sectionEl.removeAttribute('data-dates-loading');

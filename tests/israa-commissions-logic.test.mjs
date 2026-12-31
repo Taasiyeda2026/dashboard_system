@@ -98,3 +98,39 @@ test('israa unifies partial account payments into one row per transaction accoun
   assert.equal(built.rows[0].accountId, 'acc-e');
   assert.equal(built.rows[0].clientName, 'לקוח E');
 });
+
+test('each linked activity overrides conflicting receipt and allocation domains for both commissions', () => {
+  const options = {
+    monthKey: '2026-12',
+    receipts: [
+      { id: 'r', payer_key: 'same', received_date: '2026-12-10', amount: 600, activity_domain: 'E' },
+      { id: 'direct', payer_key: 'same', received_date: '2026-12-10', amount: 70, activity_row_id: 'y', activity_domain: 'E' }
+    ],
+    allocations: [
+      { id: 'a1', receipt_id: 'r', account_id: 'same', activity_row_id: 'y', amount: 100, activity_domain: '' },
+      { id: 'a2', receipt_id: 'r', account_id: 'same', activity_row_id: 'e', amount: 200, activity_domain: 'Y' },
+      { id: 'a3', receipt_id: 'r', account_id: 'same', activity_row_id: 'ey', amount: 300, activity_domain: 'E' }
+    ],
+    activities: [
+      { row_id: 'y', activity_domain: 'Y' },
+      { row_id: 'e', activity_domain: 'E' },
+      { row_id: 'ey', activity_domain: 'EY' }
+    ]
+  };
+  assert.equal(yaelCollectionsTotal(buildYaelCollectionFromReceipts(options).rows), 470);
+  assert.equal(collectionsTotalFromRows(buildIsraaCollectionFromReceipts(options).rows), 500);
+});
+
+test('a missing activity domain cannot be supplied by the receipt or allocation', () => {
+  const options = {
+    monthKey: '2026-12',
+    receipts: [{ id: 'r', received_date: '2026-12-10', amount: 100 }],
+    allocations: [{ id: 'a', receipt_id: 'r', activity_row_id: 'missing', amount: 100, activity_domain: 'EY' }],
+    activities: [{ row_id: 'missing', activity_domain: null }]
+  };
+  for (const build of [buildYaelCollectionFromReceipts, buildIsraaCollectionFromReceipts]) {
+    const result = build(options);
+    assert.equal(result.rows.length, 0);
+    assert.equal(result.reviewItems[0].reason, 'missing_domain');
+  }
+});

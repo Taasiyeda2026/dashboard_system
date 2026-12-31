@@ -1,6 +1,10 @@
 // One subscription per authenticated identity; RLS remains the security boundary.
 export function createNotificationRuntime({ client, service, onCounts, onChange = () => {}, document: doc = globalThis.document, timers = globalThis }) {
   let uid = '', channel = null, generation = 0, inflight = null, again = false, retryTimer = null, connection = 0;
+  const cancelRetry = () => {
+    if (retryTimer !== null) timers.clearTimeout(retryTimer);
+    retryTimer = null;
+  };
   const refresh = async () => {
     if (!uid) return;
     if (inflight) { again = true; return inflight; }
@@ -19,7 +23,7 @@ export function createNotificationRuntime({ client, service, onCounts, onChange 
     next = String(next || '');
     if (next === uid) return;
     generation++; uid = next; inflight = null; again = false;
-    timers.clearTimeout(retryTimer);
+    cancelRetry();
     if (channel) void client.removeChannel(channel);
     channel = null;
     onCounts({ tasks: 0, unread: 0 });
@@ -34,11 +38,17 @@ export function createNotificationRuntime({ client, service, onCounts, onChange 
         .on('postgres_changes', { event: '*', schema: 'public', table: 'dashboard_notification_tasks', filter: `recipient_auth_user_id=eq.${uid}` }, changed)
         .subscribe(status => {
           if (current !== generation || attempt !== connection) return;
-          if (status === 'SUBSCRIBED') changed();
+          if (status === 'SUBSCRIBED') {
+            // The SDK can rejoin on its own before our fallback fires.
+            cancelRetry();
+            changed();
+            return;
+          }
           if (['CHANNEL_ERROR', 'TIMED_OUT', 'CLOSED'].includes(status)) {
-            timers.clearTimeout(retryTimer);
+            if (retryTimer !== null) return;
             retryTimer = timers.setTimeout(() => {
-              if (current !== generation) return;
+              if (current !== generation || attempt !== connection || retryTimer === null) return;
+              retryTimer = null;
               connection++;
               const old = channel; channel = null;
               if (old) void client.removeChannel(old);
@@ -53,7 +63,7 @@ export function createNotificationRuntime({ client, service, onCounts, onChange 
   const interval = timers.setInterval(visible, 300000);
   doc?.addEventListener('visibilitychange', visible);
   return { switchUser, refresh, dispose() {
-    switchUser(''); timers.clearInterval(interval); timers.clearTimeout(retryTimer);
+    switchUser(''); timers.clearInterval(interval); cancelRetry();
     doc?.removeEventListener('visibilitychange', visible);
   } };
 }
