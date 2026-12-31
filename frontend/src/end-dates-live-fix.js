@@ -123,7 +123,7 @@ if (typeof document !== 'undefined') {
     }).observe(app, { childList: true, subtree: true });
   }
   setInterval(() => {
-    if (document.querySelector('#app .ds-end-dates-screen')) void refresh();
+    if (document.visibilityState !== 'hidden' && document.querySelector('#app .ds-end-dates-screen')) void refresh();
   }, 60000);
   schedule();
 }

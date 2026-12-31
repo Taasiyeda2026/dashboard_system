@@ -25,7 +25,7 @@ import { activityRowId, normalizeFinanceCollectionTab } from './finance-collecti
 import { financeError } from './finance-errors.js';
 import { financeAccountBalances, paymentsBodyHtml, receiptsHtml, accountPaymentAllocation } from './finance-payments.js';
 import { commissionSyncMessageAfterReceipt } from './shared/commission-receipt-sync.js';
-import { setManualBillingScope, prepareManualAccount, updateManualDraft, manualFilteredActivities, selectedManualActivityIds, toggleManualActivity, toggleAllVisibleManualActivities, syncManualActivitySelectionUi, normalizeManualRecipientEmails, updateManualConsolidatedField, focusManualActivity, saveActiveManualDraft, manualDraftPayload, openSavedManualDraft, previewSelectedManualAccounts, runSelectedManualAccounts, syncManualPdfPreviewDom, activateManualPdfPreview } from './finance-manual-account.js';
+import { changeLineAmount, setLineBasis, manualSelectedFundingSummary, formatManualMoney, prepareManualAccount, updateManualDraft, manualFilteredActivities, selectedManualActivityIds, toggleManualActivity, toggleAllVisibleManualActivities, syncManualActivitySelectionUi, normalizeManualRecipientEmails, updateManualConsolidatedField, focusManualActivity, saveActiveManualDraft, manualDraftPayload, openSavedManualDraft, previewSelectedManualAccounts, runSelectedManualAccounts, syncManualPdfPreviewDom, activateManualPdfPreview } from './finance-manual-account.js';
 import { financeToday, financeCycleCutoff } from './finance-transaction-accounts.js';
 import {
   handleTransactionSelection,
@@ -115,7 +115,7 @@ const FINANCE_COLLECTION_MEETING_DATE_COLUMNS = Array.from({ length: 35 }, (_, i
 export const FINANCE_COLLECTION_ACTIVITY_COLUMNS = [
   'id', 'row_id', 'activity_name', 'activity_type', 'authority', 'school', 'grade', 'class_group',
   'school_id', 'authority_id', 'funding', 'price', 'status', 'activity_season', 'activity_no', 'sessions',
-  'contact_email', 'end_time', 'start_date', 'end_date', 'course_hourly_rate', 'course_meeting_hours', ...FINANCE_COLLECTION_MEETING_DATE_COLUMNS
+  'contact_email', 'end_time', 'start_date', 'end_date', 'course_hourly_rate', 'course_hourly_rate_source', 'course_proposal_hours', 'course_meeting_hours', ...FINANCE_COLLECTION_MEETING_DATE_COLUMNS
 ].join(',');
 
 function permissionYes(value) {
@@ -726,6 +726,13 @@ export const financeScreen = {
       }
     };
     const onClick = async (ev) => {
+      const fill=ev.target.closest('[data-manual-fill]');
+      if(fill){
+        const input=fill.parentElement.querySelector('input');
+        input.value=input.max;
+        input.dispatchEvent(new input.ownerDocument.defaultView.Event('input',{bubbles:true}));
+        return;
+      }
       if(ev.target.closest('[data-gefen-split]')){
         if(visit.financeBusy||visit.transactionRunning||!visit.financeCanComplete)return;
         const {openGefenDialog}=await import('./finance-gefen-dialog.js');
@@ -798,11 +805,12 @@ export const financeScreen = {
         return;
       }
       if(ev.target.closest('[data-finance-complete-cancel]')){visit.billingCompletion=null;refresh();return;}
-      const estimateButton=ev.target.closest('[data-use-estimate]');
-      if(estimateButton){
-        const form=estimateButton.closest('form');
-        const rate=form?.elements.namedItem('rate');
-        if(rate && !rate.disabled){rate.value=estimateButton.dataset.useEstimate;syncCompletionForm(form);}
+      const acceptRate=ev.target.closest('[data-accept-rate]');
+      if(acceptRate && visit.financeCanComplete){
+        const form=acceptRate.closest('form');
+        form.elements.namedItem('rate').value=acceptRate.dataset.acceptRate;
+        acceptRate.remove();
+        syncCompletionForm(form);
         return;
       }
       if(ev.target.closest('[data-finance-completion-calculate]')){syncCompletionForm(ev.target.closest('form'),true);return;}
@@ -1100,6 +1108,8 @@ export const financeScreen = {
       }
       const manualPreview = ev.target.closest('[data-finance-manual-preview]');
       if (manualPreview) {
+        const invalid=root.querySelector('[data-finance-manual-line-amount]:invalid');
+        if(invalid){invalid.reportValidity();return;}
         const form = root.querySelector('[data-finance-manual-form]');
         if (form && !form.checkValidity()) { form.reportValidity(); return; }
         if (visit.financeBusy) return; visit.financeBusy = true; manualPreview.disabled = true;
@@ -1459,14 +1469,17 @@ export const financeScreen = {
         refresh();
         return;
       }
-      const completionForm=ev.target.closest('[data-finance-completion-form]');if(completionForm){syncCompletionForm(completionForm);return;}
+      const completionForm=ev.target.closest('[data-finance-completion-form]');if(completionForm){
+        if(ev.target.matches('[data-completion-funder],[data-completion-amount]'))completionForm.querySelector('[data-accept-rate]')?.remove();
+        syncCompletionForm(completionForm);return;
+      }
       const fundingCategory = ev.target.closest('[data-finance-manual-funding-category]');
       if (fundingCategory) {
         // Switching routes resets the payer and any edited draft from another payer.
         clearTimeout(root._financeManualSearchTimer);
         visit.manualSearch = '';
         visit.manualFundingCategory = fundingCategory.value || '';
-        visit.manualSelectionExpanded = false;
+        visit.manualSelectionExpanded = true;
         // For named sponsors the chosen funding source is already the payer.
         // Only Gefen schools and municipal authorities require a second selector.
         visit.manualFunderFilter = visit.manualFundingCategory &&
@@ -1486,7 +1499,7 @@ export const financeScreen = {
       }
       const funderFilter = ev.target.closest('[data-finance-manual-funder-filter]');
       if (funderFilter) {
-        visit.manualSelectionExpanded = false;
+        visit.manualSelectionExpanded = true;
         // A payer change starts a new selection; never carry invoices for the previous payer.
         clearTimeout(root._financeManualSearchTimer);
         visit.manualSearch = '';
@@ -1540,14 +1553,8 @@ export const financeScreen = {
       }
       const manualFunding = ev.target.closest('[data-finance-manual-funding]');
       if (manualFunding) { prepareManualAccount(visit, visit.manualActivityId, manualFunding.value); saveActiveManualDraft(visit); visit.manualBatchPreviews = null; syncManualActivitySelectionUi(root, visit); return; }
-      const scope=ev.target.closest('[data-finance-manual-scope]');
-      if(scope){setManualBillingScope(visit,scope.value);syncManualActivitySelectionUi(root,visit);return;}
-      const lineAmount=ev.target.closest('[data-finance-manual-line-amount]');
-      if(lineAmount){
-        focusManualActivity(visit,lineAmount.dataset.financeManualLineAmount);
-        if(updateManualDraft(visit,'amount',lineAmount.value)===false){lineAmount.setCustomValidity('יש להזין סכום תקין');lineAmount.reportValidity();return;}
-        saveActiveManualDraft(visit);syncManualActivitySelectionUi(root,visit);return;
-      }
+      const basis=ev.target.closest('[data-manual-basis]');
+      if(basis){setLineBasis(visit,basis.dataset.manualBasis,basis.value);syncManualActivitySelectionUi(root,visit);return;}
       const manualField = ev.target.closest('[data-finance-manual-field]');
       if (manualField) {
         // Normalize pasted semicolon-separated addresses before native HTML validation.
@@ -1626,6 +1633,26 @@ export const financeScreen = {
     };
 
     const onInput = (ev) => {
+      const line=ev.target.closest('[data-finance-manual-line-amount]');
+      if(line){
+        const valid=changeLineAmount(visit,line.dataset.financeManualLineAmount,line.value);
+        line.setCustomValidity(valid?'':'יש להזין סכום חיובי עד '+line.max+' ₪, עד שתי ספרות אחרי הנקודה');
+        const sum=formatManualMoney(manualSelectedFundingSummary(visit).amount)+' ₪';
+        root.querySelectorAll('[data-manual-running-total],[data-manual-total]').forEach(el=>{el.textContent=sum;});
+        const amount=formatManualMoney(valid?line.value:0);
+        root.querySelectorAll('[data-manual-summary-line]').forEach(el=>{
+          if(el.dataset.manualSummaryLine===line.dataset.financeManualLineAmount)el.textContent=amount+' ₪';
+        });
+        if(visit.manualActivityId===line.dataset.financeManualLineAmount){
+          const current=root.querySelector('[data-manual-current-amount]');
+          if(current)current.value=amount;
+          const unit=root.querySelector('[data-finance-manual-field="unit_price"]');
+          if(unit)unit.value=formatManualMoney(visit.manualDraft.unit_price,{unitPrice:true});
+        }
+        // Never leave a reviewed PDF visible after its inputs changed.
+        if(!root.querySelector('[data-finance-manual-preview]')) syncManualActivitySelectionUi(root,visit);
+        return;
+      }
       if(ev.target.matches('[data-gefen-billing-field]')){if(visit.financeBusy||visit.transactionRunning)return;syncGefenBillingInput(root,visit,ev.target);return;}
       if (ev.target.matches('[data-finance-history-search]')) {
         clearTimeout(root._financeHistorySearchTimer);
@@ -1642,7 +1669,10 @@ export const financeScreen = {
         return;
       }
       if(ev.target.matches('[data-finance-completion-search]')){visit.billingCompletionSearch=ev.target.value||'';syncCompletionSearch(root,visit.billingCompletionSearch);return;}
-      const completionForm=ev.target.closest('[data-finance-completion-form]');if(completionForm){syncCompletionForm(completionForm);return;}
+      const completionForm=ev.target.closest('[data-finance-completion-form]');if(completionForm){
+        if(ev.target.matches('[data-completion-funder],[data-completion-amount]'))completionForm.querySelector('[data-accept-rate]')?.remove();
+        syncCompletionForm(completionForm);return;
+      }
       if (ev.target.matches('[data-finance-manual-search]')) {
         clearTimeout(root._financeManualSearchTimer);
         const searchValue = ev.target.value;

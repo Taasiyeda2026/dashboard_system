@@ -887,4 +887,21 @@ config.HOTFIX_VERSION += "-activity-linked-attendance-20261226-v1";
 config.HOTFIX_VERSION += "-course-close-revalidation-v1";
 
 config.HOTFIX_VERSION += '-activity-funding-manual-billing-20261228-v1';
+config.HOTFIX_VERSION += '-finance-completion-advance-20261228-v1';
+config.HOTFIX_VERSION += '-base-route-approved-coordinates-20261228-v1';
+config.HOTFIX_VERSION += '-base-route-failure-details-20261228-v1';
+config.HOTFIX_VERSION += '-attendance-same-institution-waiting-gap-20261228-v1';
+config.HOTFIX_VERSION += '-attendance-month-end-travel-review-load-20261229-v1';
+config.HOTFIX_VERSION += '-reduce-dashboard-load-20261229-v1';
+config.HOTFIX_VERSION += '-skip-unused-summer-contacts-20261229-v1';
+config.HOTFIX_VERSION += '-recover-stalled-dashboard-reads-20261230-v1';
+
+config.HOTFIX_VERSION += '-due-staff-messages-20261230-v1';
+
+config.HOTFIX_VERSION += '-paired-counters-20261230-v1';
+
+config.HOTFIX_VERSION += '-feedback-snapshot-20261230-v1';
+
+config.HOTFIX_VERSION += '-notification-rejoin-20261230-v1';
+
 config.HOTFIX_VERSION += "-billing-completion-evidence-v1";

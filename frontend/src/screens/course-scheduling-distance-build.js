@@ -13,6 +13,7 @@ export const SCHEDULING_ROUTE_ERROR_HE = {
   route_provider_authorization_failed: 'שירות המפות דחה את הרשאת השרת. נדרשת בדיקת מפתח והרשאות Google Maps.',
   route_data_invalid: 'שירות המפות החזיר נתוני מסלול לא תקינים. לא נשמר מרחק משוער.',
   route_not_found: 'לא נמצא מסלול עבור אחת הכתובות. בדקו את הכתובת במקור הנתונים.',
+  unverified_zero_route: 'שירות המפות החזיר מרחק אפס בין שני מקומות שונים. המסלול לא נשמר.',
   google_key_not_configured: 'מפתח Google Maps אינו מוגדר בשרת. לא ניתן לבנות את מאגר המרחקים עד להגדרתו.',
   scheduling_permission_denied: 'אין הרשאה לחישוב מסלולי שיבוץ. נדרשת הרשאת שיבוצים.',
   scheduling_school_sector_missing: 'לא ניתן לבצע שיבוץ לפני שיוגדר בית ספר עם מגזר תקין.',
@@ -26,6 +27,11 @@ export const SCHEDULING_ROUTE_ERROR_HE = {
   school_address_lookup_failed: 'לא ניתן לטעון את כתובות בתי הספר לשיבוץ. חישוב המרחקים הופסק כדי לא להשתמש בשם בית ספר ככתובת.',
   invalid_payroll_month: 'יש לבחור חודש תקין בפורמט YYYY-MM לפני עדכון מרחקים לבקרת שכר.',
   payroll_activity_lookup_failed: 'לא ניתן לטעון את פעילויות החודש לחישוב מרחקים. נסו שוב.',
+  route_database_failed: 'קריאה או שמירה של נתוני המסלול נכשלה.',
+  ambiguous_school_location: 'לא ניתן להבחין בין מיקומי בתי הספר לפי הכתובות השמורות.',
+  location_review_required: 'המסלול חסום עד לבדיקת מיקומי המוצא והיעד.',
+  missing_instructor_address: 'חסרה כתובת למדריך.',
+  missing_school_address: 'חסרה כתובת לבית הספר.',
   payroll_school_catalog_lookup_failed: 'לא ניתן לטעון את קטלוג בתי הספר להשלמת מרחקי בקרת השכר.'
 };
 
@@ -113,6 +119,58 @@ export function mergeDistanceBuildStats(acc, batch) {
   const failures = Array.isArray(batch?.failures) ? batch.failures : [];
   next.failures = dedupeDistanceBuildFailures([...(next.failures || []), ...failures]).slice(0, 100);
   return next;
+}
+
+export function distanceBuildFailureDetails(failures = [], data = {}) {
+  const names = new Map();
+  const add = (key, name, overwrite = false) => {
+    const label = text(name);
+    if (label && (overwrite || !names.has(key))) names.set(key, label);
+  };
+  for (const activity of data?.activities || []) {
+    if (text(activity.school_id)) add(`school_id:${text(activity.school_id)}`, activity.school);
+    if (text(activity.emp_id)) add(`instructor:${text(activity.emp_id)}`, activity.instructor_name);
+    if (text(activity.emp_id_2)) add(`instructor:${text(activity.emp_id_2)}`, activity.instructor_name_2);
+  }
+  for (const instructor of [...(data?.manualInstructors || []), ...(data?.instructors || [])]) {
+    if (text(instructor.emp_id)) add(`instructor:${text(instructor.emp_id)}`, instructor.full_name || instructor.name, true);
+  }
+  for (const school of data?.schoolLocations || []) {
+    if (text(school.school_id)) {
+      const name = text(school.school_name);
+      const authority = text(school.authority_name);
+      add(`school_id:${text(school.school_id)}`, name && authority && !name.includes(authority) ? `${name} (${authority})` : name, true);
+    }
+    if (text(school.entity_key)) add(text(school.entity_key), school.school_name);
+  }
+
+  const endpoint = (key, provided) => {
+    if (names.has(key)) return names.get(key);
+    if (text(provided)) return text(provided);
+    if (key.startsWith('instructor:')) return `מדריך ${key.slice('instructor:'.length)}`;
+    if (key.startsWith('school_id:')) return `בית ספר ${key.slice('school_id:'.length)}`;
+    if (key.startsWith('school_ref|')) {
+      const [, authority, name] = key.split('|');
+      return [name, authority].filter(Boolean).join(', ') || 'בית ספר';
+    }
+    if (key === 'training:base_training') return 'הכשרת בסיס';
+    if (key.startsWith('operation:')) return key.slice('operation:'.length);
+    if (key.startsWith('location:')) return key.split(':')[2] || 'יעד';
+    return key || 'מיקום לא ידוע';
+  };
+
+  return (failures || []).filter(Boolean).map((failure) => {
+    const id = text(failure.entity_id);
+    const parts = id.split('->');
+    const route = parts.length === 2
+      ? `מוצא: ${endpoint(parts[0], failure.origin_name)} · יעד: ${endpoint(parts[1], failure.destination_name)}`
+      : endpoint(id, failure.origin_name);
+    const reason = translateSchedulingRouteError(failure.reason, 'חישוב המסלול נכשל.');
+    return {
+      route,
+      reason: /^[a-z][a-z0-9_]*$/.test(reason) ? 'חישוב המסלול נכשל.' : reason
+    };
+  });
 }
 
 export function formatDistanceBuildProgress(stats = {}, { stopped = false, done = false } = {}) {
@@ -697,7 +755,16 @@ export function simulateConsecutiveTravelBuilds(pairs = [], { now = Date.now(), 
 
 export async function invokeSchedulingRouteBuild(invoke, body) {
   const { data, error } = await invoke(body);
-  const payload = data && typeof data === 'object' ? data : null;
+  let payload = data && typeof data === 'object' ? data : null;
+  if (error && !payload && error.context && typeof error.context.json === 'function') {
+    try {
+      const response = typeof error.context.clone === 'function' ? error.context.clone() : error.context;
+      const body = await response.json();
+      if (body && typeof body === 'object') payload = body;
+    } catch {
+      // Keep the original error when the response has no JSON body.
+    }
+  }
   const code = payload?.error || payload?.reason || '';
   if (error) {
     const message = translateSchedulingRouteError(code || error.message);
@@ -763,7 +830,17 @@ export async function runDistanceBuildLoop({
       limit
     };
     if (scope === 'payroll_month') body.month = month;
-    const batch = await invokeSchedulingRouteBuild(invoke, body);
+    let batch;
+    try {
+      batch = await invokeSchedulingRouteBuild(invoke, body);
+    } catch (error) {
+      if (error && typeof error === 'object') {
+        error.stats = mergeDistanceBuildStats(stats, {
+          failures: Array.isArray(error.payload?.failures) ? error.payload.failures : []
+        });
+      }
+      throw error;
+    }
     stats = mergeDistanceBuildStats(stats, batch);
     done = !!batch?.done;
     cursor = batch?.next_cursor || null;

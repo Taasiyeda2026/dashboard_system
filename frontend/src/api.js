@@ -1,3 +1,5 @@
+import { bootstrapRead } from './bootstrap-read.js';
+import { noteRouteLoadInvalidation } from './route-load-control.js';
 import { assertDirectorySchool } from './activity-school-directory.js';
 import { ensureSchoolAuthorityCatalogInState } from './school-catalog-bootstrap-hotfix.js';
 import { activeContact, directoryContact } from './screens/shared/school-2027-contact.js';
@@ -369,7 +371,7 @@ async function readInstructorContactsRowsForBootstrap() {
   if (instructorContactsCache) return instructorContactsCache;
   if (instructorContactsPromise) return instructorContactsPromise;
   instructorContactsPromise = (async () => {
-    const { data, error } = await supabase.from('contacts_instructors').select('emp_id,full_name,active');
+    const { data, error } = await bootstrapRead(() => supabase.from('contacts_instructors').select('emp_id,full_name,active'));
     if (error) {
       console.error('[contacts][contacts_instructors] read failed', { columns: 'emp_id,full_name,active', code: error?.code, message: error?.message, error });
       return [];
@@ -897,7 +899,8 @@ async function selectActivitiesByDateRangeFromSupabase({
   select = ACTIVITY_LIST_COLUMNS,
   overlapByStartEnd = false,
   fallbackSelect = '',
-  employeeIds = []
+  employeeIds = [],
+  signal = null
 } = {}) {
   if (!supabase) return [];
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(startDate || '')) || !/^\d{4}-\d{2}-\d{2}$/.test(String(endDate || ''))) {
@@ -925,7 +928,9 @@ async function selectActivitiesByDateRangeFromSupabase({
       ? query.in('activity_type', ['course', 'קורס', 'קורסים'])
       : query.eq('activity_type', normalizedType);
   }
+  if (signal) query = query.abortSignal(signal);
   const result = await query;
+  if (signal?.aborted) throw new Error('route_load_cancelled');
   if (result.error && fallbackSelect && isMissingSupabaseColumnError(result.error)) {
     logDashboardSupabaseReadError('[supabase][dashboard] activities select failed; retrying minimal select', result.error, {
       table: 'public.activities',
@@ -940,7 +945,8 @@ async function selectActivitiesByDateRangeFromSupabase({
       includeEndDate,
       select: fallbackSelect,
       overlapByStartEnd,
-      employeeIds
+      employeeIds,
+      signal
     });
   }
   if (result.error) {
@@ -1876,14 +1882,14 @@ async function readBootstrapListsFromSupabase() {
   if (bootstrapListsPromise) return bootstrapListsPromise;
   bootstrapListsPromise = (async () => {
     try {
-      const result = await supabase
+      const result = await bootstrapRead(() => supabase
         .from('lists')
         .select(LISTS_BOOTSTRAP_COLUMNS)
         .in('category', BOOTSTRAP_LIST_CATEGORIES)
         .order('category_order', { ascending: true, nullsFirst: false })
         .order('sort_order', { ascending: true, nullsFirst: false })
         .order('category', { ascending: true })
-        .order('value', { ascending: true });
+        .order('value', { ascending: true }));
       if (result.error) {
         // eslint-disable-next-line no-console
         console.error('[supabase] Failed to load bootstrap lists:', result.error);
@@ -1989,10 +1995,10 @@ async function readCourseMeetingsRowsForBootstrap() {
   if (courseMeetingsRowsPromise) return courseMeetingsRowsPromise;
   courseMeetingsRowsPromise = (async () => {
     try {
-      const { data, error } = await supabase
+      const { data, error } = await bootstrapRead(() => supabase
         .from('proposal_gefen_courses')
         .select(COURSE_MEETINGS_BOOTSTRAP_COLUMNS)
-        .eq('is_active', true);
+        .eq('is_active', true));
       if (error) {
         console.error('[supabase] proposal_gefen_courses meetings fetch failed:', error);
         return [];
@@ -2466,13 +2472,13 @@ function emptyMonthPayload(monthPrefix, debugInfo) {
  *
  * Always returns a valid payload (may be empty). Never throws.
  */
-async function readWeekFromSupabase(weekOffset) {
+async function readWeekFromSupabase(weekOffset, signal = null) {
   const offset = Number.isFinite(weekOffset) ? weekOffset : 0;
   const { startDate, endDate } = buildWeekDateRange(offset);
   if (!supabase) return emptyWeekPayload(startDate, endDate, { error: 'no_supabase_client' });
 
   try {
-    const rows = filterRowsByGlobalActivityPeriod(await selectActivitiesByDateRangeFromSupabase({ startDate, endDate, select: ACTIVITY_CALENDAR_COLUMNS }))
+    const rows = filterRowsByGlobalActivityPeriod(await selectActivitiesByDateRangeFromSupabase({ startDate, endDate, select: ACTIVITY_CALENDAR_COLUMNS, signal }))
       .filter((row) => !isActivityInactive(row));
     const matchingRows = rows.filter((row) => activityHasDateInRange(row, startDate, endDate));
     const itemsById = buildItemsById(matchingRows);
@@ -2495,12 +2501,13 @@ async function readWeekFromSupabase(weekOffset) {
 
     return { days, items_by_id: itemsById, week_start: startDate, week_end: endDate, _source: 'supabase' };
   } catch (err) {
+    if (signal?.aborted) throw err;
     console.error('[supabase][week] unexpected error:', err);
     return emptyWeekPayload(startDate, endDate, { error: String(err?.message || err) });
   }
 }
 
-async function readMonthFromSupabase(ym) {
+async function readMonthFromSupabase(ym, signal = null) {
   const monthPrefix = String(ym || '').slice(0, 7);
   if (!/^\d{4}-\d{2}$/.test(monthPrefix)) return emptyMonthPayload(monthPrefix || 'unknown', { error: 'invalid_month', ym });
   if (!supabase) return emptyMonthPayload(monthPrefix, { error: 'no_supabase_client' });
@@ -2512,7 +2519,8 @@ async function readMonthFromSupabase(ym) {
     const rows = filterRowsByGlobalActivityPeriod(await selectActivitiesByDateRangeFromSupabase({
       startDate: range.startDate,
       endDate: range.endDate,
-      select: ACTIVITY_CALENDAR_COLUMNS
+      select: ACTIVITY_CALENDAR_COLUMNS,
+      signal
     })).filter((row) => !isActivityInactive(row));
     const matchingRows = rows.filter((row) => activityHasDateInMonth(row, monthPrefix));
     const itemsById = buildItemsById(matchingRows);
@@ -2533,6 +2541,7 @@ async function readMonthFromSupabase(ym) {
 
     return { month: monthPrefix, cells, items_by_id: itemsById, _source: 'supabase' };
   } catch (err) {
+    if (signal?.aborted) throw err;
     console.error('[supabase][month] unexpected error:', err);
     return emptyMonthPayload(monthPrefix, { error: String(err?.message || err) });
   }
@@ -3218,6 +3227,7 @@ async function syncContactToSupabase(kind, row, origIdentity) {
 }
 
 function invalidateScreenDataByAction(action) {
+  noteRouteLoadInvalidation();
   const targetedMutations = {
     saveActivity: ['activities:', 'activityDetail:', 'activityDates:', 'archive', 'archiveDetail:', 'archiveDates:', 'week:', 'month:', 'dashboard:', 'exceptions:', 'end-dates', 'operations-management'],
     addActivity: ['activities:', 'activityDetail:', 'activityDates:', 'week:', 'month:', 'dashboard:', 'exceptions:', 'end-dates'],
@@ -4163,7 +4173,7 @@ async function readProposalAgreementItemsForLoader() {
   return Array.isArray(data) ? data : [];
 }
 
-async function readProposalLinkedDocumentsFromSupabase({ proposalIds = null } = {}) {
+async function readProposalLinkedDocumentsFromSupabase({ proposalIds = null, signal = null } = {}) {
   let query = supabase
     .from('proposal_linked_documents')
     .select('id,proposal_agreement_id,document_type,status,combined_with_proposal,file_path,file_name,created_at,updated_at')
@@ -4173,7 +4183,9 @@ async function readProposalLinkedDocumentsFromSupabase({ proposalIds = null } = 
     : null;
   if (ids && ids.length) query = query.in('proposal_agreement_id', ids);
   if (ids && !ids.length) return [];
+  if (signal) query = query.abortSignal(signal);
   const { data, error } = await query;
+  if (signal?.aborted) throw new Error('route_load_cancelled');
   if (error) throwProposalLoadError('linkedDocumentsError', 'proposal_linked_documents', error);
   return Array.isArray(data) ? data : [];
 }
@@ -4534,7 +4546,8 @@ async function readProposalsAgreementsFromSupabase({
   clientType = '',
   sort = 'updated_at_desc',
   includeLinkedDocuments = false,
-  paginate = true
+  paginate = true,
+  signal = null
 } = {}) {
   assertCanUseProposalsAgreementsApi();
   await waitForSupabaseAuthSession();
@@ -4557,17 +4570,21 @@ async function readProposalsAgreementsFromSupabase({
   proposalsQuery = applyProposalsAgreementsListFilters(proposalsQuery, listQuery);
   proposalsQuery = applyProposalsAgreementsListSort(proposalsQuery, listQuery.sort);
   if (usePaging) proposalsQuery = proposalsQuery.range(pageOffset, pageOffset + pageSize - 1);
+  if (signal) proposalsQuery = proposalsQuery.abortSignal(signal);
   const paResult = await proposalsQuery;
+  if (signal?.aborted) throw new Error('route_load_cancelled');
   if (paResult.error) throw new Error(paResult.error.message || 'proposals_agreements_read_failed');
   const rawRows = Array.isArray(paResult.data) ? paResult.data : [];
   noteProposalRead('rows', rawRows, null);
   const pageIds = rawRows.map((row) => cleanProposalAgreementText(row?.id)).filter(Boolean);
   const gefenEligibilityByProposalId = new Map();
   if (pageIds.length) {
-    const { data: eligibilityRows, error: eligibilityError } = await supabase
+    const eligibilityQuery = supabase
       .from('proposal_agreement_items')
       .select('proposal_agreement_id,proposal_group,item_type,gefen_number,proposal_display_mode')
       .in('proposal_agreement_id', pageIds);
+    const { data: eligibilityRows, error: eligibilityError } = await (signal ? eligibilityQuery.abortSignal(signal) : eligibilityQuery);
+    if (signal?.aborted) throw new Error('route_load_cancelled');
     if (eligibilityError) throw new Error(eligibilityError.message || 'proposal_gefen_eligibility_read_failed');
     pageIds.forEach((id) => gefenEligibilityByProposalId.set(id, false));
     (Array.isArray(eligibilityRows) ? eligibilityRows : []).forEach((item) => {
@@ -4582,7 +4599,7 @@ async function readProposalsAgreementsFromSupabase({
     });
   }
   const proposalLinkedDocuments = includeLinkedDocuments
-    ? await readProposalLinkedDocumentsFromSupabase({ proposalIds: pageIds })
+    ? await readProposalLinkedDocumentsFromSupabase({ proposalIds: pageIds, signal })
     : [];
   const linkedDocumentByProposalId = new Map(
     proposalLinkedDocuments.map((row) => [
@@ -5050,8 +5067,8 @@ async function loginWithSupabaseAuth(username, password) {
   if (!submittedUsername || !submittedPassword) throwLoginError('missing_user_id_or_entry_code');
 
   const loginUsername = submittedUsername.toLowerCase();
-  const { data: loginLookupRows, error: userLookupError } = await supabase
-    .rpc('lookup_login_user_by_username', { p_username: loginUsername });
+  const { data: loginLookupRows, error: userLookupError } = await bootstrapRead(() => supabase
+    .rpc('lookup_login_user_by_username', { p_username: loginUsername }));
 
   if (userLookupError) {
     throwLoginError('users_query_failed', {
@@ -6585,10 +6602,10 @@ async function readSettingsRowsFromSupabase() {
   if (settingsRowsCache) return settingsRowsCache;
   if (settingsRowsPromise) return settingsRowsPromise;
   settingsRowsPromise = (async () => {
-  const { data, error } = await supabase
+  const { data, error } = await bootstrapRead(() => supabase
     .from('settings')
     .select(SETTINGS_BOOTSTRAP_COLUMNS)
-    .order('key', { ascending: true });
+    .order('key', { ascending: true }));
   if (error) throw new Error(error.message || 'settings_read_failed');
   const rows = Array.isArray(data) ? data : [];
   settingsRowsCache = rows.map((r) => ({
@@ -7951,6 +7968,8 @@ export const api = {
     // Coverage remains readable from scheduling_travel_cache; missing routes stay visible
     // until an explicit maintenance/payroll action fills them.
     void skipRouteBuild;
+    const role = typeof state !== 'undefined' ? String(state?.user?.role || '').trim() : '';
+    if (['activities_manager', 'manager', 'instructor_manager'].includes(role)) compactScope = true;
     const activitySelect = `${ACTIVITY_OPERATIONS_COLUMNS},authority_id,activity_no`;
     const [regular, summer, school2027, contactsResult, usersResult, catalog, proposalGroupAliases, trainingScheduleResult] = await Promise.all([
       readAllActivitiesRowsSupabase({ activityPeriod: ACTIVITY_SEASON_REGULAR, select: activitySelect, startDate: fromDate, endDate: toDate, employeeIds: compactScope ? ids : [] }),
@@ -7975,7 +7994,6 @@ export const api = {
       p_from_date: fromDate,
       p_to_date: toDate
     };
-    const role = typeof state !== 'undefined' ? String(state?.user?.role || '').trim() : '';
     const needsScopedReviewExtras = Boolean(
       typeof state !== 'undefined'
       && state?.user
@@ -8132,7 +8150,7 @@ export const api = {
     const resolved = (params && typeof params === 'object') ? params : {};
     const weekOffset = Number.parseInt(resolved.week_offset, 10);
     const offset = Number.isFinite(weekOffset) ? weekOffset : 0;
-    const payload = await readWeekFromSupabase(offset);
+    const payload = await readWeekFromSupabase(offset, resolved.signal || null);
     return String(state?.user?.role || '') === 'instructor'
       ? filterCalendarPayloadForInstructor(payload)
       : payload;
@@ -8143,7 +8161,7 @@ export const api = {
     const now = new Date();
     const currentYm = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
     const ym = /^\d{4}-\d{2}$/.test(candidate) ? candidate : currentYm;
-    const payload = await readMonthFromSupabase(ym);
+    const payload = await readMonthFromSupabase(ym, resolved.signal || null);
     return String(state?.user?.role || '') === 'instructor'
       ? filterCalendarPayloadForInstructor(payload)
       : payload;
@@ -8198,7 +8216,8 @@ export const api = {
     const [allRows, contactResponsibles, summerPrintContactRows] = await Promise.all([
       readAllActivitiesRowsSupabase({ select: INSTRUCTOR_PORTAL_ACTIVITY_COLUMNS }),
       readSchoolContactResponsiblesRows(),
-      readMyDataSummerPrintContactRows()
+      // Live instructor screens discard these rows; only the legacy screen shows them.
+      params?.includeSummerContacts ? readMyDataSummerPrintContactRows() : []
     ]);
     const idsSet = getInstructorIdentitySet();
     const includeClosedForApprovals = Boolean(params?.includeClosedForApprovals);
@@ -8499,11 +8518,14 @@ export const api = {
     return { rows, _source: 'supabase' };
   },
   operationsDetail: async (source_row_id, source_sheet) => readActivityDetailFromSupabase(source_row_id, source_sheet),
-  editRequests: async () => {
-    const { data, error } = await supabase
+  editRequests: async ({ signal = null } = {}) => {
+    const stopIfCancelled = () => { if (signal?.aborted) throw new Error('route_load_cancelled'); };
+    const requestsQuery = supabase
       .from('edit_requests')
       .select('*')
       .order('requested_at', { ascending: false });
+    const { data, error } = await (signal ? requestsQuery.abortSignal(signal) : requestsQuery);
+    stopIfCancelled();
     if (error) throw new Error(error.message || 'edit_requests_read_failed');
     const currentUserId = String(state?.user?.user_id || '').trim();
     // DB RLS permits cross-user review for admin/operations only, not merely
@@ -8518,9 +8540,11 @@ export const api = {
     // A preview informs the card only. The review RPC repeats the comparison under locks.
     const edits = rows.filter(r => r.request_type === 'edit_activity' && ['pending','conflict'].includes(r.status));
     if (edits.length) {
-      const { data: previews, error: previewError } = await supabase.rpc('activity_edit_comparisons', {
+      const previewQuery = supabase.rpc('activity_edit_comparisons', {
         p_ids: edits.map(r => r.request_id)
       });
+      const { data: previews, error: previewError } = await (signal ? previewQuery.abortSignal(signal) : previewQuery);
+      stopIfCancelled();
       if (previewError) console.warn('[edit-requests] comparison unavailable', previewError.code);
       const byId = new Map((previews || []).map(p => [p.request_id, p.comparison]));
       for (const row of edits) row.editComparison = byId.get(row.request_id);
@@ -8534,9 +8558,12 @@ export const api = {
     // Keep IN filters bounded and avoid one full drawer load per approval.
     const batchSize = 40;
     for (let offset = 0; offset < uniqueIds.length; offset += batchSize) {
+      stopIfCancelled();
       const ids = uniqueIds.slice(offset, offset + batchSize);
-      const { data: activities, error: activityError } = await supabase.from('activities')
+      const activitiesQuery = supabase.from('activities')
         .select('*').in('row_id', ids);
+      const { data: activities, error: activityError } = await (signal ? activitiesQuery.abortSignal(signal) : activitiesQuery);
+      stopIfCancelled();
       if (activityError) {
         console.warn('[edit-requests] activity context unavailable', activityError.code || activityError.message);
         continue;
@@ -8550,6 +8577,7 @@ export const api = {
             .eq('source_sheet', 'activities').in('source_row_id', ids)
           : Promise.resolve({ data: [] })
       ]);
+      stopIfCancelled();
       if (privateNotes.error) {
         console.warn('[edit-requests] private note context unavailable', privateNotes.error.code || privateNotes.error.message);
         continue;
@@ -8572,6 +8600,7 @@ export const api = {
     if (activityGrant(state.user, 'can_approve_delete_activity')) {
       const removals = rows.filter(row => row.request_type === 'delete_activity' && row.status === 'pending');
       for (const row of removals) {
+        stopIfCancelled();
         try {
           row.removal_impact = await api.activityRemovalImpact(row.source_row_id);
         } catch {
@@ -8579,6 +8608,7 @@ export const api = {
         }
       }
     }
+    stopIfCancelled();
     return buildEditRequestGroups(rows, canReview, activityByRowId, fundingNamesById);
   },
   editRequestsBadgeCounts: async () => {
@@ -8590,8 +8620,9 @@ export const api = {
     const reviewScheduling = role === 'admin';
     const reviewSubstitute = activityGrant(state.user, 'can_review_requests') !== false && (role === 'admin' || role === 'operation_manager');
     const openStatuses = ['pending','open','awaiting approval','awaiting_approval','conflict'];
+    const badgeColumns = 'request_id,requested_by_user_id,request_type,status';
     const { data, error } = await supabase.from('edit_requests')
-      .select('request_id,requested_by_user_id,request_type,status')
+      .select(badgeColumns)
       .in('status',openStatuses);
     if (error) throw new Error(error.message || 'edit_requests_open_count_failed');
 
@@ -8608,7 +8639,7 @@ export const api = {
       ...(reviewSubstitute ? ['course_meeting_substitute_requests'] : [])
     ];
     await Promise.all(roles.map(async (rpc) => {
-      const { data: requests, error: rpcError } = await supabase.rpc(rpc);
+      const { data: requests, error: rpcError } = await supabase.rpc(rpc).select(badgeColumns);
       if (rpcError) {
         if (String(rpcError.code || '') === '42501') return;
         throw new Error(rpcError.message || 'approval_count_failed');

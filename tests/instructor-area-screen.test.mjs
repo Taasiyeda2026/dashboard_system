@@ -130,7 +130,7 @@ test('calendar and my activities also request rows with closed activities includ
   });
 
   assert.deepEqual(calendarCalls, [{ includeClosedForApprovals: true }]);
-  assert.deepEqual(myDataCalls, [{ includeClosedForApprovals: true }]);
+  assert.deepEqual(myDataCalls, [{ includeClosedForApprovals: true, includeSummerContacts: true }]);
   assert.deepEqual(calendarData.rows, [row]);
   assert.deepEqual(myDataData.rows, [row]);
 });

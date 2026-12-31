@@ -2,7 +2,7 @@ import { loadActivityCoordinationContext } from '../../activity-coordination/dat
 import { supabase, waitForSupabaseAuthSession } from '../../supabase-client.js';
 import { hasPermission } from '../../permission-policy.js';
 import { canViewImpactFeedback } from '../../impact-feedback/feedback-access.js';
-import { fetchStaffDeliveryStatus } from '../../impact-feedback/feedback-api.js';
+import { fetchStaffAttention } from '../../impact-feedback/feedback-api.js';
 import { campaignUiStatus, GROUP_SLOTS } from '../../impact-feedback/feedback-domain.js';
 import { normalizedExceptionTypes } from './exceptions-metrics.js';
 import { activityManagementSummary } from './activity-management-summary.js';
@@ -137,7 +137,7 @@ export function buildManagementEvidence(rows, sources = {}) {
 /** Uses existing authenticated sources only; caller scopes to visible rows or one drawer.
  * No service credentials, writes, per-activity requests, or financial/response content.
  */
-export async function loadActivityManagement(rows, { user, api, state, client = supabase, groupsLoader = null, assignmentsLoader = null, staffLoader = fetchStaffDeliveryStatus, waitForSession = waitForSupabaseAuthSession } = {}) {
+export async function loadActivityManagement(rows, { user, api, state, client = supabase, groupsLoader = null, assignmentsLoader = null, staffLoader = fetchStaffAttention, waitForSession = waitForSupabaseAuthSession } = {}) {
   const ids = [...new Set(rows.map(idOf).filter(Boolean))];
   if (!ids.length || !user || user.is_active === false) return Object.create(null);
   const role = String(user?.role || '');
@@ -166,12 +166,22 @@ export async function loadActivityManagement(rows, { user, api, state, client = 
   if (['admin', 'operation_manager'].includes(role)) read('history', () => chunked(ids, (chunk) => pages(() => client.from('course_meeting_instructor_history').select('activity_id,meeting_date,instructor_name,recorded_at').in('activity_id', chunk).order('recorded_at').order('id'))));
   const employeeIds = [...new Set(rows.flatMap((r) => [r.emp_id, r.emp_id_2]).map(Number).filter((n) => Number.isSafeInteger(n) && n > 0))];
   if (hasPermission(user, 'view_attendance_control')) read('attendance', async () => {
-    const records = await chunked(ids, (chunk) => pages(() => client.rpc('get_payroll_attendance_records', {
-      // Exact activity identity scopes the read. Current planning dates may have
-      // changed since earlier meetings were reported.
-      p_employee_ids: null, p_from_date: null, p_to_date: null
-    }).select('record_id,employee_id,attendance_date,activity_type,generation_kind,linked_activity_meetings,linked_activity_row_ids')
-      .overlaps('linked_activity_row_ids', chunk).order('record_id')));
+    const records = await chunked(ids, async (chunk) => {
+      const scoped = client.rpc('get_payroll_attendance_records_for_activity_rows', { p_row_ids: chunk })
+        .select('record_id,employee_id,attendance_date,activity_type,generation_kind,linked_activity_meetings,linked_activity_row_ids')
+        .order('record_id');
+      try {
+        return await pages(() => scoped);
+      } catch (error) {
+        if (!/get_payroll_attendance_records_for_activity_rows|PGRST202|42883/i.test(String(error?.message || error?.code || ''))) throw error;
+        // Exact activity identity scopes the read. Current planning dates may have
+        // changed since earlier meetings were reported.
+        return pages(() => client.rpc('get_payroll_attendance_records', {
+          p_employee_ids: null, p_from_date: null, p_to_date: null
+        }).select('record_id,employee_id,attendance_date,activity_type,generation_kind,linked_activity_meetings,linked_activity_row_ids')
+          .overlaps('linked_activity_row_ids', chunk).order('record_id'));
+      }
+    });
     if (records.some((record) => !Array.isArray(record.linked_activity_meetings)
       || !Array.isArray(record.linked_activity_row_ids))) throw new Error('attendance_membership_projection_unavailable');
     sources.attendanceComplete = canUseMissingReportsFilter(user);
@@ -188,7 +198,11 @@ export async function loadActivityManagement(rows, { user, api, state, client = 
       groups.push(...g); assignments.push(...a.map((assignment) => ({ ...assignment, season })));
     }
     let staff = [];
-    try { staff = await staffLoader(); } catch { sources.errors.push('staff-feedback'); }
+    const groupIds = new Set(groups.map(group => String(group.row_id)));
+    const visibleIds = ids.filter(id => groupIds.has(id));
+    if (visibleIds.length) {
+      try { staff = await staffLoader(visibleIds); } catch { sources.errors.push('staff-feedback'); }
+    }
     // Do not retain recipient tokens/contact fields returned by the existing RPC.
     sources.staff = staff.filter((item) => ids.includes(String(item.activity_row_id))).map((item) => ({ activity_row_id: item.activity_row_id, stage: item.stage, status: item.status }));
     sources.assignments = assignments.map((a) => ({ season: a.season, program_key: a.program_key, instructor_emp_id: a.instructor_emp_id, last_end_b: a.last_end_b, ...Object.fromEntries(['pre', 'final', 'final_b'].map((stage) => { const c = a[stage + '_campaign']; return [stage + '_campaign', c ? { status: c.status, opens_at: c.opens_at, expires_at: c.expires_at, audience: 'instructor', responses: c.responses, recipient: { status: c.recipient?.status } } : null]; })) }));

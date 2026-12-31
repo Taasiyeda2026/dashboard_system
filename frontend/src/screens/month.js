@@ -188,11 +188,12 @@ function patchCachedActivityDetail({ sourceSheet, sourceRowId, changes, row }, s
 }
 
 export const monthScreen = {
-  load: ({ api, state }) => {
+  cancellableLoad: true,
+  load: ({ api, state, signal }) => {
     const now = new Date();
     const currentYm = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
     const ym = state.monthYm && /^\d{4}-\d{2}$/.test(state.monthYm) ? state.monthYm : currentYm;
-    return api.month({ ym });
+    return api.month({ ym, ...(signal ? { signal } : {}) });
   },
   render(data, { state }) {
     const spec = inferMonthSpec(data || {});

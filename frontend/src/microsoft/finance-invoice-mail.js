@@ -135,12 +135,15 @@ export function createFinanceInvoiceResumeRuntime({ getUser, api, target = globa
     if (next === userId) return;
     if (timer) clearInterval(timer);
     userId = next;
-    if (userId) { void tick({ type:'microsoft-mail-connected' }); timer = setInterval(tick, 60000); }
+    if (userId) { void tick({ type:'microsoft-mail-connected' }); timer = setInterval(() => { if (target?.document?.visibilityState !== 'hidden') void tick(); }, 60000); }
   };
+  const onVisible = () => { if (target?.document?.visibilityState === 'visible') void tick(); };
+  target?.document?.addEventListener?.('visibilitychange', onVisible);
   target?.addEventListener('focus', tick);
   target?.addEventListener('microsoft-mail-connected', tick);
   return { sync, tick, stop() {
     userId = ''; clearInterval(timer);
+    target?.document?.removeEventListener?.('visibilitychange', onVisible);
     target?.removeEventListener('focus', tick);
     target?.removeEventListener('microsoft-mail-connected', tick);
   } };

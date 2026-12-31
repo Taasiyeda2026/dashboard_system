@@ -34,3 +34,28 @@ test('exact totals are refreshed after proposal-row mutations without querying o
   assert.match(source, /mutations\.some\(mutationTouchesProposalRows\)/);
   assert.match(source, /loadExactProposalTabCounts\(\{ force: true \}\)/);
 });
+
+test('one RPC supplies consistent active/sent counts and only a missing RPC uses legacy HEAD', async () => {
+  const { runInNewContext } = await import('node:vm');
+  const fragment = source.slice(source.indexOf('let legacyCounts'), source.indexOf('async function loadArchivedProposalIds'));
+  const calls = [];
+  const supabase = {
+    rpc(name) { calls.push(name); return { data: { total: 8, sent: 3 } }; },
+    from() { calls.push('head'); return { count: 8, select() { return this; }, is() { return this; }, eq() { return { count: 3 }; } }; }
+  };
+  const load = runInNewContext(fragment.replace('export async', 'async') + '\nloadExactProposalTabCounts', {
+    supabase, waitForSupabaseAuthSession: async () => {}, queueSync() {}, console: { warn() {} },
+    exactCountsLoadPromise: null, exactTabCounts: null, exactCountsLoadedAt: 0, EXACT_COUNT_REFRESH_AFTER_MS: 30000
+  });
+  const first = await load();
+  assert.equal(first.records, 5);
+  assert.equal(first.sent, 3);
+  assert.equal(await load(), first);
+  assert.deepEqual(calls, ['dashboard_proposal_tab_counts']);
+  supabase.rpc = async () => ({ error: { code: '42501' } });
+  assert.equal(await load({ force: true }), first);
+  assert.equal(calls.length, 1);
+  supabase.rpc = async () => ({ error: { code: 'PGRST202' } });
+  assert.equal((await load({ force: true })).records, 5);
+  assert.deepEqual(calls.slice(1), ['head', 'head']);
+});

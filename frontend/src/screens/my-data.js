@@ -74,7 +74,7 @@ function activityCardHtml(row, meta) {
 export const myDataScreen = {
   load: async ({ api }) => {
     const [myData, uploads, photoUploads] = await Promise.all([
-      api.myData({ includeClosedForApprovals: true }),
+      api.myData({ includeClosedForApprovals: true, includeSummerContacts: true }),
       api.completionApprovalUploads().catch(() => ({ rows: [] })),
       api.photoApprovalUploads ? api.photoApprovalUploads().catch(() => ({ rows: [] })) : Promise.resolve({ rows: [] })
     ]);

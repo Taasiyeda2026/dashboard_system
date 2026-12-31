@@ -213,6 +213,17 @@ api.attendanceControlRecords = async function ({ employeeIds = [], fromDate = ''
     p_from_date: text(fromDate) || null,
     p_to_date: text(toDate) || null
   };
+  const bundled = await supabase.rpc('get_attendance_review_bundle', params);
+  const bundleMissing = bundled.error && /get_attendance_review_bundle|PGRST202|42883/i.test(String(bundled.error.message || bundled.error.code || ''));
+  if (!bundled.error) {
+    const payload = bundled.data && typeof bundled.data === 'object' ? bundled.data : {};
+    return legacyRecordsFromSnapshotParts(
+      Array.isArray(payload.records) ? payload.records : [],
+      Array.isArray(payload.travel_compensations) ? payload.travel_compensations : [],
+      Array.isArray(payload.locations) ? payload.locations : []
+    );
+  }
+  if (!bundleMissing) throw new Error(bundled.error.message || 'attendance_records_supabase_load_failed');
   const [{ data, error }, travelResult, locationResult] = await Promise.all([
     supabase.rpc('get_attendance_review_records', params),
     supabase.rpc('get_payroll_attendance_travel_compensations', params),

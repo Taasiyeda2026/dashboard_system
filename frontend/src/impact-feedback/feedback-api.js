@@ -88,6 +88,34 @@ export async function fetchStaffSendPlan() {
   return Array.isArray(rows) ? rows : [];
 }
 
+let legacySnapshot = false;
+let legacyAttention = false;
+
+export async function fetchStaffDeliverySnapshot() {
+  if (!legacySnapshot) {
+    const { data, error } = await client().rpc('feedback_staff_delivery_snapshot');
+    if (!error && Array.isArray(data?.delivery) && Array.isArray(data?.plan)) return data;
+    if (error?.code !== 'PGRST202') throw new Error(translateFeedbackError(error || 'invalid_snapshot'));
+    legacySnapshot = true;
+  }
+  // Keep both requests in flight until settled during a frontend-first rollout.
+  const results = await Promise.allSettled([fetchStaffDeliveryStatus(), fetchStaffSendPlan()]);
+  const failure = results.find(result => result.status === 'rejected');
+  if (failure) throw failure.reason;
+  return { delivery: results[0].value, plan: results[1].value };
+}
+
+export async function fetchStaffAttention(ids) {
+  if (!ids.length) return [];
+  if (!legacyAttention) {
+    const { data, error } = await client().rpc('feedback_staff_attention', { p_activity_ids: ids });
+    if (!error && Array.isArray(data)) return data;
+    if (error?.code !== 'PGRST202') throw new Error(translateFeedbackError(error || 'invalid_attention'));
+    legacyAttention = true;
+  }
+  return fetchStaffDeliveryStatus();
+}
+
 /** Schedule a staff email no earlier than a chosen Israeli calendar day (08:00). */
 export async function scheduleStaffSend(activityRowId, stage, sendOn = null) {
   return unwrap(client().rpc('feedback_staff_admin_schedule', {

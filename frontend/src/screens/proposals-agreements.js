@@ -6493,11 +6493,12 @@ export {
 // ─── Screen ───────────────────────────────────────────────────────────────────
 
 export const proposalsAgreementsScreen = {
-  load: ({ api, state }) => {
+  cancellableLoad: true,
+  load: ({ api, state, signal }) => {
     if (!canAccessProposalsAgreements(state)) return Promise.resolve({ rows: [], unauthorized: true });
     // First metadata page only. Additional pages load only on explicit user action.
     // Load list metadata only. Linked documents load when the user opens a proposal.
-    return api.proposalsAgreements({ limit: 50, offset: 0, includeLinkedDocuments: false });
+    return api.proposalsAgreements({ limit: 50, offset: 0, includeLinkedDocuments: false, ...(signal ? { signal } : {}) });
   },
   render(data = {}, { state } = {}) {
     if (data?.unauthorized || !canAccessProposalsAgreements(state)) {

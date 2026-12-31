@@ -62,12 +62,16 @@ type TravelPair = {
   destination_key: string;
   origin_entity_key: string;
   destination_entity_key: string;
+  origin_name?: string;
+  destination_name?: string;
 };
 
 type FailureRow = {
   entity_type: string;
   entity_id: string;
   reason: string;
+  origin_name?: string;
+  destination_name?: string;
 };
 
 type BuildCursor = {
@@ -81,17 +85,25 @@ function jsonResponse(body: unknown, status = 200) {
 
 const cacheKey = (value: string) => sharedCacheKey(value);
 
+type RouteCoordinate = { latitude: number; longitude: number };
+type RouteCoordinates = { origin?: RouteCoordinate; destination?: RouteCoordinate };
+
+const coordinateText = (point: RouteCoordinate) => `${point.latitude},${point.longitude}`;
+
 async function computeRouteDeduped(
   origin: string,
   destination: string,
   key: string,
-  metrics?: ReturnType<typeof createRouteMetrics>
+  metrics?: ReturnType<typeof createRouteMetrics>,
+  coordinates?: RouteCoordinates
 ) {
   // Database-First callers must check cache before this. Singleflight collapses
   // concurrent Google requests for the same directed query string.
-  return withRouteSingleflight(routeFlightKey(origin, destination), async () => {
+  const flightOrigin = coordinates?.origin ? `coordinate:${coordinateText(coordinates.origin)}` : origin;
+  const flightDestination = coordinates?.destination ? `coordinate:${coordinateText(coordinates.destination)}` : destination;
+  return withRouteSingleflight(routeFlightKey(flightOrigin, flightDestination), async () => {
     noteGoogleCall(metrics);
-    return computeRoute(origin, destination, key);
+    return computeRoute(origin, destination, key, coordinates);
   });
 }
 
@@ -185,7 +197,7 @@ function dedupeAuthoritySchools(schools: SchoolRow[]) {
   return { schools: [...byKey.values()], duplicateCount };
 }
 
-async function computeRoute(origin: string, destination: string, key: string) {
+async function computeRoute(origin: string, destination: string, key: string, coordinates?: RouteCoordinates) {
   // A provider failure must never be written to the cache as a valid route.
   // Classify failures so callers can decide whether to retry or fix inputs.
   let google: Response;
@@ -198,8 +210,8 @@ async function computeRoute(origin: string, destination: string, key: string) {
         'X-Goog-FieldMask': 'routes.distanceMeters,routes.duration,routes.legs.startLocation,routes.legs.endLocation'
       },
       body: JSON.stringify({
-        origin: { address: origin },
-        destination: { address: destination },
+        origin: coordinates?.origin ? { location: { latLng: coordinates.origin } } : { address: origin },
+        destination: coordinates?.destination ? { location: { latLng: coordinates.destination } } : { address: destination },
         travelMode: 'DRIVE'
       }),
       signal: AbortSignal.timeout(20000)
@@ -221,7 +233,10 @@ async function computeRoute(origin: string, destination: string, key: string) {
   try {
     const route = (await google.json())?.routes?.[0];
     const metrics = parseGoogleRouteMetrics(route);
-    if (!metrics) return { ok: false as const, reason: 'route_not_found' };
+    if (!metrics) {
+      const zero = !!route && (route.distanceMeters === 0 || route.duration === '0s');
+      return { ok: false as const, reason: 'route_not_found', zero };
+    }
     return { ok: true as const, ...metrics };
   } catch {
     return { ok: false as const, reason: 'route_data_invalid' };
@@ -321,7 +336,8 @@ function buildInstructorSchoolPairs(instructors: InstructorRow[], schools: Schoo
         origin_key: cacheKey(originAddress),
         destination_key: cacheKey(destinationAddress),
         origin_entity_key: originEntityKey,
-        destination_entity_key: school.entity_key || schoolEntityKey(school)
+        destination_entity_key: school.entity_key || schoolEntityKey(school),
+        destination_name: text(school.school_name)
       });
     }
   }
@@ -385,7 +401,9 @@ function buildSchoolSchoolPairs(schools: SchoolRow[]): TravelPair[] {
           origin_key: cacheKey(originAddress),
           destination_key: cacheKey(destinationAddress),
           origin_entity_key: originEntity,
-          destination_entity_key: destinationEntity
+          destination_entity_key: destinationEntity,
+          origin_name: text(origin.school_name),
+          destination_name: text(destination.school_name)
         });
       }
     }
@@ -397,7 +415,9 @@ function failureForPair(pair: TravelPair, reason: string): FailureRow {
   return {
     entity_type: pair.pair_kind,
     entity_id: `${pair.origin_entity_key}->${pair.destination_entity_key}`,
-    reason
+    reason,
+    ...(pair.origin_name ? { origin_name: pair.origin_name } : {}),
+    ...(pair.destination_name ? { destination_name: pair.destination_name } : {})
   };
 }
 
@@ -574,6 +594,16 @@ async function replaceCacheRow(db: DbClient, pair: TravelPair, row: Record<strin
   // Address changes are fail-safe: the new route is persisted before an obsolete key is
   // retired. A failed Google call or failed upsert therefore cannot erase the last value.
   for (const old of stale) {
+    // Preserve independently reviewed routes and quarantined records. They are
+    // evidence of previous location decisions, not obsolete address aliases.
+    const provider = text(old.provider);
+    if (
+      text(old.origin_key).startsWith('approved:')
+      || text(old.destination_key).startsWith('approved:')
+      || old.location_suspect === true
+      || (provider && provider !== 'google' && provider !== 'google_verified_zero' && provider !== 'same_school')
+      || isUsableForPair(old, pair)
+    ) continue;
     await db
       .from('scheduling_travel_cache')
       .delete()
@@ -1000,7 +1030,10 @@ const SCHEDULING_CACHE_BUILD_COLUMNS = [
   'origin_school_id',
   'destination_school_id',
   'expires_at',
-  'provider'
+  'provider',
+  'location_suspect',
+  'query_origin_address',
+  'query_destination_address'
 ].join(',');
 
 async function loadPagedCacheRows(
@@ -1045,7 +1078,42 @@ function cacheLookupMaps(rows: Record<string, unknown>[]) {
       }
     }
   }
+  indexCacheEntityRows(byEntityPair, rows);
   return { byRoute, byEntityPair };
+}
+
+const cacheEntityRows = new WeakMap<
+  Map<string, Record<string, unknown>>,
+  Map<string, Record<string, unknown>[]>
+>();
+
+function indexCacheEntityRows(
+  byEntityPair: Map<string, Record<string, unknown>>,
+  rows: Record<string, unknown>[]
+) {
+  const index = new Map<string, Record<string, unknown>[]>();
+  for (const row of rows) {
+    const origin = text(row.origin_entity_key);
+    const destination = text(row.destination_entity_key);
+    if (!origin || !destination) continue;
+    const key = `${origin}->${destination}`;
+    const list = index.get(key);
+    if (list) list.push(row);
+    else index.set(key, [row]);
+  }
+  cacheEntityRows.set(byEntityPair, index);
+}
+
+function isExactCacheKey(row: Record<string, unknown>, pair: TravelPair) {
+  return text(row.origin_key) === pair.origin_key && text(row.destination_key) === pair.destination_key;
+}
+
+function reusableAlternative(row: Record<string, unknown> | null | undefined, pair: TravelPair) {
+  if (!row || !isUsableForPair(row, pair)) return false;
+  if (isExactCacheKey(row, pair)) return true;
+  return !!pair.origin_entity_key && !!pair.destination_entity_key
+    && text(row.origin_entity_key) === pair.origin_entity_key
+    && text(row.destination_entity_key) === pair.destination_entity_key;
 }
 
 function cacheRowForPair(
@@ -1053,10 +1121,20 @@ function cacheRowForPair(
   byRoute: Map<string, Record<string, unknown>>,
   byEntityPair: Map<string, Record<string, unknown>>
 ) {
-  const typed = byEntityPair.get(`${pair.origin_entity_key}->${pair.destination_entity_key}`);
-  if (typed?.provider === 'google_approved_coordinates') return typed;
-  return byRoute.get(`${pair.origin_key}->${pair.destination_key}`)
-    || typed || null;
+  const entityKey = `${pair.origin_entity_key}->${pair.destination_entity_key}`;
+  const typed = byEntityPair.get(entityKey);
+  const exact = byRoute.get(`${pair.origin_key}->${pair.destination_key}`);
+  const selected = typed?.provider === 'google_approved_coordinates'
+    ? typed
+    : exact || typed || null;
+  if (isUsableForPair(selected, pair)) return selected;
+
+  // Duplicate entity rows must not hide another usable route for the same pair.
+  // Keep the original selection whenever it is already usable.
+  if (isSuspectBlocked(exact)) return selected;
+  if (reusableAlternative(exact, pair)) return exact!;
+  const alternatives = cacheEntityRows.get(byEntityPair)?.get(entityKey) || (typed ? [typed] : []);
+  return alternatives.find((row) => reusableAlternative(row, pair)) || selected;
 }
 
 async function loadRelevantSchedulingCacheRows(
@@ -1493,13 +1571,208 @@ async function inspectPair(db: DbClient, pair: TravelPair) {
   };
 }
 
+function straightLineKm(origin: RouteCoordinate, destination: RouteCoordinate) {
+  const toRad = (value: number) => value * Math.PI / 180;
+  const dLat = toRad(destination.latitude - origin.latitude);
+  const dLng = toRad(destination.longitude - origin.longitude);
+  const lat1 = toRad(origin.latitude);
+  const lat2 = toRad(destination.latitude);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
+  return 6371 * 2 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+// A cached route stays valid unless both endpoints have current approved
+// coordinates, the stored route was not calculated from those coordinates,
+// and its distance cannot describe a journey between them.
+function cachedRouteConflictsWithApprovedPoints(
+  cached: Record<string, unknown> | null | undefined,
+  origin: RouteCoordinate | undefined,
+  destination: RouteCoordinate | undefined
+) {
+  if (!cached || !origin || !destination) return false;
+  if (
+    text(cached.query_origin_address) === coordinateText(origin)
+    && text(cached.query_destination_address) === coordinateText(destination)
+  ) return false;
+  const distance = Number(cached.distance_km);
+  if (!Number.isFinite(distance) || distance <= 0) return false;
+  const straight = straightLineKm(origin, destination);
+  return straight < 2 && distance - straight > 10;
+}
+
+function validRouteCoordinate(latitude: unknown, longitude: unknown): RouteCoordinate | null {
+  if (latitude == null || longitude == null || latitude === '' || longitude === '') return null;
+  const lat = Number(latitude);
+  const lng = Number(longitude);
+  return Number.isFinite(lat) && Number.isFinite(lng) && lat > 29 && lat < 34 && lng > 34 && lng < 36
+    ? { latitude: lat, longitude: lng }
+    : null;
+}
+
+function compactRouteQuery(query: string) {
+  const seen = new Set<string>();
+  const parts: string[] = [];
+  for (const raw of query.split(',')) {
+    const part = text(raw);
+    const key = localityCompareKey(part);
+    if (!part || seen.has(key)) continue;
+    seen.add(key);
+    parts.push(part);
+  }
+  return parts.join(', ');
+}
+
+type ApprovedRoutePoint = RouteCoordinate & { confirmed_at: string };
+
+function createBuildLocationContext(db: DbClient, pairs: TravelPair[]) {
+  let approvedPromise: Promise<{ error: unknown; points: Map<string, ApprovedRoutePoint> }> | null = null;
+  let historyPromise: Promise<{ error: unknown; rows: Record<string, unknown>[] }> | null = null;
+  const officialCache = new Map<number, Promise<RouteCoordinate | null>>();
+  let officialBatch: Promise<Map<number, RouteCoordinate>> | null = null;
+
+  const approved = () => {
+    approvedPromise ||= (async () => {
+      const points = new Map<string, ApprovedRoutePoint>();
+      const keys = [...new Set(pairs.flatMap((pair) => [pair.origin_entity_key, pair.destination_entity_key]).filter(Boolean))];
+      for (let i = 0; i < keys.length; i += 100) {
+        const { data, error } = await db.from('scheduling_route_approved_points')
+          .select('entity_key,latitude,longitude,confirmed_at')
+          .in('entity_key', keys.slice(i, i + 100));
+        if (error) return { error, points };
+        for (const row of data || []) {
+          const point = validRouteCoordinate(row.latitude, row.longitude);
+          if (point) points.set(text(row.entity_key), { ...point, confirmed_at: text(row.confirmed_at) });
+        }
+      }
+      return { error: null, points };
+    })();
+    return approvedPromise;
+  };
+
+  const history = () => {
+    historyPromise ||= (async () => {
+      const { data, error } = await db.from('scheduling_route_missing_queue')
+        .select('review_evidence')
+        .eq('status', 'resolved')
+        .not('review_evidence', 'is', null)
+        .limit(1000);
+      return { error, rows: (data || []) as Record<string, unknown>[] };
+    })();
+    return historyPromise;
+  };
+
+  // Official institution coordinates are a last resort only after Google returns
+  // zero for address-based routing. Existing approved points always take priority.
+  const official = async (schoolId: number | null): Promise<RouteCoordinate | null> => {
+    if (schoolId == null) return null;
+    officialBatch ||= (async () => {
+      const result = new Map<number, RouteCoordinate>();
+      try {
+        const ids = [...new Set(pairs.flatMap((pair) => [pair.origin_school_id, pair.destination_school_id])
+          .filter((id): id is number => id != null))];
+        const approvedResult = await approved();
+        const missing = ids.filter((id) => !approvedResult.points.has(`school_id:${id}`));
+        if (!missing.length) return result;
+        const { data, error } = await db.from('schools').select('id,semel_mosad').in('id', missing);
+        if (error) return result;
+        const schools = (data || []).filter((row: Record<string, unknown>) => Number(row.semel_mosad) > 0);
+        if (!schools.length) return result;
+        const codes = [...new Set(schools.map((row: Record<string, unknown>) => String(row.semel_mosad)))];
+        const url = new URL('https://data.gov.il/api/3/action/datastore_search');
+        url.searchParams.set('resource_id', '5c5d6bb0-755d-470d-84b6-d7dd3135ba9c');
+        url.searchParams.set('filters', JSON.stringify({ SEMEL_MOSAD: codes }));
+        url.searchParams.set('limit', String(Math.max(100, codes.length * 2)));
+        const response = await fetch(url.toString(), { signal: AbortSignal.timeout(10000) });
+        if (!response.ok) return result;
+        const payload = await response.json();
+        const records: Record<string, unknown>[] = Array.isArray(payload?.result?.records) ? payload.result.records : [];
+        for (const school of schools) {
+          const matches = records.filter((record) => text(record.SEMEL_MOSAD) === String(school.semel_mosad));
+          if (matches.length !== 1) continue;
+          const record = matches[0];
+          if (!['גבוהה מאוד', 'גבוהה'].includes(text(record.RAMAT_DIYUK_MIKUM))) continue;
+          // Despite the dataset's column names, UTM_X/UTM_Y contain WGS84 longitude/latitude.
+          const point = validRouteCoordinate(record.UTM_Y, record.UTM_X);
+          if (point) result.set(Number(school.id), point);
+        }
+      } catch {
+        console.error('scheduling_route_official_school_lookup_failed');
+      }
+      return result;
+    })();
+    if (!officialCache.has(schoolId)) {
+      officialCache.set(schoolId, officialBatch.then((result) => result.get(schoolId) || null));
+    }
+    return officialCache.get(schoolId)!;
+  };
+
+  return { approved, history, official };
+}
+
+type BuildLocationContext = ReturnType<typeof createBuildLocationContext>;
+
+async function findBuildCacheRows(db: DbClient, pair: TravelPair) {
+  const existing = await findCachedByEntities(db, pair);
+  if (existing.error) return existing;
+  if (existing.rows.some((row) => isExactCacheKey(row, pair))) return existing;
+  // The entity lookup returns first and may omit the canonical address row.
+  const { data, error } = await db.from('scheduling_travel_cache')
+    .select('*')
+    .eq('origin_key', pair.origin_key)
+    .eq('destination_key', pair.destination_key)
+    .limit(1);
+  if (error) return { error, rows: [] as Record<string, unknown>[] };
+  return { error: null, rows: [...existing.rows, ...((data || []) as Record<string, unknown>[])] };
+}
+
+async function restoreReviewedRoute(
+  db: DbClient,
+  pair: TravelPair,
+  context: BuildLocationContext,
+  points: Map<string, ApprovedRoutePoint>
+): Promise<{ error?: { message?: string }; restored: boolean }> {
+  const origin = points.get(pair.origin_entity_key);
+  const destination = points.get(pair.destination_entity_key);
+  if (!origin || !destination) return { restored: false };
+  const history = await context.history();
+  if (history.error) return { error: history.error as { message?: string }, restored: false };
+  for (const row of history.rows) {
+    const evidence = row.review_evidence as Record<string, unknown> | null;
+    const saved = evidence?.verified_route_20261017 as Record<string, unknown> | undefined;
+    if (!saved || saved.provider !== 'google_latest_confirmed_gps_20261017') continue;
+    if (text(saved.origin_entity_key) !== pair.origin_entity_key
+      || text(saved.destination_entity_key) !== pair.destination_entity_key) continue;
+    if (text(saved.canonical_origin_key) !== pair.origin_key
+      || text(saved.canonical_destination_key) !== pair.destination_key) continue;
+    const savedAt = Date.parse(text(saved.created_at));
+    const originAt = Date.parse(origin.confirmed_at);
+    const destinationAt = Date.parse(destination.confirmed_at);
+    if (![savedAt, originAt, destinationAt].every(Number.isFinite)
+      || savedAt < originAt || savedAt < destinationAt) continue;
+    const distance = Number(saved.distance_km);
+    const duration = Number(saved.duration_minutes);
+    if (!Number.isFinite(distance) || !Number.isFinite(duration) || distance <= 0 || duration <= 0) continue;
+    const restored = {
+      ...cacheRowPayload(pair, distance, duration, 'google_approved_coordinates'),
+      query_origin_address: coordinateText(origin),
+      query_destination_address: coordinateText(destination),
+      calculated_at: new Date(savedAt).toISOString()
+    };
+    const { error } = await db.from('scheduling_travel_cache').upsert(restored);
+    if (error) return { error, restored: false };
+    return { restored: true };
+  }
+  return { restored: false };
+}
+
 async function processPair(
   db: DbClient,
   pair: TravelPair,
   key: string,
-  metrics?: ReturnType<typeof createRouteMetrics>
+  metrics?: ReturnType<typeof createRouteMetrics>,
+  context?: BuildLocationContext
 ): Promise<PairOutcome> {
-  const existing = await findCachedByEntities(db, pair);
+  const existing = await findBuildCacheRows(db, pair);
   if (existing.error) return { dbError: existing.error };
 
   const approved = existing.rows.find((row) => (
@@ -1526,10 +1799,46 @@ async function processPair(
       text(row.destination_key) === pair.destination_key)) {
     return { dbError: null, failed: true, failure: failureForPair(pair, 'location_review_required') };
   }
-  const wasUsableCurrentRoute = isUsableForPair(matching, pair);
+  const locations = context || createBuildLocationContext(db, [pair]);
+  const approvedResult = await locations.approved();
+  if (approvedResult.error) return { dbError: approvedResult.error as { message?: string } };
+  const points = approvedResult.points;
+  const approvedOrigin = points.get(pair.origin_entity_key);
+  const approvedDestination = points.get(pair.destination_entity_key);
+  const conflictsApprovedPoints = (row: Record<string, unknown> | null | undefined) =>
+    cachedRouteConflictsWithApprovedPoints(row, approvedOrigin, approvedDestination);
+  const wasUsableCurrentRoute = isUsableForPair(matching, pair) && !conflictsApprovedPoints(matching);
 
-  if (isCacheValid(matching, pair)) {
+  const canonical = existing.rows.find((row) => isExactCacheKey(row, pair)) || null;
+  const reusableCandidate = isCacheValid(matching, pair) && !conflictsApprovedPoints(matching)
+    ? matching
+    : (!wasUsableCurrentRoute
+      ? (reusableAlternative(canonical, pair) && !conflictsApprovedPoints(canonical)
+        ? canonical
+        : existing.rows.find((row) => reusableAlternative(row, pair) && !conflictsApprovedPoints(row)))
+      : null);
+  const reusable = reusableCandidate || null;
+  if (reusable) {
     noteCacheHit(metrics);
+    // Scheduling, attendance and payroll read the canonical address key.
+    // Copy an existing directed route there without calling Google or deleting
+    // the original entity-specific record.
+    if (!isExactCacheKey(reusable, pair) && !isUsableForPair(canonical, pair)) {
+      const copy = {
+        ...cacheRowPayload(
+          pair,
+          Number(reusable.distance_km),
+          Number(reusable.duration_minutes),
+          text(reusable.provider) || 'google'
+        ),
+        query_origin_address: reusable.query_origin_address ?? pair.query_origin_address,
+        query_destination_address: reusable.query_destination_address ?? pair.query_destination_address,
+        calculated_at: reusable.calculated_at || new Date().toISOString()
+      };
+      const { error } = await db.from('scheduling_travel_cache').upsert(copy);
+      if (error) return { dbError: error };
+      return { dbError: null, inserted: true };
+    }
     return { dbError: null, alreadyValid: true };
   }
   noteCacheMiss(metrics);
@@ -1552,12 +1861,64 @@ async function processPair(
     };
   }
 
-  const route = await computeRouteDeduped(
-    pair.query_origin_address,
-    pair.query_destination_address,
-    key,
-    metrics
+  if (approvedOrigin && approvedDestination && !wasUsableCurrentRoute) {
+    const restored = await restoreReviewedRoute(db, pair, locations, points);
+    if (restored.error) return { dbError: restored.error };
+    if (restored.restored) {
+      noteCacheHit(metrics);
+      return { dbError: null, inserted: true };
+    }
+  }
+
+  const originQuery = compactRouteQuery(pair.query_origin_address);
+  const destinationQuery = compactRouteQuery(pair.query_destination_address);
+  let coordinates: RouteCoordinates = {
+    origin: approvedOrigin ? { latitude: approvedOrigin.latitude, longitude: approvedOrigin.longitude } : undefined,
+    destination: approvedDestination ? { latitude: approvedDestination.latitude, longitude: approvedDestination.longitude } : undefined
+  };
+
+  const previousZero = existing.rows.some((row) =>
+    isExactCacheKey(row, pair)
+    && (Number(row.distance_km) === 0 || Number(row.duration_minutes) === 0)
+    && !isUsableForPair(row, pair)
   );
+
+  const loadOfficialCoordinates = async (): Promise<RouteCoordinates> => ({
+    origin: coordinates.origin || (pair.origin_type === 'school'
+      ? await locations.official(pair.origin_school_id) || undefined : undefined),
+    destination: coordinates.destination || (pair.destination_type === 'school'
+      ? await locations.official(pair.destination_school_id) || undefined : undefined)
+  });
+
+  // A previously stored zero already proves that repeating the same address
+  // request wastes a call. Start with known coordinates when available.
+  if (previousZero && (!coordinates.origin || !coordinates.destination)) {
+    coordinates = await loadOfficialCoordinates();
+  }
+
+  let route = await computeRouteDeduped(originQuery, destinationQuery, key, metrics, coordinates);
+  const unusableResult = (result: typeof route) => {
+    if (!result.ok) return result.zero === true;
+    return !isUsableForPair(
+      cacheRowPayload(pair, result.distance_km, result.duration_minutes, result.provider),
+      pair
+    );
+  };
+
+  if (unusableResult(route) && (!coordinates.origin || !coordinates.destination)) {
+    const fallback = await loadOfficialCoordinates();
+    const changed =
+      (!coordinates.origin && !!fallback.origin) || (!coordinates.destination && !!fallback.destination);
+    if (changed) {
+      coordinates = fallback;
+      route = await computeRouteDeduped(originQuery, destinationQuery, key, metrics, coordinates);
+    }
+  }
+
+  if (unusableResult(route)) {
+    // Do not overwrite any cached route or report an unusable zero as a success.
+    return { dbError: null, failed: true, failure: failureForPair(pair, 'unverified_zero_route') };
+  }
   if (!route.ok) {
     // Never persist a failure as a valid cache row.
     return { dbError: null, failed: true, failure: failureForPair(pair, route.reason) };
@@ -1566,10 +1927,15 @@ async function processPair(
     return { dbError: null, failed: true, failure: failureForPair(pair, 'route_not_found') };
   }
 
+  const provider = approvedOrigin && approvedDestination ? 'google_approved_coordinates' : route.provider;
   const write = await replaceCacheRow(
     db,
     pair,
-    cacheRowPayload(pair, route.distance_km, route.duration_minutes, route.provider)
+    {
+      ...cacheRowPayload(pair, route.distance_km, route.duration_minutes, provider),
+      query_origin_address: coordinates.origin ? coordinateText(coordinates.origin) : originQuery,
+      query_destination_address: coordinates.destination ? coordinateText(coordinates.destination) : destinationQuery
+    }
   );
   if (write.error) return { dbError: write.error };
   // Count inserted/renewed only after a successful upsert.
@@ -1744,10 +2110,23 @@ async function runBuildCache(db: DbClient, key: string, payload: Record<string, 
     if (originEntity && destinationEntity) cacheByEntityPair.set(`${originEntity}->${destinationEntity}`, row);
   }
 
+  indexCacheEntityRows(cacheByEntityPair, cacheRowsResult.rows);
+
+  const approvedForBuild = await createBuildLocationContext(db, allPairs).approved();
+  if (approvedForBuild.error) return jsonResponse({ error: 'cache_read_failed' }, 500);
+  const routeStillUsable = (pair: TravelPair) => {
+    const cached = cacheRowForPair(pair, cacheByRoute, cacheByEntityPair);
+    if (!isUsableForPair(cached, pair)) return false;
+    return !cachedRouteConflictsWithApprovedPoints(
+      cached,
+      approvedForBuild.points.get(pair.origin_entity_key),
+      approvedForBuild.points.get(pair.destination_entity_key)
+    );
+  };
+
   let existingCount = 0;
   for (const pair of allPairs) {
-    const cached = cacheRowForPair(pair, cacheByRoute, cacheByEntityPair);
-    if (isUsableForPair(cached, pair)) existingCount += 1;
+    if (routeStillUsable(pair)) existingCount += 1;
   }
   stats.existing_count = existingCount;
   stats.missing_count = Math.max(0, stats.required_count - existingCount);
@@ -1771,10 +2150,7 @@ async function runBuildCache(db: DbClient, key: string, payload: Record<string, 
 
   const phasePairs = cursor.phase === 'instructor_school' ? instructorPairs : schoolPairs;
   const { pending: slice, nextOffset, skipped } = selectPendingRouteBatch(
-    phasePairs, cursor.offset, limit, (pair: TravelPair) => isUsableForPair(
-      cacheRowForPair(pair, cacheByRoute, cacheByEntityPair),
-      pair
-    )
+    phasePairs, cursor.offset, limit, (pair: TravelPair) => routeStillUsable(pair)
   );
   stats.already_valid_count += skipped;
   stats.phase = cursor.phase;
@@ -1782,23 +2158,28 @@ async function runBuildCache(db: DbClient, key: string, payload: Record<string, 
   // Quota failures are batch-wide, not bad addresses. Stop launching new
   // provider calls after the first 429 and keep any successful cache writes.
   let providerQuotaReached = false;
+  const locationContext = createBuildLocationContext(db, slice);
   const outcomes = await mapWithConcurrency(slice, Math.min(BATCH_CONCURRENCY, 2), async (pair) => {
     if (providerQuotaReached) {
       return { dbError: null, failed: true, failure: failureForPair(pair, 'route_provider_rate_limited') };
     }
-    const outcome = await processPair(db, pair, key, metrics);
+    const outcome = await processPair(db, pair, key, metrics, locationContext);
     if (outcome.failure?.reason === 'route_provider_rate_limited') providerQuotaReached = true;
     return outcome;
   });
   const dbError = outcomes.find((outcome) => outcome && typeof outcome === 'object' && 'dbError' in outcome && outcome.dbError)?.dbError || null;
 
-  for (const outcome of outcomes) {
+  for (const [index, outcome] of outcomes.entries()) {
     if (!outcome || typeof outcome !== 'object' || !('dbError' in outcome)) {
       stats.failed_count += 1;
       stats.processed_count += 1;
+      if (slice[index]) stats.failures.push(failureForPair(slice[index], 'route_service_unavailable'));
       continue;
     }
-    if (outcome.dbError) continue;
+    if (outcome.dbError) {
+      if (slice[index]) stats.failures.push(failureForPair(slice[index], 'route_database_failed'));
+      continue;
+    }
     stats.processed_count += 1;
     if (outcome.inserted) stats.inserted_count += 1;
     else if (outcome.renewed) stats.renewed_count += 1;
