@@ -904,4 +904,5 @@ config.HOTFIX_VERSION += '-feedback-snapshot-20261230-v1';
 
 config.HOTFIX_VERSION += '-notification-rejoin-20261230-v1';
 
+config.HOTFIX_VERSION += "-prepaid-meeting-scope-v1";
 config.HOTFIX_VERSION += "-billing-completion-evidence-v1";
