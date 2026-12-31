@@ -71,8 +71,6 @@ export function ensureFeature(name) {
   switch (name) {
     case 'dashboard':
       return loadOnce('dashboard', () => Promise.all([
-        import('./summer-feedback-admin-integration.js'),
-        import('./summer-feedback-instructor-card.js'),
         import('./dashboard-month-navigation-runtime.js'),
         import('./birthday-popup.js'),
         import('./birthday-popup-session-guard.js'),

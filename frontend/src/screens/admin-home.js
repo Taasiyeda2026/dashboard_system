@@ -29,7 +29,6 @@ function iconSvg(name) {
     reports: `<svg ${common}><path d="M7 3h7l4 4v14H7z"/><path d="M14 3v5h5"/><path d="M10 12h5M10 16h5"/></svg>`,
     finance: `<svg ${common}><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M16 15h2"/><path d="M7 6V4h10v2"/></svg>`,
     pricing: `<svg ${common}><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 11h2M12 11h2M16 11h0M8 15h2M12 15h2M16 15h0M8 18h8"/></svg>`,
-    summer: `<svg ${common}><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>`,
     permissions: `<svg ${common}><path d="M12 3l7 3v5c0 4.4-2.8 8.4-7 10-4.2-1.6-7-5.6-7-10V6z"/><path d="M9.5 12l1.8 1.8 3.5-4"/></svg>`,
     attendance: `<svg ${common}><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M8 3v4M16 3v4M4 9h16"/><path d="M9 14l2 2 4-4"/></svg>`,
     team: `<svg ${common}><circle cx="9" cy="8" r="3"/><circle cx="17" cy="10" r="2.5"/><path d="M3.5 19c.6-3.5 2.6-5.5 5.5-5.5s4.9 2 5.5 5.5"/><path d="M14.5 15c2.8-.7 5.1.8 6 3.5"/></svg>`,
@@ -179,13 +178,6 @@ function managementTilesHtml() {
       icon: 'pricing',
       capabilityId: 'admin.pricing_simulator',
       pricingSimulator: true
-    }),
-    isAdmin && tileButton({
-      title: 'משוב קיץ',
-      description: 'משובי הקיץ של הצוות החינוכי',
-      icon: 'summer',
-      capabilityId: 'admin.summer_feedback',
-      url: 'https://taasiyeda2026.github.io/dev/summer/admin.html'
     }),
     routes.has('permissions') && tileButton({
       title: 'הרשאות',
@@ -410,7 +402,6 @@ function stylesHtml() {
       .admin-management-grid--admin-compact [data-capability-id="admin.data"] .admin-management-tile__icon svg { color: #007f92; }
       .admin-management-grid--admin-compact [data-management-icon="israa"] svg,
       .admin-management-grid--admin-compact [data-management-icon="team"] svg { color: #a63e78; }
-      .admin-management-grid--admin-compact [data-management-icon="summer"] svg { color: #ac6a0c; }
       .admin-management-grid--admin-compact [data-management-icon="permissions"] svg { color: #247a58; }
       .admin-management-grid--admin-compact [data-management-icon="dates"] svg,
       .admin-management-grid--admin-compact [data-management-icon="workshops"] svg { color: #b65b23; }
