@@ -113,7 +113,7 @@ export {
 const FINANCE_COLLECTION_MEETING_DATE_COLUMNS = Array.from({ length: 35 }, (_, index) => `date_${index + 1}`);
 
 export const FINANCE_COLLECTION_ACTIVITY_COLUMNS = [
-  'id', 'row_id', 'activity_name', 'activity_type', 'authority', 'school',
+  'id', 'row_id', 'activity_name', 'activity_type', 'authority', 'school', 'grade', 'class_group',
   'school_id', 'authority_id', 'funding', 'price', 'status', 'activity_season', 'activity_no', 'sessions',
   'contact_email', 'end_time', 'start_date', 'end_date', 'course_hourly_rate', 'course_hourly_rate_source', 'course_proposal_hours', 'course_meeting_hours', ...FINANCE_COLLECTION_MEETING_DATE_COLUMNS
 ].join(',');
