@@ -4,7 +4,7 @@
  * API-like requests: network only, never cached. Bump CACHE_VERSION after deploy to drop old caches.
  * CACHE_VERSION is the single manual SW/cache version source; /sw.js imports this file without its own version.
  */
-const CACHE_VERSION = 2359;
+const CACHE_VERSION = 2362;
 // The build script injects the actual release SHA; source/unbundled mode uses local.
 const BUILD_SHA = 'local';
 const CACHE_PREFIX = 'dashboard-static-v';

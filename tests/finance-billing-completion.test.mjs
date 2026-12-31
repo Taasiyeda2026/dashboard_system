@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { financeIncompleteBillingActivities, financeBillingCompletionHtml, financeBillingMissingReasons, financeBillingCompletionEditorHtml, accountEditPayloads, financeGefenAccountEditModalHtml } from '../frontend/src/screens/finance-billing-completion.js';
+import { completionPayload, syncCompletionSearch, syncCompletionForm, financeIncompleteBillingActivities, financeBillingCompletionHtml, financeBillingMissingReasons, financeBillingCompletionEditorHtml, accountEditPayloads, financeGefenAccountEditModalHtml } from '../frontend/src/screens/finance-billing-completion.js';
 import { JSDOM } from 'jsdom';
 const rows=[
   {row_id:'a',activity_type:'course',activity_name:'ביומימיקרי',funding:'גפן',price:9000,sessions:10,course_hourly_rate:null},
@@ -113,4 +113,59 @@ test('operational dates, deleted records, fully billed payers and internal price
  assert.deepEqual(financeBillingMissingReasons({...base,course_hourly_rate:400},[{...gefen,blockedReason:'חסרים מועדי מפגשים מתוכננים'}]),[]);
  assert.deepEqual(financeBillingMissingReasons(base,[{...paid,blockedReason:'הפרש לאחר חיוב מלא — נדרשת בדיקת כספים',financialAdjustment:200}]),['הפרש לאחר חיוב מלא — נדרשת בדיקת כספים']);
  assert.deepEqual(financeBillingMissingReasons({row_id:'tour',activity_type:'tour',price:null},[]),[]);
+});
+
+test('partial eligibility is not missing data, only verified evidence fills missing sessions',()=>{
+  const a={row_id:'x',activity_type:'course',price:12000,funding:'גפן'};
+  const row={activityRowId:'x',fundingSourceId:'g',gefenFunding:true,plannedCount:14,scheduledCount:14,approvedGefenRate:572,
+    blockedReason:'לחיוב חלקי נדרשים לפחות ארבעה מפגשים זכאים'};
+  assert.deepEqual(financeBillingMissingReasons(a,[row]),['חסר — מספר מפגשים']);
+  assert.deepEqual(financeBillingMissingReasons(a,[{...row,completionEvidence:{sessions:14}}]),[]);
+  assert.deepEqual(financeBillingMissingReasons(a,[{...row,manualDisplayOnly:true}]),[]);
+});
+
+test('separate groups, calculated Gefen rates require confirmation, balance reviews stay visible',()=>{
+  const activities=[1792,1793].map(id=>({id,row_id:String(id),grade:'ח',class_group:'א',activity_name:'AI',
+    activity_type:'course',school:'מקיף',price:9000,funding:'גפן',sessions:10}));
+  const billingRows=activities.map(a=>({activityRowId:a.row_id,gefenFunding:true,fundingSourceId:'g',fundingAmount:9000,hourlyRate:594,blockedReason:'חסר מחיר שעתי'}));
+  const editor={...activities[0],activity_no:'53819',name:'AI',allocations:[{name:'גפן',id:'g',amount:9000}],funding_options:[{name:'גפן',id:'g'}]};
+  const view={financeCanComplete:true,collectionActivities:activities,transactionContext:{billingRows},billingCompletion:editor};
+  const dom=new JSDOM(financeBillingCompletionHtml(view));
+  const doc=dom.window.document;
+  assert.equal(doc.querySelectorAll('[data-finance-completion-row]').length,2);
+  for(const row of activities)assert.ok(doc.body.textContent.includes('פעילות '+row.id+' · ח · א'));
+  syncCompletionSearch(doc,'1792 ח א');
+  assert.equal(doc.querySelectorAll('[data-finance-completion-row]:not([hidden])').length,1);
+  assert.equal(doc.querySelectorAll('[data-accept-rate]').length,1);
+  assert.equal(doc.querySelector('[data-accept-rate]').dataset.acceptRate,'600');
+  assert.equal(doc.querySelector('[name=rate]').value,'');
+  assert.equal(doc.querySelector('[name=price]').value,'9000');
+  assert.match(financeBillingMissingReasons({...activities[0],course_hourly_rate:575},[{...billingRows[0],blockedReason:'נדרשת בדיקת יתרת המימון',fundingAmount:9500,billedAmount:2673}])[0],/2,673.*9,500/);
+  dom.window.close();
+});
+
+test('one selected payer can use agreed total without overwriting splits or prior invoices',()=>{
+  const e={row_id:'x',activity_type:'course',price:12000,sessions:14,funding_options:[{id:'a',name:'אסם'},{id:'b',name:'רשות'}]};
+  const dom=new JSDOM(financeBillingCompletionEditorHtml(e));
+  const form=dom.window.document.querySelector('form');
+  const [a,b]=form.querySelectorAll('[data-completion-funder]');
+  syncCompletionForm(form);
+  assert.deepEqual(completionPayload(form,e).allocations,[]);
+  a.checked=true;
+  syncCompletionForm(form);
+  assert.deepEqual(completionPayload(form,e).allocations,[{id:'a',amount:'12000'}]);
+  b.checked=true;
+  syncCompletionForm(form);
+  assert.deepEqual(completionPayload(form,e).allocations.map(x=>x.amount),['','']);
+  form.querySelector('[data-completion-amount]').value='5000';
+  syncCompletionForm(form);
+  assert.match(form.textContent,/נותר לשייך 7,000/);
+  b.checked=false;
+  syncCompletionForm(form);
+  assert.equal(completionPayload(form,e).allocations[0].amount,'5000');
+  dom.window.document.body.innerHTML=financeBillingCompletionEditorHtml({...e,has_prior:true,allocations:[{id:'a',amount:0}]});
+  const locked=dom.window.document.querySelector('form');
+  syncCompletionForm(locked);
+  assert.equal(completionPayload(locked,e).allocations[0].amount,'0');
+  dom.window.close();
 });
