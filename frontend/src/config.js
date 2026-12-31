@@ -903,3 +903,4 @@ config.HOTFIX_VERSION += '-paired-counters-20261230-v1';
 config.HOTFIX_VERSION += '-feedback-snapshot-20261230-v1';
 
 config.HOTFIX_VERSION += '-notification-rejoin-20261230-v1';
+config.HOTFIX_VERSION += '-feedback-audit-exempt-overview-20261231-v1';

@@ -12,16 +12,33 @@ export function questionsFor(language='he') {
     visible_when:q.number===10?{parent_id:'q9',operator:'in',values:['opt_1','opt_2']}:q.number===28?{parent_id:'q27',operator:'in',values:['opt_0','opt_2']}:q.number===26?{any:[23,24,25].map(n=>({parent_id:`q${n}`,operator:'in',values:['1','2']}))}:null}));
 }
 for(const language of ['he','ar']) {
- test(`${language}: all 33 questions, headers, instructions, six rating labels and 0–10 endpoints render`,()=>{
+ test(`${language}: all 33 questions, approved compact instructions, rating labels and five 0–10 ranges render`,()=>{
   const dom=new JSDOM('<div id="app"></div>');globalThis.CSS={escape:String};
   const app=dom.window.document.querySelector('#app');
   mountFeedbackForm(app,{audience:'educational_staff',stage:'final',questions:questionsFor(language)},{language,initialStarted:true});
   assert.equal(app.querySelectorAll('fieldset').length,33);
-  assert.equal(app.querySelectorAll('[data-heading-for]').length,8);
-  for(const n of [1,9,14,15,20,23,27,32]) assert.ok(app.querySelector(`[data-heading-for="q${n}"]`).textContent.trim());
+
+  // PR #2554 intentionally removed redundant headings, not the instructions.
+  assert.deepEqual([...app.querySelectorAll('[data-heading-for]')].map(el=>el.dataset.headingFor),['q15','q20','q23']);
+  for(const n of [15,20,23]) {
+   const heading=app.querySelector(`[data-heading-for="q${n}"]`);
+   const rules=questionsFor(language)[n-1].scoring;
+   assert.equal(heading.querySelector('h2'),null);
+   assert.equal(heading.querySelector('p').textContent,language==='ar'?rules.instruction_ar:rules.instruction);
+  }
   for(const q of questionsFor(language)) assert.ok(app.querySelector(`[data-question="${q.id}"]`).textContent.includes(q.text));
-  assert.equal(app.querySelectorAll('[data-question="q11"] input').length,11);
-  assert.equal(app.querySelector('[data-question="q11"] input').value,'opt_0');
+
+  // PR #2556 intentionally replaced eleven choices with five ranges.
+  for(const n of [11,29]) {
+   const field=app.querySelector(`[data-question="q${n}"]`);
+   assert.deepEqual([...field.querySelectorAll('.ifb-range-five input')].map(el=>el.value),['opt_0','opt_2','opt_5','opt_8','opt_10']);
+   assert.deepEqual([...field.querySelectorAll('.ifb-range-five__option span')].map(el=>el.textContent),['0–1','2–3','4–6','7–8','9–10']);
+   const endpoints=questionsFor(language)[n-1].scoring.scale_endpoints;
+   assert.deepEqual([...field.querySelectorAll('.ifb-rate__ends span')].map(el=>el.textContent),[
+    `0 – ${language==='ar'?endpoints.low_ar:endpoints.low}`,
+    `10 – ${language==='ar'?endpoints.high_ar:endpoints.high}`
+   ]);
+  }
   assert.match(app.querySelector('[data-question="q29"]').textContent,language==='ar'?/تأثير إيجابي/:/השפעה חיובית/);
   assert.match(app.querySelector('[data-question="q1"]').textContent,language==='ar'?/بدرجة متوسطة/:/במידה בינונית/);
   assert.equal(app.querySelector('[data-question="q12"] textarea').maxLength,250);

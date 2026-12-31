@@ -49,7 +49,22 @@ test('admin tab click is delegated and replaces the reports screen instead of re
   assert.ok(integration.includes('fallbackToDirectAdmin'));
 });
 
-test('clicking the summer feedback tab opens the embedded screen and another tab restores the original screen', async () => {
+test('clicking the summer feedback tab opens the embedded screen and another tab restores the original screen', async (t) => {
+  // Import the client before installing DOM globals to avoid browser auth
+  // timers/BroadcastChannel, and isolate the test from production entirely.
+  t.mock.method(globalThis, 'fetch', async () => { throw new Error('Unexpected network in feedback DOM test'); });
+  const { supabase } = await import('../frontend/src/supabase-client.js');
+  if (supabase) {
+    await supabase.auth.getSession();
+    await supabase.auth.stopAutoRefresh();
+    const session = { user: { id: 'feedback-test-admin' } };
+    t.mock.method(supabase.auth, 'getSession', async () => ({ data: { session }, error: null }));
+    t.mock.method(supabase.auth, 'onAuthStateChange', () => ({ data: { subscription: { unsubscribe() {} } } }));
+    t.mock.method(supabase, 'from', (table) => {
+      assert.equal(table, 'users');
+      return { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { role: 'admin', is_active: true }, error: null }) }) }) };
+    });
+  }
   const dom = new JSDOM('<!doctype html><html><head></head><body></body></html>', {
     url: 'https://example.test/dashboard/'
   });
@@ -94,7 +109,10 @@ test('clicking the summer feedback tab opens the embedded screen and another tab
       </div>
     `;
 
+    // The production restoration guard intentionally refuses detached roots.
+    document.body.append(root);
     const originalScreen = root.querySelector('.pr-screen--reports');
+    assert.equal(originalScreen.isConnected, true);
     const originalMyReportsButton = root.querySelector('[data-pr-action="screen-mode-my-reports"]');
     let restoredTabClicks = 0;
     originalMyReportsButton.addEventListener('click', () => { restoredTabClicks += 1; });
@@ -122,7 +140,10 @@ test('clicking the summer feedback tab opens the embedded screen and another tab
     assert.equal(root.querySelector('.pr-screen--reports'), originalScreen);
     assert.equal(originalScreen.isConnected, true);
     assert.equal(restoredTabClicks, 1);
+    // Let pending mutation-observer/auth microtasks finish before restoring globals.
+    await new Promise(setImmediate);
   } finally {
+    await supabase?.auth?.stopAutoRefresh();
     dom.window.close();
     for (const [key, descriptor] of previousGlobals.entries()) {
       if (descriptor) Object.defineProperty(globalThis, key, descriptor);

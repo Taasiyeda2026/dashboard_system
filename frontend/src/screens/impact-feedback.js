@@ -46,6 +46,7 @@ import {
   isProgramUnresolved,
   openAnswers,
   overviewTotals,
+  overviewCampaignMatchesScope,
   questionExportRows,
   questionStats,
   rawExportRows,
@@ -858,8 +859,7 @@ function insightsHtml(facts) {
 function overviewHtml() {
   const o = ui.overview;
   const totals = overviewTotals(ui.summary || [], { programKey: ui.course, audience: o.audience, phase: o.phase });
-  const matchesScope = (campaign) =>
-    (!o.audience || campaign.audience === o.audience) && (!o.phase || stagePhase(campaign.audience, campaign.stage) === o.phase);
+  const matchesScope = (campaign) => overviewCampaignMatchesScope(campaign, o);
   const groups = courseScopedGroups().filter((g) =>
     studentFeedbackPeriodForGroup(g) === ui.feedbackHalf &&
     g.program_key && groupHasFeedback(g) && g.campaigns.some(matchesScope));
