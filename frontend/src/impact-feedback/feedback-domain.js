@@ -611,6 +611,13 @@ export function stagePhase(audience, stage) {
   return stage === 'pre' ? 'pre' : stage === 'mid' && audience === 'educational_staff' ? 'mid' : 'end';
 }
 
+/** An exempt campaign is historical context, not an outstanding overview item. */
+export function overviewCampaignMatchesScope(campaign, { audience = '', phase = '' } = {}) {
+  return Boolean(campaign && !campaign.not_required
+    && (!audience || campaign.audience === audience)
+    && (!phase || stagePhase(campaign.audience, campaign.stage) === phase));
+}
+
 export const PHASE_LABELS = Object.freeze({ pre: 'פתיחה', mid: 'אמצע', end: 'סיום' });
 
 export function stageLabelFor(audience, stage) {

@@ -35,7 +35,6 @@ function ensureSidebarStyle() {
     html.admin-management-hub-active .shell-sidebar .shell-nav [data-route="finance"],
     html.admin-management-hub-active .shell-sidebar .shell-nav [data-route="permissions"],
     html.admin-management-hub-active .shell-sidebar .shell-nav [data-external-url="/dashboard_system/attendance/"],
-    html.admin-management-hub-active .shell-sidebar .shell-nav [data-educational-feedback-admin-nav-item],
     html.admin-management-hub-active .shell-sidebar .shell-nav .manager-board-nav-button {
       display: none !important;
     }

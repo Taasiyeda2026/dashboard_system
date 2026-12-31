@@ -2,11 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
-const entry = await readFile(new URL('../frontend/src/main-with-proposal-pdf-hotfix.js', import.meta.url), 'utf8');
+const loaders = await readFile(new URL('../frontend/src/feature-loaders.js', import.meta.url), 'utf8');
 const styles = await readFile(new URL('../frontend/src/annual-reviews-ui-compact-feedback.js', import.meta.url), 'utf8');
 
 test('annual review compact UI feedback styles are loaded', () => {
-  assert.match(entry, /import '\.\/annual-reviews-ui-compact-feedback\.js';/);
+  // The feature is lazy-loaded on the personal reports route, not at startup.
+  assert.match(loaders, /'personal-reports':\s*\['annualReviews'\]/);
+  const annualFeature = loaders.split("case 'annualReviews':")[1]?.split("case 'israa':")[0] || '';
+  assert.match(annualFeature, /import\('\.\/annual-reviews-ui-compact-feedback\.js'\)/);
 });
 
 test('question textareas use a lower default height', () => {

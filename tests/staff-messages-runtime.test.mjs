@@ -142,12 +142,8 @@ test('popup reads bodies only for due messages and rechecks receipts before disp
   assert.equal((await load(owner))[0].message.body, 'current');
 });
 
-test('archived summer 2026 navigation installs no polling or subscriptions', async () => {
-  const { runInNewContext } = await import('node:vm');
-  const src = await readFile(new URL('../frontend/src/summer-feedback-instructor-card.js', import.meta.url), 'utf8');
-  const deny = () => assert.fail('archived cycle must stay idle');
-  runInNewContext(src.replace(/^import .*$/gm, '').replaceAll('export function', 'function'), {
-    document: { getElementById: () => true, addEventListener: deny }, window: { setInterval: deny },
-    MutationObserver: class { observe() { deny(); } }, supabase: { from: deny, auth: { onAuthStateChange: deny } }
-  });
+test('retired summer feedback is not loaded by the dashboard', async () => {
+  const loaders = await readFile(new URL('../frontend/src/feature-loaders.js', import.meta.url), 'utf8');
+  const corrections = await readFile(new URL('../frontend/src/dashboard-kpi-corrections.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(loaders + corrections, /summer-feedback-(instructor-card|admin-integration)/);
 });

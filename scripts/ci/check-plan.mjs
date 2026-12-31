@@ -38,7 +38,6 @@ export const TEST_GROUPS = Object.freeze({
   ],
   // This group runs in the conditional Postgres job, not in the dependency-free job.
   schedulingDb: [],
-  summerFeedback: ['tests/summer-feedback.test.mjs'],
   calendars: ['tests/calendar-navigation.test.mjs', 'tests/team-calendar-ui.test.mjs']
 });
 
@@ -120,7 +119,7 @@ const DOMAIN_RULES = [
   [/dashboard/, 'dashboard'], [/edit-requests/, 'editRequests'], [/finance/, 'finance'],
   [/instructor/, 'instructors'], [/operations/, 'operations'], [/permission/, 'permissions'],
   [/proposal|gefen/, 'proposals'], [/course-scheduling|school-2027/, 'scheduling'],
-  [/summer-feedback/, 'summerFeedback'], [/calendar|\/(week|month)\./, 'calendars']
+  [/calendar|\/(week|month)\./, 'calendars']
 ];
 
 const DOC_RE = /^(docs\/|.*\.md$|\.github\/deploy-trigger\.txt$)/;
