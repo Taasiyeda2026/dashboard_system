@@ -70,11 +70,17 @@ test('clicking the summer feedback tab opens the embedded screen and another tab
   });
 
   const previousGlobals = new Map();
+  const observers = [];
   const globals = {
     window: dom.window,
     document: dom.window.document,
     navigator: dom.window.navigator,
-    MutationObserver: dom.window.MutationObserver,
+    MutationObserver: class extends dom.window.MutationObserver {
+      constructor(callback) {
+        super(callback);
+        observers.push(this);
+      }
+    },
     CustomEvent: dom.window.CustomEvent,
     HTMLElement: dom.window.HTMLElement,
     Node: dom.window.Node,
@@ -144,6 +150,7 @@ test('clicking the summer feedback tab opens the embedded screen and another tab
     await new Promise(setImmediate);
   } finally {
     await supabase?.auth?.stopAutoRefresh();
+    for (const observer of observers) observer.disconnect();
     dom.window.close();
     for (const [key, descriptor] of previousGlobals.entries()) {
       if (descriptor) Object.defineProperty(globalThis, key, descriptor);
