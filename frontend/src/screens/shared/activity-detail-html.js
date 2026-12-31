@@ -1,5 +1,5 @@
 import { activityGrant, isDelegatedActivityManager } from '../../activity-policy.js';
-import { meetingCancellationCheckboxHtml } from './activity-meeting-cancellation.js';
+import { meetingCancellationCheckboxHtml, meetingCancellationsFromForm } from './activity-meeting-cancellation.js';
 import { activityManagementPanelHtml, activityPlanningFactsHtml } from './activity-management-summary.js';
 import { escapeHtml } from './html.js';
 import { formatDateHe, formatDateHeWithWeekday, formatTimeShort, formatTimeRangeShort, formatActivityDateColumnsHe } from './format-date.js';
@@ -1189,6 +1189,29 @@ function blockEditActions({ canEdit = false, canDirectEdit = false, canRequestAl
   `;
 }
 
+// During editing the full refresh is intentionally frozen. Use the server
+// schedule as the comparison baseline before the draft guard restores edits.
+// Never capture other form controls here (they may already contain changes).
+function refreshLoadedMeetingValues(section) {
+  const form = section.closest('[data-drawer-form]');
+  if (!form) return;
+  if (form.dataset.editing !== 'yes' || !form._initialValues) {
+    form._refreshInitialValues?.();
+    return;
+  }
+  const initial = form._initialValues;
+  section.querySelectorAll('input[data-meeting-idx]').forEach(input => {
+    const index = Number(input.dataset.meetingIdx);
+    initial[`meeting_date_${index}`] = initial[`date_${index + 1}`] = input.value;
+  });
+  section.querySelectorAll('textarea[data-meeting-note-idx]').forEach(input => {
+    initial[input.name] = input.value.trim();
+  });
+  if (initial.billing_cancelled_meetings) {
+    initial.billing_cancelled_meetings = meetingCancellationsFromForm(form);
+  }
+}
+
 /**
  * Surgically patches the view-mode date elements inside an already-open drawer's
  * dates section. Called after activityDates resolves so we avoid re-rendering the
@@ -1220,10 +1243,7 @@ export function patchDrawerDatesSection(sectionEl, datesData) {
     }
     const oneDayNoteEl = sectionEl.querySelector('[data-meeting-dates-edit] textarea[data-meeting-note-idx="0"]');
     if (oneDayNoteEl) oneDayNoteEl.value = String(firstMeeting?.note || '').trim();
-    const form = sectionEl.closest('[data-drawer-form]');
-    if (form && typeof form._refreshInitialValues === 'function') {
-      form._refreshInitialValues();
-    }
+    refreshLoadedMeetingValues(sectionEl);
     sectionEl.removeAttribute('data-dates-loading');
     return;
   }
@@ -1291,10 +1311,7 @@ export function patchDrawerDatesSection(sectionEl, datesData) {
       const noteEl = editGrid.querySelector(`textarea[data-meeting-note-idx="${index}"]`);
       if (noteEl) noteEl.value = String(item?.note || '').trim();
     });
-    const form = sectionEl.closest('[data-drawer-form]');
-    if (form && typeof form._refreshInitialValues === 'function') {
-      form._refreshInitialValues();
-    }
+    refreshLoadedMeetingValues(sectionEl);
   }
 
   sectionEl.removeAttribute('data-dates-loading');
