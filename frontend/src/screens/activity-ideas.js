@@ -12,6 +12,7 @@ import { escapeHtml } from './shared/html.js';
 import { dsScreenStack, dsEmptyState } from './shared/layout.js';
 import { formatDateHe } from './shared/format-date.js';
 import { showToast } from './shared/toast.js';
+import { bindResearchMeeting } from '../activity-ideas/research-meetings.js';
 import { ideasApi } from '../activity-ideas/api.js';
 import {
   DECISION_OPTIONS, STATUS_LABELS, TRACKING_COLUMNS, activityTitle, cleanTrackingFunding, currentDecision, filterTracking,
@@ -394,6 +395,7 @@ function formLanguageSelector() {
 function instructorDetailHtml(activity, list) {
   const fields = visibleFields(activity);
   return `<div class="ai-detail" data-activity="${escapeHtml(activity.row_id)}">${detailHeader(activity, list, formLanguageSelector())}${countsHtml(activity)}
+    <section class="ai-card" hidden data-journey-activity="${escapeHtml(activity.row_id)}"></section>
     <div class="ai-groups">${(activity.ideas || []).map((idea) => instructorGroupHtml(activity, idea, fields)).join('')}</div>
     <div class="ai-bar"><button type="button" class="ds-btn ds-btn--sm" data-ai-add>הוספת קבוצה</button>
 </div></div>`;
@@ -738,6 +740,7 @@ export const activityIdeasScreen = {
   bind({ root, rerender }) {
     view.rerender = rerender;
     bindOnce(root);
+    void bindResearchMeeting(root.querySelector('[data-journey-activity]'),ideasApi.researchMeeting);
     if (view.status === 'idle') void start();
   },
 

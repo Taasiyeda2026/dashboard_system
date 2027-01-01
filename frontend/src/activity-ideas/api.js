@@ -66,6 +66,13 @@ async function workspace(view, activityId = null) {
 export const ideasApi = {
   access: () => rpc('activity_ideas_access'),
   workspace,
+  async researchMeeting(activityId, operation, meeting) {
+    const {data,error}=await (await client()).rpc('research_group_workspace',{
+      p_action:'journey_'+operation,p:{program:'portzot-derech',activityId,meeting}
+    });
+    if(error || data?.error) throw new Error('unavailable');
+    return data;
+  },
   async researchGroups() {
     const { data, error } = await (await client()).rpc('research_group_workspace', { p_action: 'approvals' });
     if (error?.code === 'PGRST202') return {};
