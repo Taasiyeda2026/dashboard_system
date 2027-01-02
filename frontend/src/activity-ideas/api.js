@@ -67,9 +67,11 @@ export const ideasApi = {
   access: () => rpc('activity_ideas_access'),
   workspace,
   async researchMeeting(activityId, operation, meeting) {
+    const space=operation.startsWith('space_');
     const {data,error}=await (await client()).rpc('research_group_workspace',{
-      p_action:'journey_'+operation,p:{program:'portzot-derech',activityId,...(operation==='result'?{number:meeting}:{meeting})}
+      p_action:space?operation:'journey_'+operation,p:{program:space?'spacetech':'portzot-derech',activityId,...(operation==='result'?{number:meeting}:{meeting})}
     });
+    if(data?.error==='history')throw new Error('history');
     if(error || data?.error) throw new Error('unavailable');
     return data;
   },
