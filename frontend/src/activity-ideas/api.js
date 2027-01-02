@@ -68,7 +68,7 @@ export const ideasApi = {
   workspace,
   async researchMeeting(activityId, operation, meeting) {
     const {data,error}=await (await client()).rpc('research_group_workspace',{
-      p_action:'journey_'+operation,p:{program:'portzot-derech',activityId,meeting}
+      p_action:'journey_'+operation,p:{program:'portzot-derech',activityId,...(operation==='result'?{number:meeting}:{meeting})}
     });
     if(error || data?.error) throw new Error('unavailable');
     return data;

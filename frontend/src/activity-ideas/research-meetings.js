@@ -37,7 +37,15 @@ export async function bindResearchMeeting(host, request) {
         }
       };
     }
-    action('פתיחת שלבי המפגש לכל הקבוצות','open');
+    if(current.meeting===13)select.hidden=true;
+    else action('פתיחת שלבי המפגש לכל הקבוצות','open');
+    const refresh=add('button','רענון מצב הקבוצות','ds-btn');
+    refresh.type='button';
+    refresh.onclick=async()=>{
+      refresh.disabled=true;
+      try{current=await request(id,'status');if(host.isConnected)render();}
+      catch{status.textContent='הרענון נכשל';refresh.disabled=false;}
+    };
     if(current.meeting>=9 && current.meeting<13 && !current.groups.some(g=>g.assigned)) {
       const ring=current.groups.filter(g=>g.visual).map(g=>g.number);
       if(ring.length>=2){
@@ -50,6 +58,44 @@ export async function bindResearchMeeting(host, request) {
       const row=document.createElement('li');
       row.textContent='קבוצה '+g.number+' · '+(g.sent?'משוב נשלח':g.assigned?'הוקצה משוב':g.visual?'הדמיות מוכנות':g.partial?'חקר חלקי':g.research?'חקר מוכן':g.go?'התקבל GO':'טרם התקבל GO');
       list.append(row);
+      if(!g.posterReady)continue;
+      const result=document.createElement('button');
+      result.type='button';result.className='ds-btn';
+      result.textContent=g.pitchReady?'פוסטר ופיץ׳ סופיים':'פוסטר סופי';
+      row.append(' · ',result);
+      result.onclick=async()=>{
+        result.disabled=true;
+        try{
+          const file=await request(id,'result',g.number);
+          const bytes=Uint8Array.from(atob(file.pdf),c=>c.charCodeAt(0));
+          const digest=await crypto.subtle.digest('SHA-256',bytes);
+          if(Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join('')!==file.checksum)throw Error();
+          if(!row.isConnected)return;
+          const box=document.createElement('section');
+          const download=document.createElement('button');
+          download.type='button';download.textContent='הורדת PDF · '+file.name;
+          download.onclick=()=>{
+            const url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));
+            const link=document.createElement('a');link.href=url;link.download='poster-'+g.number+'.pdf';link.click();
+            setTimeout(()=>URL.revokeObjectURL(url),30000);
+          };
+          box.append(download);
+          if(file.pitch){
+            const segments=JSON.parse(file.pitch.segments);
+            for(let i=1;i<=5;i++){
+              const text=document.createElement('p');text.textContent=file.pitch['part'+i];box.append(text);
+              for(const unit of segments.filter(u=>u.section===i)){
+                const line=document.createElement('div');
+                line.textContent=[file.members[Number(unit.speaker)-1],unit.seconds+' שניות',unit.keywords,unit.transition].join(' · ');
+                box.append(line);
+              }
+            }
+          }
+          const close=document.createElement('button');close.type='button';close.textContent='סגירה';
+          close.onclick=()=>{box.remove();result.disabled=false;result.focus();};
+          box.append(close);row.append(box);
+        }catch{result.disabled=false;status.textContent='לא ניתן לפתוח את התוצר. רעננו את מצב הקבוצות.';}
+      };
     }
   }
   render();
