@@ -907,3 +907,4 @@ config.HOTFIX_VERSION += '-notification-rejoin-20261230-v1';
 config.HOTFIX_VERSION += "-prepaid-meeting-scope-v1";
 config.HOTFIX_VERSION += "-billing-completion-evidence-v1";
 config.HOTFIX_VERSION += '-feedback-audit-exempt-overview-20261231-v1';
+config.HOTFIX_VERSION += '-research-meetings-bio-20270102-v1';
