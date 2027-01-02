@@ -66,6 +66,20 @@ async function workspace(view, activityId = null) {
 export const ideasApi = {
   access: () => rpc('activity_ideas_access'),
   workspace,
+  async researchMeeting(activityId, operation, meeting, reason) {
+    const space=operation.startsWith('space_');
+    const bio=operation.startsWith('bio_');
+    const action=space||bio?operation:operation==='except'?'journey_except':'journey_'+operation;
+    const program=space?'spacetech':bio?'biomimicry-elementary':'portzot-derech';
+    const payload={program,activityId};
+    if(operation==='result' || operation==='except') payload.number=meeting;
+    else if(meeting!=null) payload.meeting=meeting;
+    if(operation==='except') payload.reason=reason;
+    const {data,error}=await (await client()).rpc('research_group_workspace',{p_action:action,p:payload});
+    if(data?.error==='history')throw new Error('history');
+    if(error || data?.error) throw new Error(data?.error==='history'?'history':'unavailable');
+    return data;
+  },
   async researchGroups() {
     const { data, error } = await (await client()).rpc('research_group_workspace', { p_action: 'approvals' });
     if (error?.code === 'PGRST202') return {};

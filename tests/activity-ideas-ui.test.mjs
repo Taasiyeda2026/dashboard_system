@@ -36,6 +36,7 @@ function fakeApi(access, work = {}, tracking = [], groups = {}) {
     workspace: async (view) => ({ activities: work[view] || [] }),
     tracking: async () => tracking,
     researchGroups: async () => groups,
+    researchMeeting: async () => null,
     sendPendingMail: async () => ({ ok: true }),
     saveIdea: async (...args) => { calls.push(['saveIdea', ...args]); return { id: 'new', group_no: 2 }; },
     submit: async (...args) => { calls.push(['submit', ...args]); return { submitted: 1 }; },
